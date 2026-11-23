@@ -2,6 +2,8 @@
 
 > Stage 1 design baseline. See the [Stage 2 implementation report](STAGE2_IMPLEMENTATION_REPORT.md) for the implemented scope and refinements.
 
+For the Stage 3 Outlook runbook, GUIDANCE_DELIVERED moves the ticket to RESOLVED_PENDING_CONFIRMATION with resolvedAt unset. Only requester confirmation sets the resolution timestamp for this pending guidance; rejection uses the existing IT handoff. See the [Outlook runbook](OUTLOOK_GUIDANCE_RUNBOOK.md).
+
 ## Automation lifecycle
 
 | State | Allowed next states and guard |

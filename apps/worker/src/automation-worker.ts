@@ -1,5 +1,5 @@
 import type { AutomationRepository, ObservationResult } from '../../api/src/automation-repository.ts';
-import { networkRunbook } from '../../../packages/shared/src/synthetic-network.ts';
+import { resolveRunbook } from '../../../packages/shared/src/automation-runbooks.ts';
 
 export class AutomationWorker {
   private readonly repository: AutomationRepository;
@@ -12,19 +12,21 @@ export class AutomationWorker {
     if (!claim) return false;
     if (shutdown?.aborted || !await this.repository.authorize(claim)) return true;
 
-    const timeout = AbortSignal.timeout(networkRunbook.timeoutMs);
+    const runbook = resolveRunbook(claim.runbookId, claim.runbookVersion);
+    if (!runbook) return true;
+    const timeout = AbortSignal.timeout(runbook.timeoutMs);
     const signal = shutdown ? AbortSignal.any([timeout, shutdown]) : timeout;
-    const target = { fixtureId: claim.fixtureId, segmentId: claim.segmentId, sbuId: claim.sbuId };
     let abort!: () => void;
     const interrupted = new Promise<null>(resolve => { abort = () => resolve(null); });
     signal.addEventListener('abort', abort, { once: true });
+    const unavailable = runbook.kind === 'outlook' ? 'EXECUTION_FAILED' : 'SIMULATOR_UNAVAILABLE';
     let result: ObservationResult;
     try {
       signal.throwIfAborted();
-      const evidence = await Promise.race([this.repository.fixture.observeConnectivity(target, signal), interrupted]);
-      result = evidence && !signal.aborted ? { evidence } : { failure: timeout.aborted ? 'TIMEOUT' : 'SIMULATOR_UNAVAILABLE' };
+      const observation = await Promise.race([this.repository.execute(claim, signal), interrupted]);
+      result = observation && !signal.aborted ? observation : { failure: timeout.aborted ? 'TIMEOUT' : unavailable };
     } catch {
-      result = { failure: timeout.aborted ? 'TIMEOUT' : 'SIMULATOR_UNAVAILABLE' };
+      result = { failure: timeout.aborted ? 'TIMEOUT' : unavailable };
     } finally {
       signal.removeEventListener('abort', abort);
     }

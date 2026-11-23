@@ -21,7 +21,7 @@
 
 ## Automation Engine
 
-Stage 1 records the [architecture and implementation handoff](automation/STAGE1_ARCHITECTURE.md), including exact approval-binding, durable run recovery and ticket evidence requirements. The shared synthetic network observation contract has isolated unit coverage. See the [Stage 1 acceptance report](automation/STAGE1_ACCEPTANCE_REPORT.md) for verification. [Stage 2 implements the first end-to-end synthetic network diagnostic](automation/STAGE2_IMPLEMENTATION_REPORT.md) in the local PostgreSQL office harness, using fixture observations, durable attempts, employee feedback and IT handoff. Day 13, Day 14 and production gates continue to apply.
+Stage 1 records the [architecture and implementation handoff](automation/STAGE1_ARCHITECTURE.md), including exact approval-binding, durable run recovery and ticket evidence requirements. The shared synthetic network observation contract has isolated unit coverage. See the [Stage 1 acceptance report](automation/STAGE1_ACCEPTANCE_REPORT.md) for verification. [Stage 2 implements the first end-to-end synthetic network diagnostic](automation/STAGE2_IMPLEMENTATION_REPORT.md) in the local PostgreSQL office harness, using fixture observations, durable attempts, employee feedback and IT handoff. [Day 16, Stage 3 adds synthetic Outlook guidance](automation/STAGE3_IMPLEMENTATION_REPORT.md) through the same worker and preserves the employee confirmation boundary. Day 13, Day 14 and production gates continue to apply.
 
 ## Implementation rules for Days 12–15
 

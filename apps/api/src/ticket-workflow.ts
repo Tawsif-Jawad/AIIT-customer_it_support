@@ -15,7 +15,9 @@ import {
 import type { DeterministicMockAIOrchestrator } from "../../../packages/connectors/src/index.ts";
 import { approvalParamsForAction, bindApproval, calculateSlaDeadlines } from "./functional-extension.ts";
 
-import { NETWORK_CATEGORY, NETWORK_TOOL, networkSymptom } from "../../../packages/shared/src/synthetic-network.ts";
+import { networkSymptom } from "../../../packages/shared/src/synthetic-network.ts";
+
+import { automationRunbooks, selectRunbook } from "../../../packages/shared/src/automation-runbooks.ts";
 
 export function ticketNumberFor(
   slug: string,
@@ -46,7 +48,7 @@ export function planTicketCreation(
   aiOrchestrator: DeterministicMockAIOrchestrator,
   ticketNumber: string,
   now: Date,
-  networkAutomationEnabled = false,
+  automationEnabled = false,
 ) {
   const events: TicketEvent[] = [];
   const approvals: Approval[] = [];
@@ -170,16 +172,31 @@ export function planTicketCreation(
       aiDecision.policyDecision = "ESCALATE_TO_IT";
   }
 
-  const networkAutomation = networkAutomationEnabled && category.slug === NETWORK_CATEGORY &&
-    aiDecision.proposedTool === NETWORK_TOOL && aiDecision.policyDecision === "ALLOWED_LOW_RISK" &&
-    aiDecision.canAutoResolve && category.aiEligible && !category.requiresApprovalRole;
-  const networkIncident = networkAutomation
-    ? { ticketId: ticket.id, requesterId: ticket.requesterId, sbuId: ticket.sbuId, symptom: networkSymptom(ticket.title + " " + ticket.description) }
-    : null;
-  if (networkIncident) {
+  const runbook = automationEnabled && aiDecision.policyDecision === "ALLOWED_LOW_RISK" &&
+    aiDecision.canAutoResolve && category.aiEligible && !category.requiresApprovalRole
+    ? selectRunbook(category.slug, aiDecision.proposedTool)
+    : undefined;
+  const automationAdmission = runbook ? {
+    ticketId: ticket.id, requesterId: ticket.requesterId, sbuId: ticket.sbuId,
+    runbookId: runbook.id, runbookVersion: runbook.version,
+    symptom: runbook.kind === "network" ? networkSymptom(ticket.title + " " + ticket.description) : null,
+  } : null;
+  if (automationAdmission) {
     aiDecision.canAutoResolve = false;
     aiDecision.toolOutput = null;
-    aiDecision.suggestedResponse = "A synthetic network diagnostic is queued. Its observations will appear in the request.";
+    aiDecision.suggestedResponse = runbook?.kind === "outlook"
+      ? "Synthetic Outlook guidance is queued. Check this request for the result."
+      : "A synthetic network diagnostic is queued. Its observations will appear in the request.";
+  }
+
+  if (!automationAdmission && automationEnabled && aiDecision.canAutoResolve &&
+      automationRunbooks.some(entry => entry.category === category.slug)) {
+    aiDecision.canAutoResolve = false;
+    aiDecision.escalateToIT = true;
+    aiDecision.policyDecision = "ESCALATE_TO_IT";
+    aiDecision.toolOutput = null;
+    aiDecision.suggestedResponse = "This request needs IT review.";
+    aiDecision.escalationReason = "No approved diagnostic matched this service and classification.";
   }
 
   const aiLog: AIActionLog = {
@@ -217,7 +234,7 @@ export function planTicketCreation(
   ticket.aiConfidence = aiDecision.confidence;
 
   // High/critical requests always require human review, even when text resembles a low-risk FAQ.
-  if (networkIncident) {
+  if (automationAdmission) {
     // The run and ticket commit together; only evidence may advance this path.
   } else if (
     aiDecision.canAutoResolve &&
@@ -314,7 +331,7 @@ export function planTicketCreation(
     aiDecision,
     auditDetails,
     notification,
-    networkIncident,
+    automationAdmission,
   };
 }
 

@@ -1,3 +1,4 @@
+import { syntheticOutlookArticles } from '../../packages/shared/src/synthetic-outlook.ts';
 import { AutomationWorker } from '../../apps/worker/src/automation-worker.ts';
 import { AutomationRepository } from '../../apps/api/src/automation-repository.ts';
 import { randomBytes } from 'node:crypto';
@@ -36,8 +37,8 @@ interface FederatedIdentity {
   subjects: ReadonlyMap<string, string>;
 }
 
-export async function startOffice(preferredPort = 0, autoWorker = false, authenticatedMail = false, federated?: FederatedIdentity, enableNetworkAutomation = false) {
-  if (enableNetworkAutomation && (federated || authenticatedMail)) throw new Error('AUTOMATION_REQUIRES_LOCAL_SYNTHETIC_OFFICE');
+export async function startOffice(preferredPort = 0, autoWorker = false, authenticatedMail = false, federated?: FederatedIdentity, enableAutomation = false) {
+  if (enableAutomation && (federated || authenticatedMail)) throw new Error('AUTOMATION_REQUIRES_LOCAL_SYNTHETIC_OFFICE');
   const cleanup: Array<() => unknown | Promise<unknown>> = [];
   const close = async () => {
     // Drain the worker, then shut down everything it can reach.
@@ -87,7 +88,12 @@ export async function startOffice(preferredPort = 0, autoWorker = false, authent
     cleanup.push(() => setEnv(previous));
     const client = await connectPostgres(settings);
     cleanup.push(() => client.$disconnect());
-    const { snapshot } = officeDataset(issuer.issuer);
+    const snapshot = {
+      ...officeDataset(issuer.issuer).snapshot,
+      knowledgeArticles: enableAutomation ? syntheticOutlookArticles.map(article => ({
+        ...article, createdAt: '2026-11-23T00:00:00.000Z', updatedAt: '2026-11-23T00:00:00.000Z',
+      })) : [],
+    };
     if (federated) {
       for (const user of snapshot.users) {
         const subject = federated.subjects.get(user.email);
@@ -98,7 +104,7 @@ export async function startOffice(preferredPort = 0, autoWorker = false, authent
     const counts = await importJsonSnapshot(client, snapshot);
     await verifyImportedSnapshot(client, snapshot);
     const network = createOfficeNetwork(snapshot.sbus.map(sbu => sbu.id));
-    const automation = enableNetworkAutomation ? new AutomationRepository(client, network.fixture) : undefined;
+    const automation = enableAutomation ? new AutomationRepository(client, network.fixture) : undefined;
     const createAutomationWorker = () => automation ? new AutomationWorker(automation) : undefined;
     const api = await createPostgresApiServer(client, automation?.fixture);
     cleanup.push(() => closeServer(api.server));

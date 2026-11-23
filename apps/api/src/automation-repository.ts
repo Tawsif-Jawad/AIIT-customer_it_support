@@ -7,12 +7,19 @@ import {
   type SyntheticNetworkFixture, type SyntheticNetworkEvidence, type NetworkSymptom,
 } from '../../../packages/shared/src/synthetic-network.ts';
 
+import { resolveRunbook } from '../../../packages/shared/src/automation-runbooks.ts';
+import { outlookGuidance, type OutlookResult } from './outlook-guidance.ts';
+
 type Tx = Prisma.TransactionClient;
-export type AutomationOutcome = NetworkOutcome | 'RECOVERED' | 'LEASE_EXHAUSTED' | 'POLICY_DENIED' | 'CANCELLED';
-export type ObservationResult = { evidence: SyntheticNetworkEvidence } | { failure: 'TIMEOUT' | 'SIMULATOR_UNAVAILABLE' | 'UNKNOWN' };
-export type AutomationAdmission = { ticketId: string; requesterId: string; sbuId: string; symptom: NetworkSymptom | null };
+export type AutomationOutcome = NetworkOutcome | OutlookResult['outcome'] | 'EXECUTION_FAILED' | 'RECOVERED' | 'LEASE_EXHAUSTED' | 'POLICY_DENIED' | 'CANCELLED';
+export type ObservationResult = { evidence: SyntheticNetworkEvidence } | { outlook: OutlookResult } | { failure: 'TIMEOUT' | 'SIMULATOR_UNAVAILABLE' | 'EXECUTION_FAILED' | 'UNKNOWN' };
+export type AutomationAdmission = { ticketId: string; requesterId: string; sbuId: string; runbookId: string; runbookVersion: string; symptom: NetworkSymptom | null };
 const liveStates = ['QUEUED', 'RETRY_PENDING'];
 const guidance: Record<AutomationOutcome, string> = {
+  EXECUTION_FAILED: 'Synthetic Outlook guidance could not be retrieved. IT will review the request.',
+  GUIDANCE_DELIVERED: 'Outlook guidance was provided. Try the instructions and tell us whether they helped.',
+  KNOWLEDGE_UNAVAILABLE: 'Approved Outlook guidance is unavailable for this issue. IT will review the request.',
+  OUTLOOK_UNSUPPORTED: 'This Outlook issue needs IT review.',
   HEALTHY: 'The synthetic gateway and DNS responded. IT will investigate the reported issue.',
   DNS_FAILURE: 'The synthetic gateway responded, but DNS failed. IT should review the resolver.',
   GATEWAY_FAILURE: 'The synthetic gateway did not respond. IT should review the affected segment.',
@@ -53,6 +60,8 @@ export class AutomationRepository {
   }
 
   async admit(tx: Tx, input: AutomationAdmission) {
+    const runbook = resolveRunbook(input.runbookId, input.runbookVersion);
+    if (!runbook) throw new Error('AUTOMATION_RUNBOOK_DENIED');
     const target = this.fixture.target(input.sbuId);
     if (!target || target.fixtureId !== this.fixture.id || target.sbuId !== input.sbuId) throw new Error('AUTOMATION_TARGET_DENIED');
     const now = await clock(tx);
@@ -60,9 +69,9 @@ export class AutomationRepository {
       data: {
         id: randomUUID(), ticketId: input.ticketId, requesterId: input.requesterId,
         sbuId: input.sbuId, symptom: input.symptom, ticketVersion: 0,
-        runbookId: networkRunbook.id, runbookVersion: networkRunbook.version,
+        runbookId: runbook.id, runbookVersion: runbook.version,
         fixtureId: target.fixtureId, segmentId: target.segmentId,
-        createdAt: now, availableAt: now, deadline: new Date(+now + networkRunbook.deadlineMs),
+        createdAt: now, availableAt: now, deadline: new Date(+now + runbook.deadlineMs),
       },
     });
     if (!await this.allowed(tx, run)) throw new Error('AUTOMATION_ADMISSION_DENIED');
@@ -83,13 +92,14 @@ export class AutomationRepository {
         ) ORDER BY "availableAt", id LIMIT 1 FOR UPDATE SKIP LOCKED`;
       if (!run) return null;
       const now = await clock(tx);
+      const budget = resolveRunbook(run.runbookId, run.runbookVersion) ?? networkRunbook;
       if (run.state === 'RUNNING') {
         await tx.automationStepAttempt.update({
           where: { runId_number: { runId: run.id, number: run.attempts } },
           data: { state: 'ABANDONED', outcome: 'LEASE_EXHAUSTED', finishedAt: now },
         });
       }
-      if (run.attempts >= networkRunbook.maxAttempts || +now + networkRunbook.timeoutMs >= +run.deadline) {
+      if (run.attempts >= budget.maxAttempts || +now + budget.timeoutMs >= +run.deadline) {
         await this.terminal(tx, run, now, 'FAILED', 'LEASE_EXHAUSTED');
         return null;
       }
@@ -97,7 +107,7 @@ export class AutomationRepository {
         where: { id: run.id },
         data: {
           state: 'RUNNING', attempts: { increment: 1 }, leaseToken: randomUUID(),
-          leaseUntil: new Date(Math.min(+now + networkRunbook.leaseMs, +run.deadline)),
+          leaseUntil: new Date(Math.min(+now + budget.leaseMs, +run.deadline)),
         },
       });
       await tx.automationStepAttempt.create({ data: { runId: run.id, number: claimed.attempts, state: 'CLAIMED', startedAt: now } });
@@ -124,6 +134,16 @@ export class AutomationRepository {
     }, { isolationLevel: 'Serializable' });
   }
 
+  async execute(claim: AutomationRun, signal: AbortSignal): Promise<ObservationResult> {
+    const runbook = resolveRunbook(claim.runbookId, claim.runbookVersion);
+    signal.throwIfAborted();
+    if (runbook?.kind === 'outlook') return { outlook: await outlookGuidance(this.client, claim.ticketId) };
+    if (runbook?.kind !== 'network') return { failure: 'UNKNOWN' };
+    const { fixtureId, segmentId, sbuId } = claim;
+    const evidence = await this.fixture.observeConnectivity({ fixtureId, segmentId, sbuId }, signal);
+    return evidence ? { evidence } : { failure: 'SIMULATOR_UNAVAILABLE' };
+  }
+
   async finish(claim: AutomationRun, result: ObservationResult): Promise<boolean> {
     return this.client.$transaction(async tx => {
       const current = await this.currentClaim(tx, claim);
@@ -140,17 +160,25 @@ export class AutomationRepository {
         await this.terminal(tx, run, now, 'BLOCKED', 'POLICY_DENIED');
         return true;
       }
-      const observation = 'evidence' in result ? validateNetworkEvidence(result.evidence, run, +now) : null;
+      const runbook = resolveRunbook(run.runbookId, run.runbookVersion)!;
+      const observation = runbook.kind === 'network' && 'evidence' in result ? validateNetworkEvidence(result.evidence, run, +now) : null;
       const evidence = observation && observation.revision === this.fixture.revision(run.sbuId) ? observation : null;
+      const outlook = runbook.kind === 'outlook' && 'outlook' in result ? await outlookGuidance(tx, run.ticketId) : null;
+      const approvedOutlook = outlook && 'outlook' in result && JSON.stringify(outlook) === JSON.stringify(result.outlook) ? outlook : null;
       const outcome = evidence
         ? classifyNetworkObservation({ kind: 'OBSERVED', gateway: evidence.gateway, dns: evidence.dns })
-        : 'failure' in result ? result.failure : 'UNKNOWN';
-      await this.finishStep(tx, run, now, evidence ? 'OBSERVED' : 'ERROR', outcome, evidence);
+        : approvedOutlook?.outcome ?? ('failure' in result ? result.failure : 'UNKNOWN');
+      const guidanceEvidence = approvedOutlook?.outcome === 'GUIDANCE_DELIVERED'
+        ? { kind: 'outlook-guidance', source: approvedOutlook.source, guidance: approvedOutlook.guidance }
+        : null;
+      await this.finishStep(tx, run, now, evidence || approvedOutlook ? 'OBSERVED' : 'ERROR', outcome,
+        evidence ? { ...evidence, adapterVersion: '1.0.0' } : guidanceEvidence);
 
-      if (run.attempts < networkRunbook.maxAttempts && outcome !== 'HEALTHY' && +now + networkRunbook.retryMs + networkRunbook.timeoutMs < +run.deadline) {
+      if (!approvedOutlook && run.attempts < runbook.maxAttempts && outcome !== 'HEALTHY' &&
+          +now + runbook.retryMs + runbook.timeoutMs < +run.deadline) {
         await tx.automationRun.update({
           where: { id: run.id },
-          data: { state: 'RETRY_PENDING', outcome, guidance: guidance[outcome], leaseToken: null, leaseUntil: null, availableAt: new Date(+now + networkRunbook.retryMs) },
+          data: { state: 'RETRY_PENDING', outcome, guidance: guidance[outcome], leaseToken: null, leaseUntil: null, availableAt: new Date(+now + runbook.retryMs) },
         });
         return true;
       }
@@ -161,7 +189,7 @@ export class AutomationRepository {
         const earlier = validateNetworkEvidence(prior?.evidence, run, +now);
         if (prior?.outcome === run.symptom && earlier && earlier.revision < evidence.revision && earlier.observedAt < evidence.observedAt) finalOutcome = 'RECOVERED';
       }
-      await this.terminal(tx, run, now, evidence ? 'SUCCEEDED' : 'FAILED', finalOutcome);
+      await this.terminal(tx, run, now, evidence || guidanceEvidence ? 'SUCCEEDED' : 'FAILED', finalOutcome, guidanceEvidence?.guidance);
       return true;
     }, { isolationLevel: 'Serializable' });
   }
@@ -188,41 +216,43 @@ export class AutomationRepository {
       where: { id: run.ticketId },
       include: { requester: { include: { role: true } }, serviceCategory: true },
     });
+    const runbook = resolveRunbook(run.runbookId, run.runbookVersion);
     const allowedTarget = this.fixture.target(run.sbuId);
-    return !!ticket && ticket.version === run.ticketVersion && ticket.status === 'AI_HANDLING' &&
+    return !!ticket && !!runbook && ticket.version === run.ticketVersion && ticket.status === 'AI_HANDLING' &&
       ticket.requesterId === run.requesterId && ticket.sbuId === run.sbuId &&
-      ticket.requester.isActive && ticket.requester.role.name === 'EMPLOYEE' &&
+      ticket.requester.isActive && ticket.requester.role.name === runbook.role &&
       ticket.requester.sbuId === run.sbuId && ['LOW', 'MEDIUM'].includes(ticket.severity) &&
-      ticket.serviceCategory.slug === networkRunbook.category && ticket.serviceCategory.aiEligible &&
-      !ticket.serviceCategory.requiresApprovalRole && run.runbookId === networkRunbook.id &&
-      run.runbookVersion === networkRunbook.version && run.fixtureId === this.fixture.id &&
+      ticket.serviceCategory.slug === runbook.category && ticket.serviceCategory.aiEligible &&
+      !ticket.serviceCategory.requiresApprovalRole && (runbook.kind === 'network' || run.symptom === null) &&
+      runbook.environment === 'SYNTHETIC_ONLY' && runbook.risk === 'LOW_DIAGNOSTIC' && run.fixtureId === this.fixture.id &&
       !!allowedTarget && sameNetworkTarget(run, allowedTarget);
   }
 
   private async decision(tx: Tx, run: AutomationRun, phase: 'ADMISSION' | 'DISPATCH' | 'FINALIZE', allowed: boolean) {
     await tx.automationPolicyDecision.create({ data: {
       id: randomUUID(), runId: run.id, phase, attempt: phase === 'ADMISSION' ? null : run.attempts,
-      allowed, reason: allowed ? 'SCOPED_SYNTHETIC_READ' : 'TICKET_OR_TARGET_POLICY_DENIED', policyVersion: NETWORK_POLICY_VERSION,
+      allowed, reason: allowed ? 'SCOPED_SYNTHETIC_READ' : 'TICKET_OR_TARGET_POLICY_DENIED', policyVersion: resolveRunbook(run.runbookId, run.runbookVersion)?.kind === 'outlook' ? 'outlook-guidance-v1' : NETWORK_POLICY_VERSION,
     } });
   }
 
-  private async finishStep(tx: Tx, run: AutomationRun, now: Date, state: string, outcome: AutomationOutcome, evidence?: SyntheticNetworkEvidence | null) {
+  private async finishStep(tx: Tx, run: AutomationRun, now: Date, state: string, outcome: AutomationOutcome, evidence?: Prisma.InputJsonObject | null) {
     await tx.automationStepAttempt.update({
       where: { runId_number: { runId: run.id, number: run.attempts } },
-      data: { state, outcome, finishedAt: now, ...(evidence ? { evidence: { ...evidence, adapterVersion: '1.0.0' } } : {}) },
+      data: { state, outcome, finishedAt: now, ...(evidence ? { evidence } : {}) },
     });
   }
 
-  private async terminal(tx: Tx, run: AutomationRun, now: Date, state: 'SUCCEEDED' | 'FAILED' | 'BLOCKED' | 'CANCELLED', outcome: AutomationOutcome) {
-    const toStatus = outcome === 'RECOVERED' ? 'RESOLVED_PENDING_CONFIRMATION' : 'ASSIGNED_TO_IT';
+  private async terminal(tx: Tx, run: AutomationRun, now: Date, state: 'SUCCEEDED' | 'FAILED' | 'BLOCKED' | 'CANCELLED', outcome: AutomationOutcome, instructions?: string) {
+    const awaitingFeedback = outcome === 'RECOVERED' || outcome === 'GUIDANCE_DELIVERED';
+    const toStatus = awaitingFeedback ? 'RESOLVED_PENDING_CONFIRMATION' : 'ASSIGNED_TO_IT';
     if (!validateStatusTransition('AI_HANDLING', toStatus, 'SYSTEM_SERVICE', false).valid) throw new Error('AUTOMATION_TRANSITION_DENIED');
-    const message = guidance[outcome];
+    const message = instructions ? guidance[outcome] + '\n\n' + instructions : guidance[outcome];
     const { count } = await tx.ticket.updateMany({
       where: { id: run.ticketId, version: run.ticketVersion, status: 'AI_HANDLING', requesterId: run.requesterId, sbuId: run.sbuId },
       data: {
         status: toStatus, version: { increment: 1 }, updatedAt: now, aiSuggestedFix: message,
         resolvedAt: outcome === 'RECOVERED' ? now : null,
-        escalationReason: outcome === 'RECOVERED' ? null : message,
+        escalationReason: awaitingFeedback ? null : message,
       },
     });
     await tx.automationRun.update({
@@ -238,7 +268,7 @@ export class AutomationRepository {
       if (user?.isActive && user.sbuId === run.sbuId) {
         await tx.notification.create({ data: {
           ticketId: run.ticketId, recipientId: user.id, recipientEmail: user.email,
-          channel: 'IN_APP_ONLY', subject: 'Synthetic network diagnostic update', body: message,
+          channel: 'IN_APP_ONLY', subject: 'Synthetic automation update', body: message,
           status: 'QUEUED', job: { create: { id: randomUUID() } },
         } });
       }

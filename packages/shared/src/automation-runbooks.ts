@@ -1,0 +1,23 @@
+import { networkRunbook } from './synthetic-network.ts';
+
+export const outlookRunbook = {
+  ...networkRunbook,
+  id: 'synthetic.outlook.configuration.guidance',
+  category: 'outlook-configuration',
+  tool: 'diag_outlook_autodiscover_guide',
+} as const;
+
+export const automationRunbooks = [
+  { ...networkRunbook, kind: 'network', role: 'EMPLOYEE', inputSchema: 'scoped-segment-and-network-symptom', outputSchema: 'fixture-observation-v1', disposition: 'recovery-or-it' },
+  { ...outlookRunbook, kind: 'outlook', role: 'EMPLOYEE', inputSchema: 'scoped-ticket-and-outlook-topic', outputSchema: 'approved-guidance-v1', disposition: 'employee-feedback-or-it' },
+] as const;
+
+export type RegisteredRunbook = (typeof automationRunbooks)[number];
+
+export function selectRunbook(category: string, tool: string | null) {
+  return automationRunbooks.find(entry => entry.category === category && entry.tool === tool);
+}
+
+export function resolveRunbook(id: string, version: string) {
+  return automationRunbooks.find(entry => entry.id === id && entry.version === version);
+}

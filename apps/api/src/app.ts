@@ -847,11 +847,11 @@ export function createServer<Store extends RequestStore>(
         const workflow = planTicketCreation(
           validInput, category, currentUser, state.users.filter(u => u.roleName === 'IT_ADMIN' && u.isActive)
             .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))[0],
-          state.knowledgeArticles, aiOrchestrator, ticketNumberFor(category.slug, sequence, now), now,
+          automation ? [] : state.knowledgeArticles, aiOrchestrator, ticketNumberFor(category.slug, sequence, now), now,
           currentUser.roleName === 'EMPLOYEE' && !!automation,
         );
         const { ticket, events, approvals, aiLog, aiDecision, auditDetails, notification } = workflow;
-        if (workflow.networkIncident) automation!.admit(workflow.networkIncident);
+        if (workflow.automationAdmission) automation!.admit(workflow.automationAdmission);
         state.ticketNumberHighWatermark = sequence;
         state.tickets.unshift(ticket);
         state.ticketEvents.push(...events);
@@ -1100,6 +1100,16 @@ export function createServer<Store extends RequestStore>(
             return;
           }
 
+          const guidanceRun = automation && ticket.status === 'RESOLVED_PENDING_CONFIRMATION' && !ticket.resolvedAt &&
+              (targetStatus === 'CLOSED' || targetStatus === 'REOPENED')
+            ? await automation.transaction().automationRun.findFirst({
+              where: { ticketId: ticket.id, outcome: 'GUIDANCE_DELIVERED' }, select: { id: true },
+            })
+            : null;
+          if (guidanceRun && targetStatus === 'CLOSED' && ticket.requesterId !== currentUser.id) {
+            sendError(res, 403, 'REQUESTER_CONFIRMATION_REQUIRED', 'Only the requester can confirm that the guidance worked.');
+            return;
+          }
           const previousStatus = ticket.status;
           ticket.status = targetStatus;
           ticket.updatedAt = new Date().toISOString();
@@ -1108,6 +1118,7 @@ export function createServer<Store extends RequestStore>(
             ticket.resolvedAt = ticket.updatedAt;
           } else if (targetStatus === 'CLOSED') {
             ticket.closedAt = ticket.updatedAt;
+            if (guidanceRun) ticket.resolvedAt = ticket.updatedAt;
           } else if (targetStatus === 'REOPENED') {
             // When employee rejects AI resolution / reopens, route to IT queue automatically if requested
             ticket.resolvedAt = null;
@@ -1122,7 +1133,7 @@ export function createServer<Store extends RequestStore>(
             eventType: `STATUS_CHANGED_TO_${targetStatus}`,
             fromStatus: previousStatus,
             toStatus: targetStatus,
-            metadata: { notes },
+            metadata: { notes, ...(guidanceRun ? { runId: guidanceRun.id } : {}) },
             createdAt: ticket.updatedAt,
           });
 

@@ -84,21 +84,24 @@ function renderTicketExtras(detail){
   const run = detail.automationRun;
   if (run) {
     const diagnostics = document.createElement('section');
-    diagnostics.innerHTML = '<h3>Synthetic network diagnostic</h3><p role="status">' +
+    const outlook = run.runbookId === 'synthetic.outlook.configuration.guidance';
+    diagnostics.innerHTML = '<h3>' + (outlook ? 'Synthetic Outlook guidance' : 'Synthetic network diagnostic') + '</h3><p role="status">' +
       escapeHtml(run.state.replaceAll('_', ' ')) + (run.outcome ? ' · ' + escapeHtml(run.outcome.replaceAll('_', ' ')) : '') +
-      '</p><p>' + escapeHtml(run.guidance || 'The diagnostic is waiting for observations.') + '</p>';
+      '</p><p>' + escapeHtml(run.guidance || (outlook ? 'Waiting for approved guidance.' : 'The diagnostic is waiting for observations.')) + '</p>';
     const history = document.createElement('ul');
     for (const step of run.steps) {
       const item = document.createElement('li');
       const evidence = step.evidence;
       item.textContent = 'Attempt ' + step.number + ' · ' + (step.outcome || step.state).replaceAll('_', ' ') +
-        (evidence ? ' · Gateway ' + evidence.gateway + ', DNS ' + evidence.dns : '');
+        (evidence?.kind === 'outlook-guidance'
+          ? ' · Source ' + evidence.source.slug + ' v' + evidence.source.version
+          : evidence ? ' · Gateway ' + evidence.gateway + ', DNS ' + evidence.dns : '');
       history.append(item);
     }
     diagnostics.append(history);
     if (['QUEUED', 'RUNNING', 'RETRY_PENDING'].includes(run.state)) {
       const refresh = document.createElement('button');
-      refresh.type = 'button'; refresh.className = 'btn-secondary'; refresh.textContent = 'Refresh diagnostic';
+      refresh.type = 'button'; refresh.className = 'btn-secondary'; refresh.textContent = outlook ? 'Refresh guidance' : 'Refresh diagnostic';
       refresh.onclick = () => inspectTicket(detail.ticket.id).catch(error => showFeedback(error.message, 'error'));
       diagnostics.append(refresh);
     }

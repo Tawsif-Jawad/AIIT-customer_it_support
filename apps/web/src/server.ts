@@ -653,9 +653,13 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
       if (!detail || selectedTicketId !== ticketId) return; // discard superseded detail requests
       const t = detail.ticket;
 
+      const guidanceFeedback = detail.automationRun?.outcome === 'GUIDANCE_DELIVERED' && !t.resolvedAt;
       let actionsHtml = '';
       if (t.status === 'RESOLVED_PENDING_CONFIRMATION' && (t.requesterId === currentUser.id || currentUser.roleName === 'IT_ADMIN' || currentUser.roleName === 'CTO')) {
-        actionsHtml += '<button class="btn-success" id="btn-confirm-close" type="button">Confirm Resolution & Close</button> ';
+        if (!guidanceFeedback || t.requesterId === currentUser.id) {
+          actionsHtml += '<button class="btn-success" id="btn-confirm-close" type="button">' +
+            (guidanceFeedback ? 'The guidance worked · Close request' : 'Confirm Resolution & Close') + '</button> ';
+        }
         actionsHtml += '<button class="btn-warning" id="btn-reopen-it" type="button">Unresolved — Route to IT Admin</button> ';
       }
       if ((currentUser.roleName === 'IT_ADMIN' || currentUser.roleName === 'CTO') && ['ASSIGNED_TO_IT', 'IN_PROGRESS'].includes(t.status)) {
