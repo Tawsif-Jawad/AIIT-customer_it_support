@@ -1,3 +1,4 @@
+import { printerRunbook } from '../../../packages/shared/src/synthetic-printer.ts';
 import crypto from "node:crypto";
 import {
   redactSensitiveData,
@@ -186,10 +187,11 @@ export function planTicketCreation(
     aiDecision.toolOutput = null;
     aiDecision.suggestedResponse = runbook?.kind === "outlook"
       ? "Synthetic Outlook guidance is queued. Check this request for the result."
+      : runbook?.kind === "printer" ? "A synthetic printer diagnostic is queued. Check this request for the observations."
       : "A synthetic network diagnostic is queued. Its observations will appear in the request.";
   }
 
-  if (!automationAdmission && automationEnabled && aiDecision.canAutoResolve &&
+  if (!automationAdmission && (automationEnabled || category.slug === printerRunbook.category) && aiDecision.canAutoResolve &&
       automationRunbooks.some(entry => entry.category === category.slug)) {
     aiDecision.canAutoResolve = false;
     aiDecision.escalateToIT = true;

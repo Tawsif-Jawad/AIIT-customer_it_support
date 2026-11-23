@@ -85,7 +85,8 @@ function renderTicketExtras(detail){
   if (run) {
     const diagnostics = document.createElement('section');
     const outlook = run.runbookId === 'synthetic.outlook.configuration.guidance';
-    diagnostics.innerHTML = '<h3>' + (outlook ? 'Synthetic Outlook guidance' : 'Synthetic network diagnostic') + '</h3><p role="status">' +
+    const printer = run.runbookId === 'synthetic.printer.queue.diagnostic';
+    diagnostics.innerHTML = '<h3>' + (outlook ? 'Synthetic Outlook guidance' : printer ? 'Synthetic printer diagnostic' : 'Synthetic network diagnostic') + '</h3><p role="status">' +
       escapeHtml(run.state.replaceAll('_', ' ')) + (run.outcome ? ' · ' + escapeHtml(run.outcome.replaceAll('_', ' ')) : '') +
       '</p><p>' + escapeHtml(run.guidance || (outlook ? 'Waiting for approved guidance.' : 'The diagnostic is waiting for observations.')) + '</p>';
     const history = document.createElement('ul');
@@ -95,6 +96,7 @@ function renderTicketExtras(detail){
       item.textContent = 'Attempt ' + step.number + ' · ' + (step.outcome || step.state).replaceAll('_', ' ') +
         (evidence?.kind === 'outlook-guidance'
           ? ' · Source ' + evidence.source.slug + ' v' + evidence.source.version
+          : evidence?.printerId ? ' · Printer ' + evidence.printer + ', queue ' + evidence.queue
           : evidence ? ' · Gateway ' + evidence.gateway + ', DNS ' + evidence.dns : '');
       history.append(item);
     }

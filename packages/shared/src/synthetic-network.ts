@@ -1,3 +1,4 @@
+import type { SyntheticPrinterTarget, SyntheticPrinterEvidence } from './synthetic-printer.ts';
 import { SYNTHETIC_NETWORK_RUNBOOK } from './network-automation-contract.ts';
 
 export const NETWORK_TOOL = 'diag_network_gateway_check';
@@ -23,6 +24,7 @@ export interface SyntheticNetworkFixture {
   readonly id: string;
   target(sbuId: string): SyntheticNetworkTarget | undefined;
   revision(sbuId: string): number | undefined;
+  observePrinter(target: SyntheticPrinterTarget, signal: AbortSignal): Promise<SyntheticPrinterEvidence | null>;
   observeConnectivity(target: SyntheticNetworkTarget, signal: AbortSignal): Promise<SyntheticNetworkEvidence | null>;
 }
 

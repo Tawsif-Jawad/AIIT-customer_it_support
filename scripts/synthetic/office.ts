@@ -1,3 +1,4 @@
+import { printerRunbook } from '../../packages/shared/src/synthetic-printer.ts';
 import { syntheticOutlookArticles } from '../../packages/shared/src/synthetic-outlook.ts';
 import { AutomationWorker } from '../../apps/worker/src/automation-worker.ts';
 import { AutomationRepository } from '../../apps/api/src/automation-repository.ts';
@@ -94,6 +95,12 @@ export async function startOffice(preferredPort = 0, autoWorker = false, authent
         ...article, createdAt: '2026-11-23T00:00:00.000Z', updatedAt: '2026-11-23T00:00:00.000Z',
       })) : [],
     };
+    if (enableAutomation) snapshot.serviceCategories.push({
+      id: 'cat-synthetic-printer-queue', slug: printerRunbook.category, name: 'Synthetic Printer & Queue',
+      description: 'Read-only checks of the authorized synthetic printer and print queue.',
+      defaultSeverity: 'LOW', aiEligible: true, requiresApprovalRole: null, formSchema: [],
+      slaResponseMinutes: 30, slaResolutionMinutes: 180, createdAt: '2026-11-23T00:00:00.000Z',
+    });
     if (federated) {
       for (const user of snapshot.users) {
         const subject = federated.subjects.get(user.email);

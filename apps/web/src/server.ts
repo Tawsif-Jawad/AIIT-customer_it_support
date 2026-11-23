@@ -654,11 +654,12 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
       const t = detail.ticket;
 
       const guidanceFeedback = detail.automationRun?.outcome === 'GUIDANCE_DELIVERED' && !t.resolvedAt;
+      const printerFeedback = detail.automationRun?.outcome === 'PRINTER_RECOVERED' && !t.resolvedAt;
       let actionsHtml = '';
       if (t.status === 'RESOLVED_PENDING_CONFIRMATION' && (t.requesterId === currentUser.id || currentUser.roleName === 'IT_ADMIN' || currentUser.roleName === 'CTO')) {
-        if (!guidanceFeedback || t.requesterId === currentUser.id) {
+        if ((!guidanceFeedback && !printerFeedback) || t.requesterId === currentUser.id) {
           actionsHtml += '<button class="btn-success" id="btn-confirm-close" type="button">' +
-            (guidanceFeedback ? 'The guidance worked · Close request' : 'Confirm Resolution & Close') + '</button> ';
+            (guidanceFeedback ? 'The guidance worked · Close request' : printerFeedback ? 'Printing works · Close request' : 'Confirm Resolution & Close') + '</button> ';
         }
         actionsHtml += '<button class="btn-warning" id="btn-reopen-it" type="button">Unresolved — Route to IT Admin</button> ';
       }

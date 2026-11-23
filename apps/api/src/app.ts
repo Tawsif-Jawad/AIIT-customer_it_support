@@ -1100,14 +1100,14 @@ export function createServer<Store extends RequestStore>(
             return;
           }
 
-          const guidanceRun = automation && ticket.status === 'RESOLVED_PENDING_CONFIRMATION' && !ticket.resolvedAt &&
+          const feedbackRun = automation && ticket.status === 'RESOLVED_PENDING_CONFIRMATION' && !ticket.resolvedAt &&
               (targetStatus === 'CLOSED' || targetStatus === 'REOPENED')
             ? await automation.transaction().automationRun.findFirst({
-              where: { ticketId: ticket.id, outcome: 'GUIDANCE_DELIVERED' }, select: { id: true },
+              where: { ticketId: ticket.id, outcome: { in: ['GUIDANCE_DELIVERED', 'PRINTER_RECOVERED'] } }, select: { id: true },
             })
             : null;
-          if (guidanceRun && targetStatus === 'CLOSED' && ticket.requesterId !== currentUser.id) {
-            sendError(res, 403, 'REQUESTER_CONFIRMATION_REQUIRED', 'Only the requester can confirm that the guidance worked.');
+          if (feedbackRun && targetStatus === 'CLOSED' && ticket.requesterId !== currentUser.id) {
+            sendError(res, 403, 'REQUESTER_CONFIRMATION_REQUIRED', 'Only the requester can confirm that the issue is resolved.');
             return;
           }
           const previousStatus = ticket.status;
@@ -1118,7 +1118,7 @@ export function createServer<Store extends RequestStore>(
             ticket.resolvedAt = ticket.updatedAt;
           } else if (targetStatus === 'CLOSED') {
             ticket.closedAt = ticket.updatedAt;
-            if (guidanceRun) ticket.resolvedAt = ticket.updatedAt;
+            if (feedbackRun) ticket.resolvedAt = ticket.updatedAt;
           } else if (targetStatus === 'REOPENED') {
             // When employee rejects AI resolution / reopens, route to IT queue automatically if requested
             ticket.resolvedAt = null;
@@ -1133,7 +1133,7 @@ export function createServer<Store extends RequestStore>(
             eventType: `STATUS_CHANGED_TO_${targetStatus}`,
             fromStatus: previousStatus,
             toStatus: targetStatus,
-            metadata: { notes, ...(guidanceRun ? { runId: guidanceRun.id } : {}) },
+            metadata: { notes, ...(feedbackRun ? { runId: feedbackRun.id } : {}) },
             createdAt: ticket.updatedAt,
           });
 

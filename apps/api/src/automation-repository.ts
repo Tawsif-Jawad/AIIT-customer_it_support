@@ -10,9 +10,11 @@ import {
 import { resolveRunbook } from '../../../packages/shared/src/automation-runbooks.ts';
 import { outlookGuidance, type OutlookResult } from './outlook-guidance.ts';
 
+import { classifyPrinterObservation, printerSymptom, printerTarget, validatePrinterEvidence, type SyntheticPrinterEvidence, type PrinterFault } from '../../../packages/shared/src/synthetic-printer.ts';
+
 type Tx = Prisma.TransactionClient;
-export type AutomationOutcome = NetworkOutcome | OutlookResult['outcome'] | 'EXECUTION_FAILED' | 'RECOVERED' | 'LEASE_EXHAUSTED' | 'POLICY_DENIED' | 'CANCELLED';
-export type ObservationResult = { evidence: SyntheticNetworkEvidence } | { outlook: OutlookResult } | { failure: 'TIMEOUT' | 'SIMULATOR_UNAVAILABLE' | 'EXECUTION_FAILED' | 'UNKNOWN' };
+export type AutomationOutcome = NetworkOutcome | PrinterFault | 'PRINTER_HEALTHY' | 'PRINTER_RECOVERED' | OutlookResult['outcome'] | 'EXECUTION_FAILED' | 'RECOVERED' | 'LEASE_EXHAUSTED' | 'POLICY_DENIED' | 'CANCELLED';
+export type ObservationResult = { evidence: SyntheticNetworkEvidence } | { printer: SyntheticPrinterEvidence } | { outlook: OutlookResult } | { failure: 'TIMEOUT' | 'SIMULATOR_UNAVAILABLE' | 'EXECUTION_FAILED' | 'UNKNOWN' };
 export type AutomationAdmission = { ticketId: string; requesterId: string; sbuId: string; runbookId: string; runbookVersion: string; symptom: NetworkSymptom | null };
 const liveStates = ['QUEUED', 'RETRY_PENDING'];
 const guidance: Record<AutomationOutcome, string> = {
@@ -20,13 +22,17 @@ const guidance: Record<AutomationOutcome, string> = {
   GUIDANCE_DELIVERED: 'Outlook guidance was provided. Try the instructions and tell us whether they helped.',
   KNOWLEDGE_UNAVAILABLE: 'Approved Outlook guidance is unavailable for this issue. IT will review the request.',
   OUTLOOK_UNSUPPORTED: 'This Outlook issue needs IT review.',
+  PRINTER_HEALTHY: 'The synthetic printer and queue are available. IT will review the reported issue.',
+  PRINTER_UNAVAILABLE: 'The synthetic printer is unavailable. IT will review the incident.',
+  PRINT_QUEUE_UNAVAILABLE: 'The synthetic printer responded, but its print queue is unavailable. IT will review the incident.',
+  PRINTER_RECOVERED: 'The observed synthetic printer or queue fault cleared. Tell us whether printing works for you.',
   HEALTHY: 'The synthetic gateway and DNS responded. IT will investigate the reported issue.',
   DNS_FAILURE: 'The synthetic gateway responded, but DNS failed. IT should review the resolver.',
   GATEWAY_FAILURE: 'The synthetic gateway did not respond. IT should review the affected segment.',
   RECOVERED: 'The previously observed synthetic fault cleared. Confirm whether connectivity has recovered for you.',
   TIMEOUT: 'The synthetic diagnostic timed out. IT will review the request.',
   SIMULATOR_UNAVAILABLE: 'The synthetic diagnostic was unavailable. IT will review the request.',
-  UNKNOWN: 'The synthetic diagnostic could not verify the network state. IT will review the request.',
+  UNKNOWN: 'The synthetic diagnostic could not verify the reported condition. IT will review the request.',
   LEASE_EXHAUSTED: 'The diagnostic was interrupted and exhausted its execution budget. IT will review the request.',
   POLICY_DENIED: 'The diagnostic could not proceed under the current policy. IT will review the request.',
   CANCELLED: 'The diagnostic was cancelled. IT will review the request.',
@@ -138,8 +144,12 @@ export class AutomationRepository {
     const runbook = resolveRunbook(claim.runbookId, claim.runbookVersion);
     signal.throwIfAborted();
     if (runbook?.kind === 'outlook') return { outlook: await outlookGuidance(this.client, claim.ticketId) };
-    if (runbook?.kind !== 'network') return { failure: 'UNKNOWN' };
     const { fixtureId, segmentId, sbuId } = claim;
+    if (runbook?.kind === 'printer') {
+      const printer = await this.fixture.observePrinter(printerTarget({ fixtureId, segmentId, sbuId }), signal);
+      return printer ? { printer } : { failure: 'SIMULATOR_UNAVAILABLE' };
+    }
+    if (runbook?.kind !== 'network') return { failure: 'UNKNOWN' };
     const evidence = await this.fixture.observeConnectivity({ fixtureId, segmentId, sbuId }, signal);
     return evidence ? { evidence } : { failure: 'SIMULATOR_UNAVAILABLE' };
   }
@@ -161,12 +171,15 @@ export class AutomationRepository {
         return true;
       }
       const runbook = resolveRunbook(run.runbookId, run.runbookVersion)!;
-      const observation = runbook.kind === 'network' && 'evidence' in result ? validateNetworkEvidence(result.evidence, run, +now) : null;
+      const observation = runbook.kind === 'network' && 'evidence' in result ? validateNetworkEvidence(result.evidence, run, +now)
+        : runbook.kind === 'printer' && 'printer' in result ? validatePrinterEvidence(result.printer, printerTarget(run), +now)
+        : null;
       const evidence = observation && observation.revision === this.fixture.revision(run.sbuId) ? observation : null;
       const outlook = runbook.kind === 'outlook' && 'outlook' in result ? await outlookGuidance(tx, run.ticketId) : null;
       const approvedOutlook = outlook && 'outlook' in result && JSON.stringify(outlook) === JSON.stringify(result.outlook) ? outlook : null;
       const outcome = evidence
-        ? classifyNetworkObservation({ kind: 'OBSERVED', gateway: evidence.gateway, dns: evidence.dns })
+        ? 'printer' in evidence ? classifyPrinterObservation(evidence)
+          : classifyNetworkObservation({ kind: 'OBSERVED', gateway: evidence.gateway, dns: evidence.dns })
         : approvedOutlook?.outcome ?? ('failure' in result ? result.failure : 'UNKNOWN');
       const guidanceEvidence = approvedOutlook?.outcome === 'GUIDANCE_DELIVERED'
         ? { kind: 'outlook-guidance', source: approvedOutlook.source, guidance: approvedOutlook.guidance }
@@ -174,7 +187,8 @@ export class AutomationRepository {
       await this.finishStep(tx, run, now, evidence || approvedOutlook ? 'OBSERVED' : 'ERROR', outcome,
         evidence ? { ...evidence, adapterVersion: '1.0.0' } : guidanceEvidence);
 
-      if (!approvedOutlook && run.attempts < runbook.maxAttempts && outcome !== 'HEALTHY' &&
+      const healthy = outcome === 'HEALTHY' || outcome === 'PRINTER_HEALTHY';
+      if (!approvedOutlook && run.attempts < runbook.maxAttempts && !healthy &&
           +now + runbook.retryMs + runbook.timeoutMs < +run.deadline) {
         await tx.automationRun.update({
           where: { id: run.id },
@@ -183,15 +197,25 @@ export class AutomationRepository {
         return true;
       }
 
-      let finalOutcome: AutomationOutcome = outcome;
-      if (evidence && outcome === 'HEALTHY' && run.symptom && run.attempts === 2) {
-        const prior = await tx.automationStepAttempt.findUnique({ where: { runId_number: { runId: run.id, number: 1 } } });
-        const earlier = validateNetworkEvidence(prior?.evidence, run, +now);
-        if (prior?.outcome === run.symptom && earlier && earlier.revision < evidence.revision && earlier.observedAt < evidence.observedAt) finalOutcome = 'RECOVERED';
-      }
-      await this.terminal(tx, run, now, evidence || guidanceEvidence ? 'SUCCEEDED' : 'FAILED', finalOutcome, guidanceEvidence?.guidance);
+      const recovered = evidence && healthy && run.attempts === 2
+        ? await this.observedRecovery(tx, run, evidence, +now) : false;
+      const finalOutcome = recovered ? runbook.kind === 'printer' ? 'PRINTER_RECOVERED' : 'RECOVERED' : outcome;
+      await this.terminal(tx, run, now, (evidence && outcome !== 'UNKNOWN') || guidanceEvidence ? 'SUCCEEDED' : 'FAILED',
+        finalOutcome, guidanceEvidence?.guidance);
       return true;
     }, { isolationLevel: 'Serializable' });
+  }
+
+  private async observedRecovery(tx: Tx, run: AutomationRun, evidence: SyntheticNetworkEvidence | SyntheticPrinterEvidence, now: number) {
+    const prior = await tx.automationStepAttempt.findUnique({ where: { runId_number: { runId: run.id, number: 1 } } });
+    if (!prior) return false;
+    const printer = 'printer' in evidence;
+    const earlier = printer ? validatePrinterEvidence(prior.evidence, printerTarget(run), now) : validateNetworkEvidence(prior.evidence, run, now);
+    if (!earlier || earlier.revision >= evidence.revision || earlier.observedAt >= evidence.observedAt) return false;
+    if (!printer) return !!run.symptom && prior.outcome === run.symptom;
+    const ticket = await tx.ticket.findUniqueOrThrow({ where: { id: run.ticketId }, select: { title: true, description: true } });
+    const symptom = printerSymptom(ticket.title + ' ' + ticket.description);
+    return !!symptom && prior.outcome === symptom && 'printer' in earlier && classifyPrinterObservation(earlier) === symptom;
   }
 
   async cancel(tx: Tx, id: string) {
@@ -224,14 +248,17 @@ export class AutomationRepository {
       ticket.requester.sbuId === run.sbuId && ['LOW', 'MEDIUM'].includes(ticket.severity) &&
       ticket.serviceCategory.slug === runbook.category && ticket.serviceCategory.aiEligible &&
       !ticket.serviceCategory.requiresApprovalRole && (runbook.kind === 'network' || run.symptom === null) &&
+      (runbook.kind !== 'printer' || !!printerSymptom(ticket.title + ' ' + ticket.description)) &&
       runbook.environment === 'SYNTHETIC_ONLY' && runbook.risk === 'LOW_DIAGNOSTIC' && run.fixtureId === this.fixture.id &&
       !!allowedTarget && sameNetworkTarget(run, allowedTarget);
   }
 
   private async decision(tx: Tx, run: AutomationRun, phase: 'ADMISSION' | 'DISPATCH' | 'FINALIZE', allowed: boolean) {
+    const kind = resolveRunbook(run.runbookId, run.runbookVersion)?.kind;
+    const policyVersion = kind === 'outlook' ? 'outlook-guidance-v1' : kind === 'printer' ? 'printer-read-v1' : NETWORK_POLICY_VERSION;
     await tx.automationPolicyDecision.create({ data: {
       id: randomUUID(), runId: run.id, phase, attempt: phase === 'ADMISSION' ? null : run.attempts,
-      allowed, reason: allowed ? 'SCOPED_SYNTHETIC_READ' : 'TICKET_OR_TARGET_POLICY_DENIED', policyVersion: resolveRunbook(run.runbookId, run.runbookVersion)?.kind === 'outlook' ? 'outlook-guidance-v1' : NETWORK_POLICY_VERSION,
+      allowed, reason: allowed ? 'SCOPED_SYNTHETIC_READ' : 'TICKET_OR_TARGET_POLICY_DENIED', policyVersion,
     } });
   }
 
@@ -243,7 +270,7 @@ export class AutomationRepository {
   }
 
   private async terminal(tx: Tx, run: AutomationRun, now: Date, state: 'SUCCEEDED' | 'FAILED' | 'BLOCKED' | 'CANCELLED', outcome: AutomationOutcome, instructions?: string) {
-    const awaitingFeedback = outcome === 'RECOVERED' || outcome === 'GUIDANCE_DELIVERED';
+    const awaitingFeedback = outcome === 'RECOVERED' || outcome === 'GUIDANCE_DELIVERED' || outcome === 'PRINTER_RECOVERED';
     const toStatus = awaitingFeedback ? 'RESOLVED_PENDING_CONFIRMATION' : 'ASSIGNED_TO_IT';
     if (!validateStatusTransition('AI_HANDLING', toStatus, 'SYSTEM_SERVICE', false).valid) throw new Error('AUTOMATION_TRANSITION_DENIED');
     const message = instructions ? guidance[outcome] + '\n\n' + instructions : guidance[outcome];

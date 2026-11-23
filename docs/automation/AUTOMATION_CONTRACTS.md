@@ -4,6 +4,8 @@
 
 Stage 3 resolves both pinned definitions by ID and version and selects by the exact category/tool pair. Outlook evidence contains reviewed guidance and source provenance. The scoped API surface and per-ticket admission contract are unchanged. See the [Outlook runbook](OUTLOOK_GUIDANCE_RUNBOOK.md).
 
+Stage 3B adds a third pinned registry entry and a printer evidence envelope. Scope and idempotency use the existing API; the server alone assigns the printer. See the [printer runbook](PRINTER_DIAGNOSTIC_RUNBOOK.md).
+
 ## Proposed internal contracts
 
 A registry entry has immutable ID/version, environment, risk, allowed category/severity/initiator, step ID and tool ID, strict input and evidence schema, evidence freshness window, deadlines, retry policy and outcome-to-guidance table. Any behavioral change gets a new version. Workers resolve the pinned version and deny if it is missing or revoked. Stage 2 has a single code-registered network entry, with no user-authored runbooks.

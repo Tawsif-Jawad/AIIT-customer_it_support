@@ -1,3 +1,4 @@
+import { printerRunbook, printerSymptom } from '../../shared/src/synthetic-printer.ts';
 /**
  * @it-support/connectors
  * Enterprise Connector Abstractions:
@@ -276,6 +277,7 @@ export class UnconfiguredMailboxProvisioningAdapter implements MailboxProvisioni
 // ============================================================================
 
 export type AllowedDiagnosticToolName =
+  | typeof printerRunbook.tool
   | 'diag_network_gateway_check'
   | 'diag_outlook_autodiscover_guide'
   | 'kb_lookup_handover_policy'
@@ -291,6 +293,13 @@ export interface ToolDefinition {
 }
 
 export const TYPED_TOOL_REGISTRY: Record<AllowedDiagnosticToolName, ToolDefinition> = {
+  [printerRunbook.tool]: {
+    name: printerRunbook.tool,
+    description: 'Planning hint for the read-only synthetic printer observation',
+    riskLevel: 'LOW_DIAGNOSTIC',
+    requiresHumanApproval: false,
+    executeDiagnostic: () => ({ observation: 'NOT_EXECUTED' }),
+  },
   diag_network_gateway_check: {
     name: 'diag_network_gateway_check',
     description: 'Planning hint for the fixture-backed gateway and DNS diagnostic',
@@ -470,6 +479,21 @@ export class DeterministicMockAIOrchestrator {
         canAutoResolve: false,
         escalateToIT: true,
         escalationReason: 'Critical severity incident requires immediate human IT/CTO intervention.',
+      };
+    }
+
+    if (params.categorySlug === printerRunbook.category) {
+      const symptom = printerSymptom(redactSensitiveData(params.title + ' ' + params.description));
+      return {
+        provider: this.providerName, modelName: this.modelName, redactedPrompt,
+        classification: symptom ? 'LOW_RISK_PRINTER_DIAGNOSTIC' : 'PRINTER_REQUEST_REQUIRES_IT',
+        recommendedSeverity: 'LOW', confidence: 0.85,
+        proposedTool: symptom ? printerRunbook.tool : null,
+        policyDecision: symptom ? 'ALLOWED_LOW_RISK' : 'ESCALATE_TO_IT',
+        dryRun: true, toolOutput: null, matchedArticles: [],
+        suggestedResponse: symptom ? 'A fixture observation is needed.' : 'This printer request needs IT review.',
+        canAutoResolve: !!symptom, escalateToIT: !symptom,
+        escalationReason: symptom ? undefined : 'The request is outside the read-only printer diagnostic scope.',
       };
     }
 

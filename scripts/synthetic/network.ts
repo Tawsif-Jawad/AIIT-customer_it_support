@@ -1,3 +1,4 @@
+import { printerTarget } from '../../packages/shared/src/synthetic-printer.ts';
 import { randomUUID } from 'node:crypto';
 import { sameNetworkTarget, type SyntheticNetworkFixture, type SyntheticNetworkTarget } from '../../packages/shared/src/synthetic-network.ts';
 
@@ -8,6 +9,8 @@ const observations = {
   dns: 'The simulated resolver cannot resolve the office hostname. Compare hostname resolution with local gateway access.',
   dhcp: 'The simulated workstation has no lease. Check whether other synthetic workstations on this segment are affected.',
   vpn: 'The simulated VPN tunnel is down. Confirm local connectivity and request IT review.',
+  printerQueue: 'The simulated print queue is unavailable.',
+  printerQueueUnknown: 'The simulated print queue state cannot be observed.',
   printer: 'The simulated network printer is unavailable. Check the selected queue and printer status.',
   latency: 'The simulated LAN exhibits high latency. Record the time and affected segment for IT.',
   intermittent: 'The simulated switch link drops intermittently. Compare wired and wireless symptoms.',
@@ -30,6 +33,20 @@ export function createOfficeNetwork(sbuIds: readonly string[] = []) {
   const fixture: SyntheticNetworkFixture = {
     id, target,
     revision: sbuId => segments.get(sbuId)?.revision,
+    async observePrinter(requested, signal) {
+      signal.throwIfAborted();
+      const segment = target(requested.sbuId);
+      if (!segment || !sameNetworkTarget(requested, segment)) return null;
+      const expected = printerTarget(segment);
+      if (expected.printerId !== requested.printerId) return null;
+      const { active, revision } = fixtureState(requested.sbuId);
+      const available = !active.has('printer');
+      return {
+        ...expected, revision, observedAt: Date.now(),
+        printer: available ? 'AVAILABLE' : 'UNAVAILABLE',
+        queue: !available || active.has('printerQueueUnknown') ? 'UNKNOWN' : active.has('printerQueue') ? 'UNAVAILABLE' : 'AVAILABLE',
+      };
+    },
     async observeConnectivity(requested, signal) {
       signal.throwIfAborted();
       const expected = target(requested.sbuId);

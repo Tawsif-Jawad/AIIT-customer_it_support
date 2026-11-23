@@ -4,6 +4,8 @@
 
 For the Stage 3 Outlook runbook, GUIDANCE_DELIVERED moves the ticket to RESOLVED_PENDING_CONFIRMATION with resolvedAt unset. Only requester confirmation sets the resolution timestamp for this pending guidance; rejection uses the existing IT handoff. See the [Outlook runbook](OUTLOOK_GUIDANCE_RUNBOOK.md).
 
+Stage 3B printer recovery uses RESOLVED_PENDING_CONFIRMATION with resolvedAt unset. Only requester confirmation sets resolvedAt for this disposition. Initial health, mismatched recovery and unresolved diagnostics go to IT. See the [printer runbook](PRINTER_DIAGNOSTIC_RUNBOOK.md).
+
 ## Automation lifecycle
 
 | State | Allowed next states and guard |
