@@ -81,6 +81,29 @@ async function refreshAttachmentList(ticketId){
 }
 function renderTicketExtras(detail){
   const box=document.getElementById('ticket-detail-container');
+  const run = detail.automationRun;
+  if (run) {
+    const diagnostics = document.createElement('section');
+    diagnostics.innerHTML = '<h3>Synthetic network diagnostic</h3><p role="status">' +
+      escapeHtml(run.state.replaceAll('_', ' ')) + (run.outcome ? ' · ' + escapeHtml(run.outcome.replaceAll('_', ' ')) : '') +
+      '</p><p>' + escapeHtml(run.guidance || 'The diagnostic is waiting for observations.') + '</p>';
+    const history = document.createElement('ul');
+    for (const step of run.steps) {
+      const item = document.createElement('li');
+      const evidence = step.evidence;
+      item.textContent = 'Attempt ' + step.number + ' · ' + (step.outcome || step.state).replaceAll('_', ' ') +
+        (evidence ? ' · Gateway ' + evidence.gateway + ', DNS ' + evidence.dns : '');
+      history.append(item);
+    }
+    diagnostics.append(history);
+    if (['QUEUED', 'RUNNING', 'RETRY_PENDING'].includes(run.state)) {
+      const refresh = document.createElement('button');
+      refresh.type = 'button'; refresh.className = 'btn-secondary'; refresh.textContent = 'Refresh diagnostic';
+      refresh.onclick = () => inspectTicket(detail.ticket.id).catch(error => showFeedback(error.message, 'error'));
+      diagnostics.append(refresh);
+    }
+    box.append(diagnostics);
+  }
   const extras=document.createElement('section');extras.style.marginTop='25px';
   const admin=['IT_ADMIN','CTO'].includes(currentUser.roleName);
   extras.innerHTML='<h3 style="font-size:16px;margin-bottom:15px">Conversation</h3><div>'+(detail.comments||[]).map(c=>'<div class="bubble" style="background:var(--paper);font-size:12px"><strong>'+escapeHtml(c.authorName)+(c.isInternal?' · INTERNAL NOTE':'')+'</strong><p style="white-space:pre-wrap">'+escapeHtml(c.body)+'</p><small class="muted">'+escapeHtml(new Date(c.createdAt).toLocaleString())+'</small></div>').join('')+'</div><form id="ticket-comment-form"><label for="ticket-comment">Add a comment</label><textarea id="ticket-comment" minlength="2" maxlength="2000" required placeholder="Share an update or ask a question…"></textarea>'+(admin?'<label style="display:flex;gap:10px;align-items:center;margin:12px 0"><input id="comment-internal" type="checkbox" style="width:18px;min-height:18px">Internal note · IT and CTO only</label>':'')+'<button class="btn-secondary" type="submit" style="margin-top:12px">Send update ↗</button></form>'+(detail.approvals?.length?'<h3 style="font-size:16px;margin:25px 0 15px">Approval history</h3>'+detail.approvals.map(a=>'<p style="font-size:12px;margin:10px 0">'+escapeHtml(a.actionType)+' · <strong>'+escapeHtml(a.status)+'</strong></p>').join(''):'');

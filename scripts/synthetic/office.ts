@@ -1,3 +1,5 @@
+import { AutomationWorker } from '../../apps/worker/src/automation-worker.ts';
+import { AutomationRepository } from '../../apps/api/src/automation-repository.ts';
 import { randomBytes } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { createServer, type Server } from 'node:http';
@@ -34,7 +36,8 @@ interface FederatedIdentity {
   subjects: ReadonlyMap<string, string>;
 }
 
-export async function startOffice(preferredPort = 0, autoWorker = false, authenticatedMail = false, federated?: FederatedIdentity) {
+export async function startOffice(preferredPort = 0, autoWorker = false, authenticatedMail = false, federated?: FederatedIdentity, enableNetworkAutomation = false) {
+  if (enableNetworkAutomation && (federated || authenticatedMail)) throw new Error('AUTOMATION_REQUIRES_LOCAL_SYNTHETIC_OFFICE');
   const cleanup: Array<() => unknown | Promise<unknown>> = [];
   const close = async () => {
     // Drain the worker, then shut down everything it can reach.
@@ -94,7 +97,10 @@ export async function startOffice(preferredPort = 0, autoWorker = false, authent
     }
     const counts = await importJsonSnapshot(client, snapshot);
     await verifyImportedSnapshot(client, snapshot);
-    const api = await createPostgresApiServer(client);
+    const network = createOfficeNetwork(snapshot.sbus.map(sbu => sbu.id));
+    const automation = enableNetworkAutomation ? new AutomationRepository(client, network.fixture) : undefined;
+    const createAutomationWorker = () => automation ? new AutomationWorker(automation) : undefined;
+    const api = await createPostgresApiServer(client, automation?.fixture);
     cleanup.push(() => closeServer(api.server));
     const apiPort = await listen(api.server, 0);
     web = createWebServer(`http://${loopback}:${apiPort}`, true);
@@ -104,8 +110,10 @@ export async function startOffice(preferredPort = 0, autoWorker = false, authent
     const worker = new NotificationWorker(client, createRehearsalSmtp(settings)!);
     if (autoWorker) {
       const controller = new AbortController();
+      const automationWorker = createAutomationWorker();
       const run = (async () => {
         while (!controller.signal.aborted) {
+          try { await automationWorker?.runOnce(controller.signal); } catch { console.error('Synthetic automation worker retrying after an operational error'); }
           try { if (await worker.runOnce()) continue; } catch { console.error('Synthetic worker retrying after an operational error'); }
           await delay(250, undefined, { signal: controller.signal }).catch(() => {});
         }
@@ -126,7 +134,7 @@ export async function startOffice(preferredPort = 0, autoWorker = false, authent
       });
       account.active = isActive;
     };
-    return { publicUrl, counts, issuer, client, sink, worker, network: createOfficeNetwork(),
+    return { publicUrl, counts, issuer, client, sink, worker, network, automation, createAutomationWorker,
       close, snapshot, version: cluster.version, setDirectoryActive,
       async connectRestoredSnapshot() {
         return connectPostgres({ ...settings, DATABASE_URL: cluster.restoreBackup() });

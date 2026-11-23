@@ -349,7 +349,7 @@ export function ticketAccessScope(user: User): 'all' | 'owned' | 'none' {
   return user.roleName === 'CTO' || user.roleName === 'IT_ADMIN' ? 'all' : 'owned';
 }
 
-export function canAccessTicket(user: User, ticket: Ticket): boolean {
+export function canAccessTicket(user: User, ticket: Pick<Ticket, 'requesterId' | 'sbuId'>): boolean {
   const scope = ticketAccessScope(user);
   return scope === 'all' || (scope === 'owned' && ticket.requesterId === user.id && ticket.sbuId === user.sbuId);
 }

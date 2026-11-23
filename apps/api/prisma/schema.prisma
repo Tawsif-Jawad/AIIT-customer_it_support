@@ -167,6 +167,8 @@ model Ticket {
   @@index([assigneeId, status])
   @@index([status, slaBreached, slaResolutionDueAt], map: "Ticket_sla_lookup_idx")
 
+  @@unique([id, requesterId, sbuId])
+  automationRun      AutomationRun?
   events             TicketEvent[]
   comments           TicketComment[]
   approvals          Approval[]
@@ -426,4 +428,72 @@ model TicketAttachment {
   createdAt DateTime @default(now()) @db.Timestamptz(6)
 
   @@index([ticketId, createdAt], map: "TicketAttachment_ticket_created_idx")
+}
+
+enum AutomationState {
+  QUEUED
+  RUNNING
+  RETRY_PENDING
+  SUCCEEDED
+  FAILED
+  BLOCKED
+  CANCELLED
+  NEEDS_RECONCILIATION
+}
+
+model AutomationRun {
+  id String @id
+  ticketId String @unique
+  requesterId String
+  sbuId String
+  ticketVersion Int
+  runbookId String
+  runbookVersion String
+  fixtureId String
+  segmentId String
+  symptom String?
+  state AutomationState @default(QUEUED)
+  attempts Int @default(0)
+  leaseToken String?
+  leaseUntil DateTime? @db.Timestamptz(6)
+  availableAt DateTime @default(now()) @db.Timestamptz(6)
+  deadline DateTime @db.Timestamptz(6)
+  outcome String?
+  guidance String?
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  finishedAt DateTime? @db.Timestamptz(6)
+  ticket Ticket @relation(fields: [ticketId, requesterId, sbuId], references: [id, requesterId, sbuId], onDelete: NoAction, onUpdate: NoAction)
+  steps AutomationStepAttempt[]
+  decisions AutomationPolicyDecision[]
+
+  @@unique([ticketId, requesterId, sbuId])
+  @@index([fixtureId, state, availableAt, id])
+  @@index([fixtureId, state, leaseUntil, id])
+}
+
+model AutomationStepAttempt {
+  runId String
+  number Int
+  state String
+  outcome String?
+  evidence Json?
+  startedAt DateTime @default(now()) @db.Timestamptz(6)
+  finishedAt DateTime? @db.Timestamptz(6)
+  run AutomationRun @relation(fields: [runId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([runId, number])
+}
+
+model AutomationPolicyDecision {
+  id String @id
+  runId String
+  phase String
+  attempt Int?
+  allowed Boolean
+  reason String
+  policyVersion String
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  run AutomationRun @relation(fields: [runId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([runId, createdAt])
 }

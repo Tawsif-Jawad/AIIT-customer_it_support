@@ -1,3 +1,4 @@
+import type { AutomationAdmission, AutomationRepository } from './automation-repository.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { isDeepStrictEqual } from 'node:util';
@@ -240,12 +241,23 @@ class RollbackResponse extends Error {}
 /** Request-scoped relational projection. Writes use targeted DML in the same
  * serializable transaction as the route, including its audit and outbox intent. */
 export class PostgresRequestStore implements RequestStore {
-  private readonly context = new AsyncLocalStorage<{ tx: Tx; state: DatabaseState }>();
+  private readonly context = new AsyncLocalStorage<{ tx: Tx; state: DatabaseState; automationAdmissions: AutomationAdmission[] }>();
   private ticketCreationTail: Promise<void> = Promise.resolve();
 
   private readonly client: PrismaClient;
 
-  constructor(client: PrismaClient) { this.client = client; }
+  private readonly automation?: AutomationRepository;
+
+  constructor(client: PrismaClient, automation?: AutomationRepository) {
+    this.client = client;
+    this.automation = automation;
+  }
+
+  queueAutomationAdmission(admission: AutomationAdmission) {
+    const request = this.context.getStore();
+    if (!request || !this.automation) throw new Error('AUTOMATION_TRANSACTION_REQUIRED');
+    request.automationAdmissions.push(admission);
+  }
 
   get transactionClient() {
     const request = this.context.getStore();
@@ -375,9 +387,11 @@ export class PostgresRequestStore implements RequestStore {
       await this.client.$transaction(async tx => {
         const before = await readState(tx, scope);
         const state = structuredClone(before);
-        await this.context.run({ tx, state }, async () => {
+        const automationAdmissions: AutomationAdmission[] = [];
+        await this.context.run({ tx, state, automationAdmissions }, async () => {
           if (!await operation()) throw new RollbackResponse();
           await commitChanges(tx, before, state);
+          if (this.automation) for (const admission of automationAdmissions) await this.automation.admit(tx, admission);
         });
       }, { isolationLevel: 'Serializable', timeout: 15000 });
     } catch (error) {

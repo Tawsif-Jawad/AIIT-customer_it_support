@@ -15,6 +15,8 @@ import {
 import type { DeterministicMockAIOrchestrator } from "../../../packages/connectors/src/index.ts";
 import { approvalParamsForAction, bindApproval, calculateSlaDeadlines } from "./functional-extension.ts";
 
+import { NETWORK_CATEGORY, NETWORK_TOOL, networkSymptom } from "../../../packages/shared/src/synthetic-network.ts";
+
 export function ticketNumberFor(
   slug: string,
   sequence: number,
@@ -44,6 +46,7 @@ export function planTicketCreation(
   aiOrchestrator: DeterministicMockAIOrchestrator,
   ticketNumber: string,
   now: Date,
+  networkAutomationEnabled = false,
 ) {
   const events: TicketEvent[] = [];
   const approvals: Approval[] = [];
@@ -167,6 +170,18 @@ export function planTicketCreation(
       aiDecision.policyDecision = "ESCALATE_TO_IT";
   }
 
+  const networkAutomation = networkAutomationEnabled && category.slug === NETWORK_CATEGORY &&
+    aiDecision.proposedTool === NETWORK_TOOL && aiDecision.policyDecision === "ALLOWED_LOW_RISK" &&
+    aiDecision.canAutoResolve && category.aiEligible && !category.requiresApprovalRole;
+  const networkIncident = networkAutomation
+    ? { ticketId: ticket.id, requesterId: ticket.requesterId, sbuId: ticket.sbuId, symptom: networkSymptom(ticket.title + " " + ticket.description) }
+    : null;
+  if (networkIncident) {
+    aiDecision.canAutoResolve = false;
+    aiDecision.toolOutput = null;
+    aiDecision.suggestedResponse = "A synthetic network diagnostic is queued. Its observations will appear in the request.";
+  }
+
   const aiLog: AIActionLog = {
     id: `ailog-${crypto.randomUUID()}`,
     ticketId: ticket.id,
@@ -202,7 +217,9 @@ export function planTicketCreation(
   ticket.aiConfidence = aiDecision.confidence;
 
   // High/critical requests always require human review, even when text resembles a low-risk FAQ.
-  if (
+  if (networkIncident) {
+    // The run and ticket commit together; only evidence may advance this path.
+  } else if (
     aiDecision.canAutoResolve &&
     category.aiEligible &&
     !category.requiresApprovalRole &&
@@ -297,6 +314,7 @@ export function planTicketCreation(
     aiDecision,
     auditDetails,
     notification,
+    networkIncident,
   };
 }
 

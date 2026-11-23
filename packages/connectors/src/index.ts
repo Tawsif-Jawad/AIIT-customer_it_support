@@ -293,12 +293,11 @@ export interface ToolDefinition {
 export const TYPED_TOOL_REGISTRY: Record<AllowedDiagnosticToolName, ToolDefinition> = {
   diag_network_gateway_check: {
     name: 'diag_network_gateway_check',
-    description: 'Read-only simulated ping/DNS check against SBU internal gateway and proxy configuration',
+    description: 'Planning hint for the fixture-backed gateway and DNS diagnostic',
     riskLevel: 'LOW_DIAGNOSTIC',
     requiresHumanApproval: false,
     executeDiagnostic: ({ sbuCode }) => ({
-      gatewayReachable: true,
-      dnsResolverStatus: 'HEALTHY',
+      observation: 'NOT_EXECUTED',
       sbuVlan: `VLAN-${sbuCode}`,
       recommendedAction:
         'Flush local DNS cache (`ipconfig /flushdns` or `sudo dscacheutil -flushcache`), verify 802.1X Wi-Fi certificate, and reconnect to Corporate-SBU SSID.',

@@ -1,5 +1,7 @@
 # Run and ticket state machines
 
+> Stage 1 design baseline. See the [Stage 2 implementation report](STAGE2_IMPLEMENTATION_REPORT.md) for the implemented scope and refinements.
+
 ## Automation lifecycle
 
 | State | Allowed next states and guard |

@@ -1,5 +1,7 @@
 # Automation contracts
 
+> Stage 1 design baseline. See the [Stage 2 implementation report](STAGE2_IMPLEMENTATION_REPORT.md) for the implemented scope and refinements.
+
 ## Proposed internal contracts
 
 A registry entry has immutable ID/version, environment, risk, allowed category/severity/initiator, step ID and tool ID, strict input and evidence schema, evidence freshness window, deadlines, retry policy and outcome-to-guidance table. Any behavioral change gets a new version. Workers resolve the pinned version and deny if it is missing or revoked. Stage 2 has a single code-registered network entry, with no user-authored runbooks.

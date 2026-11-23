@@ -1,3 +1,5 @@
+import type { Prisma } from '@prisma/client';
+import { runSummary, type AutomationAdmission, type AutomationRepository } from './automation-repository.ts';
 /**
  * Enterprise IT Support Platform - Modular Backend Application & REST API
  * Enforces Keycloak/OIDC JWT auth, RBAC, SBU scoping, Ticket State Machine,
@@ -73,6 +75,7 @@ export function createServer<Store extends RequestStore>(
   durableAuth?: AuthenticationRepository,
   abuse: AbuseCounter = new LocalAbuseCounter(),
   loginFlows?: LoginFlowStore,
+  automation?: { repository: AutomationRepository; transaction(): Prisma.TransactionClient; admit(input: AutomationAdmission): void },
 ): AppInstance<Store> {
   if (process.env.MAIL_PROVIDER && process.env.MAIL_PROVIDER !== 'mock') throw new Error(durableAuth ? 'POSTGRES_REQUIRES_MOCK_MAIL' : 'JSON_MODE_REQUIRES_MOCK_MAIL');
   const ingress = authenticatedForwarders(process.env.API_TRUSTED_PROXY_IPS, process.env.API_PROXY_TOKEN);
@@ -845,8 +848,10 @@ export function createServer<Store extends RequestStore>(
           validInput, category, currentUser, state.users.filter(u => u.roleName === 'IT_ADMIN' && u.isActive)
             .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))[0],
           state.knowledgeArticles, aiOrchestrator, ticketNumberFor(category.slug, sequence, now), now,
+          currentUser.roleName === 'EMPLOYEE' && !!automation,
         );
         const { ticket, events, approvals, aiLog, aiDecision, auditDetails, notification } = workflow;
+        if (workflow.networkIncident) automation!.admit(workflow.networkIncident);
         state.ticketNumberHighWatermark = sequence;
         state.tickets.unshift(ticket);
         state.ticketEvents.push(...events);
@@ -869,6 +874,34 @@ export function createServer<Store extends RequestStore>(
         return;
       }
 
+      const runPath = /^\/api\/automation-runs\/([0-9a-f-]{36})(\/cancel)?$/.exec(pathname);
+      if (runPath && ((method === 'GET' && !runPath[2]) || (method === 'POST' && runPath[2]))) {
+        const tx = automation?.transaction();
+        const run = await tx?.automationRun.findFirst({
+          where: { id: runPath[1], fixtureId: automation!.repository.fixture.id },
+          select: { ...runSummary, ticket: { select: { requesterId: true, sbuId: true } } },
+        });
+        if (!run || !canAccessTicket(currentUser, run.ticket)) {
+          sendError(res, 404, 'AUTOMATION_NOT_FOUND', 'Automation run was not found.');
+          return;
+        }
+        const { ticket: parent, ...summary } = run;
+        if (method === 'GET') {
+          sendJson(res, 200, summary);
+          return;
+        }
+        if (parent.requesterId !== currentUser.id && !['IT_ADMIN', 'CTO'].includes(currentUser.roleName)) {
+          sendError(res, 403, 'FORBIDDEN', 'Cancellation is not permitted.');
+          return;
+        }
+        if (!await automation!.repository.cancel(tx!, run.id)) {
+          sendError(res, 409, 'AUTOMATION_NOT_CANCELLABLE', 'Only pending diagnostics can be cancelled.');
+          return;
+        }
+        sendJson(res, 200, await tx!.automationRun.findUnique({ where: { id: run.id }, select: runSummary }));
+        return;
+      }
+
       // Match /api/tickets/:id and sub-resources
       const ticketMatch = pathname.match(/^\/api\/tickets\/([^/]+)(?:\/([^/]+))?$/);
       if (ticketMatch) {
@@ -879,6 +912,36 @@ export function createServer<Store extends RequestStore>(
 
         if (!ticket) {
           sendError(res, 404, 'TICKET_NOT_FOUND', `Ticket ${ticketId} was not found.`);
+          return;
+        }
+
+        if (subAction === 'automation-runs' && (method === 'GET' || method === 'POST')) {
+          if (!canAccessTicket(currentUser, ticket)) {
+            sendError(res, 404, 'TICKET_NOT_FOUND', 'Ticket was not found.');
+            return;
+          }
+          if (!automation) {
+            sendError(res, 503, 'AUTOMATION_DISABLED', 'Synthetic automation is unavailable.');
+            return;
+          }
+          if (method === 'POST') {
+            const key = req.headers['idempotency-key'];
+            const input = await readBody(req);
+            if (typeof key !== 'string' || !/^[!-~]{1,128}$/.test(key) || Object.keys(input).length !== 0) {
+              sendError(res, 400, 'VALIDATION_ERROR', 'Use an idempotency key and an empty request body.');
+              return;
+            }
+            if (currentUser.roleName !== 'EMPLOYEE' || ticket.requesterId !== currentUser.id) {
+              sendError(res, 403, 'FORBIDDEN', 'Only the employee requester can request this diagnostic.');
+              return;
+            }
+          }
+          const run = await automation.transaction().automationRun.findFirst({
+            where: { ticketId: ticket.id, fixtureId: automation.repository.fixture.id }, select: runSummary,
+          });
+          if (method === 'GET') sendJson(res, 200, { items: run ? [run] : [] });
+          else if (run) sendJson(res, 200, run);
+          else sendError(res, 409, 'AUTOMATION_NOT_ADMITTED', 'This diagnostic is admitted during eligible ticket intake.');
           return;
         }
 
@@ -940,6 +1003,9 @@ export function createServer<Store extends RequestStore>(
             } : {}),
             comments,
             approvals,
+            ...(automation ? { automationRun: await automation.transaction().automationRun.findFirst({
+              where: { ticketId: ticket.id, fixtureId: automation.repository.fixture.id }, select: runSummary,
+            }) } : {}),
             aiLogs,
           });
           return;

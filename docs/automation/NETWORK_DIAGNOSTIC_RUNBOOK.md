@@ -1,5 +1,7 @@
 # Synthetic network connectivity diagnostic
 
+> Stage 1 design baseline. See the [Stage 2 implementation report](STAGE2_IMPLEMENTATION_REPORT.md) for the implemented scope and refinements.
+
 `synthetic.network.connectivity.diagnostic` version `1.0.0`, risk `LOW_DIAGNOSTIC`, environment `SYNTHETIC_ONLY`.
 
 ## Admission and observation

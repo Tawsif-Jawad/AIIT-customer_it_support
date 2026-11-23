@@ -20,7 +20,7 @@ if (command !== 'up') {
   } finally { await office.close(); }
 } else {
   const port = 3120;
-  let office = await startOffice(port, true);
+  let office = await startOffice(port, true, false, undefined, true);
   console.log('SYNTHETIC ENVIRONMENT — FICTIONAL DATA');
   console.log(office.publicUrl + '/app');
   console.log('Commands: status, inbox, fail-mail, reset, down');
@@ -36,7 +36,7 @@ if (command !== 'up') {
         case 'fail-mail': office.sink.rejectNextMessage(); console.log('Next SMTP DATA will be rejected with a temporary failure.'); break;
         case 'reset':
           await office.close();
-          office = await startOffice(port, true);
+          office = await startOffice(port, true, false, undefined, true);
           console.log('Created a fresh disposable office. Sign in again.');
           break;
         case 'down': input.close(); break;
