@@ -4,6 +4,7 @@ import { startOffice } from './office.ts';
 import { runOfficeScenarios } from './scenarios.ts';
 
 const command = process.argv[2];
+const enablePrivilegedUnlock = command === 'up' && process.argv[3] === '--enable-synthetic-unlock';
 if ((PERMITTED_SCOPES as readonly string[]).includes(command ?? '')) {
   const preflight = runLivePreflight(command);
   console.log(JSON.stringify(preflight, null, 2));
@@ -20,7 +21,7 @@ if (command !== 'up') {
   } finally { await office.close(); }
 } else {
   const port = 3120;
-  let office = await startOffice(port, true, false, undefined, true);
+  let office = await startOffice(port, true, false, undefined, true, enablePrivilegedUnlock);
   console.log('SYNTHETIC ENVIRONMENT — FICTIONAL DATA');
   console.log(office.publicUrl + '/app');
   console.log('Commands: status, inbox, fail-mail, reset, down');
@@ -36,7 +37,7 @@ if (command !== 'up') {
         case 'fail-mail': office.sink.rejectNextMessage(); console.log('Next SMTP DATA will be rejected with a temporary failure.'); break;
         case 'reset':
           await office.close();
-          office = await startOffice(port, true, false, undefined, true);
+          office = await startOffice(port, true, false, undefined, true, enablePrivilegedUnlock);
           console.log('Created a fresh disposable office. Sign in again.');
           break;
         case 'down': input.close(); break;

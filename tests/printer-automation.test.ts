@@ -10,7 +10,7 @@ import { networkRunbook } from '../packages/shared/src/synthetic-network.ts';
 import { printerRunbook, printerSymptom, printerTarget, validatePrinterEvidence } from '../packages/shared/src/synthetic-printer.ts';
 
 test('printer registry, scope, evidence and request classification are strict', () => {
-  assert.equal(automationRunbooks.length, 3);
+  assert.equal(automationRunbooks.length, 4);
   assert.equal(selectRunbook(printerRunbook.category, printerRunbook.tool)?.id, printerRunbook.id);
   assert.equal(selectRunbook(printerRunbook.category, networkRunbook.tool), undefined);
   assert.equal(selectRunbook(printerRunbook.category, 'arbitrary-tool'), undefined);

@@ -1,3 +1,5 @@
+import { unlockRunbook } from '../../packages/shared/src/synthetic-unlock.ts';
+import { createSyntheticUnlockFixture } from './directory-unlock.ts';
 import { printerRunbook } from '../../packages/shared/src/synthetic-printer.ts';
 import { syntheticOutlookArticles } from '../../packages/shared/src/synthetic-outlook.ts';
 import { AutomationWorker } from '../../apps/worker/src/automation-worker.ts';
@@ -38,7 +40,8 @@ interface FederatedIdentity {
   subjects: ReadonlyMap<string, string>;
 }
 
-export async function startOffice(preferredPort = 0, autoWorker = false, authenticatedMail = false, federated?: FederatedIdentity, enableAutomation = false) {
+export async function startOffice(preferredPort = 0, autoWorker = false, authenticatedMail = false, federated?: FederatedIdentity, enableAutomation = false, enablePrivilegedUnlock = false) {
+  if (enablePrivilegedUnlock && !enableAutomation) throw new Error('SYNTHETIC_UNLOCK_REQUIRES_AUTOMATION');
   if (enableAutomation && (federated || authenticatedMail)) throw new Error('AUTOMATION_REQUIRES_LOCAL_SYNTHETIC_OFFICE');
   const cleanup: Array<() => unknown | Promise<unknown>> = [];
   const close = async () => {
@@ -101,6 +104,12 @@ export async function startOffice(preferredPort = 0, autoWorker = false, authent
       defaultSeverity: 'LOW', aiEligible: true, requiresApprovalRole: null, formSchema: [],
       slaResponseMinutes: 30, slaResolutionMinutes: 180, createdAt: '2026-11-23T00:00:00.000Z',
     });
+    if (enablePrivilegedUnlock) snapshot.serviceCategories.push({
+      id: 'cat-synthetic-self-unlock', slug: unlockRunbook.category, name: 'Fictional Account Unlock',
+      description: 'Request an IT-reviewed unlock of your own fictional fixture account.',
+      defaultSeverity: 'MEDIUM', aiEligible: false, requiresApprovalRole: 'IT_ADMIN', formSchema: [],
+      slaResponseMinutes: 60, slaResolutionMinutes: 480, createdAt: '2026-11-23T00:00:00.000Z',
+    });
     if (federated) {
       for (const user of snapshot.users) {
         const subject = federated.subjects.get(user.email);
@@ -111,9 +120,10 @@ export async function startOffice(preferredPort = 0, autoWorker = false, authent
     const counts = await importJsonSnapshot(client, snapshot);
     await verifyImportedSnapshot(client, snapshot);
     const network = createOfficeNetwork(snapshot.sbus.map(sbu => sbu.id));
-    const automation = enableAutomation ? new AutomationRepository(client, network.fixture) : undefined;
+    const unlockDirectory = enablePrivilegedUnlock ? createSyntheticUnlockFixture(network.fixture.id, snapshot.users) : undefined;
+    const automation = enableAutomation ? new AutomationRepository(client, network.fixture, unlockDirectory?.fixture) : undefined;
     const createAutomationWorker = () => automation ? new AutomationWorker(automation) : undefined;
-    const api = await createPostgresApiServer(client, automation?.fixture);
+    const api = await createPostgresApiServer(client, automation?.fixture, unlockDirectory?.fixture);
     cleanup.push(() => closeServer(api.server));
     const apiPort = await listen(api.server, 0);
     web = createWebServer(`http://${loopback}:${apiPort}`, true);
@@ -147,7 +157,7 @@ export async function startOffice(preferredPort = 0, autoWorker = false, authent
       });
       account.active = isActive;
     };
-    return { publicUrl, counts, issuer, client, sink, worker, network, automation, createAutomationWorker,
+    return { publicUrl, counts, issuer, client, sink, worker, network, automation, createAutomationWorker, unlockDirectory,
       close, snapshot, version: cluster.version, setDirectoryActive,
       async connectRestoredSnapshot() {
         return connectPostgres({ ...settings, DATABASE_URL: cluster.restoreBackup() });

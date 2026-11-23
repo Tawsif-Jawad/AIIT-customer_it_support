@@ -962,13 +962,15 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
         data.items.map(a =>
           '<tr>' +
             '<td>' + escapeHtml(a.ticketNumber) + '</td>' +
-            '<td>' + escapeHtml(a.actionType) + '</td>' +
+            '<td>' + escapeHtml(a.actionType) + (a.execution ? '<p>Fictional target ' + escapeHtml(a.actionParams.targetId) +
+              ' · Requester ' + escapeHtml(a.actionParams.requesterId) + ' · SBU ' + escapeHtml(a.actionParams.sbuId) + '</p><pre>' +
+              escapeHtml(JSON.stringify(a.actionParams, null, 2)) + '</pre>' : '') + '</td>' +
             '<td><span class="badge badge-status">' + escapeHtml(a.requiredRole) + '</span></td>' +
             '<td>' + escapeHtml(a.justification) + '</td>' +
-            '<td>' + escapeHtml(a.status) + '</td>' +
-            '<td>' + (a.status === 'PENDING' && (a.requiredRole === currentUser.roleName || currentUser.roleName === 'CTO')
-              ? '<button class="btn-success btn-decide" data-id="' + escapeHtml(a.id) + '" data-action-params="' + escapeHtml(JSON.stringify(a.actionParams || {})) + '" data-expected-version="' + escapeHtml(String(a.expectedVersion || 0)) + '" data-decision="APPROVED" type="button">Approve</button> ' +
-                '<button class="btn-danger btn-decide" data-id="' + escapeHtml(a.id) + '" data-action-params="' + escapeHtml(JSON.stringify(a.actionParams || {})) + '" data-expected-version="' + escapeHtml(String(a.expectedVersion || 0)) + '" data-decision="REJECTED" type="button">Reject</button>'
+            '<td>' + escapeHtml(a.status) + (a.execution ? '<p>Execution ' + escapeHtml(a.execution.state) + '</p>' : '') + '</td>' +
+            '<td>' + (a.status === 'PENDING' && (a.actionType !== 'SYNTHETIC_ACCOUNT_UNLOCK' || a.execution?.state === 'AWAITING_APPROVAL') && (a.requiredRole === currentUser.roleName || currentUser.roleName === 'CTO')
+              ? '<button class="btn-success btn-decide" data-id="' + escapeHtml(a.id) + '" data-binding-digest="' + escapeHtml(a.execution ? a.actionParamsHash : '') + '" data-action-params="' + escapeHtml(JSON.stringify(a.actionParams || {})) + '" data-expected-version="' + escapeHtml(String(a.expectedVersion || 0)) + '" data-decision="APPROVED" type="button">Approve</button> ' +
+                '<button class="btn-danger btn-decide" data-id="' + escapeHtml(a.id) + '" data-binding-digest="' + escapeHtml(a.execution ? a.actionParamsHash : '') + '" data-action-params="' + escapeHtml(JSON.stringify(a.actionParams || {})) + '" data-expected-version="' + escapeHtml(String(a.expectedVersion || 0)) + '" data-decision="REJECTED" type="button">Reject</button>'
               : escapeHtml(a.decisionNotes || '')) + '</td>' +
           '</tr>'
         ).join('') + '</tbody></table>';
@@ -982,7 +984,8 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
               body: JSON.stringify({
                 decision: btn.getAttribute('data-decision'),
                 decisionNotes: document.getElementById('approval-reason').value.trim(),
-                actionParams: btn.dataset.actionParams ? JSON.parse(btn.dataset.actionParams) : null,
+                ...(btn.dataset.bindingDigest ? { bindingDigest: btn.dataset.bindingDigest }
+                  : { actionParams: btn.dataset.actionParams ? JSON.parse(btn.dataset.actionParams) : null }),
                 expectedVersion: Number(btn.dataset.expectedVersion || 0)
               })
             });

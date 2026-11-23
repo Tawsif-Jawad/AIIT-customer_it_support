@@ -1,3 +1,4 @@
+import { unlockRunbook } from '../../shared/src/synthetic-unlock.ts';
 import { printerRunbook, printerSymptom } from '../../shared/src/synthetic-printer.ts';
 /**
  * @it-support/connectors
@@ -277,6 +278,7 @@ export class UnconfiguredMailboxProvisioningAdapter implements MailboxProvisioni
 // ============================================================================
 
 export type AllowedDiagnosticToolName =
+  | typeof unlockRunbook.tool
   | typeof printerRunbook.tool
   | 'diag_network_gateway_check'
   | 'diag_outlook_autodiscover_guide'
@@ -293,6 +295,12 @@ export interface ToolDefinition {
 }
 
 export const TYPED_TOOL_REGISTRY: Record<AllowedDiagnosticToolName, ToolDefinition> = {
+  [unlockRunbook.tool]: {
+    name: unlockRunbook.tool,
+    description: 'Approval-only selector for the fictional self-unlock action',
+    riskLevel: 'HIGH_PRIVILEGED', requiresHumanApproval: true,
+    executeDiagnostic: () => ({ observation: 'NOT_EXECUTED' }),
+  },
   [printerRunbook.tool]: {
     name: printerRunbook.tool,
     description: 'Planning hint for the read-only synthetic printer observation',
@@ -494,6 +502,17 @@ export class DeterministicMockAIOrchestrator {
         suggestedResponse: symptom ? 'A fixture observation is needed.' : 'This printer request needs IT review.',
         canAutoResolve: !!symptom, escalateToIT: !symptom,
         escalationReason: symptom ? undefined : 'The request is outside the read-only printer diagnostic scope.',
+      };
+    }
+
+    if (params.categorySlug === unlockRunbook.category) {
+      return {
+        provider: this.providerName, modelName: this.modelName, redactedPrompt,
+        classification: 'SYNTHETIC_SELF_UNLOCK_REQUIRES_IT_APPROVAL',
+        recommendedSeverity: 'MEDIUM', confidence: 1,
+        proposedTool: unlockRunbook.tool, policyDecision: 'REQUIRES_HUMAN_APPROVAL', dryRun: true,
+        toolOutput: null, matchedArticles: [], canAutoResolve: false, escalateToIT: true,
+        suggestedResponse: 'IT will review this fictional self-unlock request. No account change has been performed.',
       };
     }
 

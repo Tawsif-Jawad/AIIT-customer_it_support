@@ -1,3 +1,5 @@
+import { unlockAction, unlockRunbook } from '../../../packages/shared/src/synthetic-unlock.ts';
+import { unlockDigest } from './synthetic-unlock-execution.ts';
 import type { Prisma } from '@prisma/client';
 import { runSummary, type AutomationAdmission, type AutomationRepository } from './automation-repository.ts';
 /**
@@ -89,6 +91,11 @@ export function createServer<Store extends RequestStore>(
   let enterpriseAuth: EnterpriseAuthAdapter | undefined;
   if(process.env.AUTH_MODE==='oidc') {
     try {enterpriseAuth=new EnterpriseAuthAdapter(readEnterpriseSettings(), loginFlows);} catch { /* public config reports unconfigured */ }
+  }
+
+  function canViewUnlock(user: User, requesterId: string, sbuId: string) {
+    if (user.sbuId !== sbuId) return false;
+    return user.id === requesterId || (user.roleName === 'IT_ADMIN' && !!automation?.repository.unlock?.fixture.canReview(user.id, sbuId));
   }
 
   const aiOrchestrator = new DeterministicMockAIOrchestrator();
@@ -834,6 +841,13 @@ export function createServer<Store extends RequestStore>(
           return;
         }
 
+        const isUnlock = category.slug === unlockRunbook.category;
+        if (isUnlock && (Object.keys(rawBody).some(key => !['title', 'description', 'severity', 'serviceCategoryId', 'customFormPayload'].includes(key)) ||
+            Object.keys(validInput.customFormPayload ?? {}).length)) {
+          sendError(res, 400, 'UNLOCK_PARAMETERS_IMMUTABLE', 'A fictional self-unlock accepts no target or action parameters.');
+          return;
+        }
+
         const now = new Date();
         const existingHigh = state.tickets.reduce((high, ticket) => {
           const suffix = /-([0-9]+)$/.exec(ticket.ticketNumber);
@@ -849,6 +863,8 @@ export function createServer<Store extends RequestStore>(
             .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))[0],
           automation ? [] : state.knowledgeArticles, aiOrchestrator, ticketNumberFor(category.slug, sequence, now), now,
           currentUser.roleName === 'EMPLOYEE' && !!automation,
+          isUnlock && currentUser.roleName === 'EMPLOYEE' &&
+            !!automation?.repository.unlock?.canAdmit(currentUser.id, currentUser.sbuId),
         );
         const { ticket, events, approvals, aiLog, aiDecision, auditDetails, notification } = workflow;
         if (workflow.automationAdmission) automation!.admit(workflow.automationAdmission);
@@ -881,7 +897,8 @@ export function createServer<Store extends RequestStore>(
           where: { id: runPath[1], fixtureId: automation!.repository.fixture.id },
           select: { ...runSummary, ticket: { select: { requesterId: true, sbuId: true } } },
         });
-        if (!run || !canAccessTicket(currentUser, run.ticket)) {
+        if (!run || !canAccessTicket(currentUser, run.ticket) ||
+            (run.runbookId === unlockRunbook.id && !canViewUnlock(currentUser, run.ticket.requesterId, run.ticket.sbuId))) {
           sendError(res, 404, 'AUTOMATION_NOT_FOUND', 'Automation run was not found.');
           return;
         }
@@ -939,6 +956,10 @@ export function createServer<Store extends RequestStore>(
           const run = await automation.transaction().automationRun.findFirst({
             where: { ticketId: ticket.id, fixtureId: automation.repository.fixture.id }, select: runSummary,
           });
+          if (run?.runbookId === unlockRunbook.id && !canViewUnlock(currentUser, ticket.requesterId, ticket.sbuId)) {
+            sendError(res, 404, 'AUTOMATION_NOT_FOUND', 'Automation run was not found.');
+            return;
+          }
           if (method === 'GET') sendJson(res, 200, { items: run ? [run] : [] });
           else if (run) sendJson(res, 200, run);
           else sendError(res, 409, 'AUTOMATION_NOT_ADMITTED', 'This diagnostic is admitted during eligible ticket intake.');
@@ -978,6 +999,10 @@ export function createServer<Store extends RequestStore>(
           const sbu = state.sbus.find((s) => s.id === ticket.sbuId);
           const category = state.serviceCategories.find((c) => c.id === ticket.serviceCategoryId);
 
+          const run = await automation?.transaction().automationRun.findFirst({
+            where: { ticketId: ticket.id, fixtureId: automation.repository.fixture.id }, select: runSummary,
+          });
+          const unlockVisible = canViewUnlock(currentUser, ticket.requesterId, ticket.sbuId);
           sendJson(res, 200, {
             ticket: {
               ...ticket,
@@ -1002,10 +1027,8 @@ export function createServer<Store extends RequestStore>(
               },
             } : {}),
             comments,
-            approvals,
-            ...(automation ? { automationRun: await automation.transaction().automationRun.findFirst({
-              where: { ticketId: ticket.id, fixtureId: automation.repository.fixture.id }, select: runSummary,
-            }) } : {}),
+            approvals: approvals.filter(item => item.actionType !== unlockAction || unlockVisible),
+            ...(automation ? { automationRun: run?.runbookId === unlockRunbook.id && !unlockVisible ? null : run } : {}),
             aiLogs,
           });
           return;
@@ -1312,7 +1335,7 @@ export function createServer<Store extends RequestStore>(
           return;
         }
         if (store.approvalItems) {
-          sendJson(res, 200, { items: await store.approvalItems() });
+          sendJson(res, 200, { items: await store.approvalItems(currentUser) });
           return;
         }
         const state = store.getState();
@@ -1343,6 +1366,13 @@ export function createServer<Store extends RequestStore>(
           return;
         }
 
+        const privileged = approval.actionType === unlockAction;
+        const parent = state.tickets.find(item => item.id === approval.ticketId);
+        if (privileged && (!parent || !canViewUnlock(currentUser, parent.requesterId, parent.sbuId) || parent.requesterId === currentUser.id)) {
+          sendError(res, 404, 'NOT_FOUND', 'Approval record not found.');
+          return;
+        }
+
         if (approval.requiredRole === 'CTO' && currentUser.roleName !== 'CTO') {
           sendError(res, 403, 'FORBIDDEN', 'This critical operation requires CTO approval.');
           return;
@@ -1364,8 +1394,12 @@ export function createServer<Store extends RequestStore>(
         const boundParams = approval.actionParams;
         if (!Number.isFinite(expiry) || !boundParams || typeof boundParams !== 'object' || Array.isArray(boundParams) ||
             boundParams.ticketId !== approval.ticketId || boundParams.actionType !== approval.actionType ||
-            !approval.actionParamsHash || sha256Params(boundParams) !== approval.actionParamsHash) {
+            !approval.actionParamsHash || (privileged ? unlockDigest(boundParams) : sha256Params(boundParams)) !== approval.actionParamsHash) {
           sendError(res, 409, 'APPROVAL_BINDING_REQUIRED', 'This approval must be reissued with a valid action binding.'); return;
+        }
+        if (privileged && Object.keys(body).some(key => !['decision', 'decisionNotes', 'bindingDigest', 'expectedVersion'].includes(key))) {
+          sendError(res, 400, 'UNLOCK_PARAMETERS_IMMUTABLE', 'Submit the reviewed binding digest and version only.');
+          return;
         }
         if (body.actionParams !== undefined) {
           const suppliedParams = body.actionParams;
@@ -1385,6 +1419,13 @@ export function createServer<Store extends RequestStore>(
 
         if (!['APPROVED', 'REJECTED'].includes(decision)) {
           sendError(res, 400, 'VALIDATION_ERROR', 'decision must be APPROVED or REJECTED');
+          return;
+        }
+
+        if (privileged && (!automation?.repository.unlock ||
+            !await automation.repository.unlock.review(automation.transaction(), approval.id, currentUser.id,
+              body.bindingDigest, body.expectedVersion, decision === 'APPROVED'))) {
+          sendError(res, 403, 'SYNTHETIC_UNLOCK_REVIEW_DENIED', 'The exact fictional unlock is unavailable or outside your approval scope.');
           return;
         }
 

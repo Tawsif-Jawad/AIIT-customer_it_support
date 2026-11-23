@@ -1,5 +1,7 @@
 # PostgreSQL design
 
+Stage 4 uses a unique per-run and per-approval authorization row with a private execution key, fenced claim and terminal receipt. See [privileged recovery](PRIVILEGED_EXECUTION_RECOVERY.md).
+
 > Stage 1 design baseline. See the [Stage 2 implementation report](STAGE2_IMPLEMENTATION_REPORT.md) for the implemented scope and refinements.
 
 Proposed additive migration using existing Prisma/PostgreSQL infrastructure. IDs match the existing TEXT identifier convention; timestamps use UTC. Worker paths use direct, short repository transactions. API admission can share the current request transaction via a narrow repository method or the targeted ticket creation path, so the run, ticket and audit commit together. Avoid background state snapshots or network I/O inside database transactions.

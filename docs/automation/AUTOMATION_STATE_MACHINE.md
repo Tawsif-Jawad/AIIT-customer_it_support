@@ -1,5 +1,7 @@
 # Run and ticket state machines
 
+Stage 4 persists AWAITING_APPROVAL before the scoped decision and NEEDS_RECONCILIATION after an uncertain claimed write. Tickets remain with IT. See [privileged recovery](PRIVILEGED_EXECUTION_RECOVERY.md).
+
 > Stage 1 design baseline. See the [Stage 2 implementation report](STAGE2_IMPLEMENTATION_REPORT.md) for the implemented scope and refinements.
 
 For the Stage 3 Outlook runbook, GUIDANCE_DELIVERED moves the ticket to RESOLVED_PENDING_CONFIRMATION with resolvedAt unset. Only requester confirmation sets the resolution timestamp for this pending guidance; rejection uses the existing IT handoff. See the [Outlook runbook](OUTLOOK_GUIDANCE_RUNBOOK.md).

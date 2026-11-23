@@ -1,3 +1,5 @@
+import type { AutomationAdmission } from './automation-repository.ts';
+import { unlockAction, unlockRunbook } from '../../../packages/shared/src/synthetic-unlock.ts';
 import { printerRunbook } from '../../../packages/shared/src/synthetic-printer.ts';
 import crypto from "node:crypto";
 import {
@@ -50,6 +52,7 @@ export function planTicketCreation(
   ticketNumber: string,
   now: Date,
   automationEnabled = false,
+  unlockEnabled = false,
 ) {
   const events: TicketEvent[] = [];
   const approvals: Approval[] = [];
@@ -177,7 +180,7 @@ export function planTicketCreation(
     aiDecision.canAutoResolve && category.aiEligible && !category.requiresApprovalRole
     ? selectRunbook(category.slug, aiDecision.proposedTool)
     : undefined;
-  const automationAdmission = runbook ? {
+  let automationAdmission: AutomationAdmission | null = runbook && runbook.kind !== "unlock" ? {
     ticketId: ticket.id, requesterId: ticket.requesterId, sbuId: ticket.sbuId,
     runbookId: runbook.id, runbookVersion: runbook.version,
     symptom: runbook.kind === "network" ? networkSymptom(ticket.title + " " + ticket.description) : null,
@@ -285,15 +288,16 @@ export function planTicketCreation(
       createdAt: now.toISOString(),
     });
 
-    // Create an approval record if category or AI policy requires human approval
-    if (
-      category.requiresApprovalRole ||
-      aiDecision.policyDecision === "REQUIRES_HUMAN_APPROVAL"
-    ) {
+    const isUnlock = category.slug === unlockRunbook.category;
+    const eligibleUnlock = isUnlock && unlockEnabled && aiDecision.proposedTool === unlockRunbook.tool &&
+      aiDecision.policyDecision === "REQUIRES_HUMAN_APPROVAL" && severityRank[ticket.severity] < severityRank.HIGH;
+    // The fictional unlock gets an approval only when an exact action can be bound.
+    if (isUnlock ? eligibleUnlock : category.requiresApprovalRole || aiDecision.policyDecision === "REQUIRES_HUMAN_APPROVAL") {
+      const actionType = isUnlock ? unlockAction : category.slug.toUpperCase().replace(/-/g, "_");
       const approval: Approval = bindApproval({
         id: `approval-${crypto.randomUUID()}`,
         ticketId: ticket.id,
-        actionType: category.slug.toUpperCase().replace(/-/g, "_"),
+        actionType,
         requiredRole: category.requiresApprovalRole || "IT_ADMIN",
         status: "PENDING",
         requestedById: currentUser.id,
@@ -302,9 +306,16 @@ export function planTicketCreation(
         decisionNotes: null,
         decidedAt: null,
         createdAt: now.toISOString(),
-      }, approvalParamsForAction(category.slug.toUpperCase().replace(/-/g, "_"), ticket), now, 60);
+      }, approvalParamsForAction(actionType, ticket), now, isUnlock ? 15 : 60);
       approvals.push(approval);
+      if (eligibleUnlock) {
+        automationAdmission = {
+          ticketId: ticket.id, requesterId: ticket.requesterId, sbuId: ticket.sbuId,
+          runbookId: unlockRunbook.id, runbookVersion: unlockRunbook.version, symptom: null, approvalId: approval.id,
+        };
+      }
     }
+    if (isUnlock && !eligibleUnlock) ticket.aiSuggestedFix = "IT will review this request. No fictional unlock is pending.";
   }
 
   const auditDetails = {

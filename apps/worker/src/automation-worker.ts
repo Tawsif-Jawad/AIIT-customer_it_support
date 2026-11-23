@@ -8,6 +8,7 @@ export class AutomationWorker {
 
   async runOnce(shutdown?: AbortSignal): Promise<boolean> {
     if (shutdown?.aborted) return false;
+    if (await this.repository.unlock?.sweep()) return true;
     const claim = await this.repository.claim();
     if (!claim) return false;
     if (shutdown?.aborted || !await this.repository.authorize(claim)) return true;

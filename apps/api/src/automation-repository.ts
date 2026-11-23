@@ -1,3 +1,5 @@
+import { unlockRunbook, type SyntheticUnlockFixture } from '../../../packages/shared/src/synthetic-unlock.ts';
+import { SyntheticUnlockExecution } from './synthetic-unlock-execution.ts';
 import { randomUUID } from 'node:crypto';
 import type { Prisma, AutomationRun, PrismaClient } from '@prisma/client';
 import { validateStatusTransition } from '../../../packages/shared/src/index.ts';
@@ -15,7 +17,7 @@ import { classifyPrinterObservation, printerSymptom, printerTarget, validatePrin
 type Tx = Prisma.TransactionClient;
 export type AutomationOutcome = NetworkOutcome | PrinterFault | 'PRINTER_HEALTHY' | 'PRINTER_RECOVERED' | OutlookResult['outcome'] | 'EXECUTION_FAILED' | 'RECOVERED' | 'LEASE_EXHAUSTED' | 'POLICY_DENIED' | 'CANCELLED';
 export type ObservationResult = { evidence: SyntheticNetworkEvidence } | { printer: SyntheticPrinterEvidence } | { outlook: OutlookResult } | { failure: 'TIMEOUT' | 'SIMULATOR_UNAVAILABLE' | 'EXECUTION_FAILED' | 'UNKNOWN' };
-export type AutomationAdmission = { ticketId: string; requesterId: string; sbuId: string; runbookId: string; runbookVersion: string; symptom: NetworkSymptom | null };
+export type AutomationAdmission = { ticketId: string; requesterId: string; sbuId: string; runbookId: string; runbookVersion: string; approvalId?: string; symptom: NetworkSymptom | null };
 const liveStates = ['QUEUED', 'RETRY_PENDING'];
 const guidance: Record<AutomationOutcome, string> = {
   EXECUTION_FAILED: 'Synthetic Outlook guidance could not be retrieved. IT will review the request.',
@@ -41,6 +43,7 @@ const guidance: Record<AutomationOutcome, string> = {
 export const runSummary = {
   id: true, ticketId: true, state: true, outcome: true, guidance: true,
   runbookId: true, runbookVersion: true, createdAt: true, finishedAt: true,
+  executionAuthorization: { select: { receipt: true } },
   steps: {
     orderBy: { number: 'asc' as const },
     select: { number: true, state: true, outcome: true, evidence: true, startedAt: true, finishedAt: true },
@@ -59,15 +62,23 @@ function lockedRun(tx: Tx, id: string) {
 export class AutomationRepository {
   private readonly client: PrismaClient;
   readonly fixture: SyntheticNetworkFixture;
+  readonly unlock?: SyntheticUnlockExecution;
 
-  constructor(client: PrismaClient, fixture: SyntheticNetworkFixture) {
+  constructor(client: PrismaClient, fixture: SyntheticNetworkFixture, unlockFixture?: SyntheticUnlockFixture) {
     this.client = client;
     this.fixture = fixture;
+    if (unlockFixture) this.unlock = new SyntheticUnlockExecution(client, fixture, unlockFixture);
   }
 
   async admit(tx: Tx, input: AutomationAdmission) {
     const runbook = resolveRunbook(input.runbookId, input.runbookVersion);
     if (!runbook) throw new Error('AUTOMATION_RUNBOOK_DENIED');
+    if (runbook.kind === 'unlock') {
+      if (!this.unlock || !input.approvalId) throw new Error('SYNTHETIC_UNLOCK_DISABLED');
+      const { ticketId, requesterId, sbuId } = input;
+      await this.unlock.admit(tx, { ticketId, requesterId, sbuId }, input.approvalId);
+      return;
+    }
     const target = this.fixture.target(input.sbuId);
     if (!target || target.fixtureId !== this.fixture.id || target.sbuId !== input.sbuId) throw new Error('AUTOMATION_TARGET_DENIED');
     const now = await clock(tx);
@@ -100,6 +111,7 @@ export class AutomationRepository {
       const now = await clock(tx);
       const budget = resolveRunbook(run.runbookId, run.runbookVersion) ?? networkRunbook;
       if (run.state === 'RUNNING') {
+        if (run.runbookId === unlockRunbook.id && await this.unlock?.interrupted(tx, run, now)) return null;
         await tx.automationStepAttempt.update({
           where: { runId_number: { runId: run.id, number: run.attempts } },
           data: { state: 'ABANDONED', outcome: 'LEASE_EXHAUSTED', finishedAt: now },
@@ -130,6 +142,7 @@ export class AutomationRepository {
         where: { runId: run.id, attempt: run.attempts, phase: 'DISPATCH' },
       });
       if (previous) return false;
+      if (run.runbookId === unlockRunbook.id && this.unlock) return this.unlock.authorize(tx, run, now);
       const allowed = await this.allowed(tx, run);
       await this.decision(tx, run, 'DISPATCH', allowed);
       if (!allowed) {
@@ -143,6 +156,10 @@ export class AutomationRepository {
   async execute(claim: AutomationRun, signal: AbortSignal): Promise<ObservationResult> {
     const runbook = resolveRunbook(claim.runbookId, claim.runbookVersion);
     signal.throwIfAborted();
+    if (runbook?.kind === 'unlock' && this.unlock) {
+      await this.unlock.execute(claim, signal);
+      return { failure: 'UNKNOWN' }; // Completion is derived from the fixture journal and independent readback.
+    }
     if (runbook?.kind === 'outlook') return { outlook: await outlookGuidance(this.client, claim.ticketId) };
     const { fixtureId, segmentId, sbuId } = claim;
     if (runbook?.kind === 'printer') {
@@ -163,6 +180,10 @@ export class AutomationRepository {
         where: { runId: run.id, attempt: run.attempts, phase: 'DISPATCH', allowed: true },
       });
       if (!dispatched) return false;
+      if (run.runbookId === unlockRunbook.id && this.unlock) {
+        await this.unlock.finish(tx, run, now);
+        return true;
+      }
       const allowed = await this.allowed(tx, run);
       await this.decision(tx, run, 'FINALIZE', allowed);
       if (!allowed) {
@@ -222,6 +243,10 @@ export class AutomationRepository {
     const [run] = await lockedRun(tx, id);
     if (!run || run.fixtureId !== this.fixture.id) return false;
     if (run.state === 'CANCELLED') return true;
+    if (run.runbookId === unlockRunbook.id && run.state === 'AWAITING_APPROVAL') {
+      await this.terminal(tx, run, await clock(tx), 'CANCELLED', 'CANCELLED');
+      return true;
+    }
     if (!liveStates.includes(run.state)) return false;
     await this.terminal(tx, run, await clock(tx), 'CANCELLED', 'CANCELLED');
     return true;

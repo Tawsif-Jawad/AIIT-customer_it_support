@@ -1,5 +1,7 @@
 # Automation contracts
 
+Stage 4 adds the synthetic account unlock registry entry. It accepts no caller-supplied target and uses the existing scoped API for review and progress. See the [unlock runbook](AD_UNLOCK_RUNBOOK.md).
+
 > Stage 1 design baseline. See the [Stage 2 implementation report](STAGE2_IMPLEMENTATION_REPORT.md) for the implemented scope and refinements.
 
 Stage 3 resolves both pinned definitions by ID and version and selects by the exact category/tool pair. Outlook evidence contains reviewed guidance and source provenance. The scoped API surface and per-ticket admission contract are unchanged. See the [Outlook runbook](OUTLOOK_GUIDANCE_RUNBOOK.md).

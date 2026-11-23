@@ -1,5 +1,7 @@
 # Approval and execution authorization
 
+Stage 4 implements a separate single-use claim for its fictional self-unlock runbook while retaining legacy human-decision semantics. See the [scope and binding contract](AD_UNLOCK_RUNBOOK.md).
+
 ## Legacy decision and future execution claim
 
 [Binding helper](../../apps/api/src/functional-extension.ts) and [decision route](../../apps/api/src/app.ts) use `decidedAt` as the human decision timestamp; `consumedAt` closes the legacy decision workflow on both approval and rejection. `expiresAt` bounds the decision window; `actionParamsHash` verifies the original ticket/action binding; `expectedVersion` starts at zero and increments on decision, and the existing API accepts it as an optional optimistic check. PostgreSQL also checks concurrency through serializable request transactions.

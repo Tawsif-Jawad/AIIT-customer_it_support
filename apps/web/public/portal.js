@@ -85,10 +85,11 @@ function renderTicketExtras(detail){
   if (run) {
     const diagnostics = document.createElement('section');
     const outlook = run.runbookId === 'synthetic.outlook.configuration.guidance';
+    const unlock = run.runbookId === 'synthetic.ad.account.unlock';
     const printer = run.runbookId === 'synthetic.printer.queue.diagnostic';
-    diagnostics.innerHTML = '<h3>' + (outlook ? 'Synthetic Outlook guidance' : printer ? 'Synthetic printer diagnostic' : 'Synthetic network diagnostic') + '</h3><p role="status">' +
+    diagnostics.innerHTML = '<h3>' + (unlock ? 'Fictional account unlock' : outlook ? 'Synthetic Outlook guidance' : printer ? 'Synthetic printer diagnostic' : 'Synthetic network diagnostic') + '</h3><p role="status">' +
       escapeHtml(run.state.replaceAll('_', ' ')) + (run.outcome ? ' · ' + escapeHtml(run.outcome.replaceAll('_', ' ')) : '') +
-      '</p><p>' + escapeHtml(run.guidance || (outlook ? 'Waiting for approved guidance.' : 'The diagnostic is waiting for observations.')) + '</p>';
+      '</p><p>' + escapeHtml(run.guidance || (unlock ? 'Waiting for IT approval and verified execution.' : outlook ? 'Waiting for approved guidance.' : 'The diagnostic is waiting for observations.')) + '</p>';
     const history = document.createElement('ul');
     for (const step of run.steps) {
       const item = document.createElement('li');
@@ -96,12 +97,13 @@ function renderTicketExtras(detail){
       item.textContent = 'Attempt ' + step.number + ' · ' + (step.outcome || step.state).replaceAll('_', ' ') +
         (evidence?.kind === 'outlook-guidance'
           ? ' · Source ' + evidence.source.slug + ' v' + evidence.source.version
+          : evidence?.verified ? ' · Fictional account verified unlocked'
           : evidence?.printerId ? ' · Printer ' + evidence.printer + ', queue ' + evidence.queue
           : evidence ? ' · Gateway ' + evidence.gateway + ', DNS ' + evidence.dns : '');
       history.append(item);
     }
     diagnostics.append(history);
-    if (['QUEUED', 'RUNNING', 'RETRY_PENDING'].includes(run.state)) {
+    if (['AWAITING_APPROVAL', 'QUEUED', 'RUNNING', 'RETRY_PENDING', 'NEEDS_RECONCILIATION'].includes(run.state)) {
       const refresh = document.createElement('button');
       refresh.type = 'button'; refresh.className = 'btn-secondary'; refresh.textContent = outlook ? 'Refresh guidance' : 'Refresh diagnostic';
       refresh.onclick = () => inspectTicket(detail.ticket.id).catch(error => showFeedback(error.message, 'error'));
