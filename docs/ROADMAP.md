@@ -19,6 +19,10 @@
 
 **Scheduling:** Days 12–15 are *proposed milestone labels*, not a commitment to finish in four calendar days. Prioritize evidence and quality over the numbered schedule. The earlier **10 December 2026** date is a conditional planning target, not a release promise.
 
+## Automation Engine
+
+Stage 1 records the [architecture and implementation handoff](automation/STAGE1_ARCHITECTURE.md), including exact approval-binding, durable run recovery and ticket evidence requirements. The shared synthetic network observation contract has isolated unit coverage. See the [Stage 1 acceptance report](automation/STAGE1_ACCEPTANCE_REPORT.md) for verification. Stage 2 is the first end-to-end synthetic network diagnostic. Day 13, Day 14 and production gates continue to apply.
+
 ## Implementation rules for Days 12–15
 
 1. **One product, one system of record.** Build the synthetic office as a test-fixture/harness layer **around the real application**, not a second application, replacement backend, or alternate production architecture. Reuse existing interfaces, policies, worker, database schema and automated tests.
