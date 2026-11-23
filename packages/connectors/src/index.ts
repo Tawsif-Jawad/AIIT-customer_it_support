@@ -1,3 +1,4 @@
+import { mailboxRunbook } from '../../shared/src/synthetic-mailbox.ts';
 import { unlockRunbook } from '../../shared/src/synthetic-unlock.ts';
 import { printerRunbook, printerSymptom } from '../../shared/src/synthetic-printer.ts';
 /**
@@ -278,6 +279,7 @@ export class UnconfiguredMailboxProvisioningAdapter implements MailboxProvisioni
 // ============================================================================
 
 export type AllowedDiagnosticToolName =
+  | typeof mailboxRunbook.tool
   | typeof unlockRunbook.tool
   | typeof printerRunbook.tool
   | 'diag_network_gateway_check'
@@ -295,6 +297,12 @@ export interface ToolDefinition {
 }
 
 export const TYPED_TOOL_REGISTRY: Record<AllowedDiagnosticToolName, ToolDefinition> = {
+  [mailboxRunbook.tool]: {
+    name: mailboxRunbook.tool,
+    description: 'Approval-only selector for fictional mailbox provisioning',
+    riskLevel: 'HIGH_PRIVILEGED', requiresHumanApproval: true,
+    executeDiagnostic: () => ({ observation: 'NOT_EXECUTED' }),
+  },
   [unlockRunbook.tool]: {
     name: unlockRunbook.tool,
     description: 'Approval-only selector for the fictional self-unlock action',
@@ -502,6 +510,19 @@ export class DeterministicMockAIOrchestrator {
         suggestedResponse: symptom ? 'A fixture observation is needed.' : 'This printer request needs IT review.',
         canAutoResolve: !!symptom, escalateToIT: !symptom,
         escalationReason: symptom ? undefined : 'The request is outside the read-only printer diagnostic scope.',
+      };
+    }
+
+    if (params.categorySlug === mailboxRunbook.category) {
+      const unsupported = /\b(delet\w*|migrat\w*|password\w*|distribution[ -]list|group\w*|forward\w*|delegat\w*|alias\w*|smtp|imap|ldaps?)\b/i.test(lowerText);
+      return {
+        provider: this.providerName, modelName: this.modelName, redactedPrompt,
+        classification: unsupported ? 'SYNTHETIC_MAILBOX_REQUIRES_MANUAL_REVIEW' : 'SYNTHETIC_MAILBOX_REQUIRES_IT_APPROVAL',
+        recommendedSeverity: 'MEDIUM', confidence: 1,
+        proposedTool: unsupported ? null : mailboxRunbook.tool,
+        policyDecision: unsupported ? 'ESCALATE_TO_IT' : 'REQUIRES_HUMAN_APPROVAL', dryRun: true,
+        toolOutput: null, matchedArticles: [], canAutoResolve: false, escalateToIT: true,
+        suggestedResponse: 'IT will review this fictional mailbox request. Provisioning requires a separate approval.',
       };
     }
 

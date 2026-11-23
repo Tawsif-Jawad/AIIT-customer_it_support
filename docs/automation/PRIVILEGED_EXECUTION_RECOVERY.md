@@ -1,5 +1,7 @@
 # Privileged execution recovery
 
+Stage 5 mailbox recovery adds a [snapshot generation and digest witness](MAILBOX_PROVISION_RECOVERY.md) to detect a stale restore within the same epoch.
+
 Stage 4B supersedes the in-memory-only lifetime limitation for retained disposable restarts. See [harness-loss recovery](HARNESS_LOSS_RECOVERY.md).
 
 | Interruption | Disposition |

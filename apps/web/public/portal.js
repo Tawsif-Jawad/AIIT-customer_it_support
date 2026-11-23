@@ -85,11 +85,12 @@ function renderTicketExtras(detail){
   if (run) {
     const diagnostics = document.createElement('section');
     const outlook = run.runbookId === 'synthetic.outlook.configuration.guidance';
+    const mailbox = run.runbookId === 'synthetic.mailbox.provision';
     const unlock = run.runbookId === 'synthetic.ad.account.unlock';
     const printer = run.runbookId === 'synthetic.printer.queue.diagnostic';
-    diagnostics.innerHTML = '<h3>' + (unlock ? 'Fictional account unlock' : outlook ? 'Synthetic Outlook guidance' : printer ? 'Synthetic printer diagnostic' : 'Synthetic network diagnostic') + '</h3><p role="status">' +
+    diagnostics.innerHTML = '<h3>' + (mailbox ? 'Fictional mailbox provisioning' : unlock ? 'Fictional account unlock' : outlook ? 'Synthetic Outlook guidance' : printer ? 'Synthetic printer diagnostic' : 'Synthetic network diagnostic') + '</h3><p role="status">' +
       escapeHtml(run.state.replaceAll('_', ' ')) + (run.outcome ? ' · ' + escapeHtml(run.outcome.replaceAll('_', ' ')) : '') +
-      '</p><p>' + escapeHtml(run.guidance || (unlock ? 'Waiting for IT approval and verified execution.' : outlook ? 'Waiting for approved guidance.' : 'The diagnostic is waiting for observations.')) + '</p>';
+      '</p><p>' + escapeHtml(run.guidance || ((unlock || mailbox) ? 'Waiting for IT approval and verified execution.' : outlook ? 'Waiting for approved guidance.' : 'The diagnostic is waiting for observations.')) + '</p>';
     const history = document.createElement('ul');
     for (const step of run.steps) {
       const item = document.createElement('li');
@@ -97,7 +98,7 @@ function renderTicketExtras(detail){
       item.textContent = 'Attempt ' + step.number + ' · ' + (step.outcome || step.state).replaceAll('_', ' ') +
         (evidence?.kind === 'outlook-guidance'
           ? ' · Source ' + evidence.source.slug + ' v' + evidence.source.version
-          : evidence?.verified ? ' · Fictional account verified unlocked'
+          : evidence?.verified ? (mailbox ? ' · Verified fictional mailbox ' + evidence.observed.address : ' · Fictional account verified unlocked')
           : evidence?.printerId ? ' · Printer ' + evidence.printer + ', queue ' + evidence.queue
           : evidence ? ' · Gateway ' + evidence.gateway + ', DNS ' + evidence.dns : '');
       history.append(item);
@@ -109,7 +110,7 @@ function renderTicketExtras(detail){
       refresh.onclick = () => inspectTicket(detail.ticket.id).catch(error => showFeedback(error.message, 'error'));
       diagnostics.append(refresh);
     }
-    if (unlock && currentUser.roleName === 'IT_ADMIN' && run.finishedAt &&
+    if ((unlock || mailbox) && currentUser.roleName === 'IT_ADMIN' && run.finishedAt &&
         ['NEEDS_RECONCILIATION', 'SUCCEEDED'].includes(run.state)) {
       const review = document.createElement('button');
       review.type = 'button'; review.className = 'btn-secondary'; review.textContent = 'Review reconciliation';

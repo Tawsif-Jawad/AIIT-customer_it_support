@@ -528,3 +528,15 @@ model AutomationReconciliationDisposition {
   authorization AutomationExecutionAuthorization @relation(fields: [runId], references: [runId], onDelete: NoAction, onUpdate: NoAction)
   reviewer User @relation(fields: [reviewerId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 }
+
+model SyntheticMailboxSnapshot {
+  epoch String @id
+  generation Int
+  payload Json
+}
+
+model SyntheticMailboxWitness {
+  epoch String @id
+  generation Int
+  digest String
+}

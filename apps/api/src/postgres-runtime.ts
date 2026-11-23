@@ -1,3 +1,4 @@
+import type { SyntheticMailboxFixture } from '../../../packages/shared/src/synthetic-mailbox.ts';
 import type { SyntheticUnlockFixture } from '../../../packages/shared/src/synthetic-unlock.ts';
 import type { SyntheticNetworkFixture } from '../../../packages/shared/src/synthetic-network.ts';
 import { AutomationRepository } from './automation-repository.ts';
@@ -5,12 +6,12 @@ import type { PrismaClient } from '@prisma/client';
 import { disposablePostgresUrl } from '../../../packages/shared/src/isolation.ts';
 import { createServer } from './app.ts';
 
-export async function createPostgresApiServer(client: PrismaClient, fixture?: SyntheticNetworkFixture, unlockFixture?: SyntheticUnlockFixture) {
+export async function createPostgresApiServer(client: PrismaClient, fixture?: SyntheticNetworkFixture, unlockFixture?: SyntheticUnlockFixture, mailboxFixture?: SyntheticMailboxFixture) {
   const { PostgresRequestStore } = await import('./postgres-store.ts');
   const { PostgresAuthenticationRepository } = await import('./postgres-auth.ts');
   const { postgresAbuseCounter, postgresLoginFlows } = await import('./postgres-abuse.ts');
   if (fixture && process.env.NODE_ENV !== 'test') throw new Error('AUTOMATION_REQUIRES_SYNTHETIC_HARNESS');
-  const repository = fixture ? new AutomationRepository(client, fixture, unlockFixture) : undefined;
+  const repository = fixture ? new AutomationRepository(client, fixture, unlockFixture, mailboxFixture) : undefined;
   const store = new PostgresRequestStore(client, repository);
   return createServer(() => store, new PostgresAuthenticationRepository(() => store.transactionClient), await postgresAbuseCounter(client), postgresLoginFlows(client), repository && {
     repository, transaction: () => store.transactionClient, admit: input => store.queueAutomationAdmission(input),

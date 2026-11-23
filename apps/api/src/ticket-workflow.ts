@@ -1,5 +1,6 @@
 import type { AutomationAdmission } from './automation-repository.ts';
-import { unlockAction, unlockRunbook } from '../../../packages/shared/src/synthetic-unlock.ts';
+import { unlockRunbook } from '../../../packages/shared/src/synthetic-unlock.ts';
+import { mailboxRunbook, privilegedDefinition } from '../../../packages/shared/src/synthetic-mailbox.ts';
 import { printerRunbook } from '../../../packages/shared/src/synthetic-printer.ts';
 import crypto from "node:crypto";
 import {
@@ -52,7 +53,7 @@ export function planTicketCreation(
   ticketNumber: string,
   now: Date,
   automationEnabled = false,
-  unlockEnabled = false,
+  privilegedEnabled = false,
 ) {
   const events: TicketEvent[] = [];
   const approvals: Approval[] = [];
@@ -180,7 +181,7 @@ export function planTicketCreation(
     aiDecision.canAutoResolve && category.aiEligible && !category.requiresApprovalRole
     ? selectRunbook(category.slug, aiDecision.proposedTool)
     : undefined;
-  let automationAdmission: AutomationAdmission | null = runbook && runbook.kind !== "unlock" ? {
+  let automationAdmission: AutomationAdmission | null = runbook && runbook.risk !== "PRIVILEGED_WRITE" ? {
     ticketId: ticket.id, requesterId: ticket.requesterId, sbuId: ticket.sbuId,
     runbookId: runbook.id, runbookVersion: runbook.version,
     symptom: runbook.kind === "network" ? networkSymptom(ticket.title + " " + ticket.description) : null,
@@ -288,12 +289,13 @@ export function planTicketCreation(
       createdAt: now.toISOString(),
     });
 
-    const isUnlock = category.slug === unlockRunbook.category;
-    const eligibleUnlock = isUnlock && unlockEnabled && aiDecision.proposedTool === unlockRunbook.tool &&
+    const privileged = privilegedDefinition(category.slug === unlockRunbook.category ? unlockRunbook.id :
+      category.slug === mailboxRunbook.category ? mailboxRunbook.id : "");
+    const eligiblePrivileged = privileged && privilegedEnabled && aiDecision.proposedTool === privileged.tool &&
       aiDecision.policyDecision === "REQUIRES_HUMAN_APPROVAL" && severityRank[ticket.severity] < severityRank.HIGH;
     // The fictional unlock gets an approval only when an exact action can be bound.
-    if (isUnlock ? eligibleUnlock : category.requiresApprovalRole || aiDecision.policyDecision === "REQUIRES_HUMAN_APPROVAL") {
-      const actionType = isUnlock ? unlockAction : category.slug.toUpperCase().replace(/-/g, "_");
+    if (privileged ? eligiblePrivileged : category.requiresApprovalRole || aiDecision.policyDecision === "REQUIRES_HUMAN_APPROVAL") {
+      const actionType = privileged ? privileged.action : category.slug.toUpperCase().replace(/-/g, "_");
       const approval: Approval = bindApproval({
         id: `approval-${crypto.randomUUID()}`,
         ticketId: ticket.id,
@@ -306,16 +308,16 @@ export function planTicketCreation(
         decisionNotes: null,
         decidedAt: null,
         createdAt: now.toISOString(),
-      }, approvalParamsForAction(actionType, ticket), now, isUnlock ? 15 : 60);
+      }, approvalParamsForAction(actionType, ticket), now, privileged ? 15 : 60);
       approvals.push(approval);
-      if (eligibleUnlock) {
+      if (eligiblePrivileged) {
         automationAdmission = {
           ticketId: ticket.id, requesterId: ticket.requesterId, sbuId: ticket.sbuId,
-          runbookId: unlockRunbook.id, runbookVersion: unlockRunbook.version, symptom: null, approvalId: approval.id,
+          runbookId: privileged.id, runbookVersion: privileged.version, symptom: null, approvalId: approval.id,
         };
       }
     }
-    if (isUnlock && !eligibleUnlock) ticket.aiSuggestedFix = "IT will review this request. No fictional unlock is pending.";
+    if (privileged && !eligiblePrivileged) ticket.aiSuggestedFix = "IT will review this request. No fictional action is pending.";
   }
 
   const auditDetails = {

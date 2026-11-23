@@ -1,4 +1,5 @@
-import { unlockAction, unlockRunbook } from '../../../packages/shared/src/synthetic-unlock.ts';
+import { isPrivilegedAction, mailboxRunbook, privilegedDefinition, privilegedRunbookIds } from '../../../packages/shared/src/synthetic-mailbox.ts';
+import { unlockRunbook } from '../../../packages/shared/src/synthetic-unlock.ts';
 import { unlockDigest } from './synthetic-unlock-execution.ts';
 import type { Prisma } from '@prisma/client';
 import { runSummary, type AutomationAdmission, type AutomationRepository } from './automation-repository.ts';
@@ -841,10 +842,10 @@ export function createServer<Store extends RequestStore>(
           return;
         }
 
-        const isUnlock = category.slug === unlockRunbook.category;
-        if (isUnlock && (Object.keys(rawBody).some(key => !['title', 'description', 'severity', 'serviceCategoryId', 'customFormPayload'].includes(key)) ||
+        const actionRunbook = category.slug === unlockRunbook.category ? unlockRunbook : category.slug === mailboxRunbook.category ? mailboxRunbook : null;
+        if (actionRunbook && (Object.keys(rawBody).some(key => !['title', 'description', 'severity', 'serviceCategoryId', 'customFormPayload'].includes(key)) ||
             Object.keys(validInput.customFormPayload ?? {}).length)) {
-          sendError(res, 400, 'UNLOCK_PARAMETERS_IMMUTABLE', 'A fictional self-unlock accepts no target or action parameters.');
+          sendError(res, 400, 'UNLOCK_PARAMETERS_IMMUTABLE', 'Fictional privileged requests accept no target or action parameters.');
           return;
         }
 
@@ -863,8 +864,8 @@ export function createServer<Store extends RequestStore>(
             .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))[0],
           automation ? [] : state.knowledgeArticles, aiOrchestrator, ticketNumberFor(category.slug, sequence, now), now,
           currentUser.roleName === 'EMPLOYEE' && !!automation,
-          isUnlock && currentUser.roleName === 'EMPLOYEE' &&
-            !!automation?.repository.unlock?.canAdmit(currentUser.id, currentUser.sbuId),
+          !!actionRunbook && currentUser.roleName === 'EMPLOYEE' &&
+            !!await automation?.repository.unlock?.canAdmit(currentUser.id, currentUser.sbuId, actionRunbook.id),
         );
         const { ticket, events, approvals, aiLog, aiDecision, auditDetails, notification } = workflow;
         if (workflow.automationAdmission) automation!.admit(workflow.automationAdmission);
@@ -924,11 +925,11 @@ export function createServer<Store extends RequestStore>(
       if (runPath && ((method === 'GET' && !runPath[2]) || (method === 'POST' && runPath[2]))) {
         const tx = automation?.transaction();
         const run = await tx?.automationRun.findFirst({
-          where: { id: runPath[1], OR: [{ fixtureId: automation!.repository.fixture.id }, { runbookId: unlockRunbook.id }] },
+          where: { id: runPath[1], OR: [{ fixtureId: automation!.repository.fixture.id }, { runbookId: { in: privilegedRunbookIds } }] },
           select: { ...runSummary, ticket: { select: { requesterId: true, sbuId: true } } },
         });
         if (!run || !canAccessTicket(currentUser, run.ticket) ||
-            (run.runbookId === unlockRunbook.id && !canViewUnlock(currentUser, run.ticket.requesterId, run.ticket.sbuId))) {
+            (privilegedDefinition(run.runbookId) && !canViewUnlock(currentUser, run.ticket.requesterId, run.ticket.sbuId))) {
           sendError(res, 404, 'AUTOMATION_NOT_FOUND', 'Automation run was not found.');
           return;
         }
@@ -984,9 +985,9 @@ export function createServer<Store extends RequestStore>(
             }
           }
           const run = await automation.transaction().automationRun.findFirst({
-            where: { ticketId: ticket.id, OR: [{ fixtureId: automation.repository.fixture.id }, { runbookId: unlockRunbook.id }] }, select: runSummary,
+            where: { ticketId: ticket.id, OR: [{ fixtureId: automation.repository.fixture.id }, { runbookId: { in: privilegedRunbookIds } }] }, select: runSummary,
           });
-          if (run?.runbookId === unlockRunbook.id && !canViewUnlock(currentUser, ticket.requesterId, ticket.sbuId)) {
+          if (run && privilegedDefinition(run.runbookId) && !canViewUnlock(currentUser, ticket.requesterId, ticket.sbuId)) {
             sendError(res, 404, 'AUTOMATION_NOT_FOUND', 'Automation run was not found.');
             return;
           }
@@ -1030,7 +1031,7 @@ export function createServer<Store extends RequestStore>(
           const category = state.serviceCategories.find((c) => c.id === ticket.serviceCategoryId);
 
           const run = await automation?.transaction().automationRun.findFirst({
-            where: { ticketId: ticket.id, OR: [{ fixtureId: automation.repository.fixture.id }, { runbookId: unlockRunbook.id }] }, select: runSummary,
+            where: { ticketId: ticket.id, OR: [{ fixtureId: automation.repository.fixture.id }, { runbookId: { in: privilegedRunbookIds } }] }, select: runSummary,
           });
           const unlockVisible = canViewUnlock(currentUser, ticket.requesterId, ticket.sbuId);
           sendJson(res, 200, {
@@ -1057,8 +1058,8 @@ export function createServer<Store extends RequestStore>(
               },
             } : {}),
             comments,
-            approvals: approvals.filter(item => item.actionType !== unlockAction || unlockVisible),
-            ...(automation ? { automationRun: run?.runbookId === unlockRunbook.id && !unlockVisible ? null : run } : {}),
+            approvals: approvals.filter(item => !isPrivilegedAction(item.actionType) || unlockVisible),
+            ...(automation ? { automationRun: run && privilegedDefinition(run.runbookId) && !unlockVisible ? null : run } : {}),
             aiLogs,
           });
           return;
@@ -1396,7 +1397,7 @@ export function createServer<Store extends RequestStore>(
           return;
         }
 
-        const privileged = approval.actionType === unlockAction;
+        const privileged = isPrivilegedAction(approval.actionType);
         const parent = state.tickets.find(item => item.id === approval.ticketId);
         if (privileged && (!parent || !canViewUnlock(currentUser, parent.requesterId, parent.sbuId) || parent.requesterId === currentUser.id)) {
           sendError(res, 404, 'NOT_FOUND', 'Approval record not found.');
@@ -1455,7 +1456,7 @@ export function createServer<Store extends RequestStore>(
         if (privileged && (!automation?.repository.unlock ||
             !await automation.repository.unlock.review(automation.transaction(), approval.id, currentUser.id,
               body.bindingDigest, body.expectedVersion, decision === 'APPROVED'))) {
-          sendError(res, 403, 'SYNTHETIC_UNLOCK_REVIEW_DENIED', 'The exact fictional unlock is unavailable or outside your approval scope.');
+          sendError(res, 403, 'SYNTHETIC_UNLOCK_REVIEW_DENIED', 'The exact fictional action is unavailable or outside your approval scope.');
           return;
         }
 

@@ -1,4 +1,5 @@
-import { unlockRunbook, type SyntheticUnlockFixture } from '../../../packages/shared/src/synthetic-unlock.ts';
+import { privilegedDefinition, type SyntheticMailboxFixture } from '../../../packages/shared/src/synthetic-mailbox.ts';
+import type { SyntheticUnlockFixture } from '../../../packages/shared/src/synthetic-unlock.ts';
 import { SyntheticUnlockExecution } from './synthetic-unlock-execution.ts';
 import { randomUUID } from 'node:crypto';
 import type { Prisma, AutomationRun, PrismaClient } from '@prisma/client';
@@ -64,19 +65,19 @@ export class AutomationRepository {
   readonly fixture: SyntheticNetworkFixture;
   readonly unlock?: SyntheticUnlockExecution;
 
-  constructor(client: PrismaClient, fixture: SyntheticNetworkFixture, unlockFixture?: SyntheticUnlockFixture) {
+  constructor(client: PrismaClient, fixture: SyntheticNetworkFixture, unlockFixture?: SyntheticUnlockFixture, mailboxFixture?: SyntheticMailboxFixture) {
     this.client = client;
     this.fixture = fixture;
-    if (unlockFixture) this.unlock = new SyntheticUnlockExecution(client, fixture, unlockFixture);
+    if (unlockFixture) this.unlock = new SyntheticUnlockExecution(client, fixture, unlockFixture, mailboxFixture);
   }
 
   async admit(tx: Tx, input: AutomationAdmission) {
     const runbook = resolveRunbook(input.runbookId, input.runbookVersion);
     if (!runbook) throw new Error('AUTOMATION_RUNBOOK_DENIED');
-    if (runbook.kind === 'unlock') {
+    if (runbook.risk === 'PRIVILEGED_WRITE') {
       if (!this.unlock || !input.approvalId) throw new Error('SYNTHETIC_UNLOCK_DISABLED');
       const { ticketId, requesterId, sbuId } = input;
-      await this.unlock.admit(tx, { ticketId, requesterId, sbuId }, input.approvalId);
+      await this.unlock.admit(tx, { ticketId, requesterId, sbuId }, input.approvalId, runbook.id);
       return;
     }
     const target = this.fixture.target(input.sbuId);
@@ -111,7 +112,7 @@ export class AutomationRepository {
       const now = await clock(tx);
       const budget = resolveRunbook(run.runbookId, run.runbookVersion) ?? networkRunbook;
       if (run.state === 'RUNNING') {
-        if (run.runbookId === unlockRunbook.id && await this.unlock?.interrupted(tx, run, now)) return null;
+        if (privilegedDefinition(run.runbookId) && await this.unlock?.interrupted(tx, run, now)) return null;
         await tx.automationStepAttempt.update({
           where: { runId_number: { runId: run.id, number: run.attempts } },
           data: { state: 'ABANDONED', outcome: 'LEASE_EXHAUSTED', finishedAt: now },
@@ -142,7 +143,7 @@ export class AutomationRepository {
         where: { runId: run.id, attempt: run.attempts, phase: 'DISPATCH' },
       });
       if (previous) return false;
-      if (run.runbookId === unlockRunbook.id && this.unlock) return this.unlock.authorize(tx, run, now);
+      if (privilegedDefinition(run.runbookId) && this.unlock) return this.unlock.authorize(tx, run, now);
       const allowed = await this.allowed(tx, run);
       await this.decision(tx, run, 'DISPATCH', allowed);
       if (!allowed) {
@@ -156,7 +157,7 @@ export class AutomationRepository {
   async execute(claim: AutomationRun, signal: AbortSignal): Promise<ObservationResult> {
     const runbook = resolveRunbook(claim.runbookId, claim.runbookVersion);
     signal.throwIfAborted();
-    if (runbook?.kind === 'unlock' && this.unlock) {
+    if (runbook?.risk === 'PRIVILEGED_WRITE' && this.unlock) {
       await this.unlock.execute(claim, signal);
       return { failure: 'UNKNOWN' }; // Completion is derived from the fixture journal and independent readback.
     }
@@ -180,7 +181,7 @@ export class AutomationRepository {
         where: { runId: run.id, attempt: run.attempts, phase: 'DISPATCH', allowed: true },
       });
       if (!dispatched) return false;
-      if (run.runbookId === unlockRunbook.id && this.unlock) {
+      if (privilegedDefinition(run.runbookId) && this.unlock) {
         await this.unlock.finish(tx, run, now);
         return true;
       }
@@ -243,7 +244,7 @@ export class AutomationRepository {
     const [run] = await lockedRun(tx, id);
     if (!run || run.fixtureId !== this.fixture.id) return false;
     if (run.state === 'CANCELLED') return true;
-    if (run.runbookId === unlockRunbook.id && run.state === 'AWAITING_APPROVAL') {
+    if (privilegedDefinition(run.runbookId) && run.state === 'AWAITING_APPROVAL') {
       await this.terminal(tx, run, await clock(tx), 'CANCELLED', 'CANCELLED');
       return true;
     }

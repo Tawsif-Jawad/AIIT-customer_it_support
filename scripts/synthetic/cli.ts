@@ -5,7 +5,8 @@ import { startOffice } from './office.ts';
 import { runOfficeScenarios } from './scenarios.ts';
 
 const command = process.argv[2];
-const enablePrivilegedUnlock = command === 'up' && process.argv[3] === '--enable-synthetic-unlock';
+const enableMailbox = command === 'up' && process.argv.slice(3).includes('--enable-synthetic-mailbox');
+const enablePrivilegedUnlock = command === 'up' && process.argv.slice(3).includes('--enable-synthetic-unlock');
 if ((PERMITTED_SCOPES as readonly string[]).includes(command ?? '')) {
   const preflight = runLivePreflight(command);
   console.log(JSON.stringify(preflight, null, 2));
@@ -24,7 +25,7 @@ if (command !== 'up') {
   const port = 3120;
   let cluster = enablePrivilegedUnlock ? await disposablePostgres() : undefined;
   const openOffice = (resume = false) => startOffice(port, true, false, undefined, true, enablePrivilegedUnlock,
-    cluster ? { cluster, resume } : undefined);
+    cluster ? { cluster, resume } : undefined, enableMailbox);
   let office: Awaited<ReturnType<typeof startOffice>>;
   try { office = await openOffice(); }
   catch (error) { cluster?.close(); throw error; }

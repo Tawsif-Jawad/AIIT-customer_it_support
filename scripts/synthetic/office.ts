@@ -1,3 +1,5 @@
+import { mailboxRunbook } from '../../packages/shared/src/synthetic-mailbox.ts';
+import { createSyntheticMailboxFixture } from './mailbox-provision.ts';
 import { join } from 'node:path';
 import { unlockRunbook } from '../../packages/shared/src/synthetic-unlock.ts';
 import { createSyntheticUnlockFixture, readUnlockEpoch } from './directory-unlock.ts';
@@ -41,7 +43,8 @@ interface FederatedIdentity {
   subjects: ReadonlyMap<string, string>;
 }
 
-export async function startOffice(preferredPort = 0, autoWorker = false, authenticatedMail = false, federated?: FederatedIdentity, enableAutomation = false, enablePrivilegedUnlock = false, retained?: { cluster: Awaited<ReturnType<typeof disposablePostgres>>; resume?: boolean }) {
+export async function startOffice(preferredPort = 0, autoWorker = false, authenticatedMail = false, federated?: FederatedIdentity, enableAutomation = false, enablePrivilegedUnlock = false, retained?: { cluster: Awaited<ReturnType<typeof disposablePostgres>>; resume?: boolean }, enableMailbox = false) {
+  if (enableMailbox && !enablePrivilegedUnlock) throw new Error('MAILBOX_REQUIRES_PRIVILEGED_HARNESS');
   if (retained && !enablePrivilegedUnlock) throw new Error('SYNTHETIC_RECOVERY_REQUIRES_UNLOCK_FIXTURE');
   if (enablePrivilegedUnlock && !enableAutomation) throw new Error('SYNTHETIC_UNLOCK_REQUIRES_AUTOMATION');
   if (enableAutomation && (federated || authenticatedMail)) throw new Error('AUTOMATION_REQUIRES_LOCAL_SYNTHETIC_OFFICE');
@@ -112,6 +115,12 @@ export async function startOffice(preferredPort = 0, autoWorker = false, authent
       defaultSeverity: 'MEDIUM', aiEligible: false, requiresApprovalRole: 'IT_ADMIN', formSchema: [],
       slaResponseMinutes: 60, slaResolutionMinutes: 480, createdAt: '2026-11-23T00:00:00.000Z',
     });
+    if (enableMailbox) snapshot.serviceCategories.push({
+      id: 'cat-synthetic-mailbox', slug: mailboxRunbook.category, name: 'Fictional Mailbox Provisioning',
+      description: 'Request an IT-reviewed fictional mailbox for your own synthetic account.',
+      defaultSeverity: 'MEDIUM', aiEligible: false, requiresApprovalRole: 'IT_ADMIN', formSchema: [],
+      slaResponseMinutes: 60, slaResolutionMinutes: 480, createdAt: '2026-11-23T00:00:00.000Z',
+    });
     if (federated) {
       for (const user of snapshot.users) {
         const subject = federated.subjects.get(user.email);
@@ -133,9 +142,10 @@ export async function startOffice(preferredPort = 0, autoWorker = false, authent
     const epoch = enablePrivilegedUnlock && retained?.resume ? readUnlockEpoch(directoryPath) : null;
     const network = createOfficeNetwork(snapshot.sbus.map(sbu => sbu.id), epoch ?? undefined);
     const unlockDirectory = enablePrivilegedUnlock ? createSyntheticUnlockFixture(network.fixture.id, snapshot.users, directoryPath) : undefined;
-    const automation = enableAutomation ? new AutomationRepository(client, network.fixture, unlockDirectory?.fixture) : undefined;
+    const mailboxDirectory = enableMailbox ? await createSyntheticMailboxFixture(client, network.fixture.id, snapshot.users, !!retained?.resume) : undefined;
+    const automation = enableAutomation ? new AutomationRepository(client, network.fixture, unlockDirectory?.fixture, mailboxDirectory?.fixture) : undefined;
     const createAutomationWorker = () => automation ? new AutomationWorker(automation) : undefined;
-    const api = await createPostgresApiServer(client, automation?.fixture, unlockDirectory?.fixture);
+    const api = await createPostgresApiServer(client, automation?.fixture, unlockDirectory?.fixture, mailboxDirectory?.fixture);
     cleanup.push(() => closeServer(api.server));
     const apiPort = await listen(api.server, 0);
     web = createWebServer(`http://${loopback}:${apiPort}`, true);
@@ -169,7 +179,7 @@ export async function startOffice(preferredPort = 0, autoWorker = false, authent
       });
       account.active = isActive;
     };
-    return { publicUrl, counts, issuer, client, sink, worker, network, automation, createAutomationWorker, unlockDirectory,
+    return { publicUrl, counts, issuer, client, sink, worker, network, automation, createAutomationWorker, unlockDirectory, mailboxDirectory,
       close, snapshot, version: cluster.version, setDirectoryActive,
       async connectRestoredSnapshot() {
         return connectPostgres({ ...settings, DATABASE_URL: cluster.restoreBackup() });

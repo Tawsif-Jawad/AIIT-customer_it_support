@@ -1,5 +1,7 @@
 # Automation contracts
 
+Stage 5 adds a fictional mailbox registry entry using the existing privileged APIs and a fixed synthetic target. See [mailbox provisioning](MAILBOX_PROVISION_RUNBOOK.md).
+
 Stage 4 adds the synthetic account unlock registry entry. It accepts no caller-supplied target and uses the existing scoped API for review and progress. See the [unlock runbook](AD_UNLOCK_RUNBOOK.md).
 
 > Stage 1 design baseline. See the [Stage 2 implementation report](STAGE2_IMPLEMENTATION_REPORT.md) for the implemented scope and refinements.

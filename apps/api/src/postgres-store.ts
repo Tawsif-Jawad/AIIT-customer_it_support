@@ -1,4 +1,4 @@
-import { unlockAction } from '../../../packages/shared/src/synthetic-unlock.ts';
+import { isPrivilegedAction } from '../../../packages/shared/src/synthetic-mailbox.ts';
 import type { AutomationAdmission, AutomationRepository } from './automation-repository.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Prisma, type PrismaClient } from '@prisma/client';
@@ -317,12 +317,12 @@ export class PostgresRequestStore implements RequestStore {
       },
       orderBy: [...newest],
     });
-    return project<unknown[]>(unversion(rows).filter(row => row.actionType !== unlockAction ||
+    return project<unknown[]>(unversion(rows).filter(row => !isPrivilegedAction(row.actionType) ||
       (user.roleName === 'IT_ADMIN' && user.sbuId === row.ticket.sbuId &&
         this.automation?.unlock?.fixture.canReview(user.id, user.sbuId)))
       .map(({ ticket, executionAuthorization, ...approval }) => ({
         ...approval, ticketNumber: ticket.ticketNumber, ticketTitle: ticket.title,
-        ...(approval.actionType === unlockAction ? { execution: executionAuthorization?.run ?? null } : {}),
+        ...(isPrivilegedAction(approval.actionType) ? { execution: executionAuthorization?.run ?? null } : {}),
       })));
   }
 

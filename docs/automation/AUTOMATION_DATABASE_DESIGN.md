@@ -1,5 +1,7 @@
 # PostgreSQL design
 
+Stage 5 adds separate synthetic mailbox snapshot and monotonic witness tables. Application authorization and receipt tables are reused. See [mailbox recovery](MAILBOX_PROVISION_RECOVERY.md).
+
 Stage 4B adds immutable claim identity and receipts, bounded reconciliation counters, and a unique operator disposition record.
 
 Stage 4 uses a unique per-run and per-approval authorization row with a private execution key, fenced claim and terminal receipt. See [privileged recovery](PRIVILEGED_EXECUTION_RECOVERY.md).
