@@ -18,8 +18,7 @@ const observations = {
 
 export type NetworkFault = keyof typeof observations;
 
-export function createOfficeNetwork(sbuIds: readonly string[] = []) {
-  const id = randomUUID();
+export function createOfficeNetwork(sbuIds: readonly string[] = [], id: string = randomUUID()) {
   const segments = new Map(sbuIds.map(sbuId => [sbuId, { active: new Set<NetworkFault>(), revision: 0 }]));
   const legacy = { active: new Set<NetworkFault>(), revision: 0 };
   function fixtureState(sbuId?: string) {

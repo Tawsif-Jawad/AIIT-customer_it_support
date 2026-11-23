@@ -1,5 +1,7 @@
 # Privileged execution recovery
 
+Stage 4B supersedes the in-memory-only lifetime limitation for retained disposable restarts. See [harness-loss recovery](HARNESS_LOSS_RECOVERY.md).
+
 | Interruption | Disposition |
 | --- | --- |
 | Awaiting approval | No worker execution. Expiry blocks the run and retains approval history. The requester can cancel pending execution. |

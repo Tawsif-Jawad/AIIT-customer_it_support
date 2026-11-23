@@ -1,5 +1,7 @@
 # Run and ticket state machines
 
+Stage 4B retains the factual NEEDS_RECONCILIATION outcome independently of any [operator disposition](OPERATOR_RECONCILIATION.md).
+
 Stage 4 persists AWAITING_APPROVAL before the scoped decision and NEEDS_RECONCILIATION after an uncertain claimed write. Tickets remain with IT. See [privileged recovery](PRIVILEGED_EXECUTION_RECOVERY.md).
 
 > Stage 1 design baseline. See the [Stage 2 implementation report](STAGE2_IMPLEMENTATION_REPORT.md) for the implemented scope and refinements.

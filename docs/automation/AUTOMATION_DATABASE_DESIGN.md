@@ -1,5 +1,7 @@
 # PostgreSQL design
 
+Stage 4B adds immutable claim identity and receipts, bounded reconciliation counters, and a unique operator disposition record.
+
 Stage 4 uses a unique per-run and per-approval authorization row with a private execution key, fenced claim and terminal receipt. See [privileged recovery](PRIVILEGED_EXECUTION_RECOVERY.md).
 
 > Stage 1 design baseline. See the [Stage 2 implementation report](STAGE2_IMPLEMENTATION_REPORT.md) for the implemented scope and refinements.

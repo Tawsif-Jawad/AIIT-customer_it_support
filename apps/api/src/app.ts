@@ -890,11 +890,41 @@ export function createServer<Store extends RequestStore>(
         return;
       }
 
+      const reconciliationPath = /^\/api\/automation-runs\/([0-9a-f-]{36})\/reconciliation$/.exec(pathname);
+      if (reconciliationPath && (method === 'GET' || method === 'POST')) {
+        const unlock = automation?.repository.unlock;
+        if (!unlock || currentUser.roleName !== 'IT_ADMIN') {
+          sendError(res, 403, 'RECONCILIATION_FORBIDDEN', 'This reconciliation requires a scoped IT administrator.');
+          return;
+        }
+        const tx = automation!.transaction();
+        const runId = reconciliationPath[1];
+        if (method === 'GET') {
+          const details = await unlock.operatorDetails(tx, runId, currentUser);
+          if (details) sendJson(res, 200, details);
+          else sendError(res, 404, 'RECONCILIATION_NOT_FOUND', 'Reconciliation case was not found.');
+          return;
+        }
+        const body = await readBody(req);
+        const reason = typeof body.reason === 'string' ? redactSensitiveData(body.reason.trim()) : '';
+        if (typeof body.decision !== 'string' || !['ACKNOWLEDGE_VERIFIED', 'CLOSE_UNRESOLVED', 'REFER_INVESTIGATION'].includes(body.decision) ||
+            reason.length < 15 || reason.length > 1000 || Object.keys(body).some(key => !['decision', 'reason', 'expectedVersion'].includes(key))) {
+          sendError(res, 400, 'RECONCILIATION_INVALID', 'Select a permitted disposition and provide a reason of 15 to 1000 characters.');
+          return;
+        }
+        const token = cookieValue(req.headers.cookie, 'itsupport_session');
+        const result = await unlock.dispose(tx, runId, currentUser, token ? sessionDigest(token) : '', body.decision, reason, body.expectedVersion);
+        if (result.status === 201) sendJson(res, 201, result.disposition);
+        else if (result.status === 401) sendError(res, 401, 'RECONCILIATION_REAUTH_REQUIRED', 'Sign in again before recording this disposition.');
+        else sendError(res, result.status, 'RECONCILIATION_DISPOSITION_DENIED', 'This disposition is unavailable or outside your review authority.');
+        return;
+      }
+
       const runPath = /^\/api\/automation-runs\/([0-9a-f-]{36})(\/cancel)?$/.exec(pathname);
       if (runPath && ((method === 'GET' && !runPath[2]) || (method === 'POST' && runPath[2]))) {
         const tx = automation?.transaction();
         const run = await tx?.automationRun.findFirst({
-          where: { id: runPath[1], fixtureId: automation!.repository.fixture.id },
+          where: { id: runPath[1], OR: [{ fixtureId: automation!.repository.fixture.id }, { runbookId: unlockRunbook.id }] },
           select: { ...runSummary, ticket: { select: { requesterId: true, sbuId: true } } },
         });
         if (!run || !canAccessTicket(currentUser, run.ticket) ||
@@ -954,7 +984,7 @@ export function createServer<Store extends RequestStore>(
             }
           }
           const run = await automation.transaction().automationRun.findFirst({
-            where: { ticketId: ticket.id, fixtureId: automation.repository.fixture.id }, select: runSummary,
+            where: { ticketId: ticket.id, OR: [{ fixtureId: automation.repository.fixture.id }, { runbookId: unlockRunbook.id }] }, select: runSummary,
           });
           if (run?.runbookId === unlockRunbook.id && !canViewUnlock(currentUser, ticket.requesterId, ticket.sbuId)) {
             sendError(res, 404, 'AUTOMATION_NOT_FOUND', 'Automation run was not found.');
@@ -1000,7 +1030,7 @@ export function createServer<Store extends RequestStore>(
           const category = state.serviceCategories.find((c) => c.id === ticket.serviceCategoryId);
 
           const run = await automation?.transaction().automationRun.findFirst({
-            where: { ticketId: ticket.id, fixtureId: automation.repository.fixture.id }, select: runSummary,
+            where: { ticketId: ticket.id, OR: [{ fixtureId: automation.repository.fixture.id }, { runbookId: unlockRunbook.id }] }, select: runSummary,
           });
           const unlockVisible = canViewUnlock(currentUser, ticket.requesterId, ticket.sbuId);
           sendJson(res, 200, {
@@ -1817,6 +1847,11 @@ export function createServer<Store extends RequestStore>(
       if (err instanceof ValidationError) {
         sendError(res, 400, 'VALIDATION_ERROR', err.message, err.details);
         return;
+      }
+      if (pathname.endsWith('/reconciliation') && err && typeof err === 'object' && 'code' in err) {
+        const databaseError = err as { code: string; meta?: { code?: string } };
+        if (['P2034', 'P2002'].includes(databaseError.code) ||
+            (databaseError.code === 'P2010' && ['40001', '40P01'].includes(databaseError.meta?.code ?? ''))) throw err;
       }
       logStructured('ERROR', 'UNHANDLED_API_ERROR', { requestId: requestIds.get(req) });
       sendError(res, 500, 'INTERNAL_SERVER_ERROR', 'An unexpected error occurred while processing the request.');

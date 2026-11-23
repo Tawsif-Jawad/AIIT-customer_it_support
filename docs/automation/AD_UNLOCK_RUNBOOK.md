@@ -1,5 +1,7 @@
 # Fictional account unlock
 
+Stage 4B persists the fictional directory across [retained harness restart](HARNESS_LOSS_RECOVERY.md).
+
 `synthetic.ad.account.unlock` v1.0.0 is a PRIVILEGED_WRITE, SYNTHETIC_ONLY runbook. It has the approval-only selector `synthetic_account_unlock` and the isolated catalog entry `cat-synthetic-self-unlock`. The normal start path leaves it disabled. A disposable local synthetic harness can opt in with `pnpm synthetic:up --enable-synthetic-unlock`. The feature requires the matching fixture instance and test-mode runtime.
 
 An active employee can request an unlock of their own locked, enabled fictional account. The server selects the target from the authenticated requester and fixture SBU. The request accepts no action parameters or target address. Already unlocked or unavailable accounts enter ordinary IT handling without an executable approval. High and critical cases retain human handling.

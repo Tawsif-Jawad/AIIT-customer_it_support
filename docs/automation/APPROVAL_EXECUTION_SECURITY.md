@@ -1,5 +1,7 @@
 # Approval and execution authorization
 
+Stage 4B [operator reconciliation](OPERATOR_RECONCILIATION.md) cannot recreate an entitlement or alter a factual receipt.
+
 Stage 4 implements a separate single-use claim for its fictional self-unlock runbook while retaining legacy human-decision semantics. See the [scope and binding contract](AD_UNLOCK_RUNBOOK.md).
 
 ## Legacy decision and future execution claim

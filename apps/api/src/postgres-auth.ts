@@ -31,7 +31,7 @@ export class PostgresAuthenticationRepository implements AuthenticationRepositor
     try {
       await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${session.userId} FOR UPDATE`;
       if (previousDigest) await tx.authSession.deleteMany({ where: { id: previousDigest, kind: 'oidc' } });
-      await tx.authSession.create({ data: { ...session, expiresAt: new Date(session.expiresAt) } });
+      await tx.authSession.create({ data: { ...session, expiresAt: new Date(session.expiresAt), authenticatedAt: new Date() } });
     } catch {
       throw new SessionPersistenceError();
     }

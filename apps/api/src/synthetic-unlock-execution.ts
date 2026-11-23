@@ -118,6 +118,8 @@ export class SyntheticUnlockExecution {
       await tx.$queryRaw`SELECT id FROM "Approval" WHERE id=${entitlement.approvalId} FOR SHARE`;
       await tx.$queryRaw`SELECT id FROM "Ticket" WHERE id=${run.ticketId} FOR SHARE`;
       await tx.$queryRaw`SELECT id FROM "User" WHERE id IN (${run.requesterId}, ${entitlement.approval.approverId}) ORDER BY id FOR SHARE`;
+      // The journal snapshot is shared by all accounts within the fixture.
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${'synthetic-directory:' + run.fixtureId}))::text`;
       const bound = await this.bound(tx, run, null, 'APPROVED');
       signal.throwIfAborted();
       if (!bound || !run.leaseUntil || run.leaseUntil <= bound.now || !bound.approval.expiresAt ||
@@ -143,7 +145,7 @@ export class SyntheticUnlockExecution {
       data: { state: 'ABANDONED', outcome: 'WRITE_UNCERTAIN', finishedAt: now },
     });
     await tx.automationRun.update({ where: { id: run.id }, data: {
-      state: 'NEEDS_RECONCILIATION', outcome: 'WRITE_UNCERTAIN', leaseToken: null, leaseUntil: null,
+      state: 'NEEDS_RECONCILIATION', outcome: 'WRITE_UNCERTAIN', availableAt: now, leaseToken: null, leaseUntil: null,
       guidance: 'The synthetic unlock result is uncertain. The engine will check the fixture journal.',
     } });
     await tx.auditLog.create({ data: {
@@ -156,21 +158,100 @@ export class SyntheticUnlockExecution {
   async sweep() {
     return this.client.$transaction(async tx => {
       const [run] = await tx.$queryRaw<AutomationRun[]>`
-        SELECT * FROM "AutomationRun" WHERE "fixtureId"=${this.fixture.id} AND "runbookId"=${unlockRunbook.id}
+        SELECT * FROM "AutomationRun" WHERE "runbookId"=${unlockRunbook.id}
           AND ((state='AWAITING_APPROVAL' AND deadline <= clock_timestamp())
-            OR (state='NEEDS_RECONCILIATION' AND "finishedAt" IS NULL))
+            OR (state='NEEDS_RECONCILIATION' AND "finishedAt" IS NULL AND "availableAt" <= clock_timestamp())
+            OR ("fixtureId" <> ${this.fixture.id} AND
+              (state IN ('AWAITING_APPROVAL', 'QUEUED', 'RETRY_PENDING')
+                OR (state='RUNNING' AND "leaseUntil" <= clock_timestamp()))))
         ORDER BY deadline, id LIMIT 1 FOR UPDATE SKIP LOCKED`;
       if (!run) return false;
       const now = await dbClock(tx);
-      if (run.state === 'AWAITING_APPROVAL') await this.record(tx, run, now, 'BLOCKED', 'APPROVAL_EXPIRED');
-      else {
-        const proof = await this.proof(tx, run);
-        if (proof) await this.record(tx, run, now, 'SUCCEEDED', 'SYNTHETIC_UNLOCK_VERIFIED', proof);
-        else if (await this.unchanged(tx, run)) await this.record(tx, run, now, 'BLOCKED', 'NO_WRITE_VERIFIED');
-        else await this.record(tx, run, now, 'NEEDS_RECONCILIATION', 'MANUAL_REVIEW_REQUIRED');
-      }
+      if (run.fixtureId !== this.fixture.id && run.state !== 'NEEDS_RECONCILIATION') {
+        if (!await this.interrupted(tx, run, now)) await this.record(tx, run, now, 'BLOCKED', 'FIXTURE_EPOCH_LOST_BEFORE_DISPATCH');
+      } else if (run.state === 'AWAITING_APPROVAL') await this.record(tx, run, now, 'BLOCKED', 'APPROVAL_EXPIRED');
+      else await this.reconcile(tx, run, now);
       return true;
     }, { isolationLevel: 'Serializable' });
+  }
+
+  private async reconcile(tx: Tx, run: AutomationRun, now: Date) {
+    const linked = await tx.automationExecutionAuthorization.update({
+      where: { runId: run.id }, data: { reconciliationAttempts: { increment: 1 } },
+    });
+    let evidenceStatus = run.fixtureId === this.fixture.id ? 'EVIDENCE_INCONSISTENT' : 'FIXTURE_EPOCH_MISMATCH';
+    if (run.fixtureId === this.fixture.id) {
+      try { this.fixture.inspect(run.requesterId); }
+      catch { evidenceStatus = 'FIXTURE_UNAVAILABLE'; }
+    }
+    await tx.auditLog.create({ data: {
+      action: 'SYNTHETIC_UNLOCK_RECONCILIATION_CHECK', resource: 'AutomationRun', resourceId: run.id, sbuId: run.sbuId,
+      details: { ticketId: run.ticketId, attempt: linked.reconciliationAttempts, fixtureEpoch: this.fixture.id, evidenceStatus },
+    } });
+    if (evidenceStatus === 'FIXTURE_UNAVAILABLE' && linked.reconciliationAttempts < 3) {
+      await tx.automationRun.update({ where: { id: run.id }, data: { availableAt: new Date(+now + 1000) } });
+      return;
+    }
+    const proof = await this.proof(tx, run);
+    if (proof) await this.record(tx, run, now, 'SUCCEEDED', 'SYNTHETIC_UNLOCK_VERIFIED', proof);
+    else if (await this.unchanged(tx, run)) await this.record(tx, run, now, 'BLOCKED', 'NO_WRITE_VERIFIED');
+    else await this.record(tx, run, now, 'NEEDS_RECONCILIATION', 'MANUAL_REVIEW_REQUIRED', undefined, evidenceStatus);
+  }
+
+  async operatorDetails(tx: Tx, runId: string, actor: { id: string; sbuId: string; roleName: string }) {
+    const linked = await tx.automationExecutionAuthorization.findUnique({
+      where: { runId },
+      select: {
+        digest: true, claimedAt: true, attempt: true, targetRevision: true, receipt: true, reconciliationAttempts: true,
+        disposition: true,
+        approval: { select: { id: true, approverId: true, status: true, decidedAt: true, actionParams: true } },
+        run: { select: { id: true, ticketId: true, sbuId: true, requesterId: true, runbookVersion: true,
+          fixtureId: true, state: true, outcome: true, finishedAt: true,
+          steps: { orderBy: { number: 'asc' }, select: { number: true, state: true, outcome: true, startedAt: true, finishedAt: true } },
+        } },
+      },
+    });
+    if (!linked || actor.roleName !== 'IT_ADMIN' || actor.sbuId !== linked.run.sbuId || !this.fixture.canReview(actor.id, actor.sbuId)) return null;
+    let readback = null;
+    let availability = 'FIXTURE_EPOCH_MISMATCH';
+    if (linked.run.fixtureId === this.fixture.id) {
+      try { readback = this.fixture.inspect(linked.run.requesterId); availability = 'AVAILABLE'; }
+      catch { availability = 'FIXTURE_UNAVAILABLE'; }
+    }
+    return { ...linked, readback, availability, observedFixtureId: this.fixture.id, expectedVersion: linked.disposition ? 1 : 0 };
+  }
+
+  async dispose(tx: Tx, runId: string, actor: { id: string; sbuId: string; roleName: string },
+    sessionId: string, decision: string, reason: string, expectedVersion: unknown) {
+    const [run] = await tx.$queryRaw<AutomationRun[]>`SELECT * FROM "AutomationRun" WHERE id=${runId} FOR UPDATE`;
+    if (!run) return { status: 404 };
+    const details = await this.operatorDetails(tx, runId, actor);
+    if (!details) return { status: 404 };
+    if (details.approval.approverId === actor.id || run.requesterId === actor.id) return { status: 403 };
+    if (details.disposition || expectedVersion !== 0 || !run.finishedAt) return { status: 409 };
+    const now = await dbClock(tx);
+    const session = await tx.authSession.findFirst({ where: {
+      id: sessionId, kind: 'oidc', userId: actor.id, expiresAt: { gt: now },
+      authenticatedAt: { gt: run.finishedAt, gte: new Date(+now - 300_000) },
+    } });
+    if (!session) return { status: 401 };
+    const canAcknowledge = run.state === 'SUCCEEDED' && run.outcome === 'SYNTHETIC_UNLOCK_VERIFIED' && !!details.receipt;
+    const unresolved = run.state === 'NEEDS_RECONCILIATION' && run.outcome === 'MANUAL_REVIEW_REQUIRED';
+    if (!(canAcknowledge && decision === 'ACKNOWLEDGE_VERIFIED') &&
+        !(unresolved && ['CLOSE_UNRESOLVED', 'REFER_INVESTIGATION'].includes(decision))) return { status: 409 };
+    const disposition = await tx.automationReconciliationDisposition.create({
+      data: { runId, reviewerId: actor.id, decision, reason, createdAt: now },
+    });
+    await tx.auditLog.create({ data: {
+      action: 'SYNTHETIC_UNLOCK_OPERATOR_DISPOSITION',
+      actorId: actor.id, sbuId: run.sbuId, resource: 'AutomationRun', resourceId: runId,
+      details: { ticketId: run.ticketId, decision, reason, outcome: run.outcome },
+    } });
+    await tx.ticketEvent.create({ data: {
+      ticketId: run.ticketId, eventType: 'SYNTHETIC_UNLOCK_OPERATOR_DISPOSITION', actorId: actor.id,
+      metadata: { runId, decision }, createdAt: now,
+    } });
+    return { status: 201, disposition };
   }
 
   private async bound(tx: Tx, run: AutomationRun, reviewerId: string | null, status: 'PENDING' | 'APPROVED') {
@@ -243,13 +324,16 @@ export class SyntheticUnlockExecution {
     } catch { return null; }
   }
 
-  private async record(tx: Tx, run: AutomationRun, now: Date, state: 'SUCCEEDED' | 'BLOCKED' | 'NEEDS_RECONCILIATION', outcome: string, proof?: Prisma.InputJsonObject) {
+  private async record(tx: Tx, run: AutomationRun, now: Date, state: 'SUCCEEDED' | 'BLOCKED' | 'NEEDS_RECONCILIATION', outcome: string, proof?: Prisma.InputJsonObject, evidenceStatus?: string) {
     const guidance = proof ? 'The fixture journal and readback verified that the fictional account was unlocked. IT retains this ticket for follow-up.'
       : outcome === 'NO_WRITE_VERIFIED' ? 'The fictional account remained locked. IT will review this request.'
         : 'The synthetic unlock could not be verified. IT will review this request.';
-    if (proof || state === 'NEEDS_RECONCILIATION') await tx.automationExecutionAuthorization.update({
+    if (proof || state === 'NEEDS_RECONCILIATION' || outcome === 'NO_WRITE_VERIFIED') await tx.automationExecutionAuthorization.update({
       where: { runId: run.id },
-      data: { receipt: proof ?? { fixtureId: run.fixtureId, attempt: run.attempts, verified: false, outcome } },
+      data: { receipt: { ...(proof ?? { fixtureId: run.fixtureId, attempt: run.attempts, verified: false, outcome }),
+        classification: proof ? 'VERIFIED_SUCCESS' : outcome === 'NO_WRITE_VERIFIED' ? 'VERIFIED_NO_WRITE' : 'UNKNOWN_OUTCOME',
+        recordedAt: now.toISOString(), provenance: 'isolated-fixture-journal-and-readback', ...(evidenceStatus ? { evidenceStatus } : {}),
+      } },
     });
     await tx.automationStepAttempt.updateMany({
       where: { runId: run.id, number: run.attempts, state: 'CLAIMED' },

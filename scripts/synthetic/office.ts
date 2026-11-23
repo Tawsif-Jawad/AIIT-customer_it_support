@@ -1,5 +1,6 @@
+import { join } from 'node:path';
 import { unlockRunbook } from '../../packages/shared/src/synthetic-unlock.ts';
-import { createSyntheticUnlockFixture } from './directory-unlock.ts';
+import { createSyntheticUnlockFixture, readUnlockEpoch } from './directory-unlock.ts';
 import { printerRunbook } from '../../packages/shared/src/synthetic-printer.ts';
 import { syntheticOutlookArticles } from '../../packages/shared/src/synthetic-outlook.ts';
 import { AutomationWorker } from '../../apps/worker/src/automation-worker.ts';
@@ -40,7 +41,8 @@ interface FederatedIdentity {
   subjects: ReadonlyMap<string, string>;
 }
 
-export async function startOffice(preferredPort = 0, autoWorker = false, authenticatedMail = false, federated?: FederatedIdentity, enableAutomation = false, enablePrivilegedUnlock = false) {
+export async function startOffice(preferredPort = 0, autoWorker = false, authenticatedMail = false, federated?: FederatedIdentity, enableAutomation = false, enablePrivilegedUnlock = false, retained?: { cluster: Awaited<ReturnType<typeof disposablePostgres>>; resume?: boolean }) {
+  if (retained && !enablePrivilegedUnlock) throw new Error('SYNTHETIC_RECOVERY_REQUIRES_UNLOCK_FIXTURE');
   if (enablePrivilegedUnlock && !enableAutomation) throw new Error('SYNTHETIC_UNLOCK_REQUIRES_AUTOMATION');
   if (enableAutomation && (federated || authenticatedMail)) throw new Error('AUTOMATION_REQUIRES_LOCAL_SYNTHETIC_OFFICE');
   const cleanup: Array<() => unknown | Promise<unknown>> = [];
@@ -68,8 +70,8 @@ export async function startOffice(preferredPort = 0, autoWorker = false, authent
     const accounts = new Map(fixture.snapshot.users.map(user => [user.email, { subject: user.oidcSubject, active: user.isActive }]));
     const issuer = federated ?? await startTestIssuer({ redirect: publicUrl + '/api/auth/oidc/callback', clientId: 'synthetic-office', accounts, password: demoPassword });
     if ('close' in issuer) cleanup.push(() => issuer.close());
-    const cluster = await disposablePostgres();
-    cleanup.push(() => cluster.close());
+    const cluster = retained?.cluster ?? await disposablePostgres();
+    if (!retained) cleanup.push(() => cluster.close());
     const cert = rehearsalCertificate(cluster.dir);
     const auth = authenticatedMail ? { user: 'synthetic-relay', pass: randomBytes(24).toString('base64url') } : undefined;
     const sink = await startRehearsalSink(cert, { auth });
@@ -117,10 +119,20 @@ export async function startOffice(preferredPort = 0, autoWorker = false, authent
         if (!subject) delete user.oidcIssuer;
       }
     }
-    const counts = await importJsonSnapshot(client, snapshot);
-    await verifyImportedSnapshot(client, snapshot);
-    const network = createOfficeNetwork(snapshot.sbus.map(sbu => sbu.id));
-    const unlockDirectory = enablePrivilegedUnlock ? createSyntheticUnlockFixture(network.fixture.id, snapshot.users) : undefined;
+    if (retained?.resume) {
+      // Rebind only the disposable fixture identities to the new loopback issuer.
+      await client.user.updateMany({ where: { id: { in: snapshot.users.map(user => user.id) } }, data: { oidcIssuer: issuer.issuer } });
+      for (const user of await client.user.findMany({ select: { email: true, isActive: true } })) {
+        const identity = accounts.get(user.email);
+        if (identity) identity.active = user.isActive;
+      }
+    }
+    const counts = retained?.resume ? null : await importJsonSnapshot(client, snapshot);
+    if (!retained?.resume) await verifyImportedSnapshot(client, snapshot);
+    const directoryPath = join(cluster.dir, 'fictional-directory.json');
+    const epoch = enablePrivilegedUnlock && retained?.resume ? readUnlockEpoch(directoryPath) : null;
+    const network = createOfficeNetwork(snapshot.sbus.map(sbu => sbu.id), epoch ?? undefined);
+    const unlockDirectory = enablePrivilegedUnlock ? createSyntheticUnlockFixture(network.fixture.id, snapshot.users, directoryPath) : undefined;
     const automation = enableAutomation ? new AutomationRepository(client, network.fixture, unlockDirectory?.fixture) : undefined;
     const createAutomationWorker = () => automation ? new AutomationWorker(automation) : undefined;
     const api = await createPostgresApiServer(client, automation?.fixture, unlockDirectory?.fixture);

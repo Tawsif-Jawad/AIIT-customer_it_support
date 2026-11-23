@@ -109,6 +109,53 @@ function renderTicketExtras(detail){
       refresh.onclick = () => inspectTicket(detail.ticket.id).catch(error => showFeedback(error.message, 'error'));
       diagnostics.append(refresh);
     }
+    if (unlock && currentUser.roleName === 'IT_ADMIN' && run.finishedAt &&
+        ['NEEDS_RECONCILIATION', 'SUCCEEDED'].includes(run.state)) {
+      const review = document.createElement('button');
+      review.type = 'button'; review.className = 'btn-secondary'; review.textContent = 'Review reconciliation';
+      const panel = document.createElement('div');
+      review.onclick = async () => {
+        try {
+          const path = '/api/automation-runs/' + encodeURIComponent(run.id) + '/reconciliation';
+          const evidence = await apiFetch(path);
+          const source = document.createElement('pre');
+          source.style.whiteSpace = 'pre-wrap';
+          source.textContent = JSON.stringify(evidence, null, 2);
+          panel.replaceChildren(source);
+          if (evidence.disposition || evidence.approval.approverId === currentUser.id) return;
+          const help = document.createElement('p');
+          const signIn = document.createElement('a');
+          signIn.href = '/api/auth/oidc/login';
+          signIn.textContent = 'Sign in again';
+          help.append('A fresh sign-in is required to record a disposition. ', signIn);
+          panel.append(help);
+          const form = document.createElement('form');
+          form.innerHTML = '<label>Disposition <select required></select></label>' +
+            '<label>Reason <textarea required minlength="15" maxlength="1000"></textarea></label>' +
+            '<button type="submit" class="btn-secondary">Record disposition</button>';
+          const decisions = run.state === 'SUCCEEDED'
+            ? [['ACKNOWLEDGE_VERIFIED', 'Acknowledge verified outcome']]
+            : [['CLOSE_UNRESOLVED', 'Close review as unresolved'], ['REFER_INVESTIGATION', 'Refer for investigation']];
+          for (const [value, label] of decisions) form.querySelector('select').add(new Option(label, value));
+          form.onsubmit = async event => {
+            event.preventDefault();
+            const submit = form.querySelector('button');
+            submit.disabled = true;
+            try {
+              await apiFetch(path, { method: 'POST', body: JSON.stringify({
+                decision: form.querySelector('select').value, reason: form.querySelector('textarea').value,
+                expectedVersion: evidence.expectedVersion,
+              }) });
+              showFeedback('Reconciliation disposition recorded.');
+              await review.onclick();
+            } catch (error) { showFeedback(error.message, 'error'); }
+            finally { submit.disabled = false; }
+          };
+          panel.append(form);
+        } catch (error) { showFeedback(error.message, 'error'); }
+      };
+      diagnostics.append(review, panel);
+    }
     box.append(diagnostics);
   }
   const extras=document.createElement('section');extras.style.marginTop='25px';

@@ -1,3 +1,4 @@
+import { disposablePostgres } from '../../tests/support/disposable-postgres.ts';
 import { createInterface } from 'node:readline';
 import { PERMITTED_SCOPES, runLivePreflight } from './day14-preflight.ts';
 import { startOffice } from './office.ts';
@@ -21,10 +22,15 @@ if (command !== 'up') {
   } finally { await office.close(); }
 } else {
   const port = 3120;
-  let office = await startOffice(port, true, false, undefined, true, enablePrivilegedUnlock);
+  let cluster = enablePrivilegedUnlock ? await disposablePostgres() : undefined;
+  const openOffice = (resume = false) => startOffice(port, true, false, undefined, true, enablePrivilegedUnlock,
+    cluster ? { cluster, resume } : undefined);
+  let office: Awaited<ReturnType<typeof startOffice>>;
+  try { office = await openOffice(); }
+  catch (error) { cluster?.close(); throw error; }
   console.log('SYNTHETIC ENVIRONMENT — FICTIONAL DATA');
   console.log(office.publicUrl + '/app');
-  console.log('Commands: status, inbox, fail-mail, reset, down');
+  console.log('Commands: status, inbox, fail-mail, restart, reset, down');
   const input = createInterface({ input: process.stdin, output: process.stdout });
   const stop = () => input.close();
   process.once('SIGINT', stop);
@@ -35,14 +41,23 @@ if (command !== 'up') {
         case 'status': console.log(JSON.stringify({ portal: office.publicUrl + '/app', seeded: office.counts, mail: office.sink.received.length })); break;
         case 'inbox': console.log(JSON.stringify(office.sink.received.slice(-20), null, 2)); break;
         case 'fail-mail': office.sink.rejectNextMessage(); console.log('Next SMTP DATA will be rejected with a temporary failure.'); break;
+        case 'restart':
+          if (!cluster) { console.log('Retained restart requires the isolated unlock fixture.'); break; }
+          await office.close();
+          cluster.stop();
+          cluster.start();
+          office = await openOffice(true);
+          console.log('Restarted the retained synthetic office. Sign in again.');
+          break;
         case 'reset':
           await office.close();
-          office = await startOffice(port, true, false, undefined, true, enablePrivilegedUnlock);
+          if (cluster) { cluster.close(); cluster = await disposablePostgres(); }
+          office = await openOffice();
           console.log('Created a fresh disposable office. Sign in again.');
           break;
         case 'down': input.close(); break;
-        default: console.log('Commands: status, inbox, fail-mail, reset, down');
+        default: console.log('Commands: status, inbox, fail-mail, restart, reset, down');
       }
     }
-  } finally { await office.close(); }
+  } finally { try { await office.close(); } finally { cluster?.close(); } }
 }

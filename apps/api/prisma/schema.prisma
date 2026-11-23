@@ -111,6 +111,7 @@ model User {
   auditLogs      AuditLog[]
   sessions       AuthSession[]
   requestedApprovals Approval[] @relation("ApprovalRequester")
+  automationDispositions AutomationReconciliationDisposition[]
 }
 
 model ServiceCategory {
@@ -331,6 +332,7 @@ model KnowledgeArticle {
 }
 
 model AuthSession {
+  authenticatedAt DateTime? @db.Timestamptz(6)
   kind String?
   issuer String?
   subject String?
@@ -511,6 +513,18 @@ model AutomationExecutionAuthorization {
   claimToken String?
   attempt Int?
   receipt Json?
+  reconciliationAttempts Int @default(0)
+  disposition AutomationReconciliationDisposition?
   run AutomationRun @relation(fields: [runId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   approval Approval @relation(fields: [approvalId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model AutomationReconciliationDisposition {
+  runId String @id
+  reviewerId String
+  decision String
+  reason String
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  authorization AutomationExecutionAuthorization @relation(fields: [runId], references: [runId], onDelete: NoAction, onUpdate: NoAction)
+  reviewer User @relation(fields: [reviewerId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 }

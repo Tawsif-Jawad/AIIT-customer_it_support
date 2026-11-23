@@ -197,7 +197,10 @@ test('synthetic unlock requires scoped approval, a single claim and verified fix
     try {
       await repo.execute(claim, new AbortController().signal);
       await repo.finish(claim, { failure: 'UNKNOWN' });
-      await worker.runOnce();
+      for (let retry = 0; retry < 3; retry++) {
+        await db.automationRun.update({ where: { id: request.runId }, data: { availableAt: new Date(0) } });
+        await worker.runOnce();
+      }
       assert.equal((await stored(request.runId)).outcome, 'MANUAL_REVIEW_REQUIRED');
     } finally { directory.setUnavailable(false); }
     assert.equal(fixture.inspect(identity('employee9').id)?.locked, true);
