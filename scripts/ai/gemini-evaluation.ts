@@ -314,7 +314,12 @@ async function run() {
     const preceding = reasoning || singleVariable || compatibility ? JSON.parse(await readFile(new URL('../../docs/ai/stage6b2-gemini-comparative-results.json', import.meta.url), 'utf8')).events : [];
     const failedReasoning = singleVariable || compatibility ? JSON.parse(await readFile(new URL('../../docs/ai/stage6b2r-reasoning-results.json', import.meta.url), 'utf8')).events : [];
     const priorCompatibility = singleVariable ? JSON.parse(await readFile(new URL('../../docs/ai/stage6b2r1-compatibility-results.json', import.meta.url), 'utf8')).events : [];
-    for (const event of [...evidence.events, ...preceding, ...failedReasoning, ...priorCompatibility]) {
+    let priorSingleVar: { dispatchedAt?: string; model: GeminiModel }[] = [];
+    if (singleVariable) {
+      try { priorSingleVar = JSON.parse(await readFile(new URL('../../docs/ai/stage6b2r2-single-variable-results.json', import.meta.url), 'utf8')).events ?? []; }
+      catch { /* First single-variable run has no prior single-variable results file. */ }
+    }
+    for (const event of [...evidence.events, ...preceding, ...failedReasoning, ...priorCompatibility, ...priorSingleVar]) {
       if (!event.dispatchedAt) continue;
       const id = dailyKey(event.model, Date.parse(event.dispatchedAt));
       attempts.set(id, (attempts.get(id) ?? 0) + 1);
