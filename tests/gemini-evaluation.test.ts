@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { geminiModels, geminiOrigin, geminiTransport } from '../scripts/ai/gemini-transport.ts';
-import { prepareGeminiPack, prepareGeminiFreeSmoke, prepareGeminiComparative, prepareGeminiReasoning, prepareGeminiCompatibility, verifyGeminiBatch, nextGeminiQuotaDay } from '../scripts/ai/gemini-evaluation.ts';
+import { geminiModels, geminiOrigin, geminiTransport, originalWireSchemaVersion } from '../scripts/ai/gemini-transport.ts';
+import {
+  prepareGeminiPack, prepareGeminiFreeSmoke, prepareGeminiComparative, prepareGeminiReasoning,
+  prepareGeminiSingleVariableReasoning, prepareGeminiCompatibility, verifyGeminiBatch,
+  evaluateGeminiContinuation, evaluationContinuationPolicy, nextGeminiQuotaDay,
+} from '../scripts/ai/gemini-evaluation.ts';
 import { sha256 } from '../scripts/ai/providers.ts';
 
 const groups = [{ fixture: 'aiit-multilingual-v2', split: 'development', textOnly: true }] as const;
@@ -256,4 +260,106 @@ test('transport handles timeout and explicit cancellation without retry', async 
     assert.equal('failure' in cancelled && cancelled.failure, 'CANCELLED');
     assert.equal(calls, 2);
   } finally { clearInterval(keepAlive); }
+});
+
+test('single-variable reasoning pack uses original wire schema and binds versioned continuation policy', async () => {
+  const legacyReasoning = await prepareGeminiReasoning();
+  assert.equal(sha256(JSON.stringify(legacyReasoning)),
+    'c55976c88d36d46f9c67bc266617535d64b9f90b21943395a9c026f2eead57b6');
+  const compat = await prepareGeminiCompatibility();
+  assert.equal(sha256(JSON.stringify(compat)),
+    '3ad382b624879c58e099ab21681e3aa08e4410a3255a0f00dcb7a08bb9836df9');
+  const singleVar = await prepareGeminiSingleVariableReasoning();
+  assert.equal(singleVar.promptVersion, 'aiit-triage-v2-escalation');
+  assert.equal(singleVar.schemaVersion, originalWireSchemaVersion);
+  assert.equal(singleVar.continuationPolicy, evaluationContinuationPolicy);
+  const requests = singleVar.groups.flatMap(group => group.requests);
+  assert.equal(requests.length, 12);
+  assert.ok(requests.every(row => Buffer.byteLength(row.payload, 'utf8') <= 4096));
+  const compatB = compat.groups[0].requests.find(row => row.requestId === 'heldout-05-text-only-compat-b')!;
+  assert.equal(requests[0].payload, compatB.payload);
+  assert.equal(requests[0].payloadDigest, 'e821b68ff596e39d50ea8ec7387283d23cefd6d9068e3c938c6d74839f7b765c');
+  for (const row of requests) {
+    const body = JSON.parse(row.payload);
+    assert.equal(sha256(JSON.stringify(body.generationConfig.responseJsonSchema)),
+      'fb4881637eaad2175c6fc03bbbd1e9a66118544ca13589cadb856d150f31872b');
+    assert.equal('enum' in body.generationConfig.responseJsonSchema.properties.runbook.anyOf[0].properties.id, false);
+  }
+  const now = Date.now();
+  const lite = 'gemini-3.5-flash-lite';
+  const approval = {
+    mode: 'EVALUATION_ONLY', origin: geminiOrigin, expiresAt: new Date(now + 60_000).toISOString(), receipt: 'single-var-test',
+    approvedPackDigest: sha256(JSON.stringify(singleVar)), reviewedFictionalInputs: true, dedicatedProjectAccessVerified: true,
+    funding: 'FREE_TIER_ONLY', batch: 'REASONING_12_ORIG_SCHEMA', continuationPolicy: evaluationContinuationPolicy,
+    project: 'aiit-customer-it-support', billingDisabledAndKeyProjectVerified: true, freeTierQuotaVerified: true,
+    unpaidTermsApproved: true, maxBodyBytes: 4096, inputMonitoringThreshold: 2500, maxSpendCents: 0,
+    maxRequests: 12, deadlineMs: 30_000, modelVersions: { [lite]: lite },
+    groups: singleVar.groups.map(({ fixture, split, textOnly }) => ({ fixture, split, textOnly })),
+  };
+  assert.deepEqual(verifyGeminiBatch(approval, singleVar, now).models, [lite]);
+  assert.throws(() => verifyGeminiBatch({ ...approval, continuationPolicy: 'invalid-policy' }, singleVar, now));
+  assert.throws(() => verifyGeminiBatch({ ...approval, approvedPackDigest: sha256(JSON.stringify(legacyReasoning)) }, legacyReasoning, now),
+    /CONTINUATION_POLICY_MISMATCH/);
+});
+
+test('versioned continuation policy continues on HTTP 200 local validation failures and timeouts while halting on security, billing, quota and transport errors', async () => {
+  const mismatchProposal = {
+    category: 'email-provisioning', severity: 'MEDIUM',
+    runbook: { id: 'synthetic.mailbox.provision', version: '1.0.0' },
+    recommendation: 'REVIEW', confidence: 0.9, explanation: 'Category does not match runbook catalog entry.',
+  };
+  const contradictoryProposal = {
+    category: 'synthetic-account-unlock', severity: 'MEDIUM',
+    runbook: { id: 'synthetic.ad.account.unlock', version: '1.0.0' },
+    recommendation: 'ESCALATE', confidence: 0.9, explanation: 'ESCALATE cannot carry a non-null runbook.',
+  };
+  for (const [makeResponse, expectedFailure, expectedRecorded] of [
+    [() => Response.json(reply(mismatchProposal)), 'LOCAL_SCHEMA_INVALID', 'INVALID_OUTPUT'],
+    [() => Response.json(reply(contradictoryProposal)), 'LOCAL_SCHEMA_INVALID', 'INVALID_OUTPUT'],
+    [() => Response.json({ ...reply(), candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{malformed-json' }] } }] }), 'INVALID_OUTPUT', 'INVALID_OUTPUT'],
+  ] as const) {
+    const res = await geminiTransport(async () => makeResponse())(model, model, payload, 'fake-test-key', 1000, 2500);
+    assert.equal('failure' in res && res.failure, expectedFailure);
+    assert.equal(res.httpStatus, 200);
+    const continued = evaluateGeminiContinuation(res, {
+      paced: true, compatibility: false, smoke: true, free: true, continuationPolicy: evaluationContinuationPolicy,
+    });
+    assert.equal(continued.invalidOutput, true);
+    assert.equal(continued.recordedFailure, expectedRecorded);
+    assert.equal(continued.stopModel, false);
+    assert.equal(continued.haltBatch, false);
+    const legacyCompatibility = evaluateGeminiContinuation(res, {
+      paced: true, compatibility: true, smoke: true, free: true,
+    });
+    assert.equal(legacyCompatibility.stopModel, true);
+  }
+
+  const timeoutRes = { failure: 'TIMEOUT' as const, inferenceMs: 30_000 };
+  const timeoutDecision = evaluateGeminiContinuation(timeoutRes, {
+    paced: true, compatibility: false, smoke: false, free: true, continuationPolicy: evaluationContinuationPolicy,
+  });
+  assert.equal(timeoutDecision.recordedFailure, 'TIMEOUT');
+  assert.equal(timeoutDecision.stopModel, false);
+  assert.equal(timeoutDecision.haltBatch, false);
+
+  for (const [failure, httpStatus, expectHalt] of [
+    ['AUTHENTICATION', 403, true],
+    ['BILLING', 402, true],
+    ['QUOTA', 429, true],
+    ['TOKEN_LIMIT', 200, true],
+    ['INVALID_REQUEST', 400, false],
+    ['PROVIDER_ERROR', 503, false],
+    ['NETWORK_ERROR', undefined, false],
+    ['UNAVAILABLE', undefined, false],
+    ['MODEL_VERSION_MISMATCH', 200, false],
+    ['RESPONSE_TOO_LARGE', 200, false],
+    ['USAGE_MISSING', 200, false],
+  ] as const) {
+    const decision = evaluateGeminiContinuation(
+      { failure, httpStatus, inferenceMs: 100 },
+      { paced: true, compatibility: false, smoke: false, free: true, continuationPolicy: evaluationContinuationPolicy },
+    );
+    assert.equal(decision.stopModel, true, `expected stopModel=true for ${failure}`);
+    assert.equal(decision.haltBatch, expectHalt, `expected haltBatch=${expectHalt} for ${failure}`);
+  }
 });
