@@ -290,7 +290,7 @@ async function run() {
     group.outputs.push(recorded);
     if (paced) await appendFile(values.out + '/recorded-responses.jsonl',
       JSON.stringify({ model, fixture: group.fixture, split: group.split, ...recorded }) + '\n', { mode: 0o600 });
-    if (paced && 'failure' in result && result.failure === 'QUOTA') {
+    if (comparative && 'failure' in result && result.failure === 'QUOTA') {
       pausedUntil = nextGeminiQuotaDay(Date.now()) + 1000;
       await append({ event: 'QUOTA_STOP', model, resumeAt: new Date(pausedUntil).toISOString() });
       return false;

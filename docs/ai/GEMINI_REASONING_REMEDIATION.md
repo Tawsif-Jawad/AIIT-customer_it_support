@@ -1,6 +1,6 @@
 # Stage 6B.2R reasoning and escalation remediation
 
-Verified development baseline `a903cdfb5eb663239795585239d26a345a3b050f`. Genuine experimental inference is **NOT RUN**. The smoke-test and expanded comparative packs, raw evidence, prompts, candidate scores and dataset files remain unchanged.
+Verified development baseline `a903cdfb5eb663239795585239d26a345a3b050f`. This document records the offline preflight. The [authorized execution report](GEMINI_REASONING_RESULTS.md) records the later stop after one unavailable result. The smoke-test and expanded comparative packs, raw evidence, prompts, candidate scores and dataset files remain unchanged.
 
 ## Confirmed findings and open hypotheses
 

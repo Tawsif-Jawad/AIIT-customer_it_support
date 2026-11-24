@@ -159,6 +159,15 @@ test('Gemini transport pins destination, counts reasoning, validates structured 
   }
 });
 
+test('provider rejections retain only the HTTP status for diagnostics', async () => {
+  const result = await geminiTransport(async () => new Response('Untrusted provider error details.', { status: 400 }))(
+    model, model, payload, 'fake-test-key', 1000, 2500,
+  );
+  assert.equal('failure' in result && result.failure, 'UNAVAILABLE');
+  assert.equal(result.httpStatus, 400);
+  assert.equal('text' in result, false);
+});
+
 test('transport handles timeout and explicit cancellation without retry', async () => {
   let calls = 0;
   const mock = geminiTransport(async (_url, options) => {

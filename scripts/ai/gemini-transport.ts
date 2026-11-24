@@ -77,7 +77,7 @@ const envelope = z.object({
 
 type Failure = 'TIMEOUT' | 'CANCELLED' | 'AUTHENTICATION' | 'BILLING' | 'QUOTA' | 'UNAVAILABLE' | 'INVALID_OUTPUT'
   | 'RESPONSE_TOO_LARGE' | 'MODEL_VERSION_MISMATCH' | 'TOKEN_LIMIT' | 'USAGE_MISSING';
-type Metadata = { inferenceMs: number; modelVersion?: string; usage?: { inputTokens: number; outputTokens: number }; reasoningTokens?: number };
+type Metadata = { inferenceMs: number; httpStatus?: number; modelVersion?: string; usage?: { inputTokens: number; outputTokens: number }; reasoningTokens?: number };
 export type GeminiResponse = Metadata & ({ text: string } | { failure: Failure; text?: string });
 
 export function geminiTransport(fetcher: typeof fetch = fetch) {
@@ -98,10 +98,11 @@ export function geminiTransport(fetcher: typeof fetch = fetch) {
       });
       if (!response.ok || !response.body) {
         await response.body?.cancel();
-        if ([401, 403].includes(response.status)) return fail('AUTHENTICATION');
-        if (response.status === 402) return fail('BILLING');
-        if (response.status === 429) return fail('QUOTA');
-        return fail('UNAVAILABLE');
+        const metadata = { httpStatus: response.status };
+        if ([401, 403].includes(response.status)) return fail('AUTHENTICATION', metadata);
+        if (response.status === 402) return fail('BILLING', metadata);
+        if (response.status === 429) return fail('QUOTA', metadata);
+        return fail('UNAVAILABLE', metadata);
       }
       const reader = response.body.getReader();
       const decoder = new TextDecoder('utf-8', { fatal: true });

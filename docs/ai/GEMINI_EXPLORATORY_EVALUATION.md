@@ -24,4 +24,4 @@ The actual results of the earlier authorized run are in the [genuine Free Tier s
 
 ## Stage 6B.2R remediation
 
-The [reasoning and escalation audit](GEMINI_REASONING_REMEDIATION.md) preserves the historical run, publishes a corrected deterministic handoff projection, and freezes a separate 12-request Flash-Lite experiment. Genuine experimental results await owner approval.
+The [reasoning and escalation audit](GEMINI_REASONING_REMEDIATION.md) preserves the historical run, publishes a corrected deterministic handoff projection, and freezes a separate 12-request Flash-Lite experiment. The owner authorized the experiment. [Execution stopped after one unavailable result](GEMINI_REASONING_RESULTS.md).
