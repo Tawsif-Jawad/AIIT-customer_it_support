@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { geminiModels, geminiOrigin, geminiTransport } from '../scripts/ai/gemini-transport.ts';
-import { prepareGeminiPack, prepareGeminiFreeSmoke, verifyGeminiBatch } from '../scripts/ai/gemini-evaluation.ts';
+import { prepareGeminiPack, prepareGeminiFreeSmoke, prepareGeminiComparative, verifyGeminiBatch } from '../scripts/ai/gemini-evaluation.ts';
 import { sha256 } from '../scripts/ai/providers.ts';
 
 const groups = [{ fixture: 'aiit-multilingual-v2', split: 'development', textOnly: true }] as const;
@@ -69,6 +69,31 @@ test('free authorization binds exactly six attempts and requires zero spend and 
   oversized.groups[0].requests[0].payload = '界'.repeat(1400);
   assert.throws(() => verifyGeminiBatch({ ...approval, approvedPackDigest: sha256(JSON.stringify(oversized)) }, oversized, now),
     /REQUEST_BODY_LIMIT/);
+});
+
+test('comparative Free Tier approval binds the exact 18-case cohort, 36 attempts and 30-second deadline', async () => {
+  const reviewed = await prepareGeminiComparative();
+  const now = Date.now();
+  const approval = {
+    mode: 'EVALUATION_ONLY', origin: geminiOrigin, expiresAt: new Date(now + 60_000).toISOString(), receipt: 'comparative-test',
+    approvedPackDigest: sha256(JSON.stringify(reviewed)), reviewedFictionalInputs: true, dedicatedProjectAccessVerified: true,
+    funding: 'FREE_TIER_ONLY', batch: 'COMPARATIVE_18', project: 'aiit-customer-it-support',
+    billingDisabledAndKeyProjectVerified: true, freeTierQuotaVerified: true, unpaidTermsApproved: true,
+    maxBodyBytes: 4096, inputMonitoringThreshold: 2500, maxSpendCents: 0, maxRequests: 36, deadlineMs: 30_000,
+    modelVersions: Object.fromEntries(geminiModels.map(id => [id, id])),
+    groups: reviewed.groups.map(({ fixture, split, textOnly }) => ({ fixture, split, textOnly })),
+  };
+  const requests = reviewed.groups.flatMap(group => group.requests);
+  assert.equal(new Set(requests.map(row => row.payloadDigest)).size, 18);
+  assert.equal(verifyGeminiBatch(approval, reviewed, now).reservedUnits, 0);
+  for (const override of [{ maxRequests: 37 }, { deadlineMs: 29_000 }, { maxSpendCents: 1 },
+    { freeTierQuotaVerified: false }, { approvedPackDigest: '0'.repeat(64) }]) {
+    assert.throws(() => verifyGeminiBatch({ ...approval, ...override }, reviewed, now));
+  }
+  const changed = structuredClone(reviewed);
+  changed.groups[0].requests.pop();
+  assert.throws(() => verifyGeminiBatch({ ...approval, approvedPackDigest: sha256(JSON.stringify(changed)) }, changed, now),
+    /COMPARATIVE_CASES/);
 });
 
 test('Gemini transport pins destination, counts reasoning, validates structured output and fails closed', async () => {

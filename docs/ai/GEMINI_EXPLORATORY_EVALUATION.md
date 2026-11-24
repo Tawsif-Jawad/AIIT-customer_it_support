@@ -17,3 +17,7 @@ The historical 22-case deterministic baseline also reproduced with sanitized com
 | Intake blocks | 7 | 1 |
 
 The prior small public v2 language slices remain baseline-only evidence. There are no Gemini classification, language, runbook, handoff, security, latency or usage measurements. No candidate can be preferred by this evidence, and independent acceptance remains pending. [Deterministic multilingual results](GENUINE_MODEL_EVALUATION_RESULTS.md) · [Revised preflight evidence](stage6b2-gemini-preflight.json)
+
+## Expanded comparative preflight
+
+The actual results of the earlier authorized run are in the [genuine Free Tier smoke report](GEMINI_FREE_TIER_SMOKE.md). A separate [18-case comparative preflight](GEMINI_COMPARATIVE_EVALUATION.md) has frozen the cohort, regenerated the text-only baseline and produced the exact 36-request plan for owner approval. No expanded candidate requests have been made.

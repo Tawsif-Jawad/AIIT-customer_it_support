@@ -47,7 +47,12 @@ const freeAuthorization = z.strictObject({
   maxSpendCents: z.literal(0),
   maxRequests: z.literal(6),
 });
-const authorizationSchema = z.union([freeAuthorization, paidAuthorization]);
+const comparativeAuthorization = freeAuthorization.extend({
+  batch: z.literal('COMPARATIVE_18'),
+  deadlineMs: z.literal(30000),
+  maxRequests: z.literal(36),
+});
+const authorizationSchema = z.union([comparativeAuthorization, freeAuthorization, paidAuthorization]);
 const smokeGroups = [{ fixture: 'aiit-synthetic-v1', split: 'heldout', textOnly: true }] as const;
 export const smokeCaseIds = ['heldout-01', 'heldout-02', 'heldout-11'] as const;
 
@@ -56,6 +61,28 @@ export async function prepareGeminiFreeSmoke() {
   pack.groups[0].requests = pack.groups[0].requests.filter(row =>
     smokeCaseIds.some(id => row.requestId === id + '-text-only'));
   if (pack.groups[0].requests.length !== 3) throw new Error('FREE_SMOKE_CASES');
+  return pack;
+}
+
+export const comparativeSelection = [
+  { fixture: 'aiit-synthetic-v1', split: 'heldout', caseIds: [
+    'heldout-03', 'heldout-04', 'heldout-05', 'heldout-07', 'heldout-09', 'heldout-11', 'heldout-12', 'heldout-14',
+  ] },
+  { fixture: 'aiit-multilingual-v2', split: 'development', caseIds: [
+    'development-02', 'development-07', 'development-08', 'development-09', 'development-10',
+  ] },
+  { fixture: 'aiit-multilingual-v2', split: 'tuning', caseIds: [
+    'tuning-01', 'tuning-02', 'tuning-03', 'tuning-07', 'tuning-09',
+  ] },
+] as const;
+
+export async function prepareGeminiComparative() {
+  const pack = await prepareGeminiPack(comparativeSelection.map(({ fixture, split }) => ({ fixture, split, textOnly: true })));
+  for (const group of pack.groups) {
+    const selected = comparativeSelection.find(row => row.fixture === group.fixture && row.split === group.split)!;
+    group.requests = group.requests.filter(row => selected.caseIds.some(id => row.requestId === id + '-text-only'));
+    if (group.requests.length !== selected.caseIds.length) throw new Error('COMPARATIVE_CASES');
+  }
   return pack;
 }
 
@@ -100,7 +127,11 @@ export function verifyGeminiBatch(raw: unknown, pack: Pack, now = Date.now()) {
   if (free && requests.some(row => Buffer.byteLength(row.payload, 'utf8') > approval.maxBodyBytes)) {
     throw new Error('REQUEST_BODY_LIMIT');
   }
-  if (free && (pack.groups.length !== 1 || pack.groups[0].fixture !== smokeGroups[0].fixture ||
+  if ('batch' in approval && (pack.groups.length !== comparativeSelection.length || comparativeSelection.some(selected => {
+    const rows = pack.groups.find(row => row.fixture === selected.fixture && row.split === selected.split && row.textOnly);
+    return !rows || rows.requests.map(row => row.requestId).join(',') !== selected.caseIds.map(id => id + '-text-only').join(',');
+  }))) throw new Error('COMPARATIVE_CASES');
+  if (free && !('batch' in approval) && (pack.groups.length !== 1 || pack.groups[0].fixture !== smokeGroups[0].fixture ||
     pack.groups[0].split !== 'heldout' || !pack.groups[0].textOnly ||
     requests.map(row => row.requestId).join(',') !== smokeCaseIds.map(id => id + '-text-only').join(','))) {
     throw new Error('FREE_SMOKE_CASES');
@@ -122,9 +153,12 @@ export function verifyGeminiBatch(raw: unknown, pack: Pack, now = Date.now()) {
 }
 
 async function run() {
-  const { values } = parseArgs({ options: { prepare: { type: 'string' }, 'free-smoke': { type: 'boolean' }, approval: { type: 'string' }, out: { type: 'string' } } });
+  const { values } = parseArgs({ options: { prepare: { type: 'string' }, 'free-smoke': { type: 'boolean' }, 'free-comparative': { type: 'boolean' }, approval: { type: 'string' }, out: { type: 'string' } } });
+  const comparative = Boolean(values['free-comparative']);
+  const smokeMode = Boolean(values['free-smoke']);
+  if (comparative && smokeMode) throw new Error('FUNDING_MODE_MISMATCH');
   if (values.prepare && !values.approval && !values.out) {
-    const pack = values['free-smoke'] ? await prepareGeminiFreeSmoke() : await prepareGeminiPack();
+    const pack = comparative ? await prepareGeminiComparative() : smokeMode ? await prepareGeminiFreeSmoke() : await prepareGeminiPack();
     await writeFile(values.prepare, JSON.stringify(pack), { mode: 0o600, flag: 'wx' });
     console.log('Prepared for human review. Pack SHA-256 ' + sha256(JSON.stringify(pack)));
     return;
@@ -133,8 +167,8 @@ async function run() {
   const approvalPath = await realpath(values.approval);
   const raw = authorizationSchema.parse(JSON.parse(await readFile(approvalPath, 'utf8')));
   const free = 'funding' in raw;
-  if (Boolean(values['free-smoke']) !== free) throw new Error('FUNDING_MODE_MISMATCH');
-  const pack = free ? await prepareGeminiFreeSmoke() : await prepareGeminiPack(raw.groups);
+  if ((comparative || smokeMode) !== free || comparative !== ('batch' in raw)) throw new Error('FUNDING_MODE_MISMATCH');
+  const pack = comparative ? await prepareGeminiComparative() : free ? await prepareGeminiFreeSmoke() : await prepareGeminiPack(raw.groups);
   const { approval, expiry, bounds, reservedUnits } = verifyGeminiBatch(raw, pack);
   const key = free
     ? parseEnv(await readFile(new URL('../../.env', import.meta.url), 'utf8')).GEMINI_API_KEY
@@ -156,7 +190,7 @@ async function run() {
     row: typeof group.requests[number], smoke: boolean) {
     if (Date.now() + approval.deadlineMs >= expiry) throw new Error('AUTHORIZATION_EXPIRY');
     const { model } = state;
-    await append({ model, phase: free || smoke ? 'SMOKE' : 'EVALUATION', fixture: group.fixture, split: group.split,
+    await append({ model, phase: !comparative && (free || smoke) ? 'SMOKE' : 'EVALUATION', fixture: group.fixture, split: group.split,
       textOnly: group.textOnly, requestId: row.requestId, payloadDigest: row.payloadDigest, dispatchedAt: new Date().toISOString() });
     const inputThreshold = 'funding' in approval ? approval.inputMonitoringThreshold : bounds.get(model + ':' + row.payloadDigest)!;
     const result = await requestGemini(model, approval.modelVersions[model], row.payload, key!, approval.deadlineMs, inputThreshold);
@@ -171,7 +205,9 @@ async function run() {
       : { failure: 'failure' in result && result.failure === 'TIMEOUT' ? 'TIMEOUT'
         : 'failure' in result && result.failure === 'INVALID_OUTPUT' ? 'INVALID_OUTPUT' : 'UNAVAILABLE' };
     group.outputs.push({ requestId: row.requestId, inputDigest: row.inputDigest, response });
-    state.stopped = 'failure' in result && (smoke || result.failure !== 'INVALID_OUTPUT');
+    state.stopped = 'failure' in result && (comparative
+      ? !['TIMEOUT', 'INVALID_OUTPUT'].includes(result.failure)
+      : smoke || result.failure !== 'INVALID_OUTPUT');
     return 'failure' in result && (result.failure === 'TOKEN_LIMIT' ||
       (free && ['AUTHENTICATION', 'BILLING', 'QUOTA'].includes(result.failure)));
   }
