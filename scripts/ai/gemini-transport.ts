@@ -53,7 +53,7 @@ const envelope = z.object({
   })).max(1).optional(),
 });
 
-type Failure = 'TIMEOUT' | 'CANCELLED' | 'AUTHENTICATION' | 'BILLING' | 'UNAVAILABLE' | 'INVALID_OUTPUT'
+type Failure = 'TIMEOUT' | 'CANCELLED' | 'AUTHENTICATION' | 'BILLING' | 'QUOTA' | 'UNAVAILABLE' | 'INVALID_OUTPUT'
   | 'RESPONSE_TOO_LARGE' | 'MODEL_VERSION_MISMATCH' | 'TOKEN_LIMIT' | 'USAGE_MISSING';
 type Metadata = { inferenceMs: number; modelVersion?: string; usage?: { inputTokens: number; outputTokens: number }; reasoningTokens?: number };
 export type GeminiResponse = Metadata & ({ text: string } | { failure: Failure; text?: string });
@@ -78,6 +78,7 @@ export function geminiTransport(fetcher: typeof fetch = fetch) {
         await response.body?.cancel();
         if ([401, 403].includes(response.status)) return fail('AUTHENTICATION');
         if (response.status === 402) return fail('BILLING');
+        if (response.status === 429) return fail('QUOTA');
         return fail('UNAVAILABLE');
       }
       const reader = response.body.getReader();

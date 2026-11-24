@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { geminiModels, geminiOrigin, geminiTransport } from '../scripts/ai/gemini-transport.ts';
-import { prepareGeminiPack, verifyGeminiBatch } from '../scripts/ai/gemini-evaluation.ts';
+import { prepareGeminiPack, prepareGeminiFreeSmoke, verifyGeminiBatch } from '../scripts/ai/gemini-evaluation.ts';
 import { sha256 } from '../scripts/ai/providers.ts';
 
 const groups = [{ fixture: 'aiit-multilingual-v2', split: 'development', textOnly: true }] as const;
@@ -46,6 +46,29 @@ test('plan verification fails closed on scope, expiry, token, request, credit or
   }
 });
 
+test('free authorization binds exactly six attempts and requires zero spend and project verification', async () => {
+  const smoke = await prepareGeminiFreeSmoke();
+  const now = Date.now();
+  const approval = {
+    mode: 'EVALUATION_ONLY', origin: geminiOrigin, expiresAt: new Date(now + 60_000).toISOString(), receipt: 'test-only',
+    approvedPackDigest: sha256(JSON.stringify(smoke)), reviewedFictionalInputs: true, dedicatedProjectAccessVerified: true,
+    funding: 'FREE_TIER_ONLY', project: 'aiit-customer-it-support', billingDisabledAndKeyProjectVerified: true,
+    freeTierQuotaVerified: true, unpaidTermsApproved: true, verifiedInputAndOutputBounds: true, maxSpendCents: 0,
+    maxRequests: 6, deadlineMs: 10_000, modelVersions: Object.fromEntries(geminiModels.map(id => [id, id])),
+    groups: smoke.groups.map(({ fixture, split, textOnly }) => ({ fixture, split, textOnly })),
+    inputBounds: geminiModels.flatMap(model => smoke.groups[0].requests.map(row => ({
+      model, payloadDigest: row.payloadDigest, tokens: 2500,
+    }))),
+  };
+  assert.equal(verifyGeminiBatch(approval, smoke, now).reservedUnits, 0);
+  for (const override of [{ maxSpendCents: 1 }, { maxRequests: 7 }, { project: 'other-project' },
+    { billingDisabledAndKeyProjectVerified: false }, { freeTierQuotaVerified: false }, { unpaidTermsApproved: false },
+    { creditCoverageCents: 1 }]) {
+    assert.throws(() => verifyGeminiBatch({ ...approval, ...override }, smoke, now));
+  }
+  assert.throws(() => verifyGeminiBatch(approval, pack, now));
+});
+
 test('Gemini transport pins destination, counts reasoning, validates structured output and fails closed', async () => {
   const mocked = geminiTransport(async (url, options) => {
     assert.equal(url, geminiOrigin + '/v1beta/models/' + model + ':generateContent');
@@ -63,6 +86,7 @@ test('Gemini transport pins destination, counts reasoning, validates structured 
     [() => new Response('x'.repeat(65537)), 'RESPONSE_TOO_LARGE'],
     [() => new Response('', { status: 403 }), 'AUTHENTICATION'],
     [() => new Response('', { status: 402 }), 'BILLING'],
+    [() => new Response('', { status: 429 }), 'QUOTA'],
     [() => Response.json({ ...reply(), usageMetadata: undefined }), 'USAGE_MISSING'],
     [() => Response.json({ ...reply(), usageMetadata: { promptTokenCount: 2501 } }), 'TOKEN_LIMIT'],
   ] as const) {

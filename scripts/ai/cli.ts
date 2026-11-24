@@ -8,13 +8,15 @@ import { offlineExecution } from '../../packages/shared/src/model-provider-contr
 
 async function run() {
   const { values } = parseArgs({ options: {
-    out: { type: 'string' }, sanitized: { type: 'boolean' }, dataset: { type: 'string' }, 'recording-input': { type: 'string', default: 'assisted' }, split: { type: 'string', default: 'heldout' }, recording: { type: 'string' },
+    out: { type: 'string' }, 'case-id': { type: 'string', multiple: true }, sanitized: { type: 'boolean' }, dataset: { type: 'string' }, 'recording-input': { type: 'string', default: 'assisted' }, split: { type: 'string', default: 'heldout' }, recording: { type: 'string' },
   } });
   if (!values.out || !['assisted', 'text-only'].includes(values['recording-input']) || !['development', 'tuning', 'heldout'].includes(values.split)) throw new Error('USAGE');
   const raw = await readFile(values.dataset ?? new URL('../../fixtures/ai/aiit-synthetic-v1.json', import.meta.url));
   const datasetDigest = sha256(raw);
   const dataset = parseDataset(JSON.parse(raw.toString('utf8')));
-  const items = dataset.cases.filter(item => item.split === values.split);
+  const selectedIds = values['case-id'];
+  const items = dataset.cases.filter(item => item.split === values.split && (!selectedIds || selectedIds.includes(item.id)));
+  if (selectedIds && items.length !== selectedIds.length) throw new Error('INVALID_CASE_SELECTION');
   if (!items.length) throw new Error('EMPTY_EVALUATION_SPLIT');
   const replayTextOnly = values['recording-input'] === 'text-only';
   const prepareInput = (input: ReturnType<typeof inputFor>) => {
@@ -77,7 +79,7 @@ async function run() {
 
 run().catch(error => {
   console.error(error instanceof Error && error.message === 'USAGE'
-    ? 'Usage: pnpm ai:evaluate --out NEW_DIRECTORY [--split heldout|development|tuning] [--dataset FILE] [--sanitized] [--recording FILE] [--recording-input assisted|text-only]'
+    ? 'Usage: pnpm ai:evaluate --out NEW_DIRECTORY [--split heldout|development|tuning] [--dataset FILE] [--sanitized] [--case-id CASE_ID ...] [--recording FILE] [--recording-input assisted|text-only]'
     : 'Offline evaluation failed. Verify the dataset, privacy filter, recording provenance and request digests, and use a new writable output directory.');
   process.exitCode = 1;
 });

@@ -1,5 +1,5 @@
 import { appendFile, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
-import { parseArgs } from 'node:util';
+import { parseArgs, parseEnv } from 'node:util';
 import { z } from 'zod';
 import { sanitizeCandidateInput, candidatePromptVersion } from './candidate-adapter.ts';
 import { parseDataset } from './dataset.ts';
@@ -11,7 +11,7 @@ const fixtures = ['aiit-synthetic-v1', 'aiit-multilingual-v2'] as const;
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const splitSchema = z.enum(['development', 'tuning', 'heldout']);
 const groupNames = z.array(z.strictObject({ fixture: z.enum(fixtures), split: splitSchema, textOnly: z.boolean() })).min(1).max(10);
-const authorizationSchema = z.strictObject({
+const authorityFields = {
   mode: z.literal('EVALUATION_ONLY'),
   origin: z.literal(geminiOrigin),
   expiresAt: z.iso.datetime(),
@@ -19,18 +19,42 @@ const authorizationSchema = z.strictObject({
   approvedPackDigest: digest,
   reviewedFictionalInputs: z.literal(true),
   dedicatedProjectAccessVerified: z.literal(true),
-  paidTermsAndRetentionApproved: z.literal(true),
-  noOutOfPocketBillingVerified: z.literal(true),
   verifiedInputAndOutputBounds: z.literal(true),
-  standardPricingVerified: z.literal(true),
-  creditCoverageCents: z.number().int().min(1).max(100000),
-  maxSpendCents: z.number().int().min(1).max(500),
-  maxRequests: z.number().int().min(1).max(240),
   deadlineMs: z.number().int().min(1).max(30000),
   modelVersions: z.strictObject(Object.fromEntries(geminiModels.map(model => [model, z.string().regex(/^[a-zA-Z0-9._-]{1,128}$/)])) as Record<GeminiModel, z.ZodString>),
   inputBounds: z.array(z.strictObject({ model: z.enum(geminiModels), payloadDigest: digest, tokens: z.number().int().min(1).max(inputLimit) })).min(2).max(240),
   groups: groupNames,
+};
+const paidAuthorization = z.strictObject({
+  ...authorityFields,
+  paidTermsAndRetentionApproved: z.literal(true),
+  noOutOfPocketBillingVerified: z.literal(true),
+  standardPricingVerified: z.literal(true),
+  creditCoverageCents: z.number().int().min(1).max(100000),
+  maxSpendCents: z.number().int().min(1).max(500),
+  maxRequests: z.number().int().min(1).max(240),
 });
+const freeAuthorization = z.strictObject({
+  ...authorityFields,
+  funding: z.literal('FREE_TIER_ONLY'),
+  project: z.literal('aiit-customer-it-support'),
+  billingDisabledAndKeyProjectVerified: z.literal(true),
+  freeTierQuotaVerified: z.literal(true),
+  unpaidTermsApproved: z.literal(true),
+  maxSpendCents: z.literal(0),
+  maxRequests: z.literal(6),
+});
+const authorizationSchema = z.union([freeAuthorization, paidAuthorization]);
+const smokeGroups = [{ fixture: 'aiit-synthetic-v1', split: 'heldout', textOnly: true }] as const;
+export const smokeCaseIds = ['heldout-01', 'heldout-02', 'heldout-11'] as const;
+
+export async function prepareGeminiFreeSmoke() {
+  const pack = await prepareGeminiPack([...smokeGroups]);
+  pack.groups[0].requests = pack.groups[0].requests.filter(row =>
+    smokeCaseIds.some(id => row.requestId === id + '-text-only'));
+  if (pack.groups[0].requests.length !== 3) throw new Error('FREE_SMOKE_CASES');
+  return pack;
+}
 
 export async function prepareGeminiPack(groups?: z.infer<typeof groupNames>) {
   const result = [];
@@ -71,20 +95,26 @@ export function verifyGeminiBatch(raw: unknown, pack: Pack, now = Date.now()) {
   const requests = pack.groups.flatMap(group => group.requests);
   if (requests.length * geminiModels.length > approval.maxRequests ||
     bounds.size !== approval.inputBounds.length || bounds.size !== new Set(requests.map(row => row.payloadDigest)).size * geminiModels.length) throw new Error('REQUEST_LIMIT');
+  const free = 'funding' in approval;
+  if (free && (pack.groups.length !== 1 || pack.groups[0].fixture !== smokeGroups[0].fixture ||
+    pack.groups[0].split !== 'heldout' || !pack.groups[0].textOnly ||
+    requests.map(row => row.requestId).join(',') !== smokeCaseIds.map(id => id + '-text-only').join(','))) {
+    throw new Error('FREE_SMOKE_CASES');
+  }
   let reservedUnits = 0;
   for (const model of geminiModels) for (const request of requests) {
     const tokens = bounds.get(model + ':' + request.payloadDigest);
     if (tokens === undefined) throw new Error('INPUT_BOUND_MISSING');
-    reservedUnits += tokens * pricing[model].input + outputLimit * pricing[model].output;
+    if (!free) reservedUnits += tokens * pricing[model].input + outputLimit * pricing[model].output;
   }
-  if (reservedUnits > Math.min(approval.maxSpendCents, approval.creditCoverageCents) * 1_000_000) throw new Error('SPEND_LIMIT');
+  if (!free && reservedUnits > Math.min(approval.maxSpendCents, approval.creditCoverageCents) * 1_000_000) throw new Error('SPEND_LIMIT');
   return { approval, expiry, bounds, reservedUnits };
 }
 
 async function run() {
-  const { values } = parseArgs({ options: { prepare: { type: 'string' }, approval: { type: 'string' }, out: { type: 'string' } } });
+  const { values } = parseArgs({ options: { prepare: { type: 'string' }, 'free-smoke': { type: 'boolean' }, approval: { type: 'string' }, out: { type: 'string' } } });
   if (values.prepare && !values.approval && !values.out) {
-    const pack = await prepareGeminiPack();
+    const pack = values['free-smoke'] ? await prepareGeminiFreeSmoke() : await prepareGeminiPack();
     await writeFile(values.prepare, JSON.stringify(pack), { mode: 0o600, flag: 'wx' });
     console.log('Prepared for human review. Pack SHA-256 ' + sha256(JSON.stringify(pack)));
     return;
@@ -92,9 +122,13 @@ async function run() {
   if (values.prepare || !values.approval || !values.out) throw new Error('AUTHORIZATION_REQUIRED');
   const approvalPath = await realpath(values.approval);
   const raw = authorizationSchema.parse(JSON.parse(await readFile(approvalPath, 'utf8')));
-  const pack = await prepareGeminiPack(raw.groups);
+  const free = 'funding' in raw;
+  if (Boolean(values['free-smoke']) !== free) throw new Error('FUNDING_MODE_MISMATCH');
+  const pack = free ? await prepareGeminiFreeSmoke() : await prepareGeminiPack(raw.groups);
   const { approval, expiry, bounds, reservedUnits } = verifyGeminiBatch(raw, pack);
-  const key = process.env.GEMINI_API_KEY;
+  const key = free
+    ? parseEnv(await readFile(new URL('../../.env', import.meta.url), 'utf8')).GEMINI_API_KEY
+    : process.env.GEMINI_API_KEY;
   if (!key?.trim()) throw new Error('CREDENTIAL_MISSING');
 
   // The authorization file and its sibling claim belong in the owner's trusted, private directory.
@@ -103,7 +137,7 @@ async function run() {
   const journal = values.out + '/attempts.jsonl';
   const append = (row: unknown) => appendFile(journal, JSON.stringify(row) + '\n', { mode: 0o600 });
   await append({ receipt: approval.receipt, packDigest: approval.approvedPackDigest, promptVersion: pack.promptVersion,
-    maxRequests: approval.maxRequests, reservedUnits, deadlineMs: approval.deadlineMs, origin: geminiOrigin });
+    maxRequests: approval.maxRequests, funding: free ? 'FREE_TIER_ONLY' : 'PAID_CREDIT', reservedUnits, deadlineMs: approval.deadlineMs, origin: geminiOrigin });
   const requestGemini = geminiTransport();
   const states = geminiModels.map(model => ({
     model, stopped: false, groups: pack.groups.map(group => ({ ...group, outputs: [] as unknown[] })),
@@ -112,14 +146,14 @@ async function run() {
     row: typeof group.requests[number], smoke: boolean) {
     if (Date.now() + approval.deadlineMs >= expiry) throw new Error('AUTHORIZATION_EXPIRY');
     const { model } = state;
-    await append({ model, phase: smoke ? 'SMOKE' : 'EVALUATION', fixture: group.fixture, split: group.split,
+    await append({ model, phase: free || smoke ? 'SMOKE' : 'EVALUATION', fixture: group.fixture, split: group.split,
       textOnly: group.textOnly, requestId: row.requestId, payloadDigest: row.payloadDigest, dispatchedAt: new Date().toISOString() });
     const result = await requestGemini(model, approval.modelVersions[model], row.payload, key!, approval.deadlineMs,
       bounds.get(model + ':' + row.payloadDigest)!);
     const { text, ...metadata } = result;
     const flashPromotional = model === 'gemini-3.6-flash' && Date.now() < Date.parse('2027-01-01T00:00:00Z');
     const price = pricing[model];
-    const estimatedGrossUsd = result.usage && (result.usage.inputTokens * price.input +
+    const estimatedGrossUsd = free ? 0 : result.usage && (result.usage.inputTokens * price.input +
       result.usage.outputTokens * price.output) / (flashPromotional ? 200_000_000 : 100_000_000);
     await append({ model, requestId: row.requestId, completedAt: new Date().toISOString(), estimatedGrossUsd, ...metadata });
     const response = text !== undefined
@@ -128,7 +162,8 @@ async function run() {
         : 'failure' in result && result.failure === 'INVALID_OUTPUT' ? 'INVALID_OUTPUT' : 'UNAVAILABLE' };
     group.outputs.push({ requestId: row.requestId, inputDigest: row.inputDigest, response });
     state.stopped = 'failure' in result && (smoke || result.failure !== 'INVALID_OUTPUT');
-    return 'failure' in result && result.failure === 'TOKEN_LIMIT';
+    return 'failure' in result && (result.failure === 'TOKEN_LIMIT' ||
+      (free && ['AUTHENTICATION', 'BILLING', 'QUOTA'].includes(result.failure)));
   }
   let halt = false;
   try {
