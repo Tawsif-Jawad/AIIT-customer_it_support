@@ -1,5 +1,5 @@
 {
-  "status": "AWAITING_OWNER_APPROVAL",
+  "status": "EXECUTED_STOPPED_AFTER_TEST_A_LOCAL_SCHEMA_INVALID",
   "project": "aiit-customer-it-support",
   "model": "gemini-3.5-flash-lite",
   "funding": "FREE_TIER_ONLY",
