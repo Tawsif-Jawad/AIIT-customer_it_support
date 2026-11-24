@@ -53,20 +53,22 @@ test('free authorization binds exactly six attempts and requires zero spend and 
     mode: 'EVALUATION_ONLY', origin: geminiOrigin, expiresAt: new Date(now + 60_000).toISOString(), receipt: 'test-only',
     approvedPackDigest: sha256(JSON.stringify(smoke)), reviewedFictionalInputs: true, dedicatedProjectAccessVerified: true,
     funding: 'FREE_TIER_ONLY', project: 'aiit-customer-it-support', billingDisabledAndKeyProjectVerified: true,
-    freeTierQuotaVerified: true, unpaidTermsApproved: true, verifiedInputAndOutputBounds: true, maxSpendCents: 0,
+    freeTierQuotaVerified: true, unpaidTermsApproved: true, maxBodyBytes: 4096, inputMonitoringThreshold: 2500, maxSpendCents: 0,
     maxRequests: 6, deadlineMs: 10_000, modelVersions: Object.fromEntries(geminiModels.map(id => [id, id])),
     groups: smoke.groups.map(({ fixture, split, textOnly }) => ({ fixture, split, textOnly })),
-    inputBounds: geminiModels.flatMap(model => smoke.groups[0].requests.map(row => ({
-      model, payloadDigest: row.payloadDigest, tokens: 2500,
-    }))),
+
   };
   assert.equal(verifyGeminiBatch(approval, smoke, now).reservedUnits, 0);
   for (const override of [{ maxSpendCents: 1 }, { maxRequests: 7 }, { project: 'other-project' },
     { billingDisabledAndKeyProjectVerified: false }, { freeTierQuotaVerified: false }, { unpaidTermsApproved: false },
-    { creditCoverageCents: 1 }]) {
+    { creditCoverageCents: 1 }, { maxBodyBytes: 4097 }]) {
     assert.throws(() => verifyGeminiBatch({ ...approval, ...override }, smoke, now));
   }
   assert.throws(() => verifyGeminiBatch(approval, pack, now));
+  const oversized = structuredClone(smoke);
+  oversized.groups[0].requests[0].payload = '界'.repeat(1400);
+  assert.throws(() => verifyGeminiBatch({ ...approval, approvedPackDigest: sha256(JSON.stringify(oversized)) }, oversized, now),
+    /REQUEST_BODY_LIMIT/);
 });
 
 test('Gemini transport pins destination, counts reasoning, validates structured output and fails closed', async () => {

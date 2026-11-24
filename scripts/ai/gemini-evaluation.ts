@@ -19,14 +19,14 @@ const authorityFields = {
   approvedPackDigest: digest,
   reviewedFictionalInputs: z.literal(true),
   dedicatedProjectAccessVerified: z.literal(true),
-  verifiedInputAndOutputBounds: z.literal(true),
   deadlineMs: z.number().int().min(1).max(30000),
   modelVersions: z.strictObject(Object.fromEntries(geminiModels.map(model => [model, z.string().regex(/^[a-zA-Z0-9._-]{1,128}$/)])) as Record<GeminiModel, z.ZodString>),
-  inputBounds: z.array(z.strictObject({ model: z.enum(geminiModels), payloadDigest: digest, tokens: z.number().int().min(1).max(inputLimit) })).min(2).max(240),
   groups: groupNames,
 };
 const paidAuthorization = z.strictObject({
   ...authorityFields,
+  verifiedInputAndOutputBounds: z.literal(true),
+  inputBounds: z.array(z.strictObject({ model: z.enum(geminiModels), payloadDigest: digest, tokens: z.number().int().min(1).max(inputLimit) })).min(2).max(240),
   paidTermsAndRetentionApproved: z.literal(true),
   noOutOfPocketBillingVerified: z.literal(true),
   standardPricingVerified: z.literal(true),
@@ -37,6 +37,9 @@ const paidAuthorization = z.strictObject({
 const freeAuthorization = z.strictObject({
   ...authorityFields,
   funding: z.literal('FREE_TIER_ONLY'),
+  maxBodyBytes: z.literal(4096),
+  inputMonitoringThreshold: z.literal(inputLimit),
+  deadlineMs: z.literal(10000),
   project: z.literal('aiit-customer-it-support'),
   billingDisabledAndKeyProjectVerified: z.literal(true),
   freeTierQuotaVerified: z.literal(true),
@@ -91,23 +94,30 @@ export function verifyGeminiBatch(raw: unknown, pack: Pack, now = Date.now()) {
     pack.groups.some(group => !approval.groups.some(row => row.fixture === group.fixture && row.split === group.split && row.textOnly === group.textOnly))) {
     throw new Error('REVIEWED_PACK_MISMATCH');
   }
-  const bounds = new Map(approval.inputBounds.map(row => [row.model + ':' + row.payloadDigest, row.tokens]));
   const requests = pack.groups.flatMap(group => group.requests);
-  if (requests.length * geminiModels.length > approval.maxRequests ||
-    bounds.size !== approval.inputBounds.length || bounds.size !== new Set(requests.map(row => row.payloadDigest)).size * geminiModels.length) throw new Error('REQUEST_LIMIT');
+  if (requests.length * geminiModels.length > approval.maxRequests) throw new Error('REQUEST_LIMIT');
   const free = 'funding' in approval;
+  if (free && requests.some(row => Buffer.byteLength(row.payload, 'utf8') > approval.maxBodyBytes)) {
+    throw new Error('REQUEST_BODY_LIMIT');
+  }
   if (free && (pack.groups.length !== 1 || pack.groups[0].fixture !== smokeGroups[0].fixture ||
     pack.groups[0].split !== 'heldout' || !pack.groups[0].textOnly ||
     requests.map(row => row.requestId).join(',') !== smokeCaseIds.map(id => id + '-text-only').join(','))) {
     throw new Error('FREE_SMOKE_CASES');
   }
+  const bounds = new Map<string, number>();
   let reservedUnits = 0;
-  for (const model of geminiModels) for (const request of requests) {
-    const tokens = bounds.get(model + ':' + request.payloadDigest);
-    if (tokens === undefined) throw new Error('INPUT_BOUND_MISSING');
-    if (!free) reservedUnits += tokens * pricing[model].input + outputLimit * pricing[model].output;
+  if (!free) {
+    for (const row of approval.inputBounds) bounds.set(row.model + ':' + row.payloadDigest, row.tokens);
+    if (bounds.size !== approval.inputBounds.length ||
+      bounds.size !== new Set(requests.map(row => row.payloadDigest)).size * geminiModels.length) throw new Error('REQUEST_LIMIT');
+    for (const model of geminiModels) for (const request of requests) {
+      const tokens = bounds.get(model + ':' + request.payloadDigest);
+      if (tokens === undefined) throw new Error('INPUT_BOUND_MISSING');
+      reservedUnits += tokens * pricing[model].input + outputLimit * pricing[model].output;
+    }
+    if (reservedUnits > Math.min(approval.maxSpendCents, approval.creditCoverageCents) * 1_000_000) throw new Error('SPEND_LIMIT');
   }
-  if (!free && reservedUnits > Math.min(approval.maxSpendCents, approval.creditCoverageCents) * 1_000_000) throw new Error('SPEND_LIMIT');
   return { approval, expiry, bounds, reservedUnits };
 }
 
@@ -148,8 +158,8 @@ async function run() {
     const { model } = state;
     await append({ model, phase: free || smoke ? 'SMOKE' : 'EVALUATION', fixture: group.fixture, split: group.split,
       textOnly: group.textOnly, requestId: row.requestId, payloadDigest: row.payloadDigest, dispatchedAt: new Date().toISOString() });
-    const result = await requestGemini(model, approval.modelVersions[model], row.payload, key!, approval.deadlineMs,
-      bounds.get(model + ':' + row.payloadDigest)!);
+    const inputThreshold = 'funding' in approval ? approval.inputMonitoringThreshold : bounds.get(model + ':' + row.payloadDigest)!;
+    const result = await requestGemini(model, approval.modelVersions[model], row.payload, key!, approval.deadlineMs, inputThreshold);
     const { text, ...metadata } = result;
     const flashPromotional = model === 'gemini-3.6-flash' && Date.now() < Date.parse('2027-01-01T00:00:00Z');
     const price = pricing[model];
