@@ -37,8 +37,7 @@ function attemptsFromRaw(raw: unknown) {
   ];
 }
 
-async function scoreCase(item: EvaluationCase, provider: OfflineModelProvider, textOnly: boolean, timeoutMs: number) {
-  const input = inputFor(item, textOnly);
+async function scoreCase(item: EvaluationCase, provider: OfflineModelProvider, input: ReturnType<typeof inputFor>, timeoutMs: number) {
   const start = performance.now();
   const response = await evaluateOne(provider, input, timeoutMs);
   const latencyMs = performance.now() - start;
@@ -146,12 +145,14 @@ export function aggregate(rows: readonly Row[]) {
   };
 }
 
-export async function evaluate(items: readonly EvaluationCase[], provider: OfflineModelProvider, textOnly = false, timeoutMs: number = offlineExecution.timeoutMs) {
+export async function evaluate(items: readonly EvaluationCase[], provider: OfflineModelProvider, textOnly = false, timeoutMs: number = offlineExecution.timeoutMs,
+  inputTransform: (input: ReturnType<typeof inputFor>) => ReturnType<typeof inputFor> = input => input,
+) {
   const identity = providerIdentitySchema.parse(provider.identity);
   const cpu = process.cpuUsage();
   const rss = process.memoryUsage().rss;
   const cases: Row[] = [];
-  for (const item of items) cases.push(await scoreCase(item, provider, textOnly, timeoutMs));
+  for (const item of items) cases.push(await scoreCase(item, provider, inputTransform(inputFor(item, textOnly)), timeoutMs));
   return { identity, cases, metrics: aggregate(cases), processTelemetry: { cpuMicros: process.cpuUsage(cpu), rssStartBytes: rss, rssEndBytes: process.memoryUsage().rss } };
 }
 

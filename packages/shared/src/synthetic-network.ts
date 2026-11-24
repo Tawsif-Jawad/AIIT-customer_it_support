@@ -40,6 +40,11 @@ export const networkRunbook = {
   evidenceAgeMs: 5000,
 } as const;
 
+export function hasNetworkDiagnosticScope(text: string): boolean {
+  // A generic connectivity report supports observation, while recovery requires one specific symptom.
+  return /\b(network|connectivity|internet|wi[ -]?fi|dns|gateway|packet loss)\b/i.test(text);
+}
+
 export function networkSymptom(text: string): NetworkSymptom | null {
   const dns = /\bdns\b/i.test(text);
   const gateway = /\bgateway\b/i.test(text);

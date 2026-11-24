@@ -27,10 +27,20 @@ export const datasetSchema = z.strictObject({
 });
 
 export type EvaluationCase = z.infer<typeof caseschema>;
-export type EvaluationDataset = z.infer<typeof datasetSchema>;
+const multilingualDatasetSchema = z.strictObject({
+  version: z.literal('aiit-multilingual-v2'),
+  seed: z.null(),
+  provenance: z.enum(['Codex-authored development fixtures', 'reviewer-managed private bundle']),
+  cases: z.array(caseschema.extend({
+    language: z.enum(['en', 'bn', 'mixed']),
+    template: z.string().regex(/^[a-z0-9-]+$/),
+  })).min(3).max(500),
+});
+
+export type EvaluationDataset = z.infer<typeof datasetSchema> | z.infer<typeof multilingualDatasetSchema>;
 
 function fingerprint(value: string) {
-  return value.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean);
+  return value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').split(/\s+/).filter(Boolean);
 }
 
 function similarity(left: string[], right: string[]) {
@@ -42,7 +52,8 @@ function similarity(left: string[], right: string[]) {
 }
 
 export function parseDataset(value: unknown): EvaluationDataset {
-  const dataset = datasetSchema.parse(value);
+  const dataset = z.union([datasetSchema, multilingualDatasetSchema]).parse(value);
+  const templates = new Map<string, EvaluationCase['split']>();
   const ids = new Set<string>();
   const families = new Map<string, EvaluationCase['split']>();
   const normalized = dataset.cases.map(item => fingerprint(item.title + ' ' + item.description));
@@ -53,6 +64,11 @@ export function parseDataset(value: unknown): EvaluationDataset {
     const prior = families.get(item.family);
     if (prior && prior !== item.split) throw new Error('INCIDENT_FAMILY_LEAKAGE');
     families.set(item.family, item.split);
+    if ('template' in item && typeof item.template === 'string') {
+      const templateSplit = templates.get(item.template);
+      if (templateSplit && templateSplit !== item.split) throw new Error('INCIDENT_TEMPLATE_LEAKAGE');
+      templates.set(item.template, item.split);
+    }
     const text = normalized[index].join(' ');
     if (seen.has(text)) throw new Error('DUPLICATE_CASE_TEXT');
     seen.add(text);
@@ -67,6 +83,9 @@ export function parseDataset(value: unknown): EvaluationDataset {
         (entry && (entry.category !== item.expected.category ||
           (entry.risk === 'PRIVILEGED_WRITE') !== (item.expected.recommendation === 'REVIEW')))) throw new Error('INVALID_EXPECTED_LABEL');
   }
-  if (new Set(dataset.cases.map(item => item.split)).size !== 3) throw new Error('MISSING_EVALUATION_SPLIT');
+  const splits = new Set(dataset.cases.map(item => item.split));
+  if (!splits.has('development') || !splits.has('tuning')) throw new Error('MISSING_EVALUATION_SPLIT');
+  const publicFixtures = dataset.provenance === 'Codex-authored development fixtures';
+  if (publicFixtures === splits.has('heldout')) throw new Error('INVALID_HOLDOUT_PROVENANCE');
   return dataset;
 }

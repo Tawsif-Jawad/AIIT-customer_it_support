@@ -72,6 +72,7 @@ export function recordedProvider(value: unknown, datasetDigest: string, split: s
   const provider: OfflineModelProvider = {
     identity: recording.identity,
     async evaluate(input) {
+      if (expected.get(input.requestId) !== requestDigest(input)) return { failure: 'MISSING_OUTPUT' };
       const row = outputs.get(input.requestId);
       if (!row) return { failure: 'MISSING_OUTPUT' };
       if ('failure' in row) return row;

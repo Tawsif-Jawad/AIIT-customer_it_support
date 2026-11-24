@@ -1,7 +1,7 @@
 import type { AutomationAdmission } from './automation-repository.ts';
 import { unlockRunbook } from '../../../packages/shared/src/synthetic-unlock.ts';
 import { mailboxRunbook, privilegedDefinition } from '../../../packages/shared/src/synthetic-mailbox.ts';
-import { printerRunbook } from '../../../packages/shared/src/synthetic-printer.ts';
+import { printerRunbook, printerSymptom } from '../../../packages/shared/src/synthetic-printer.ts';
 import crypto from "node:crypto";
 import {
   redactSensitiveData,
@@ -19,8 +19,9 @@ import {
 import type { DeterministicMockAIOrchestrator } from "../../../packages/connectors/src/index.ts";
 import { approvalParamsForAction, bindApproval, calculateSlaDeadlines } from "./functional-extension.ts";
 
-import { networkSymptom } from "../../../packages/shared/src/synthetic-network.ts";
+import { networkSymptom, hasNetworkDiagnosticScope } from "../../../packages/shared/src/synthetic-network.ts";
 
+import { outlookTopic } from "../../../packages/shared/src/synthetic-outlook.ts";
 import { automationRunbooks, selectRunbook } from "../../../packages/shared/src/automation-runbooks.ts";
 
 export function ticketNumberFor(
@@ -181,10 +182,14 @@ export function planTicketCreation(
     aiDecision.canAutoResolve && category.aiEligible && !category.requiresApprovalRole
     ? selectRunbook(category.slug, aiDecision.proposedTool)
     : undefined;
-  let automationAdmission: AutomationAdmission | null = runbook && runbook.risk !== "PRIVILEGED_WRITE" ? {
+  const diagnosticText = ticket.title + " " + ticket.description;
+  const eligibleDiagnostic = runbook?.kind === "network" ? hasNetworkDiagnosticScope(diagnosticText)
+    : runbook?.kind === "outlook" ? outlookTopic(diagnosticText) !== null
+      : runbook?.kind === "printer" && printerSymptom(diagnosticText) !== null;
+  let automationAdmission: AutomationAdmission | null = runbook && eligibleDiagnostic ? {
     ticketId: ticket.id, requesterId: ticket.requesterId, sbuId: ticket.sbuId,
     runbookId: runbook.id, runbookVersion: runbook.version,
-    symptom: runbook.kind === "network" ? networkSymptom(ticket.title + " " + ticket.description) : null,
+    symptom: runbook.kind === "network" ? networkSymptom(diagnosticText) : null,
   } : null;
   if (automationAdmission) {
     aiDecision.canAutoResolve = false;

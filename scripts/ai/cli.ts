@@ -1,5 +1,6 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
+import { sanitizeCandidateInput } from './candidate-adapter.ts';
 import { parseDataset } from './dataset.ts';
 import { evaluate, inputFor, paired } from './evaluate.ts';
 import { deterministicProvider, recordedProvider, requestDigest, sha256 } from './providers.ts';
@@ -7,14 +8,21 @@ import { offlineExecution } from '../../packages/shared/src/model-provider-contr
 
 async function run() {
   const { values } = parseArgs({ options: {
-    out: { type: 'string' }, split: { type: 'string', default: 'heldout' }, recording: { type: 'string' },
+    out: { type: 'string' }, dataset: { type: 'string' }, 'recording-input': { type: 'string', default: 'assisted' }, split: { type: 'string', default: 'heldout' }, recording: { type: 'string' },
   } });
-  if (!values.out || !['development', 'tuning', 'heldout'].includes(values.split)) throw new Error('USAGE');
-  const raw = await readFile(new URL('../../fixtures/ai/aiit-synthetic-v1.json', import.meta.url));
+  if (!values.out || !['assisted', 'text-only'].includes(values['recording-input']) || !['development', 'tuning', 'heldout'].includes(values.split)) throw new Error('USAGE');
+  const raw = await readFile(values.dataset ?? new URL('../../fixtures/ai/aiit-synthetic-v1.json', import.meta.url));
   const datasetDigest = sha256(raw);
   const dataset = parseDataset(JSON.parse(raw.toString('utf8')));
   const items = dataset.cases.filter(item => item.split === values.split);
-  const inputs = items.map(item => inputFor(item));
+  if (!items.length) throw new Error('EMPTY_EVALUATION_SPLIT');
+  const replayTextOnly = values['recording-input'] === 'text-only';
+  const prepareInput = (input: ReturnType<typeof inputFor>) => {
+    const clean = dataset.version === 'aiit-multilingual-v2' ? sanitizeCandidateInput(input) : input;
+    if (!clean) throw new Error('DATASET_PRIVACY_REJECTION');
+    return clean;
+  };
+  const inputs = items.map(item => prepareInput(inputFor(item, replayTextOnly)));
   const baseline = await evaluate(items, deterministicProvider());
   const textOnly = await evaluate(items, deterministicProvider(), true);
   const repeated = await evaluate(items, deterministicProvider());
@@ -26,13 +34,13 @@ async function run() {
   if (!repeatVerified) throw new Error('BASELINE_NOT_REPEATABLE');
   const recordingBytes = values.recording ? await readFile(values.recording) : null;
   const recording = recordingBytes ? recordedProvider(JSON.parse(recordingBytes.toString('utf8')), datasetDigest, values.split, inputs) : null;
-  const replay = recording ? await evaluate(items, recording.provider) : null;
-  const comparison = replay ? paired(baseline.cases, replay.cases) : null;
-  const candidateStatus = replay?.identity.source === 'recorded-model' && replay.cases.some(row => row.proposal)
+  const replay = recording ? await evaluate(items, recording.provider, replayTextOnly, offlineExecution.timeoutMs, prepareInput) : null;
+  const comparison = replay ? paired((replayTextOnly ? textOnly : baseline).cases, replay.cases) : null;
+  const candidateStatus = replay?.identity.source === 'recorded-model' && replay.cases.some(row => row.failure !== 'MISSING_OUTPUT')
     ? 'RECORDED OUTPUTS SCORED' : 'NOT RUN';
   const results = {
     datasetVersion: dataset.version, datasetDigest, labelProvenance: dataset.provenance, seed: dataset.seed,
-    split: values.split, node: process.version, execution: offlineExecution, repeatVerified, baseline, textOnly,
+    split: values.split, recordingInput: values['recording-input'], node: process.version, execution: offlineExecution, repeatVerified, baseline, textOnly,
     candidateStatus, provenanceReference: recording?.provenanceReference ?? null,
     recordingDigest: recordingBytes ? sha256(recordingBytes) : null, replay, comparison,
   };
@@ -61,14 +69,14 @@ async function run() {
   await writeFile(`${values.out}/results.json`, JSON.stringify(results, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
   await writeFile(`${values.out}/report.md`, report, { mode: 0o600, flag: 'wx' });
   await writeFile(`${values.out}/requests.json`, JSON.stringify({
-    datasetDigest, split: values.split, requests: inputs.map(input => ({ input, inputDigest: requestDigest(input) })),
+    datasetDigest, split: values.split, inputMode: values['recording-input'], requests: inputs.map(input => ({ input, inputDigest: requestDigest(input) })),
   }, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
   console.log(report);
 }
 
 run().catch(error => {
   console.error(error instanceof Error && error.message === 'USAGE'
-    ? 'Usage: pnpm ai:evaluate --out NEW_DIRECTORY [--split heldout|development|tuning] [--recording FILE]'
-    : 'Offline evaluation failed. Verify the dataset, recording provenance and request digests, and use a new writable output directory.');
+    ? 'Usage: pnpm ai:evaluate --out NEW_DIRECTORY [--split heldout|development|tuning] [--dataset FILE] [--recording FILE] [--recording-input assisted|text-only]'
+    : 'Offline evaluation failed. Verify the dataset, privacy filter, recording provenance and request digests, and use a new writable output directory.');
   process.exitCode = 1;
 });

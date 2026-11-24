@@ -77,6 +77,14 @@ test('PostgreSQL synthetic network workflow, authorization and recovery', {
     assert.equal(await db.automationRun.count(), 0);
   });
 
+  await t.test('an intake category alone cannot queue an unrelated network diagnostic', async () => {
+    const { ticket } = await call('tickets', 201, {
+      ...input('Network'), title: 'Dock power button detached', description: 'Please send a technician to repair the fixture dock.',
+    });
+    assert.equal(ticket.status, 'ASSIGNED_TO_IT');
+    assert.equal(await db.automationRun.count({ where: { ticketId: ticket.id } }), 0);
+  });
+
   await t.test('healthy initial observation, scoped reads and duplicate requests', async () => {
     const run = await submit('Network');
     for (const key of ['first', 'first', 'different']) {
