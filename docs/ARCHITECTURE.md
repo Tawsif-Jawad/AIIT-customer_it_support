@@ -67,3 +67,7 @@ See architecture/PERSISTENCE_RECOVERY.md, architecture/DATABASE_DESIGN.md, archi
 ## Final Day 2 foundation status
 
 Native Node API/web and transaction-contained JSON remain the runtime. The database migration/importer is now implemented and tested against disposable PostgreSQL, with schema parity and populated UUID-to-TEXT preservation. It is not wired into API storage. A locked toolchain now runs actual tsc/ESLint, native tests and Chromium; browser session tokens are no longer persisted in localStorage. Origin checks protect cookie writes, explicit organizational grants remain unchanged, and high/critical triage always enters IT. Hosted CI has four separated jobs but cannot schedule until GitHub account billing/spending restriction is resolved. See final acceptance evidence for details.
+
+## Offline AI evaluation
+
+Stage 6A evaluates minimal model recommendations through the existing in-memory intake planner with fictional context. Its replay and report path is independent of runtime provider selection, persistence, approvals and workers. [Provider contract](ai/MODEL_PROVIDER_CONTRACT.md) · [Evaluation design](ai/OFFLINE_EVALUATION_DESIGN.md)

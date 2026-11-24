@@ -26,6 +26,7 @@
     "synthetic:directory-manifest": "node scripts/synthetic/directory-manifest.ts",
     "start:web": "node apps/web/src/server.ts",
     "db:seed": "node apps/api/src/prisma/seed.ts",
+    "ai:evaluate": "env -i PATH=\"$PATH\" LC_ALL=C node --permission --allow-fs-read=\"*\" --allow-fs-write=\"*\" scripts/ai/cli.ts",
     "test": "NODE_ENV=test AUTH_MODE=dev_oidc MAIL_PROVIDER=mock node --test tests/*.test.ts",
     "test:unit": "NODE_ENV=test AUTH_MODE=dev_oidc MAIL_PROVIDER=mock node --test tests/unit.test.ts",
     "test:integration": "NODE_ENV=test AUTH_MODE=dev_oidc MAIL_PROVIDER=mock node --test tests/integration.test.ts",

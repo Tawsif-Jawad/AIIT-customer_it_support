@@ -49,7 +49,7 @@ export function planTicketCreation(
   currentUser: Pick<User, "id" | "displayName" | "email" | "sbuId" | "sbuCode">,
   itAdmin: Pick<User, "id" | "email"> | null | undefined,
   knowledgeArticles: KnowledgeArticle[],
-  aiOrchestrator: DeterministicMockAIOrchestrator,
+  aiOrchestrator: Pick<DeterministicMockAIOrchestrator, "evaluateTicket"> & { providerName: string },
   ticketNumber: string,
   now: Date,
   automationEnabled = false,
