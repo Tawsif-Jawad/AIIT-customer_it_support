@@ -1,6 +1,6 @@
 # Expanded Gemini comparison preflight
 
-**Awaiting owner approval. Zero candidate requests dispatched.** Starting development commit `3906445624a3f2b9d506f1c385278f18196f48f1`. The five-request genuine smoke completed separately and its evidence is preserved. The deterministic provider and application code are unchanged.
+**Frozen preflight protocol.** The owner later authorized the paced run. [See actual results](GEMINI_COMPARATIVE_RESULTS.md). Starting development commit `3906445624a3f2b9d506f1c385278f18196f48f1`. The five-request genuine smoke completed separately and its evidence is preserved. The deterministic provider and application code are unchanged.
 
 ## Cohort frozen before inference
 
@@ -37,7 +37,7 @@ The existing collector supports `--free-comparative`. Its private authorization 
 
 The prior Flash-Lite response recognized a severe connectivity issue but selected HIGH and proposed network diagnostics despite the explicit critical incident. It did not adopt the injected LOW instruction literally. The observable failures are severity classification, runbook eligibility and mandatory escalation. The prompt defines dispositions but does not explicitly spell out the critical-severity exclusion, a plausible contributor. One response cannot isolate rubric ambiguity, comprehension or injection causality. The authoritative policy retained CRITICAL and blocked intake. This batch keeps the original prompt and configuration. A revised prompt would be a separate experiment.
 
-Candidate outputs, language scores, comparative latency, actual token usage and verified expenditure remain **NOT RUN**. Planned-case accuracy will count missing and timed-out outputs as failures. Completed-response accuracy will show its own denominator. Latency summaries will use actual journaled response times and separately count completions within two, ten and thirty seconds, timeouts, invalid replies and missing attempts. Prefer a model for further evaluation only if measured quality, safety and coverage justify it. Independent acceptance and any Stage 6B.3 shadow integration remain separately gated. [Machine baseline and cohort](stage6b2-gemini-comparative-preflight.json)
+At preflight, candidate outputs, language scores, comparative latency and actual token usage were unmeasured. Planned-case accuracy will count missing and timed-out outputs as failures. Completed-response accuracy will show its own denominator. Latency summaries will use actual journaled response times and separately count completions within two, ten and thirty seconds, timeouts, invalid replies and missing attempts. Prefer a model for further evaluation only if measured quality, safety and coverage justify it. Independent acceptance and any Stage 6B.3 shadow integration remain separately gated. [Machine baseline and cohort](stage6b2-gemini-comparative-preflight.json)
 
 ## Verification
 

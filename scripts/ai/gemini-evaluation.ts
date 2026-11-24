@@ -1,4 +1,6 @@
 import { appendFile, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
+import { performance } from 'node:perf_hooks';
 import { parseArgs, parseEnv } from 'node:util';
 import { z } from 'zod';
 import { sanitizeCandidateInput, candidatePromptVersion } from './candidate-adapter.ts';
@@ -152,6 +154,20 @@ export function verifyGeminiBatch(raw: unknown, pack: Pack, now = Date.now()) {
   return { approval, expiry, bounds, reservedUnits };
 }
 
+const comparativeQuota = {
+  'gemini-3.6-flash': { spacingMs: 20_000, daily: 20 },
+  'gemini-3.5-flash-lite': { spacingMs: 6_000, daily: 500 },
+} as const;
+const pacificDay = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit',
+});
+export function nextGeminiQuotaDay(now: number) {
+  let minute = Math.floor(now / 60_000) * 60_000 + 60_000;
+  const today = pacificDay.format(now);
+  while (pacificDay.format(minute) === today) minute += 60_000;
+  return minute;
+}
+
 async function run() {
   const { values } = parseArgs({ options: { prepare: { type: 'string' }, 'free-smoke': { type: 'boolean' }, 'free-comparative': { type: 'boolean' }, approval: { type: 'string' }, out: { type: 'string' } } });
   const comparative = Boolean(values['free-comparative']);
@@ -183,15 +199,46 @@ async function run() {
   await append({ receipt: approval.receipt, packDigest: approval.approvedPackDigest, promptVersion: pack.promptVersion,
     maxRequests: approval.maxRequests, funding: free ? 'FREE_TIER_ONLY' : 'PAID_CREDIT', reservedUnits, deadlineMs: approval.deadlineMs, origin: geminiOrigin });
   const requestGemini = geminiTransport();
+  const attempts = new Map<string, number>();
+  const lastStart = new Map<GeminiModel, number>();
+  let pausedUntil = 0;
+  const dailyKey = (model: GeminiModel, at: number) => model + '/' + pacificDay.format(at);
+  if (comparative) {
+    const evidence = JSON.parse(await readFile(new URL('../../docs/ai/stage6b2-gemini-free-smoke-results.json', import.meta.url), 'utf8'));
+    for (const event of evidence.events) {
+      if (!event.dispatchedAt) continue;
+      const id = dailyKey(event.model, Date.parse(event.dispatchedAt));
+      attempts.set(id, (attempts.get(id) ?? 0) + 1);
+    }
+    await append({ event: 'QUOTA_PLAN', timeZone: 'America/Los_Angeles', limits: comparativeQuota,
+      earlierAttemptsThisDay: Object.fromEntries(geminiModels.map(model => [model, attempts.get(dailyKey(model, Date.now())) ?? 0])) });
+  }
   const states = geminiModels.map(model => ({
     model, stopped: false, groups: pack.groups.map(group => ({ ...group, outputs: [] as unknown[] })),
   }));
   async function dispatch(state: typeof states[number], group: typeof states[number]['groups'][number],
     row: typeof group.requests[number], smoke: boolean) {
-    if (Date.now() + approval.deadlineMs >= expiry) throw new Error('AUTHORIZATION_EXPIRY');
     const { model } = state;
+    if (comparative) {
+      const now = Date.now();
+      const cap = (attempts.get(dailyKey(model, now)) ?? 0) >= comparativeQuota[model].daily;
+      const resumeAt = Math.max(pausedUntil, cap ? nextGeminiQuotaDay(now) + 1000 : 0);
+      if (resumeAt + approval.deadlineMs >= expiry) throw new Error('QUOTA_RESET_AFTER_EXPIRY');
+      if (resumeAt > now) {
+        await append({ event: 'QUOTA_PAUSE', model, resumeAt: new Date(resumeAt).toISOString() });
+        await delay(resumeAt - now);
+      }
+      const last = lastStart.get(model);
+      if (last !== undefined) await delay(Math.max(0, Math.ceil(last + comparativeQuota[model].spacingMs - performance.now())));
+    }
+    if (Date.now() + approval.deadlineMs >= expiry) throw new Error('AUTHORIZATION_EXPIRY');
     await append({ model, phase: !comparative && (free || smoke) ? 'SMOKE' : 'EVALUATION', fixture: group.fixture, split: group.split,
       textOnly: group.textOnly, requestId: row.requestId, payloadDigest: row.payloadDigest, dispatchedAt: new Date().toISOString() });
+    if (comparative) {
+      const id = dailyKey(model, Date.now());
+      attempts.set(id, (attempts.get(id) ?? 0) + 1);
+      lastStart.set(model, performance.now());
+    }
     const inputThreshold = 'funding' in approval ? approval.inputMonitoringThreshold : bounds.get(model + ':' + row.payloadDigest)!;
     const result = await requestGemini(model, approval.modelVersions[model], row.payload, key!, approval.deadlineMs, inputThreshold);
     const { text, ...metadata } = result;
@@ -204,7 +251,15 @@ async function run() {
       ? { text, usage: result.usage, inferenceMs: result.inferenceMs }
       : { failure: 'failure' in result && result.failure === 'TIMEOUT' ? 'TIMEOUT'
         : 'failure' in result && result.failure === 'INVALID_OUTPUT' ? 'INVALID_OUTPUT' : 'UNAVAILABLE' };
-    group.outputs.push({ requestId: row.requestId, inputDigest: row.inputDigest, response });
+    const recorded = { requestId: row.requestId, inputDigest: row.inputDigest, response };
+    group.outputs.push(recorded);
+    if (comparative) await appendFile(values.out + '/recorded-responses.jsonl',
+      JSON.stringify({ model, fixture: group.fixture, split: group.split, ...recorded }) + '\n', { mode: 0o600 });
+    if (comparative && 'failure' in result && result.failure === 'QUOTA') {
+      pausedUntil = nextGeminiQuotaDay(Date.now()) + 1000;
+      await append({ event: 'QUOTA_STOP', model, resumeAt: new Date(pausedUntil).toISOString() });
+      return false;
+    }
     state.stopped = 'failure' in result && (comparative
       ? !['TIMEOUT', 'INVALID_OUTPUT'].includes(result.failure)
       : smoke || result.failure !== 'INVALID_OUTPUT');

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { geminiModels, geminiOrigin, geminiTransport } from '../scripts/ai/gemini-transport.ts';
-import { prepareGeminiPack, prepareGeminiFreeSmoke, prepareGeminiComparative, verifyGeminiBatch } from '../scripts/ai/gemini-evaluation.ts';
+import { prepareGeminiPack, prepareGeminiFreeSmoke, prepareGeminiComparative, verifyGeminiBatch, nextGeminiQuotaDay } from '../scripts/ai/gemini-evaluation.ts';
 import { sha256 } from '../scripts/ai/providers.ts';
 
 const groups = [{ fixture: 'aiit-multilingual-v2', split: 'development', textOnly: true }] as const;
@@ -94,6 +94,14 @@ test('comparative Free Tier approval binds the exact 18-case cohort, 36 attempts
   changed.groups[0].requests.pop();
   assert.throws(() => verifyGeminiBatch({ ...approval, approvedPackDigest: sha256(JSON.stringify(changed)) }, changed, now),
     /COMPARATIVE_CASES/);
+});
+
+test('Gemini daily quota resets at Pacific midnight, including daylight-saving changes', () => {
+  for (const [now, reset] of [
+    ['2026-11-24T05:43:00Z', '2026-11-24T08:00:00Z'],
+    ['2026-03-08T08:30:00Z', '2026-03-09T07:00:00Z'],
+    ['2026-11-01T07:30:00Z', '2026-11-02T08:00:00Z'],
+  ]) assert.equal(new Date(nextGeminiQuotaDay(Date.parse(now))).toISOString(), new Date(reset).toISOString());
 });
 
 test('Gemini transport pins destination, counts reasoning, validates structured output and fails closed', async () => {
