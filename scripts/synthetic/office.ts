@@ -176,7 +176,7 @@ export async function startOffice(preferredPort = 0, autoWorker = false, authent
     }
     const setDirectoryActive = async (email: string, isActive: boolean) => {
       const account = accounts.get(email);
-      const user = snapshot.users.find(row => row.email === email);
+      const user = await client.user.findUnique({ where: { email }, select: { id: true, sbuId: true } });
       if (!account || !user) throw new Error('Unknown synthetic directory account');
       await client.$transaction(async tx => {
         await tx.user.update({ where: { id: user.id }, data: { isActive } });
@@ -188,8 +188,11 @@ export async function startOffice(preferredPort = 0, autoWorker = false, authent
       });
       account.active = isActive;
     };
+    const registerDirectoryAccount = (email: string, subject: string, active = true) => {
+      accounts.set(email, { subject, active });
+    };
     return { publicUrl, counts, issuer, client, sink, worker, network, automation, createAutomationWorker, unlockDirectory, mailboxDirectory,
-      close, snapshot, version: cluster.version, setDirectoryActive,
+      close, snapshot, version: cluster.version, setDirectoryActive, registerDirectoryAccount,
       async connectRestoredSnapshot() {
         return connectPostgres({ ...settings, DATABASE_URL: cluster.restoreBackup() });
       },

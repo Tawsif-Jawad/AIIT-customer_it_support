@@ -3,11 +3,13 @@ import { disposablePostgres } from '../../tests/support/disposable-postgres.ts';
 import { createInterface } from 'node:readline';
 import { PERMITTED_SCOPES, runLivePreflight } from './day14-preflight.ts';
 import { startOffice } from './office.ts';
-import { runOfficeScenarios } from './scenarios.ts';
+import { runCompleteSyntheticOfficeIntegration, runOfficeScenarios } from './scenarios.ts';
 
 const command = process.argv[2];
-const enableMailbox = command === 'up' && process.argv.slice(3).includes('--enable-synthetic-mailbox');
-const enablePrivilegedUnlock = command === 'up' && process.argv.slice(3).includes('--enable-synthetic-unlock');
+const flags = process.argv.slice(3);
+const fullOffice = flags.includes('--full-office') || command === 'full-demo';
+const enableMailbox = command === 'up' && (flags.includes('--enable-synthetic-mailbox') || fullOffice);
+const enablePrivilegedUnlock = command === 'up' && (flags.includes('--enable-synthetic-unlock') || enableMailbox || fullOffice);
 if ((PERMITTED_SCOPES as readonly string[]).includes(command ?? '')) {
   const preflight = runLivePreflight(command);
   console.log(JSON.stringify(preflight, null, 2));
@@ -59,6 +61,11 @@ if (command === 'handoff-up' || command === 'handoff-attach') {
   try {
     console.log(JSON.stringify({ inventory: office.counts, postgres: office.version, ...await runOfficeScenarios(office) }, null, 2));
   } finally { await office.close(); }
+} else if (command === 'full-demo') {
+  const office = await startOffice(0, false, false, undefined, true, true, undefined, true);
+  try {
+    console.log(JSON.stringify({ inventory: office.counts, postgres: office.version, ...await runCompleteSyntheticOfficeIntegration(office) }, null, 2));
+  } finally { await office.close(); }
 } else if (command === 'up') {
   const port = 3120;
   let cluster = enablePrivilegedUnlock ? await disposablePostgres() : undefined;
@@ -100,5 +107,5 @@ if (command === 'handoff-up' || command === 'handoff-attach') {
     }
   } finally { try { await office.close(); } finally { cluster?.close(); } }
 } else {
-  throw new Error('Use synthetic:up, synthetic:demo, handoff-up or handoff-attach');
+  throw new Error('Use synthetic:up, synthetic:demo, full-demo, handoff-up or handoff-attach');
 }
