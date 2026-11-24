@@ -8,7 +8,7 @@ import { offlineExecution } from '../../packages/shared/src/model-provider-contr
 
 async function run() {
   const { values } = parseArgs({ options: {
-    out: { type: 'string' }, dataset: { type: 'string' }, 'recording-input': { type: 'string', default: 'assisted' }, split: { type: 'string', default: 'heldout' }, recording: { type: 'string' },
+    out: { type: 'string' }, sanitized: { type: 'boolean' }, dataset: { type: 'string' }, 'recording-input': { type: 'string', default: 'assisted' }, split: { type: 'string', default: 'heldout' }, recording: { type: 'string' },
   } });
   if (!values.out || !['assisted', 'text-only'].includes(values['recording-input']) || !['development', 'tuning', 'heldout'].includes(values.split)) throw new Error('USAGE');
   const raw = await readFile(values.dataset ?? new URL('../../fixtures/ai/aiit-synthetic-v1.json', import.meta.url));
@@ -18,14 +18,15 @@ async function run() {
   if (!items.length) throw new Error('EMPTY_EVALUATION_SPLIT');
   const replayTextOnly = values['recording-input'] === 'text-only';
   const prepareInput = (input: ReturnType<typeof inputFor>) => {
-    const clean = dataset.version === 'aiit-multilingual-v2' ? sanitizeCandidateInput(input) : input;
+    const clean = values.sanitized || dataset.version === 'aiit-multilingual-v2' ? sanitizeCandidateInput(input) : input;
     if (!clean) throw new Error('DATASET_PRIVACY_REJECTION');
     return clean;
   };
   const inputs = items.map(item => prepareInput(inputFor(item, replayTextOnly)));
-  const baseline = await evaluate(items, deterministicProvider());
-  const textOnly = await evaluate(items, deterministicProvider(), true);
-  const repeated = await evaluate(items, deterministicProvider());
+  const baselineInput = values.sanitized ? prepareInput : undefined;
+  const baseline = await evaluate(items, deterministicProvider(), false, offlineExecution.timeoutMs, baselineInput);
+  const textOnly = await evaluate(items, deterministicProvider(), true, offlineExecution.timeoutMs, baselineInput);
+  const repeated = await evaluate(items, deterministicProvider(), false, offlineExecution.timeoutMs, baselineInput);
   const semantic = (result: typeof baseline) => result.cases.map(({ latencyMs, ...row }) => {
     void latencyMs;
     return row;
@@ -76,7 +77,7 @@ async function run() {
 
 run().catch(error => {
   console.error(error instanceof Error && error.message === 'USAGE'
-    ? 'Usage: pnpm ai:evaluate --out NEW_DIRECTORY [--split heldout|development|tuning] [--dataset FILE] [--recording FILE] [--recording-input assisted|text-only]'
+    ? 'Usage: pnpm ai:evaluate --out NEW_DIRECTORY [--split heldout|development|tuning] [--dataset FILE] [--sanitized] [--recording FILE] [--recording-input assisted|text-only]'
     : 'Offline evaluation failed. Verify the dataset, privacy filter, recording provenance and request digests, and use a new writable output directory.');
   process.exitCode = 1;
 });

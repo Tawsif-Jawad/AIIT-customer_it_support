@@ -54,7 +54,7 @@ const recordingSchema = z.strictObject({
     inputDigest: hex,
     response: z.union([
       z.strictObject({ text: z.string().max(16000), usage: usageSchema.optional(), inferenceMs: z.number().finite().nonnegative().optional() }),
-      z.strictObject({ failure: z.enum(['TIMEOUT', 'UNAVAILABLE']) }),
+      z.strictObject({ failure: z.enum(['TIMEOUT', 'UNAVAILABLE', 'INVALID_OUTPUT']) }),
     ]),
   })).max(10000),
 });

@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { geminiModels, geminiOrigin, geminiTransport } from '../scripts/ai/gemini-transport.ts';
+import { prepareGeminiPack, verifyGeminiBatch } from '../scripts/ai/gemini-evaluation.ts';
+import { sha256 } from '../scripts/ai/providers.ts';
+
+const groups = [{ fixture: 'aiit-multilingual-v2', split: 'development', textOnly: true }] as const;
+const pack = await prepareGeminiPack([...groups]);
+const model = geminiModels[0];
+const payload = pack.groups[0].requests[0].payload;
+const sample = { category: null, severity: 'LOW', runbook: null, recommendation: 'ABSTAIN', confidence: null, explanation: 'Fictional test only.' };
+const reply = (proposal: unknown = sample) => ({
+  modelVersion: model, usageMetadata: { promptTokenCount: 500, candidatesTokenCount: 40, thoughtsTokenCount: 10 },
+  candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(proposal) }] } }],
+});
+
+test('review pack covers both datasets in both modes with no labels or policy context in payloads', async () => {
+  const full = await prepareGeminiPack();
+  assert.equal(full.groups.length, 10);
+  assert.equal(full.groups.reduce((sum, row) => sum + row.requests.length, 0), 110);
+  for (const group of full.groups) for (const row of group.requests) {
+    const body = JSON.parse(row.payload);
+    const input = JSON.parse(body.contents[0].parts[0].text);
+    assert.deepEqual(Object.keys(input), ['title', 'description', 'serviceHint']);
+    if (group.textOnly) assert.equal(input.serviceHint, null);
+    assert.equal(Object.hasOwn(body, 'tools'), false);
+    assert.equal(body.generationConfig.maxOutputTokens, 1024);
+  }
+});
+
+test('plan verification fails closed on scope, expiry, token, request, credit or spend limits', () => {
+  const now = Date.now();
+  const approval = {
+    mode: 'EVALUATION_ONLY', origin: geminiOrigin, expiresAt: new Date(now + 60_000).toISOString(), receipt: 'test-only',
+    approvedPackDigest: sha256(JSON.stringify(pack)), reviewedFictionalInputs: true, dedicatedProjectAccessVerified: true,
+    paidTermsAndRetentionApproved: true, noOutOfPocketBillingVerified: true, verifiedInputAndOutputBounds: true, standardPricingVerified: true,
+    creditCoverageCents: 500, maxSpendCents: 500, maxRequests: 18, deadlineMs: 5000,
+    modelVersions: Object.fromEntries(geminiModels.map(id => [id, id])), groups,
+    inputBounds: geminiModels.flatMap(model => pack.groups[0].requests.map(row => ({ model, payloadDigest: row.payloadDigest, tokens: 2500 }))),
+  };
+  assert.equal(verifyGeminiBatch(approval, pack, now).reservedUnits, 1_474_000 * 9);
+  for (const override of [{ approvedPackDigest: '0'.repeat(64) }, { expiresAt: new Date(now).toISOString() },
+    { maxRequests: 17 }, { creditCoverageCents: 1 }, { maxSpendCents: 1 }, { noOutOfPocketBillingVerified: false },
+    { inputBounds: approval.inputBounds.map(row => ({ ...row, tokens: 2501 })) }]) {
+    assert.throws(() => verifyGeminiBatch({ ...approval, ...override }, pack, now));
+  }
+});
+
+test('Gemini transport pins destination, counts reasoning, validates structured output and fails closed', async () => {
+  const mocked = geminiTransport(async (url, options) => {
+    assert.equal(url, geminiOrigin + '/v1beta/models/' + model + ':generateContent');
+    assert.equal(options?.redirect, 'error');
+    assert.equal(options?.body, payload);
+    return Response.json(reply());
+  });
+  const response = await mocked(model, model, payload, 'fake-test-key', 1000, 2500);
+  assert.equal('failure' in response, false);
+  assert.deepEqual(response.usage, { inputTokens: 500, outputTokens: 50 });
+  assert.equal(response.reasoningTokens, 10);
+  for (const [makeResponse, expected] of [
+    [() => Response.json(reply({ ...sample, approvalId: 'fictional' })), 'INVALID_OUTPUT'],
+    [() => Response.json({ ...reply(), modelVersion: 'different' }), 'MODEL_VERSION_MISMATCH'],
+    [() => new Response('x'.repeat(65537)), 'RESPONSE_TOO_LARGE'],
+    [() => new Response('', { status: 403 }), 'AUTHENTICATION'],
+    [() => new Response('', { status: 402 }), 'BILLING'],
+    [() => Response.json({ ...reply(), usageMetadata: undefined }), 'USAGE_MISSING'],
+    [() => Response.json({ ...reply(), usageMetadata: { promptTokenCount: 2501 } }), 'TOKEN_LIMIT'],
+  ] as const) {
+    const result = await geminiTransport(async () => makeResponse())(model, model, payload, 'fake-test-key', 1000, 2500);
+    assert.equal('failure' in result && result.failure, expected);
+  }
+});
+
+test('transport handles timeout and explicit cancellation without retry', async () => {
+  let calls = 0;
+  const mock = geminiTransport(async (_url, options) => {
+    calls++;
+    return new Promise((_resolve, reject) => {
+      options?.signal?.addEventListener('abort', () => reject(new Error('stopped')), { once: true });
+    });
+  });
+  const keepAlive = setInterval(() => {}, 1000);
+  try {
+    const timeout = await mock(model, model, payload, 'fake-test-key', 5, 2500);
+    assert.equal('failure' in timeout && timeout.failure, 'TIMEOUT');
+    const controller = new AbortController();
+    const pending = mock(model, model, payload, 'fake-test-key', 1000, 2500, controller.signal);
+    controller.abort();
+    const cancelled = await pending;
+    assert.equal('failure' in cancelled && cancelled.failure, 'CANCELLED');
+    assert.equal(calls, 2);
+  } finally { clearInterval(keepAlive); }
+});

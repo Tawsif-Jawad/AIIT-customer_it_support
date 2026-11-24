@@ -16,3 +16,13 @@ Zero cloud inference requests were made and no model API spend was incurred by t
 The host is an Apple M3 (8 CPU cores, 10 GPU cores), with 8 GiB unified RAM and about 30 GiB free disk. Ollama app metadata reports version 0.40.17. The upstream files total 16.4 GB and exceed unified RAM before overhead. Ollama lists the proposed Q4_K_M artifact at 5.2 GB. As a planning estimate, a 4,096-token FP16 KV cache adds about 576 MiB from 36 layers, 8 KV heads and 128-dimensional keys and values. Weight plus KV footprint would be about 5.4 GiB before runtime, OS and workspace overhead. Disk looks sufficient for the quantized artifact. Memory headroom is tight on this machine. Measure cold and warm throughput, peak RSS, unified memory pressure, swap and electricity separately from hardware and maintenance costs on the authorized host. [Upstream files](https://huggingface.co/Qwen/Qwen3-8B/tree/main) · [Quantized model metadata](https://ollama.com/library/qwen3:8b-q4_K_M/blobs/a3de86cd1c13)
 
 The two-second offline evaluator deadline remains unchanged and covers adapter/replay calls, not historical inference latency. Feasibility of a two-second live response remains unknown for both candidates. If authorized, use a separately recorded capped collection deadline, report exceedance of two seconds alongside timeout rate, and separate cold and warm measurements. No runtime deadline adjustment is proposed.
+
+## Revised Stage 6B.2 Gemini rates
+
+| Model | Standard input per million | Standard output per million including thinking |
+| --- | ---: | ---: |
+| Gemini 3.6 Flash through December 31, 2026 | USD 0.75 | USD 3.75 |
+| Gemini 3.6 Flash starting January 1, 2027 | USD 1.50 | USD 7.50 |
+| Gemini 3.5 Flash-Lite | USD 0.30 | USD 2.50 |
+
+Using the higher announced Flash rates and the proposed maximum 2,500 input plus 1,024 billed output tokens, the full 110 attempts per model reserve USD 1.6214 in gross token charges under Standard pricing. This is a cap calculation contingent on verified token bounds and pricing, without additional products or fees. The USD 5 maximum is proposed. No genuine requests were made and this run incurred USD 0 in model API charges. Credit balance, coverage, and settlement were not inspected. For each of 1,000, 5,000, 10,000 and 50,000 monthly tickets, projections remain pending measured token usage. Genuine latency and two-second deadline compliance are unmeasured. [Official Gemini pricing](https://ai.google.dev/gemini-api/docs/pricing)
