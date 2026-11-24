@@ -864,7 +864,7 @@ export function createServer<Store extends RequestStore>(
             .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))[0],
           automation ? [] : state.knowledgeArticles, aiOrchestrator, ticketNumberFor(category.slug, sequence, now), now,
           currentUser.roleName === 'EMPLOYEE' && !!automation,
-          !!actionRunbook && currentUser.roleName === 'EMPLOYEE' &&
+          !!actionRunbook && currentUser.roleName === 'EMPLOYEE' && !automation?.repository.recoveryOnly &&
             !!await automation?.repository.unlock?.canAdmit(currentUser.id, currentUser.sbuId, actionRunbook.id),
         );
         const { ticket, events, approvals, aiLog, aiDecision, auditDetails, notification } = workflow;

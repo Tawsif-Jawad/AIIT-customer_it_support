@@ -12,53 +12,78 @@ export function postgresBinaries() {
   } catch { return undefined; }
 }
 
-export async function disposablePostgres() {
+export function localPostgres(dir: string, port: number, database = 'aiit_test') {
   const bindir = postgresBinaries();
-  if (!bindir) throw new Error('Disposable PostgreSQL binaries required');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aiit-day5-'));
+  if (!bindir || !/^\/[-_a-z0-9/.]+$/i.test(dir) || !Number.isInteger(port) || port < 1024 || port > 65535 ||
+      !/^aiit_test(?:_[a-z0-9_]+)?$/.test(database)) throw new Error('INVALID_DISPOSABLE_POSTGRES_IDENTITY');
   const data = path.join(dir, 'pg');
+  const pg = (command: string, args: string[]) => execFileSync(path.join(bindir, command), args, {
+    encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const connection = ['-h', dir, '-p', String(port), '-U', 'aiit_test'];
+  const systemId = () => {
+    const value = /^Database system identifier:\s*(\d+)$/m.exec(pg('pg_controldata', [data]))?.[1];
+    if (!value) throw new Error('UNKNOWN_DISPOSABLE_POSTGRES_SYSTEM');
+    return value;
+  };
+  const start = () => pg('pg_ctl', ['-D', data, '-l', path.join(dir, 'postgres.log'), '-o',
+    `-h 127.0.0.1 -p ${port} -k ${dir} -c unix_socket_permissions=0700`, '-w', 'start']);
+  const isRunning = () => {
+    try { pg('pg_ctl', ['-D', data, 'status']); return true; }
+    catch (error) {
+      if ((error as { status?: number }).status === 3) return false;
+      throw error;
+    }
+  };
+  const stop = () => { if (isRunning()) pg('pg_ctl', ['-D', data, '-m', 'immediate', '-w', 'stop']); };
+  const close = () => { stop(); fs.rmSync(dir, { recursive: true, force: true }); };
+  const url = `postgresql://aiit_test@127.0.0.1:${port}/${database}?connect_timeout=2`;
+  const sql = (statement: string, db = database) => pg('psql', [...connection, '-X', '-Aqt', '-v', 'ON_ERROR_STOP=1', '-d', db, '-c', statement]).trim();
+  const assertOwnedServer = () => {
+    const identity = sql('SELECT system_identifier::text FROM pg_control_system()');
+    if (identity !== systemId()) throw new Error('DISPOSABLE_POSTGRES_OWNER_MISMATCH');
+  };
+  const dump = (file: string, excludeRuntime = true) => pg('pg_dump', [...connection, '--format=custom', '--no-owner', '--file', file,
+    ...(excludeRuntime ? ['--exclude-table-data=public."AuthSession"', '--exclude-table-data=public."OidcLoginFlow"', '--exclude-table-data=public."AbuseKey"', '--exclude-table-data=public."AbuseBucket"'] : []), database]);
+  const restore = (file: string, name: string) => {
+    if (!/^aiit_test_[a-z0-9_]+$/.test(name) || name === database) throw new Error('INVALID_DISPOSABLE_RESTORE_TARGET');
+    pg('createdb', [...connection, name]);
+    try {
+      pg('pg_restore', [...connection, '--exit-on-error', '--single-transaction', '--no-owner', '--dbname', name, file]);
+    } catch (error) {
+      pg('dropdb', [...connection, name]);
+      throw error;
+    }
+    const restored = new URL(url);
+    restored.pathname = '/' + name;
+    return restored.href;
+  };
+  const restoreBackup = () => {
+    const file = path.join(dir, 'runtime.dump');
+    dump(file, false);
+    return restore(file, 'aiit_test_runtime_restore');
+  };
+  return { url, dir, port, database, start, stop, close, isRunning, systemId, assertOwnedServer, pg, sql, dump, restore, restoreBackup, version: pg('postgres', ['--version']).trim() };
+}
+
+export async function disposablePostgres(parent = os.tmpdir()) {
+  const dir = fs.mkdtempSync(path.join(parent, 'aiit-day5-'));
   const listener = net.createServer();
   await new Promise<void>(resolve => listener.listen(0, '127.0.0.1', resolve));
   const port = (listener.address() as net.AddressInfo).port;
   await new Promise<void>(resolve => listener.close(() => resolve()));
-  const pg = (command: string, args: string[]) => execFileSync(path.join(bindir, command), args, {
-    encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  let running = false;
-  const start = () => {
-    pg('pg_ctl', ['-D', data, '-l', path.join(dir, 'postgres.log'), '-o', `-h 127.0.0.1 -p ${port} -k ${dir}`, '-w', 'start']);
-    running = true;
-  };
-  const stop = () => {
-    if (!running) return;
-    pg('pg_ctl', ['-D', data, '-m', 'immediate', '-w', 'stop']);
-    running = false;
-  };
-  const close = () => {
-    stop();
-    fs.rmSync(dir, { recursive: true, force: true });
-  };
-  const url = `postgresql://aiit_test@127.0.0.1:${port}/aiit_test?connect_timeout=2`;
+  const cluster = localPostgres(dir, port);
   try {
-    pg('initdb', ['-D', data, '-U', 'aiit_test', '-A', 'trust', '--no-locale', '-E', 'UTF8']);
-    start();
-    pg('createdb', ['-h', '127.0.0.1', '-p', String(port), '-U', 'aiit_test', 'aiit_test']);
+    cluster.pg('initdb', ['-D', path.join(dir, 'pg'), '-U', 'aiit_test', '-A', 'trust', '--no-locale', '-E', 'UTF8']);
+    cluster.start();
+    cluster.pg('createdb', ['-h', dir, '-p', String(port), '-U', 'aiit_test', 'aiit_test']);
     execFileSync('node_modules/.bin/prisma', ['migrate', 'deploy', '--schema', 'apps/api/prisma/schema.prisma'], {
-      env: { ...process.env, DATABASE_URL: url }, stdio: 'pipe',
+      env: { ...process.env, DATABASE_URL: cluster.url }, stdio: 'pipe',
     });
-    const restoreBackup = () => {
-      const connection = ['-h', '127.0.0.1', '-p', String(port), '-U', 'aiit_test'];
-      const dump = path.join(dir, 'runtime.dump');
-      pg('pg_dump', [...connection, '--format=custom', '--no-owner', '--file', dump, 'aiit_test']);
-      pg('createdb', [...connection, 'aiit_test_runtime_restore']);
-      pg('pg_restore', [...connection, '--exit-on-error', '--no-owner', '--dbname', 'aiit_test_runtime_restore', dump]);
-      const restored = new URL(url);
-      restored.pathname = '/aiit_test_runtime_restore';
-      return restored.href;
-    };
-    return { url, dir, start, stop, close, restoreBackup, version: pg('postgres', ['--version']).trim() };
+    return cluster;
   } catch (error) {
-    close();
+    if (fs.existsSync(path.join(dir, 'pg', 'PG_VERSION'))) cluster.close();
+    else fs.rmSync(dir, { recursive: true, force: true });
     throw error;
   }
 }

@@ -1,5 +1,7 @@
 # Harness-loss recovery
 
+Stage 5B adds [managed controller handoff](HARNESS_HANDOFF_CONTRACT.md) and [current-checkpoint restore](BACKUP_LINEAGE_AND_RESTORE.md). The in-process retained restart remains available.
+
 The privileged synthetic harness stores fictional accounts, their revisions, the fixture epoch, reviewer fixture revocations and the keyed operation journal in a file inside its disposable cluster directory. Each unlock writes account state and journal together using a synced temporary file, atomic rename and directory sync. A PostgreSQL transaction advisory lock serializes adapter writes for the same fixture. The adapter still commits independently of AutomationRun and receipt finalization.
 
 The enabled local CLI accepts `restart` while it owns the disposable cluster. It stops the portal, API, issuer, worker, mail sink and PostgreSQL, then reopens them against the same cluster and directory file. It rebinds fictional identities to the new local issuer and requires sign-in again. Use `reset` or `down` only when intentionally discarding disposable data. No automatic recovery path reuses a claimed write.

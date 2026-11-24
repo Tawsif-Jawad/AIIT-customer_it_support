@@ -1,3 +1,4 @@
+import { openSyntheticHandoff } from './handoff.ts';
 import { disposablePostgres } from '../../tests/support/disposable-postgres.ts';
 import { createInterface } from 'node:readline';
 import { PERMITTED_SCOPES, runLivePreflight } from './day14-preflight.ts';
@@ -15,13 +16,50 @@ if ((PERMITTED_SCOPES as readonly string[]).includes(command ?? '')) {
   }
   throw new Error('DAY14_WORKLOAD_NOT_YET_IMPLEMENTED');
 }
-if (command !== 'up' && command !== 'demo' && command !== 'enterprise-demo') throw new Error('Use synthetic:up or synthetic:demo');
-if (command !== 'up') {
+if (command === 'handoff-up' || command === 'handoff-attach') {
+  const location = command === 'handoff-attach' ? process.argv[3] : undefined;
+  if (command === 'handoff-attach' && !location) throw new Error('SYNTHETIC_HANDOFF_PATH_REQUIRED');
+  const retained = await openSyntheticHandoff(location, command === 'handoff-up' && process.argv[3] === '--enable-synthetic-mailbox');
+  const state = () => ({ event: 'SYNTHETIC_HANDOFF_READY', root: retained.root, ...retained.head, publicUrl: retained.office?.publicUrl, issuer: retained.office?.issuer.issuer });
+  console.log(JSON.stringify(state()));
+  const input = createInterface({ input: process.stdin, output: process.stdout });
+  const stop = () => input.close();
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
+  let destroy = false;
+  try {
+    for await (const line of input) {
+      const [action, argument] = line.trim().split(/\s+/);
+      try {
+        if (action === 'checkpoint') console.log(JSON.stringify({ event: 'CHECKPOINTED', manifest: await retained.checkpoint() }));
+        else if (action === 'restore' && argument) {
+          await retained.restore(argument);
+          console.log(JSON.stringify({ event: 'RESTORED', backupId: argument }));
+        } else if (action === 'resume') {
+          await retained.resume();
+          console.log(JSON.stringify(state()));
+        } else if (action === 'status') console.log(JSON.stringify(state()));
+        else if (action === 'release' || action === 'down') {
+          destroy = action === 'down';
+          break;
+        }
+      } catch (error) {
+        const code = error instanceof Error && /^SYNTHETIC_[A-Z_]+$/.test(error.message) ? error.message : 'SYNTHETIC_RECOVERY_FAILED';
+        console.log(JSON.stringify({ event: 'SYNTHETIC_HANDOFF_DENIED', code }));
+      }
+    }
+  } finally {
+    input.close();
+    process.stdin.pause();
+    if (destroy) await retained.destroy();
+    else await retained.release();
+  }
+} else if (command === 'demo' || command === 'enterprise-demo') {
   const office = await startOffice(0, false, command === 'enterprise-demo');
   try {
     console.log(JSON.stringify({ inventory: office.counts, postgres: office.version, ...await runOfficeScenarios(office) }, null, 2));
   } finally { await office.close(); }
-} else {
+} else if (command === 'up') {
   const port = 3120;
   let cluster = enablePrivilegedUnlock ? await disposablePostgres() : undefined;
   const openOffice = (resume = false) => startOffice(port, true, false, undefined, true, enablePrivilegedUnlock,
@@ -61,4 +99,6 @@ if (command !== 'up') {
       }
     }
   } finally { try { await office.close(); } finally { cluster?.close(); } }
+} else {
+  throw new Error('Use synthetic:up, synthetic:demo, handoff-up or handoff-attach');
 }

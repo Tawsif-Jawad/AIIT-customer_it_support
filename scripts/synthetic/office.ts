@@ -1,3 +1,4 @@
+import { DevelopmentEmailTransport } from '../../packages/connectors/src/index.ts';
 import { mailboxRunbook } from '../../packages/shared/src/synthetic-mailbox.ts';
 import { createSyntheticMailboxFixture } from './mailbox-provision.ts';
 import { join } from 'node:path';
@@ -43,7 +44,7 @@ interface FederatedIdentity {
   subjects: ReadonlyMap<string, string>;
 }
 
-export async function startOffice(preferredPort = 0, autoWorker = false, authenticatedMail = false, federated?: FederatedIdentity, enableAutomation = false, enablePrivilegedUnlock = false, retained?: { cluster: Awaited<ReturnType<typeof disposablePostgres>>; resume?: boolean }, enableMailbox = false) {
+export async function startOffice(preferredPort = 0, autoWorker = false, authenticatedMail = false, federated?: FederatedIdentity, enableAutomation = false, enablePrivilegedUnlock = false, retained?: { cluster: Awaited<ReturnType<typeof disposablePostgres>>; resume?: boolean; directoryWitness?: string; recoveryOnly?: boolean; expectedSystemId?: string }, enableMailbox = false) {
   if (enableMailbox && !enablePrivilegedUnlock) throw new Error('MAILBOX_REQUIRES_PRIVILEGED_HARNESS');
   if (retained && !enablePrivilegedUnlock) throw new Error('SYNTHETIC_RECOVERY_REQUIRES_UNLOCK_FIXTURE');
   if (enablePrivilegedUnlock && !enableAutomation) throw new Error('SYNTHETIC_UNLOCK_REQUIRES_AUTOMATION');
@@ -97,6 +98,10 @@ export async function startOffice(preferredPort = 0, autoWorker = false, authent
     cleanup.push(() => setEnv(previous));
     const client = await connectPostgres(settings);
     cleanup.push(() => client.$disconnect());
+    if (retained?.expectedSystemId) {
+      const [row] = await client.$queryRaw<{ id: string }[]>`SELECT system_identifier::text AS id FROM pg_control_system()`;
+      if (row.id !== retained.expectedSystemId) throw new Error('SYNTHETIC_POSTGRES_IDENTITY_MISMATCH');
+    }
     const snapshot = {
       ...officeDataset(issuer.issuer).snapshot,
       knowledgeArticles: enableAutomation ? syntheticOutlookArticles.map(article => ({
@@ -141,18 +146,22 @@ export async function startOffice(preferredPort = 0, autoWorker = false, authent
     const directoryPath = join(cluster.dir, 'fictional-directory.json');
     const epoch = enablePrivilegedUnlock && retained?.resume ? readUnlockEpoch(directoryPath) : null;
     const network = createOfficeNetwork(snapshot.sbus.map(sbu => sbu.id), epoch ?? undefined);
-    const unlockDirectory = enablePrivilegedUnlock ? createSyntheticUnlockFixture(network.fixture.id, snapshot.users, directoryPath) : undefined;
+    const unlockDirectory = enablePrivilegedUnlock ? createSyntheticUnlockFixture(network.fixture.id, snapshot.users, directoryPath, retained?.directoryWitness ? { path: retained.directoryWitness, resume: !!retained.resume } : undefined) : undefined;
     const mailboxDirectory = enableMailbox ? await createSyntheticMailboxFixture(client, network.fixture.id, snapshot.users, !!retained?.resume) : undefined;
-    const automation = enableAutomation ? new AutomationRepository(client, network.fixture, unlockDirectory?.fixture, mailboxDirectory?.fixture) : undefined;
+    if (retained?.directoryWitness && retained.resume && mailboxDirectory) await mailboxDirectory.fixture.inspect('FIC-001');
+    const automation = enableAutomation ? new AutomationRepository(client, network.fixture, unlockDirectory?.fixture, mailboxDirectory?.fixture, !!retained?.recoveryOnly) : undefined;
     const createAutomationWorker = () => automation ? new AutomationWorker(automation) : undefined;
-    const api = await createPostgresApiServer(client, automation?.fixture, unlockDirectory?.fixture, mailboxDirectory?.fixture);
+    const api = await createPostgresApiServer(client, automation?.fixture, unlockDirectory?.fixture, mailboxDirectory?.fixture, !!retained?.recoveryOnly);
     cleanup.push(() => closeServer(api.server));
     const apiPort = await listen(api.server, 0);
     web = createWebServer(`http://${loopback}:${apiPort}`, true);
     // Drain the browser-facing server before shutting down API and storage.
     cleanup.splice(cleanup.indexOf(closePortal), 1);
     cleanup.push(closePortal);
-    const worker = new NotificationWorker(client, createRehearsalSmtp(settings)!);
+    const transport = retained?.expectedSystemId ? new DevelopmentEmailTransport({
+      mode: 'mock', smtpHost: '127.0.0.1', smtpPort: 1025, fromAddress: 'noreply@example.test',
+    }) : createRehearsalSmtp(settings)!;
+    const worker = new NotificationWorker(client, transport);
     if (autoWorker) {
       const controller = new AbortController();
       const automationWorker = createAutomationWorker();

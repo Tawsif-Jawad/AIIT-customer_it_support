@@ -1,5 +1,7 @@
 # Fictional mailbox recovery
 
+Stage 5B integrates mailbox witness validation with [managed handoff and backup restore](BACKUP_LINEAGE_AND_RESTORE.md).
+
 The mailbox simulator owns two PostgreSQL records per epoch. SyntheticMailboxSnapshot holds fictional account state and the operation journal. SyntheticMailboxWitness holds a monotonic generation and SHA-256 digest of the exact snapshot. An adapter read accepts evidence only when both generation and digest match. The witness rejects deletion and non-monotonic updates. The simulator commits the snapshot and witness together in a transaction separate from the application entitlement and receipt.
 
 A recovered worker uses the existing lease and one-time entitlement rules. After dispatch, reconciliation can verify only a matching journal operation and independent mailbox readback. An existing mailbox created by a different operation cannot prove the current request succeeded. An unchanged authoritative no-mailbox state and absent matching operation can establish no write. A missing snapshot, stale generation/digest, missing evidence or foreign epoch preserves UNKNOWN_OUTCOME and exposes the case to independent IT disposition. Claimed entitlement remains consumed in every case.

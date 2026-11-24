@@ -12,7 +12,7 @@ function canonical(value: unknown): unknown {
   }
   return value;
 }
-function digest(epoch: string, generation: number, payload: unknown) {
+export function mailboxSnapshotDigest(epoch: string, generation: number, payload: unknown) {
   return createHash('sha256').update(JSON.stringify(canonical({ epoch, generation, payload }))).digest('hex');
 }
 
@@ -37,7 +37,7 @@ export async function createSyntheticMailboxFixture(client: PrismaClient, id: st
     const payload = { accounts, operations: {} };
     await client.$transaction(async tx => {
       await tx.syntheticMailboxSnapshot.create({ data: { epoch: id, generation: 0, payload: payload as unknown as Prisma.InputJsonObject } });
-      await tx.syntheticMailboxWitness.create({ data: { epoch: id, generation: 0, digest: digest(id, 0, payload) } });
+      await tx.syntheticMailboxWitness.create({ data: { epoch: id, generation: 0, digest: mailboxSnapshotDigest(id, 0, payload) } });
     });
   }
 
@@ -48,7 +48,7 @@ export async function createSyntheticMailboxFixture(client: PrismaClient, id: st
     const snapshot = await tx.syntheticMailboxSnapshot.findUnique({ where: { epoch: id } });
     const witness = await tx.syntheticMailboxWitness.findUnique({ where: { epoch: id } });
     if (!snapshot || !witness || snapshot.generation !== witness.generation ||
-        digest(id, snapshot.generation, snapshot.payload) !== witness.digest) throw new Error('SYNTHETIC_MAILBOX_LINEAGE_MISMATCH');
+        mailboxSnapshotDigest(id, snapshot.generation, snapshot.payload) !== witness.digest) throw new Error('SYNTHETIC_MAILBOX_LINEAGE_MISMATCH');
     return { generation: snapshot.generation, payload: snapshot.payload as unknown as Payload };
   }
 
@@ -86,7 +86,7 @@ export async function createSyntheticMailboxFixture(client: PrismaClient, id: st
           beforeRevision: revision, afterRevision: account.revision,
         };
         await tx.syntheticMailboxSnapshot.update({ where: { epoch: id, generation }, data: { generation: generation + 1, payload: payload as unknown as Prisma.InputJsonObject } });
-        await tx.syntheticMailboxWitness.update({ where: { epoch: id, generation }, data: { generation: generation + 1, digest: digest(id, generation + 1, payload) } });
+        await tx.syntheticMailboxWitness.update({ where: { epoch: id, generation }, data: { generation: generation + 1, digest: mailboxSnapshotDigest(id, generation + 1, payload) } });
         signal.throwIfAborted();
         if (Date.now() >= expiresAt || !stillAuthorized()) throw new Error('SYNTHETIC_MAILBOX_CLAIM_EXPIRED_OR_REVOKED');
       }, { isolationLevel: 'Serializable', timeout: 2000 });

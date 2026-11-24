@@ -1,4 +1,4 @@
-import { privilegedDefinition, type SyntheticMailboxFixture } from '../../../packages/shared/src/synthetic-mailbox.ts';
+import { privilegedDefinition, privilegedRunbookIds, type SyntheticMailboxFixture } from '../../../packages/shared/src/synthetic-mailbox.ts';
 import type { SyntheticUnlockFixture } from '../../../packages/shared/src/synthetic-unlock.ts';
 import { SyntheticUnlockExecution } from './synthetic-unlock-execution.ts';
 import { randomUUID } from 'node:crypto';
@@ -63,11 +63,14 @@ function lockedRun(tx: Tx, id: string) {
 export class AutomationRepository {
   private readonly client: PrismaClient;
   readonly fixture: SyntheticNetworkFixture;
+  readonly recoveryOnly: boolean;
+  private readonly startedAt = Date.now();
   readonly unlock?: SyntheticUnlockExecution;
 
-  constructor(client: PrismaClient, fixture: SyntheticNetworkFixture, unlockFixture?: SyntheticUnlockFixture, mailboxFixture?: SyntheticMailboxFixture) {
+  constructor(client: PrismaClient, fixture: SyntheticNetworkFixture, unlockFixture?: SyntheticUnlockFixture, mailboxFixture?: SyntheticMailboxFixture, recoveryOnly = false) {
     this.client = client;
     this.fixture = fixture;
+    this.recoveryOnly = recoveryOnly;
     if (unlockFixture) this.unlock = new SyntheticUnlockExecution(client, fixture, unlockFixture, mailboxFixture);
   }
 
@@ -75,7 +78,7 @@ export class AutomationRepository {
     const runbook = resolveRunbook(input.runbookId, input.runbookVersion);
     if (!runbook) throw new Error('AUTOMATION_RUNBOOK_DENIED');
     if (runbook.risk === 'PRIVILEGED_WRITE') {
-      if (!this.unlock || !input.approvalId) throw new Error('SYNTHETIC_UNLOCK_DISABLED');
+      if (this.recoveryOnly || !this.unlock || !input.approvalId) throw new Error('SYNTHETIC_UNLOCK_DISABLED');
       const { ticketId, requesterId, sbuId } = input;
       await this.unlock.admit(tx, { ticketId, requesterId, sbuId }, input.approvalId, runbook.id);
       return;
@@ -107,7 +110,10 @@ export class AutomationRepository {
         WHERE "fixtureId"=${this.fixture.id} AND (
           (state IN ('QUEUED', 'RETRY_PENDING') AND "availableAt" <= statement_timestamp())
           OR (state='RUNNING' AND "leaseUntil" <= statement_timestamp())
-        ) ORDER BY "availableAt", id LIMIT 1 FOR UPDATE SKIP LOCKED`;
+        ) AND (NOT ${this.recoveryOnly} OR "runbookId" NOT IN (${privilegedRunbookIds[0]}, ${privilegedRunbookIds[1]})
+          OR (state='RUNNING' AND EXISTS (SELECT 1 FROM "AutomationExecutionAuthorization" a
+            WHERE a."runId"="AutomationRun".id AND a."claimedAt" IS NOT NULL)))
+        ORDER BY "availableAt", id LIMIT 1 FOR UPDATE SKIP LOCKED`;
       if (!run) return null;
       const now = await clock(tx);
       const budget = resolveRunbook(run.runbookId, run.runbookVersion) ?? networkRunbook;
@@ -143,7 +149,7 @@ export class AutomationRepository {
         where: { runId: run.id, attempt: run.attempts, phase: 'DISPATCH' },
       });
       if (previous) return false;
-      if (privilegedDefinition(run.runbookId) && this.unlock) return this.unlock.authorize(tx, run, now);
+      if (privilegedDefinition(run.runbookId) && this.unlock) return !this.recoveryOnly && this.unlock.authorize(tx, run, now);
       const allowed = await this.allowed(tx, run);
       await this.decision(tx, run, 'DISPATCH', allowed);
       if (!allowed) {
@@ -158,7 +164,7 @@ export class AutomationRepository {
     const runbook = resolveRunbook(claim.runbookId, claim.runbookVersion);
     signal.throwIfAborted();
     if (runbook?.risk === 'PRIVILEGED_WRITE' && this.unlock) {
-      await this.unlock.execute(claim, signal);
+      if (!this.recoveryOnly) await this.unlock.execute(claim, signal);
       return { failure: 'UNKNOWN' }; // Completion is derived from the fixture journal and independent readback.
     }
     if (runbook?.kind === 'outlook') return { outlook: await outlookGuidance(this.client, claim.ticketId) };
@@ -219,7 +225,7 @@ export class AutomationRepository {
         return true;
       }
 
-      const recovered = evidence && healthy && run.attempts === 2
+      const recovered = evidence && healthy && run.attempts === 2 && (!this.recoveryOnly || +run.createdAt >= this.startedAt)
         ? await this.observedRecovery(tx, run, evidence, +now) : false;
       const finalOutcome = recovered ? runbook.kind === 'printer' ? 'PRINTER_RECOVERED' : 'RECOVERED' : outcome;
       await this.terminal(tx, run, now, (evidence && outcome !== 'UNKNOWN') || guidanceEvidence ? 'SUCCEEDED' : 'FAILED',
