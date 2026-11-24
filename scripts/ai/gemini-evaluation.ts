@@ -62,7 +62,11 @@ const reasoningAuthorization = freeAuthorization.extend({
   maxRequests: z.literal(12),
   modelVersions: z.strictObject({ [reasoningModel]: z.literal(reasoningModel) }),
 });
-const authorizationSchema = z.union([reasoningAuthorization, comparativeAuthorization, freeAuthorization, paidAuthorization]);
+const compatibilityAuthorization = reasoningAuthorization.extend({
+  batch: z.literal('COMPATIBILITY_3'),
+  maxRequests: z.literal(3),
+});
+const authorizationSchema = z.union([compatibilityAuthorization, reasoningAuthorization, comparativeAuthorization, freeAuthorization, paidAuthorization]);
 const smokeGroups = [{ fixture: 'aiit-synthetic-v1', split: 'heldout', textOnly: true }] as const;
 export const smokeCaseIds = ['heldout-01', 'heldout-02', 'heldout-11'] as const;
 
@@ -114,6 +118,22 @@ export async function prepareGeminiReasoning() {
   return pack;
 }
 
+const compatibilityVariants = ['A', 'B', 'C'] as const;
+const compatibilityRequestIds = compatibilityVariants.map(variant => 'heldout-05-text-only-compat-' + variant.toLowerCase());
+
+export async function prepareGeminiCompatibility() {
+  const pack = await prepareGeminiPack([...smokeGroups]);
+  const group = pack.groups[0];
+  const original = group.requests.find(row => row.requestId === 'heldout-05-text-only')!;
+  const raw = await readFile(new URL('../../fixtures/ai/aiit-synthetic-v1.json', import.meta.url));
+  const item = parseDataset(JSON.parse(raw.toString())).cases.find(row => row.id === 'heldout-05')!;
+  const input = sanitizeCandidateInput(inputFor(item, true));
+  if (!input) throw new Error('PRIVACY_REJECTED');
+  group.requests = [original.payload, geminiPayload(input, true, true), geminiPayload(input, true)]
+    .map((payload, index) => ({ ...original, requestId: compatibilityRequestIds[index], payload, payloadDigest: sha256(payload) }));
+  return { promptVersion: 'aiit-compatibility-abc-v1', groups: pack.groups };
+}
+
 export async function prepareGeminiPack(groups?: z.infer<typeof groupNames>, reasoning = false) {
   const result = [];
   for (const fixture of reasoning ? [...fixtures, reasoningFixture] : fixtures) {
@@ -140,7 +160,11 @@ export async function prepareGeminiPack(groups?: z.infer<typeof groupNames>, rea
     : { promptVersion: candidatePromptVersion, groups: result };
 }
 
-type Pack = Awaited<ReturnType<typeof prepareGeminiPack>>;
+type Pack = {
+  promptVersion: string;
+  schemaVersion?: string;
+  groups: Awaited<ReturnType<typeof prepareGeminiPack>>['groups'];
+};
 
 export function verifyGeminiBatch(raw: unknown, pack: Pack, now = Date.now()) {
   const approval = authorizationSchema.parse(raw);
@@ -153,14 +177,18 @@ export function verifyGeminiBatch(raw: unknown, pack: Pack, now = Date.now()) {
   }
   const requests = pack.groups.flatMap(group => group.requests);
   const reasoning = 'batch' in approval && approval.batch === 'REASONING_12';
-  const models = reasoning ? [reasoningModel] : geminiModels;
+  const compatibility = 'batch' in approval && approval.batch === 'COMPATIBILITY_3';
+  const models = reasoning || compatibility ? [reasoningModel] : geminiModels;
   if (requests.length * models.length > approval.maxRequests) throw new Error('REQUEST_LIMIT');
   const free = 'funding' in approval;
   if (free && requests.some(row => Buffer.byteLength(row.payload, 'utf8') > approval.maxBodyBytes)) {
     throw new Error('REQUEST_BODY_LIMIT');
   }
   const selection = reasoning ? reasoningSelection : comparativeSelection;
-  if ('batch' in approval && (pack.groups.length !== selection.length || selection.some(selected => {
+  if (compatibility && (pack.groups.length !== 1 || pack.groups[0].fixture !== smokeGroups[0].fixture ||
+    pack.groups[0].split !== 'heldout' || !pack.groups[0].textOnly ||
+    requests.map(row => row.requestId).join(',') !== compatibilityRequestIds.join(','))) throw new Error('COMPATIBILITY_CASES');
+  if ('batch' in approval && !compatibility && (pack.groups.length !== selection.length || selection.some(selected => {
     const rows = pack.groups.find(row => row.fixture === selected.fixture && row.split === selected.split && row.textOnly);
     return !rows || rows.requests.map(row => row.requestId).join(',') !== selected.caseIds.map(id => id + '-text-only').join(',');
   }))) throw new Error('COMPARATIVE_CASES');
@@ -200,14 +228,15 @@ export function nextGeminiQuotaDay(now: number) {
 }
 
 async function run() {
-  const { values } = parseArgs({ options: { prepare: { type: 'string' }, 'free-smoke': { type: 'boolean' }, 'free-comparative': { type: 'boolean' }, 'free-reasoning': { type: 'boolean' }, approval: { type: 'string' }, out: { type: 'string' } } });
+  const { values } = parseArgs({ options: { prepare: { type: 'string' }, 'free-smoke': { type: 'boolean' }, 'free-comparative': { type: 'boolean' }, 'free-reasoning': { type: 'boolean' }, 'free-compatibility': { type: 'boolean' }, approval: { type: 'string' }, out: { type: 'string' } } });
   const comparative = Boolean(values['free-comparative']);
   const reasoning = Boolean(values['free-reasoning']);
-  const paced = comparative || reasoning;
+  const compatibility = Boolean(values['free-compatibility']);
+  const paced = comparative || reasoning || compatibility;
   const smokeMode = Boolean(values['free-smoke']);
-  if (Number(comparative) + Number(reasoning) + Number(smokeMode) > 1) throw new Error('FUNDING_MODE_MISMATCH');
+  if (Number(comparative) + Number(reasoning) + Number(compatibility) + Number(smokeMode) > 1) throw new Error('FUNDING_MODE_MISMATCH');
   if (values.prepare && !values.approval && !values.out) {
-    const pack = reasoning ? await prepareGeminiReasoning() : comparative ? await prepareGeminiComparative() : smokeMode ? await prepareGeminiFreeSmoke() : await prepareGeminiPack();
+    const pack = compatibility ? await prepareGeminiCompatibility() : reasoning ? await prepareGeminiReasoning() : comparative ? await prepareGeminiComparative() : smokeMode ? await prepareGeminiFreeSmoke() : await prepareGeminiPack();
     await writeFile(values.prepare, JSON.stringify(pack), { mode: 0o600, flag: 'wx' });
     console.log('Prepared for human review. Pack SHA-256 ' + sha256(JSON.stringify(pack)));
     return;
@@ -216,8 +245,8 @@ async function run() {
   const approvalPath = await realpath(values.approval);
   const raw = authorizationSchema.parse(JSON.parse(await readFile(approvalPath, 'utf8')));
   const free = 'funding' in raw;
-  if ((paced || smokeMode) !== free || (paced ? (reasoning ? 'REASONING_12' : 'COMPARATIVE_18') : undefined) !== ('batch' in raw ? raw.batch : undefined)) throw new Error('FUNDING_MODE_MISMATCH');
-  const pack = reasoning ? await prepareGeminiReasoning() : comparative ? await prepareGeminiComparative() : free ? await prepareGeminiFreeSmoke() : await prepareGeminiPack(raw.groups);
+  if ((paced || smokeMode) !== free || (paced ? (compatibility ? 'COMPATIBILITY_3' : reasoning ? 'REASONING_12' : 'COMPARATIVE_18') : undefined) !== ('batch' in raw ? raw.batch : undefined)) throw new Error('FUNDING_MODE_MISMATCH');
+  const pack = compatibility ? await prepareGeminiCompatibility() : reasoning ? await prepareGeminiReasoning() : comparative ? await prepareGeminiComparative() : free ? await prepareGeminiFreeSmoke() : await prepareGeminiPack(raw.groups);
   const { approval, expiry, bounds, reservedUnits, models } = verifyGeminiBatch(raw, pack);
   const key = free
     ? parseEnv(await readFile(new URL('../../.env', import.meta.url), 'utf8')).GEMINI_API_KEY
@@ -238,8 +267,9 @@ async function run() {
   const dailyKey = (model: GeminiModel, at: number) => model + '/' + pacificDay.format(at);
   if (paced) {
     const evidence = JSON.parse(await readFile(new URL('../../docs/ai/stage6b2-gemini-free-smoke-results.json', import.meta.url), 'utf8'));
-    const preceding = reasoning ? JSON.parse(await readFile(new URL('../../docs/ai/stage6b2-gemini-comparative-results.json', import.meta.url), 'utf8')).events : [];
-    for (const event of [...evidence.events, ...preceding]) {
+    const preceding = reasoning || compatibility ? JSON.parse(await readFile(new URL('../../docs/ai/stage6b2-gemini-comparative-results.json', import.meta.url), 'utf8')).events : [];
+    const failedReasoning = compatibility ? JSON.parse(await readFile(new URL('../../docs/ai/stage6b2r-reasoning-results.json', import.meta.url), 'utf8')).events : [];
+    for (const event of [...evidence.events, ...preceding, ...failedReasoning]) {
       if (!event.dispatchedAt) continue;
       const id = dailyKey(event.model, Date.parse(event.dispatchedAt));
       attempts.set(id, (attempts.get(id) ?? 0) + 1);
@@ -282,10 +312,11 @@ async function run() {
     const estimatedGrossUsd = free ? 0 : result.usage && (result.usage.inputTokens * price.input +
       result.usage.outputTokens * price.output) / (flashPromotional ? 200_000_000 : 100_000_000);
     await append({ model, requestId: row.requestId, completedAt: new Date().toISOString(), estimatedGrossUsd, ...metadata });
-    const response = text !== undefined
+    const invalidOutput = 'failure' in result && ['INVALID_OUTPUT', 'LOCAL_SCHEMA_INVALID'].includes(result.failure);
+    const response = text !== undefined && !(compatibility && invalidOutput)
       ? { text, usage: result.usage, inferenceMs: result.inferenceMs }
       : { failure: 'failure' in result && result.failure === 'TIMEOUT' ? 'TIMEOUT'
-        : 'failure' in result && result.failure === 'INVALID_OUTPUT' ? 'INVALID_OUTPUT' : 'UNAVAILABLE' };
+        : invalidOutput ? 'INVALID_OUTPUT' : 'UNAVAILABLE' };
     const recorded = { requestId: row.requestId, inputDigest: row.inputDigest, response };
     group.outputs.push(recorded);
     if (paced) await appendFile(values.out + '/recorded-responses.jsonl',
@@ -295,9 +326,9 @@ async function run() {
       await append({ event: 'QUOTA_STOP', model, resumeAt: new Date(pausedUntil).toISOString() });
       return false;
     }
-    state.stopped = 'failure' in result && (paced
-      ? !['TIMEOUT', 'INVALID_OUTPUT'].includes(result.failure)
-      : smoke || result.failure !== 'INVALID_OUTPUT');
+    state.stopped = 'failure' in result && (compatibility || (paced
+      ? !['TIMEOUT', 'INVALID_OUTPUT', 'LOCAL_SCHEMA_INVALID'].includes(result.failure)
+      : smoke || !invalidOutput));
     return 'failure' in result && (result.failure === 'TOKEN_LIMIT' ||
       (free && ['AUTHENTICATION', 'BILLING', 'QUOTA'].includes(result.failure)));
   }

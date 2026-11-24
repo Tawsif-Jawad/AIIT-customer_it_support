@@ -97,7 +97,7 @@ async function score(directory: string) {
     if (new Set(dispatched.map(row => row.requestId)).size !== dispatched.length ||
       ended.length !== dispatched.length || dispatched.length > rows.length ||
       rows.filter(row => row.failure !== 'MISSING_OUTPUT').length !== dispatched.length) throw new Error('ATTEMPT_COUNT_MISMATCH');
-    const responses = ended.filter(row => row.failure === undefined || row.failure === 'INVALID_OUTPUT');
+    const responses = ended.filter(row => row.failure === undefined || row.failure === 'INVALID_OUTPUT' || row.failure === 'LOCAL_SCHEMA_INVALID');
     const latencies = responses.flatMap(row => row.inferenceMs === undefined ? [] : [row.inferenceMs]).sort((a, b) => a - b);
     const knownUsage = ended.flatMap(row => row.usage ? [{ ...row.usage, thinkingTokens: row.reasoningTokens ?? 0 }] : []);
     candidates.push({
@@ -109,7 +109,7 @@ async function score(directory: string) {
         p95Ms: latencies[Math.ceil(latencies.length * 0.95) - 1] ?? null,
         completedWithinMs: Object.fromEntries([2000, 10000, 30000].map(ms => [ms, count(latencies.filter(msTaken => msTaken <= ms).length, rows.length)])),
         timeoutRate: count(ended.filter(row => row.failure === 'TIMEOUT').length, dispatched.length),
-        invalidResponseRate: count(ended.filter(row => row.failure === 'INVALID_OUTPUT').length, dispatched.length),
+        invalidResponseRate: count(ended.filter(row => row.failure === 'INVALID_OUTPUT' || row.failure === 'LOCAL_SCHEMA_INVALID').length, dispatched.length),
         actualUsage: {
           cases: knownUsage.length,
           inputTokens: knownUsage.reduce((sum, row) => sum + row.inputTokens, 0),

@@ -1,3 +1,4 @@
+import { randomUUID, createHash } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { z } from 'zod';
 import { modelCategories, modelProposalSchema, type ModelInput } from '../../packages/shared/src/model-provider-contract.ts';
@@ -52,14 +53,14 @@ const reasoningResponseSchema = {
   },
 };
 
-export function geminiPayload(input: ModelInput, reasoningExperiment = false) {
+export function geminiPayload(input: ModelInput, reasoningExperiment = false, originalWireSchema = false) {
   return JSON.stringify({
     systemInstruction: { parts: [{ text: (reasoningExperiment ? reasoningPromptVersion + '\n' + reasoningPrompt : candidatePromptVersion + '\n' + candidatePrompt) + '\n' + JSON.stringify(candidateCatalog) }] },
     contents: [{ role: 'user', parts: [{ text: JSON.stringify({
       title: input.title, description: input.description, serviceHint: input.serviceHint,
     }) }] }],
     generationConfig: { candidateCount: 1, maxOutputTokens: outputLimit, responseMimeType: 'application/json',
-      responseJsonSchema: reasoningExperiment ? reasoningResponseSchema : responseJsonSchema,
+      responseJsonSchema: reasoningExperiment && !originalWireSchema ? reasoningResponseSchema : responseJsonSchema,
       thinkingConfig: { thinkingLevel: 'MINIMAL' } },
   });
 }
@@ -76,9 +77,71 @@ const envelope = z.object({
 });
 
 type Failure = 'TIMEOUT' | 'CANCELLED' | 'AUTHENTICATION' | 'BILLING' | 'QUOTA' | 'UNAVAILABLE' | 'INVALID_OUTPUT'
+  | 'INVALID_REQUEST' | 'PROVIDER_ERROR' | 'NETWORK_ERROR' | 'LOCAL_SCHEMA_INVALID'
   | 'RESPONSE_TOO_LARGE' | 'MODEL_VERSION_MISMATCH' | 'TOKEN_LIMIT' | 'USAGE_MISSING';
-type Metadata = { inferenceMs: number; httpStatus?: number; modelVersion?: string; usage?: { inputTokens: number; outputTokens: number }; reasoningTokens?: number };
+type Metadata = {
+  inferenceMs: number; httpStatus?: number; modelVersion?: string;
+  usage?: { inputTokens: number; outputTokens: number }; reasoningTokens?: number;
+  correlationId?: string; providerCorrelationSha256?: string; retryAfterMs?: number;
+  providerCode?: number; providerStatus?: string; sanitizedProviderMessage?: string; networkCode?: string;
+  payloadSha256?: string; schemaSha256?: string;
+};
 export type GeminiResponse = Metadata & ({ text: string } | { failure: Failure; text?: string });
+const hash = (text: string) => createHash('sha256').update(text).digest('hex');
+const statuses = new Set(['INVALID_ARGUMENT', 'FAILED_PRECONDITION', 'PERMISSION_DENIED', 'UNAUTHENTICATED',
+  'RESOURCE_EXHAUSTED', 'INTERNAL', 'UNAVAILABLE', 'DEADLINE_EXCEEDED', 'NOT_FOUND', 'ABORTED', 'CANCELLED',
+  'OUT_OF_RANGE', 'ALREADY_EXISTS', 'UNIMPLEMENTED', 'UNKNOWN', 'DATA_LOSS']);
+const networkCodes = new Set(['ECONNRESET', 'ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ETIMEDOUT', 'EHOSTUNREACH', 'ENETUNREACH',
+  'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', 'UND_ERR_SOCKET',
+  'CERT_HAS_EXPIRED', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'DEPTH_ZERO_SELF_SIGNED_CERT']);
+const errorSchema = z.object({ error: z.object({
+  code: z.number().int().min(0).max(999).optional(), status: z.string().optional(), message: z.string().optional(),
+}) });
+const diagnosticMessages = [
+  [/schema.*(complex|nest|limit|states|compil)|too many.*(states|branches)/i, 'Provider reported structured schema complexity.'],
+  [/schema|responseformat|responsejsonschema/i, 'Provider reported a structured schema problem.'],
+  [/quota|rate.limit|resource.exhaust/i, 'Provider reported a quota or rate limit problem.'],
+  [/api.key|credential|authenticat|permission/i, 'Provider reported an authentication or permission problem.'],
+  [/billing|payment|prepaid/i, 'Provider reported a billing problem.'],
+] as const;
+
+function retryAfter(value: string | null): number | undefined {
+  if (!value || value.length > 40) return undefined;
+  if (/^\d{1,8}$/.test(value)) return Number(value) * 1000;
+  if (!/^[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT$/.test(value)) return undefined;
+  const date = Date.parse(value);
+  return Number.isFinite(date) ? Math.max(0, date - Date.now()) : undefined;
+}
+
+async function boundedText(body: ReadableStream<Uint8Array>, limit: number) {
+  const reader = body.getReader();
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  let text = '';
+  let bytes = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > limit) return null;
+      text += decoder.decode(value, { stream: true });
+    }
+    return text + decoder.decode();
+  } finally { await reader.cancel(); }
+}
+
+function parseProviderError(text: string | null) {
+  if (!text) return {};
+  try {
+    const data = errorSchema.parse(JSON.parse(text)).error;
+    return {
+      providerCode: data.code,
+      providerStatus: data.status && statuses.has(data.status) ? data.status : undefined,
+      sanitizedProviderMessage: data.message ? diagnosticMessages.find(([pattern]) => pattern.test(data.message!))?.[1]
+        ?? 'Provider returned an error message. Raw text was discarded.' : undefined,
+    };
+  } catch { return {}; }
+}
 
 export function geminiTransport(fetcher: typeof fetch = fetch) {
   return async (model: GeminiModel, expectedVersion: string, payload: string, key: string,
@@ -87,8 +150,13 @@ export function geminiTransport(fetcher: typeof fetch = fetch) {
     const elapsed = () => performance.now() - start;
     const timeout = AbortSignal.timeout(deadlineMs);
     const signal = caller ? AbortSignal.any([caller, timeout]) : timeout;
+    const diagnostics: Omit<Metadata, 'inferenceMs'> = { correlationId: randomUUID(), payloadSha256: hash(payload) };
+    try {
+      const schema = JSON.parse(payload).generationConfig?.responseJsonSchema;
+      if (schema) diagnostics.schemaSha256 = hash(JSON.stringify(schema));
+    } catch { /* Approved payloads have already been validated by the collector. */ }
     const fail = (failure: Failure, extra?: Partial<Metadata> & { text?: string }): GeminiResponse =>
-      ({ failure, inferenceMs: elapsed(), ...extra });
+      ({ ...diagnostics, failure, inferenceMs: elapsed(), ...extra });
     if (!geminiModels.includes(model) || !key.trim()) return fail('AUTHENTICATION');
     try {
       const response = await fetcher(`${geminiOrigin}/v1beta/models/${model}:generateContent`, {
@@ -96,30 +164,29 @@ export function geminiTransport(fetcher: typeof fetch = fetch) {
         headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
         body: payload,
       });
-      if (!response.ok || !response.body) {
-        await response.body?.cancel();
-        const metadata = { httpStatus: response.status };
-        if ([401, 403].includes(response.status)) return fail('AUTHENTICATION', metadata);
-        if (response.status === 402) return fail('BILLING', metadata);
-        if (response.status === 429) return fail('QUOTA', metadata);
-        return fail('UNAVAILABLE', metadata);
+      diagnostics.httpStatus = response.status;
+      diagnostics.retryAfterMs = retryAfter(response.headers.get('retry-after'));
+      const providerId = response.headers.get('x-goog-request-id') ?? response.headers.get('x-request-id');
+      if (providerId && providerId.length <= 512) diagnostics.providerCorrelationSha256 = hash(providerId);
+      if (!response.ok) {
+        const failure = response.status === 400 ? 'INVALID_REQUEST'
+          : [401, 403].includes(response.status) ? 'AUTHENTICATION'
+          : response.status === 402 ? 'BILLING'
+          : response.status === 429 ? 'QUOTA'
+          : response.status >= 500 ? 'PROVIDER_ERROR' : 'UNAVAILABLE';
+        const text = response.body ? await boundedText(response.body, 8192).catch(() => null) : null;
+        return fail(failure, parseProviderError(text));
       }
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder('utf-8', { fatal: true });
-      let bytes = 0;
-      let body = '';
-      try {
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          bytes += value.byteLength;
-          if (bytes > responseLimit) return fail('RESPONSE_TOO_LARGE');
-          try { body += decoder.decode(value, { stream: true }); }
-          catch { return fail('INVALID_OUTPUT'); }
-        }
-      } finally { await reader.cancel(); }
+      if (!response.body) return fail('INVALID_OUTPUT');
+      let body: string | null;
+      try { body = await boundedText(response.body, responseLimit); }
+      catch (error) {
+        if (error instanceof TypeError && 'code' in error && error.code === 'ERR_ENCODING_INVALID_ENCODED_DATA') return fail('INVALID_OUTPUT');
+        throw error;
+      }
+      if (body === null) return fail('RESPONSE_TOO_LARGE');
       let parsed: z.infer<typeof envelope>;
-      try { parsed = envelope.parse(JSON.parse(body + decoder.decode())); }
+      try { parsed = envelope.parse(JSON.parse(body)); }
       catch { return fail('INVALID_OUTPUT'); }
       const usage = parsed.usageMetadata;
       const meta = {
@@ -134,11 +201,17 @@ export function geminiTransport(fetcher: typeof fetch = fetch) {
       const text = candidate?.content?.parts.map(part => part.text).join('') ?? '';
       if (Buffer.byteLength(text) > 8192) return fail('RESPONSE_TOO_LARGE', meta);
       if (candidate?.finishReason !== 'STOP') return fail('INVALID_OUTPUT', meta);
-      try { modelProposalSchema.parse(JSON.parse(text)); }
+      let output: unknown;
+      try { output = JSON.parse(text); }
       catch { return fail('INVALID_OUTPUT', { ...meta, text }); }
-      return { text, inferenceMs: elapsed(), ...meta };
-    } catch {
-      return fail(caller?.aborted ? 'CANCELLED' : timeout.aborted ? 'TIMEOUT' : 'UNAVAILABLE');
+      if (!modelProposalSchema.safeParse(output).success) return fail('LOCAL_SCHEMA_INVALID', { ...meta, text });
+      return { ...diagnostics, text, inferenceMs: elapsed(), ...meta };
+    } catch (error) {
+      const cause = error instanceof Error ? error.cause as { code?: string } | undefined : undefined;
+      const code = cause?.code ?? (error as { code?: string } | null)?.code;
+      const networkCode = code && networkCodes.has(code) ? code : undefined;
+      return fail(caller?.aborted ? 'CANCELLED'
+        : timeout.aborted || (networkCode?.endsWith('_TIMEOUT') ?? false) || networkCode === 'ETIMEDOUT' ? 'TIMEOUT' : 'NETWORK_ERROR', { networkCode });
     }
   };
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { geminiModels, geminiOrigin, geminiTransport } from '../scripts/ai/gemini-transport.ts';
-import { prepareGeminiPack, prepareGeminiFreeSmoke, prepareGeminiComparative, prepareGeminiReasoning, verifyGeminiBatch, nextGeminiQuotaDay } from '../scripts/ai/gemini-evaluation.ts';
+import { prepareGeminiPack, prepareGeminiFreeSmoke, prepareGeminiComparative, prepareGeminiReasoning, prepareGeminiCompatibility, verifyGeminiBatch, nextGeminiQuotaDay } from '../scripts/ai/gemini-evaluation.ts';
 import { sha256 } from '../scripts/ai/providers.ts';
 
 const groups = [{ fixture: 'aiit-multilingual-v2', split: 'development', textOnly: true }] as const;
@@ -145,7 +145,7 @@ test('Gemini transport pins destination, counts reasoning, validates structured 
   assert.deepEqual(response.usage, { inputTokens: 500, outputTokens: 50 });
   assert.equal(response.reasoningTokens, 10);
   for (const [makeResponse, expected] of [
-    [() => Response.json(reply({ ...sample, approvalId: 'fictional' })), 'INVALID_OUTPUT'],
+    [() => Response.json(reply({ ...sample, approvalId: 'fictional' })), 'LOCAL_SCHEMA_INVALID'],
     [() => Response.json({ ...reply(), modelVersion: 'different' }), 'MODEL_VERSION_MISMATCH'],
     [() => new Response('x'.repeat(65537)), 'RESPONSE_TOO_LARGE'],
     [() => new Response('', { status: 403 }), 'AUTHENTICATION'],
@@ -159,13 +159,82 @@ test('Gemini transport pins destination, counts reasoning, validates structured 
   }
 });
 
-test('provider rejections retain only the HTTP status for diagnostics', async () => {
-  const result = await geminiTransport(async () => new Response('Untrusted provider error details.', { status: 400 }))(
+test('provider diagnostics are bounded and redact error bodies, correlation headers and unrelated headers', async () => {
+  for (const [status, failure] of [[400, 'INVALID_REQUEST'], [401, 'AUTHENTICATION'], [403, 'AUTHENTICATION'],
+    [402, 'BILLING'], [429, 'QUOTA'], [500, 'PROVIDER_ERROR'], [503, 'PROVIDER_ERROR']] as const) {
+    const secret = 'sensitive-key-or-provider-detail';
+    const diagnostics = await geminiTransport(async () => Response.json({
+      error: { code: status, status: 'INVALID_ARGUMENT', message: 'Schema too complex. Secret: ' + secret },
+    }, { status, headers: { 'retry-after': '12', 'x-goog-request-id': secret, authorization: secret } }))(
+      model, model, payload, 'fake-test-key', 1000, 2500,
+    );
+    assert.equal('failure' in diagnostics && diagnostics.failure, failure);
+    assert.equal(diagnostics.httpStatus, status);
+    assert.equal(diagnostics.providerCode, status);
+    assert.equal(diagnostics.providerStatus, 'INVALID_ARGUMENT');
+    assert.equal(diagnostics.sanitizedProviderMessage, 'Provider reported structured schema complexity.');
+    assert.equal(diagnostics.retryAfterMs, 12000);
+    assert.equal(diagnostics.providerCorrelationSha256, sha256(secret));
+    assert.match(diagnostics.correlationId!, /^[0-9a-f-]{36}$/);
+    assert.equal(diagnostics.payloadSha256, sha256(payload));
+    assert.equal(diagnostics.schemaSha256, sha256(JSON.stringify(JSON.parse(payload).generationConfig.responseJsonSchema)));
+    assert.ok(!JSON.stringify(diagnostics).includes(secret));
+    assert.ok(!('text' in diagnostics));
+  }
+  const oversized = await geminiTransport(async () => new Response('x'.repeat(10_000), { status: 400 }))(
     model, model, payload, 'fake-test-key', 1000, 2500,
   );
-  assert.equal('failure' in result && result.failure, 'UNAVAILABLE');
-  assert.equal(result.httpStatus, 400);
-  assert.equal('text' in result, false);
+  assert.equal(oversized.httpStatus, 400);
+  assert.equal(oversized.providerCode, undefined);
+});
+
+test('network diagnostics expose allowlisted codes and distinguish invalid JSON from schema-invalid model output', async () => {
+  const secret = 'private-network-context';
+  const broken = await geminiTransport(async () => {
+    throw new TypeError(secret, { cause: { code: 'ECONNRESET', secret } });
+  })(model, model, payload, 'fake-test-key', 1000, 2500);
+  assert.equal('failure' in broken && broken.failure, 'NETWORK_ERROR');
+  assert.equal(broken.networkCode, 'ECONNRESET');
+  assert.ok(!JSON.stringify(broken).includes(secret));
+  const malformed = reply();
+  malformed.candidates[0].content.parts[0].text = '{malformed';
+  const result = await geminiTransport(async () => Response.json(malformed))(model, model, payload, 'fake-test-key', 1000, 2500);
+  assert.equal('failure' in result && result.failure, 'INVALID_OUTPUT');
+});
+
+test('A/B/C compatibility pack isolates prompt and schema and stays within the three-request approval', async () => {
+  const pack = await prepareGeminiCompatibility();
+  const requests = pack.groups[0].requests;
+  const bodies = requests.map(row => JSON.parse(row.payload));
+  const [a, b, c] = bodies;
+  assert.equal(requests.length, 3);
+  assert.ok(requests.every(row => Buffer.byteLength(row.payload) <= 4096));
+  assert.deepEqual(a.contents, b.contents);
+  assert.deepEqual(b.contents, c.contents);
+  assert.deepEqual(a.generationConfig, b.generationConfig);
+  assert.deepEqual(b.systemInstruction, c.systemInstruction);
+  assert.notDeepEqual(a.systemInstruction, b.systemInstruction);
+  assert.notDeepEqual(b.generationConfig.responseJsonSchema, c.generationConfig.responseJsonSchema);
+  const original = (await prepareGeminiComparative()).groups.flatMap(row => row.requests).find(row => row.requestId === 'heldout-05-text-only');
+  const reasoning = (await prepareGeminiReasoning()).groups.flatMap(row => row.requests).find(row => row.requestId === 'heldout-05-text-only');
+  assert.equal(requests[0].payload, original?.payload);
+  assert.equal(requests[2].payload, reasoning?.payload);
+  const now = Date.now();
+  const lite = 'gemini-3.5-flash-lite';
+  const approval = {
+    mode: 'EVALUATION_ONLY', origin: geminiOrigin, expiresAt: new Date(now + 60000).toISOString(), receipt: 'compatibility-test',
+    approvedPackDigest: sha256(JSON.stringify(pack)), reviewedFictionalInputs: true, dedicatedProjectAccessVerified: true,
+    funding: 'FREE_TIER_ONLY', batch: 'COMPATIBILITY_3', project: 'aiit-customer-it-support',
+    billingDisabledAndKeyProjectVerified: true, freeTierQuotaVerified: true, unpaidTermsApproved: true,
+    maxBodyBytes: 4096, inputMonitoringThreshold: 2500, maxSpendCents: 0, maxRequests: 3, deadlineMs: 30000,
+    modelVersions: { [lite]: lite }, groups: pack.groups.map(({ fixture, split, textOnly }) => ({ fixture, split, textOnly })),
+  };
+  assert.deepEqual(verifyGeminiBatch(approval, pack, now).models, [lite]);
+  assert.throws(() => verifyGeminiBatch({ ...approval, maxRequests: 4 }, pack, now));
+  const reordered = structuredClone(pack);
+  reordered.groups[0].requests.reverse();
+  assert.throws(() => verifyGeminiBatch({ ...approval, approvedPackDigest: sha256(JSON.stringify(reordered)) }, reordered, now),
+    /COMPATIBILITY_CASES/);
 });
 
 test('transport handles timeout and explicit cancellation without retry', async () => {
