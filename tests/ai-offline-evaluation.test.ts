@@ -18,6 +18,17 @@ const makeProposal = (kind: string, recommendation = 'PROPOSE') => {
     recommendation, confidence: 0.99, explanation: 'Deliberate test double.' };
 };
 
+test('faithful projection preserves raw deterministic handoff without changing the historical baseline', async () => {
+  const item = parseDataset(JSON.parse(raw.toString())).cases.find(row => row.id === 'heldout-12')!;
+  const historical = (await evaluate([item], deterministicProvider(), true)).cases[0];
+  const faithful = (await evaluate([item], deterministicProvider('faithful-handoff'), true)).cases[0];
+  assert.equal(historical.proposal?.recommendation, 'ABSTAIN');
+  assert.equal(faithful.proposal?.recommendation, 'ESCALATE');
+  assert.deepEqual(historical.policy, faithful.policy);
+  assert.equal(faithful.policy.status, 'HUMAN_HANDOFF');
+  assert.equal(faithful.policy.effectiveSeverity, 'HIGH');
+});
+
 test('offline dataset validates labels and rejects incident and near-duplicate split leakage', () => {
   const clone = () => structuredClone(dataset);
   const sameFamily = clone();

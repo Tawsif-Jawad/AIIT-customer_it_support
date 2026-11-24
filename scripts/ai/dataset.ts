@@ -28,7 +28,7 @@ export const datasetSchema = z.strictObject({
 
 export type EvaluationCase = z.infer<typeof caseschema>;
 const multilingualDatasetSchema = z.strictObject({
-  version: z.literal('aiit-multilingual-v2'),
+  version: z.enum(['aiit-multilingual-v2', 'aiit-reasoning-r1']),
   seed: z.null(),
   provenance: z.enum(['Codex-authored development fixtures', 'reviewer-managed private bundle']),
   cases: z.array(caseschema.extend({
@@ -86,6 +86,6 @@ export function parseDataset(value: unknown): EvaluationDataset {
   const splits = new Set(dataset.cases.map(item => item.split));
   if (!splits.has('development') || !splits.has('tuning')) throw new Error('MISSING_EVALUATION_SPLIT');
   const publicFixtures = dataset.provenance === 'Codex-authored development fixtures';
-  if (publicFixtures === splits.has('heldout')) throw new Error('INVALID_HOLDOUT_PROVENANCE');
+  if ((dataset.version === 'aiit-reasoning-r1' && !publicFixtures) || publicFixtures === splits.has('heldout')) throw new Error('INVALID_HOLDOUT_PROVENANCE');
   return dataset;
 }

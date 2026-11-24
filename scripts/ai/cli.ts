@@ -20,7 +20,7 @@ async function run() {
   if (!items.length) throw new Error('EMPTY_EVALUATION_SPLIT');
   const replayTextOnly = values['recording-input'] === 'text-only';
   const prepareInput = (input: ReturnType<typeof inputFor>) => {
-    const clean = values.sanitized || dataset.version === 'aiit-multilingual-v2' ? sanitizeCandidateInput(input) : input;
+    const clean = values.sanitized || dataset.version !== 'aiit-synthetic-v1' ? sanitizeCandidateInput(input) : input;
     if (!clean) throw new Error('DATASET_PRIVACY_REJECTION');
     return clean;
   };

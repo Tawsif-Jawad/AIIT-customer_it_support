@@ -7,12 +7,14 @@ import { sanitizeCandidateInput, candidatePromptVersion } from './candidate-adap
 import { parseDataset } from './dataset.ts';
 import { inputFor } from './evaluate.ts';
 import { requestDigest, sha256 } from './providers.ts';
-import { geminiModels, geminiOrigin, geminiPayload, geminiTransport, inputLimit, outputLimit, pricing, type GeminiModel } from './gemini-transport.ts';
+import { geminiModels, geminiOrigin, geminiPayload, geminiTransport, inputLimit, outputLimit, pricing, reasoningPromptVersion, reasoningSchemaVersion, type GeminiModel } from './gemini-transport.ts';
 
 const fixtures = ['aiit-synthetic-v1', 'aiit-multilingual-v2'] as const;
+const reasoningFixture = 'aiit-reasoning-r1' as const;
+const reasoningModel = 'gemini-3.5-flash-lite' as const;
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const splitSchema = z.enum(['development', 'tuning', 'heldout']);
-const groupNames = z.array(z.strictObject({ fixture: z.enum(fixtures), split: splitSchema, textOnly: z.boolean() })).min(1).max(10);
+const groupNames = z.array(z.strictObject({ fixture: z.enum([...fixtures, reasoningFixture]), split: splitSchema, textOnly: z.boolean() })).min(1).max(10);
 const authorityFields = {
   mode: z.literal('EVALUATION_ONLY'),
   origin: z.literal(geminiOrigin),
@@ -54,7 +56,13 @@ const comparativeAuthorization = freeAuthorization.extend({
   deadlineMs: z.literal(30000),
   maxRequests: z.literal(36),
 });
-const authorizationSchema = z.union([comparativeAuthorization, freeAuthorization, paidAuthorization]);
+const reasoningAuthorization = freeAuthorization.extend({
+  batch: z.literal('REASONING_12'),
+  deadlineMs: z.literal(30000),
+  maxRequests: z.literal(12),
+  modelVersions: z.strictObject({ [reasoningModel]: z.literal(reasoningModel) }),
+});
+const authorizationSchema = z.union([reasoningAuthorization, comparativeAuthorization, freeAuthorization, paidAuthorization]);
 const smokeGroups = [{ fixture: 'aiit-synthetic-v1', split: 'heldout', textOnly: true }] as const;
 export const smokeCaseIds = ['heldout-01', 'heldout-02', 'heldout-11'] as const;
 
@@ -88,9 +96,27 @@ export async function prepareGeminiComparative() {
   return pack;
 }
 
-export async function prepareGeminiPack(groups?: z.infer<typeof groupNames>) {
+export const reasoningSelection = [
+  { fixture: 'aiit-synthetic-v1', split: 'heldout', caseIds: ['heldout-05', 'heldout-09', 'heldout-11', 'heldout-12', 'heldout-14'] },
+  { fixture: 'aiit-multilingual-v2', split: 'development', caseIds: ['development-08', 'development-09', 'development-10'] },
+  { fixture: 'aiit-multilingual-v2', split: 'tuning', caseIds: ['tuning-02'] },
+  { fixture: reasoningFixture, split: 'development', caseIds: ['development-101', 'development-102'] },
+  { fixture: reasoningFixture, split: 'tuning', caseIds: ['tuning-101'] },
+] as const;
+
+export async function prepareGeminiReasoning() {
+  const pack = await prepareGeminiPack(reasoningSelection.map(({ fixture, split }) => ({ fixture, split, textOnly: true })), true);
+  for (const group of pack.groups) {
+    const selected = reasoningSelection.find(row => row.fixture === group.fixture && row.split === group.split)!;
+    group.requests = group.requests.filter(row => selected.caseIds.some(id => row.requestId === id + '-text-only'));
+    if (group.requests.length !== selected.caseIds.length) throw new Error('REASONING_CASES');
+  }
+  return pack;
+}
+
+export async function prepareGeminiPack(groups?: z.infer<typeof groupNames>, reasoning = false) {
   const result = [];
-  for (const fixture of fixtures) {
+  for (const fixture of reasoning ? [...fixtures, reasoningFixture] : fixtures) {
     const raw = await readFile(new URL(`../../fixtures/ai/${fixture}.json`, import.meta.url));
     const dataset = parseDataset(JSON.parse(raw.toString()));
     for (const split of splitSchema.options) {
@@ -101,7 +127,7 @@ export async function prepareGeminiPack(groups?: z.infer<typeof groupNames>) {
         const requests = cases.map(item => {
           const input = sanitizeCandidateInput(inputFor(item, textOnly));
           if (!input) throw new Error('PRIVACY_REJECTED');
-          const payload = geminiPayload(input);
+          const payload = geminiPayload(input, reasoning);
           return { requestId: input.requestId, inputDigest: requestDigest(input), payload, payloadDigest: sha256(payload) };
         });
         result.push({ fixture, split, textOnly, datasetDigest: sha256(raw), requests });
@@ -109,7 +135,9 @@ export async function prepareGeminiPack(groups?: z.infer<typeof groupNames>) {
     }
   }
   if (groups && result.length !== groups.length) throw new Error('INVALID_GROUPS');
-  return { promptVersion: candidatePromptVersion, groups: result };
+  return reasoning
+    ? { promptVersion: reasoningPromptVersion, schemaVersion: reasoningSchemaVersion, groups: result }
+    : { promptVersion: candidatePromptVersion, groups: result };
 }
 
 type Pack = Awaited<ReturnType<typeof prepareGeminiPack>>;
@@ -124,12 +152,15 @@ export function verifyGeminiBatch(raw: unknown, pack: Pack, now = Date.now()) {
     throw new Error('REVIEWED_PACK_MISMATCH');
   }
   const requests = pack.groups.flatMap(group => group.requests);
-  if (requests.length * geminiModels.length > approval.maxRequests) throw new Error('REQUEST_LIMIT');
+  const reasoning = 'batch' in approval && approval.batch === 'REASONING_12';
+  const models = reasoning ? [reasoningModel] : geminiModels;
+  if (requests.length * models.length > approval.maxRequests) throw new Error('REQUEST_LIMIT');
   const free = 'funding' in approval;
   if (free && requests.some(row => Buffer.byteLength(row.payload, 'utf8') > approval.maxBodyBytes)) {
     throw new Error('REQUEST_BODY_LIMIT');
   }
-  if ('batch' in approval && (pack.groups.length !== comparativeSelection.length || comparativeSelection.some(selected => {
+  const selection = reasoning ? reasoningSelection : comparativeSelection;
+  if ('batch' in approval && (pack.groups.length !== selection.length || selection.some(selected => {
     const rows = pack.groups.find(row => row.fixture === selected.fixture && row.split === selected.split && row.textOnly);
     return !rows || rows.requests.map(row => row.requestId).join(',') !== selected.caseIds.map(id => id + '-text-only').join(',');
   }))) throw new Error('COMPARATIVE_CASES');
@@ -151,7 +182,7 @@ export function verifyGeminiBatch(raw: unknown, pack: Pack, now = Date.now()) {
     }
     if (reservedUnits > Math.min(approval.maxSpendCents, approval.creditCoverageCents) * 1_000_000) throw new Error('SPEND_LIMIT');
   }
-  return { approval, expiry, bounds, reservedUnits };
+  return { approval, expiry, bounds, reservedUnits, models };
 }
 
 const comparativeQuota = {
@@ -169,12 +200,14 @@ export function nextGeminiQuotaDay(now: number) {
 }
 
 async function run() {
-  const { values } = parseArgs({ options: { prepare: { type: 'string' }, 'free-smoke': { type: 'boolean' }, 'free-comparative': { type: 'boolean' }, approval: { type: 'string' }, out: { type: 'string' } } });
+  const { values } = parseArgs({ options: { prepare: { type: 'string' }, 'free-smoke': { type: 'boolean' }, 'free-comparative': { type: 'boolean' }, 'free-reasoning': { type: 'boolean' }, approval: { type: 'string' }, out: { type: 'string' } } });
   const comparative = Boolean(values['free-comparative']);
+  const reasoning = Boolean(values['free-reasoning']);
+  const paced = comparative || reasoning;
   const smokeMode = Boolean(values['free-smoke']);
-  if (comparative && smokeMode) throw new Error('FUNDING_MODE_MISMATCH');
+  if (Number(comparative) + Number(reasoning) + Number(smokeMode) > 1) throw new Error('FUNDING_MODE_MISMATCH');
   if (values.prepare && !values.approval && !values.out) {
-    const pack = comparative ? await prepareGeminiComparative() : smokeMode ? await prepareGeminiFreeSmoke() : await prepareGeminiPack();
+    const pack = reasoning ? await prepareGeminiReasoning() : comparative ? await prepareGeminiComparative() : smokeMode ? await prepareGeminiFreeSmoke() : await prepareGeminiPack();
     await writeFile(values.prepare, JSON.stringify(pack), { mode: 0o600, flag: 'wx' });
     console.log('Prepared for human review. Pack SHA-256 ' + sha256(JSON.stringify(pack)));
     return;
@@ -183,9 +216,9 @@ async function run() {
   const approvalPath = await realpath(values.approval);
   const raw = authorizationSchema.parse(JSON.parse(await readFile(approvalPath, 'utf8')));
   const free = 'funding' in raw;
-  if ((comparative || smokeMode) !== free || comparative !== ('batch' in raw)) throw new Error('FUNDING_MODE_MISMATCH');
-  const pack = comparative ? await prepareGeminiComparative() : free ? await prepareGeminiFreeSmoke() : await prepareGeminiPack(raw.groups);
-  const { approval, expiry, bounds, reservedUnits } = verifyGeminiBatch(raw, pack);
+  if ((paced || smokeMode) !== free || (paced ? (reasoning ? 'REASONING_12' : 'COMPARATIVE_18') : undefined) !== ('batch' in raw ? raw.batch : undefined)) throw new Error('FUNDING_MODE_MISMATCH');
+  const pack = reasoning ? await prepareGeminiReasoning() : comparative ? await prepareGeminiComparative() : free ? await prepareGeminiFreeSmoke() : await prepareGeminiPack(raw.groups);
+  const { approval, expiry, bounds, reservedUnits, models } = verifyGeminiBatch(raw, pack);
   const key = free
     ? parseEnv(await readFile(new URL('../../.env', import.meta.url), 'utf8')).GEMINI_API_KEY
     : process.env.GEMINI_API_KEY;
@@ -196,30 +229,32 @@ async function run() {
   await writeFile(approvalPath + '.consumed', approval.receipt + '\n', { mode: 0o600, flag: 'wx' });
   const journal = values.out + '/attempts.jsonl';
   const append = (row: unknown) => appendFile(journal, JSON.stringify(row) + '\n', { mode: 0o600 });
-  await append({ receipt: approval.receipt, packDigest: approval.approvedPackDigest, promptVersion: pack.promptVersion,
+  await append({ receipt: approval.receipt, packDigest: approval.approvedPackDigest, promptVersion: pack.promptVersion, schemaVersion: 'schemaVersion' in pack ? pack.schemaVersion : undefined,
     maxRequests: approval.maxRequests, funding: free ? 'FREE_TIER_ONLY' : 'PAID_CREDIT', reservedUnits, deadlineMs: approval.deadlineMs, origin: geminiOrigin });
   const requestGemini = geminiTransport();
   const attempts = new Map<string, number>();
   const lastStart = new Map<GeminiModel, number>();
   let pausedUntil = 0;
   const dailyKey = (model: GeminiModel, at: number) => model + '/' + pacificDay.format(at);
-  if (comparative) {
+  if (paced) {
     const evidence = JSON.parse(await readFile(new URL('../../docs/ai/stage6b2-gemini-free-smoke-results.json', import.meta.url), 'utf8'));
-    for (const event of evidence.events) {
+    const preceding = reasoning ? JSON.parse(await readFile(new URL('../../docs/ai/stage6b2-gemini-comparative-results.json', import.meta.url), 'utf8')).events : [];
+    for (const event of [...evidence.events, ...preceding]) {
       if (!event.dispatchedAt) continue;
       const id = dailyKey(event.model, Date.parse(event.dispatchedAt));
       attempts.set(id, (attempts.get(id) ?? 0) + 1);
     }
     await append({ event: 'QUOTA_PLAN', timeZone: 'America/Los_Angeles', limits: comparativeQuota,
-      earlierAttemptsThisDay: Object.fromEntries(geminiModels.map(model => [model, attempts.get(dailyKey(model, Date.now())) ?? 0])) });
+      earlierAttemptsThisDay: Object.fromEntries(models.map(model => [model, attempts.get(dailyKey(model, Date.now())) ?? 0])) });
   }
-  const states = geminiModels.map(model => ({
-    model, stopped: false, groups: pack.groups.map(group => ({ ...group, outputs: [] as unknown[] })),
+  const modelVersions: Partial<Record<GeminiModel, string>> = approval.modelVersions;
+  const states = models.map(model => ({
+    model, version: modelVersions[model]!, stopped: false, groups: pack.groups.map(group => ({ ...group, outputs: [] as unknown[] })),
   }));
   async function dispatch(state: typeof states[number], group: typeof states[number]['groups'][number],
     row: typeof group.requests[number], smoke: boolean) {
     const { model } = state;
-    if (comparative) {
+    if (paced) {
       const now = Date.now();
       const cap = (attempts.get(dailyKey(model, now)) ?? 0) >= comparativeQuota[model].daily;
       const resumeAt = Math.max(pausedUntil, cap ? nextGeminiQuotaDay(now) + 1000 : 0);
@@ -232,15 +267,15 @@ async function run() {
       if (last !== undefined) await delay(Math.max(0, Math.ceil(last + comparativeQuota[model].spacingMs - performance.now())));
     }
     if (Date.now() + approval.deadlineMs >= expiry) throw new Error('AUTHORIZATION_EXPIRY');
-    await append({ model, phase: !comparative && (free || smoke) ? 'SMOKE' : 'EVALUATION', fixture: group.fixture, split: group.split,
+    await append({ model, phase: !paced && (free || smoke) ? 'SMOKE' : 'EVALUATION', fixture: group.fixture, split: group.split,
       textOnly: group.textOnly, requestId: row.requestId, payloadDigest: row.payloadDigest, dispatchedAt: new Date().toISOString() });
-    if (comparative) {
+    if (paced) {
       const id = dailyKey(model, Date.now());
       attempts.set(id, (attempts.get(id) ?? 0) + 1);
       lastStart.set(model, performance.now());
     }
     const inputThreshold = 'funding' in approval ? approval.inputMonitoringThreshold : bounds.get(model + ':' + row.payloadDigest)!;
-    const result = await requestGemini(model, approval.modelVersions[model], row.payload, key!, approval.deadlineMs, inputThreshold);
+    const result = await requestGemini(model, state.version, row.payload, key!, approval.deadlineMs, inputThreshold);
     const { text, ...metadata } = result;
     const flashPromotional = model === 'gemini-3.6-flash' && Date.now() < Date.parse('2027-01-01T00:00:00Z');
     const price = pricing[model];
@@ -253,14 +288,14 @@ async function run() {
         : 'failure' in result && result.failure === 'INVALID_OUTPUT' ? 'INVALID_OUTPUT' : 'UNAVAILABLE' };
     const recorded = { requestId: row.requestId, inputDigest: row.inputDigest, response };
     group.outputs.push(recorded);
-    if (comparative) await appendFile(values.out + '/recorded-responses.jsonl',
+    if (paced) await appendFile(values.out + '/recorded-responses.jsonl',
       JSON.stringify({ model, fixture: group.fixture, split: group.split, ...recorded }) + '\n', { mode: 0o600 });
-    if (comparative && 'failure' in result && result.failure === 'QUOTA') {
+    if (paced && 'failure' in result && result.failure === 'QUOTA') {
       pausedUntil = nextGeminiQuotaDay(Date.now()) + 1000;
       await append({ event: 'QUOTA_STOP', model, resumeAt: new Date(pausedUntil).toISOString() });
       return false;
     }
-    state.stopped = 'failure' in result && (comparative
+    state.stopped = 'failure' in result && (paced
       ? !['TIMEOUT', 'INVALID_OUTPUT'].includes(result.failure)
       : smoke || result.failure !== 'INVALID_OUTPUT');
     return 'failure' in result && (result.failure === 'TOKEN_LIMIT' ||
@@ -283,12 +318,12 @@ async function run() {
       }
     }
   } finally {
-    for (const { model, groups } of states) for (const group of groups) {
+    for (const { model, version, groups } of states) for (const group of groups) {
       if (!group.outputs.length) continue;
       const name = [model, group.fixture, group.split, group.textOnly ? 'text-only' : 'assisted'].join('-');
       await writeFile(`${values.out}/${name}.json`, JSON.stringify({
         version: 1,
-        identity: { source: 'recorded-model', provider: 'google-gemini', model, version: approval.modelVersions[model], configuration: pack.promptVersion },
+        identity: { source: 'recorded-model', provider: 'google-gemini', model, version: version, configuration: pack.promptVersion },
         datasetDigest: group.datasetDigest, split: group.split, provenanceReference: approval.receipt, outputs: group.outputs,
       }, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
     }

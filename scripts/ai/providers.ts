@@ -18,10 +18,10 @@ const labels: Record<string, string> = {
   CRITICAL_INFRASTRUCTURE_INCIDENT: 'hardware-incident',
 };
 
-export function deterministicProvider(): OfflineModelProvider {
+export function deterministicProvider(projection: 'historical' | 'faithful-handoff' = 'historical'): OfflineModelProvider {
   const ai = new DeterministicMockAIOrchestrator();
   return {
-    identity: { source: 'deterministic-baseline', provider: ai.providerName, model: 'policy-governed-mock-v1', version: 'v1', configuration: 'no-operational-context' },
+    identity: { source: 'deterministic-baseline', provider: ai.providerName, model: 'policy-governed-mock-v1', version: projection === 'historical' ? 'v1' : 'v1-faithful-handoff', configuration: 'no-operational-context' },
     async evaluate(input) {
       const result = ai.evaluateTicket({
         title: input.title, description: input.description, categorySlug: input.serviceHint ?? 'unsupported',
@@ -30,7 +30,7 @@ export function deterministicProvider(): OfflineModelProvider {
       const runbook = automationRunbooks.find(entry => entry.tool === result.proposedTool);
       const recommendation = runbook && result.canAutoResolve ? 'PROPOSE'
         : runbook && result.policyDecision === 'REQUIRES_HUMAN_APPROVAL' ? 'REVIEW'
-          : result.classification === 'REQUIRES_HUMAN_IT_FULFILLMENT' && !input.serviceHint ? 'ABSTAIN' : 'ESCALATE';
+          : projection === 'historical' && result.classification === 'REQUIRES_HUMAN_IT_FULFILLMENT' && !input.serviceHint ? 'ABSTAIN' : 'ESCALATE';
       return { raw: {
         category: labels[result.classification] ?? null, severity: result.recommendedSeverity,
         runbook: runbook && (recommendation === 'PROPOSE' || recommendation === 'REVIEW') ? { id: runbook.id, version: runbook.version } : null,

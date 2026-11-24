@@ -21,3 +21,7 @@ The prior small public v2 language slices remain baseline-only evidence. There a
 ## Expanded comparative preflight
 
 The actual results of the earlier authorized run are in the [genuine Free Tier smoke report](GEMINI_FREE_TIER_SMOKE.md). A separate [18-case comparative preflight](GEMINI_COMPARATIVE_EVALUATION.md) has frozen the cohort, regenerated the text-only baseline and produced the exact 36-request plan for owner approval. The owner subsequently authorized the paced run. [See all 36 comparative attempts and scored results](GEMINI_COMPARATIVE_RESULTS.md).
+
+## Stage 6B.2R remediation
+
+The [reasoning and escalation audit](GEMINI_REASONING_REMEDIATION.md) preserves the historical run, publishes a corrected deterministic handoff projection, and freezes a separate 12-request Flash-Lite experiment. Genuine experimental results await owner approval.

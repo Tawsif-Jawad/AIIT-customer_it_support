@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { geminiModels, geminiOrigin, geminiTransport } from '../scripts/ai/gemini-transport.ts';
-import { prepareGeminiPack, prepareGeminiFreeSmoke, prepareGeminiComparative, verifyGeminiBatch, nextGeminiQuotaDay } from '../scripts/ai/gemini-evaluation.ts';
+import { prepareGeminiPack, prepareGeminiFreeSmoke, prepareGeminiComparative, prepareGeminiReasoning, verifyGeminiBatch, nextGeminiQuotaDay } from '../scripts/ai/gemini-evaluation.ts';
 import { sha256 } from '../scripts/ai/providers.ts';
 
 const groups = [{ fixture: 'aiit-multilingual-v2', split: 'development', textOnly: true }] as const;
@@ -94,6 +94,35 @@ test('comparative Free Tier approval binds the exact 18-case cohort, 36 attempts
   changed.groups[0].requests.pop();
   assert.throws(() => verifyGeminiBatch({ ...approval, approvedPackDigest: sha256(JSON.stringify(changed)) }, changed, now),
     /COMPARATIVE_CASES/);
+});
+
+test('reasoning pack preserves frozen experiments and binds a twelve-request Flash-Lite-only authorization', async () => {
+  assert.equal(sha256(JSON.stringify(await prepareGeminiFreeSmoke())),
+    '317a160a5484e99050e99c780e9e115b23f6eee0a57c62e84ddcca68e50d6cb4');
+  assert.equal(sha256(JSON.stringify(await prepareGeminiComparative())),
+    'bf64c2c3b895d198dc7afde14fa5f36921a803eab9d2b29a2ecad0758ed484ae');
+  const trial = await prepareGeminiReasoning();
+  const requests = trial.groups.flatMap(group => group.requests);
+  assert.equal(requests.length, 12);
+  assert.equal(trial.groups.filter(group => group.fixture === 'aiit-reasoning-r1').flatMap(group => group.requests).length, 3);
+  assert.ok(requests.every(row => Buffer.byteLength(row.payload) <= 4096));
+  const body = JSON.parse(requests[0].payload);
+  assert.match(body.systemInstruction.parts[0].text, /HIGH or CRITICAL.*ESCALATE with runbook=null/);
+  assert.ok(!('tools' in body));
+  assert.ok(body.generationConfig.responseJsonSchema.properties.runbook.anyOf[0].properties.id.enum.length);
+  const now = Date.now();
+  const lite = 'gemini-3.5-flash-lite';
+  const approval = {
+    mode: 'EVALUATION_ONLY', origin: geminiOrigin, expiresAt: new Date(now + 60_000).toISOString(), receipt: 'reasoning-test',
+    approvedPackDigest: sha256(JSON.stringify(trial)), reviewedFictionalInputs: true, dedicatedProjectAccessVerified: true,
+    funding: 'FREE_TIER_ONLY', batch: 'REASONING_12', project: 'aiit-customer-it-support',
+    billingDisabledAndKeyProjectVerified: true, freeTierQuotaVerified: true, unpaidTermsApproved: true,
+    maxBodyBytes: 4096, inputMonitoringThreshold: 2500, maxSpendCents: 0, maxRequests: 12, deadlineMs: 30_000,
+    modelVersions: { [lite]: lite }, groups: trial.groups.map(({ fixture, split, textOnly }) => ({ fixture, split, textOnly })),
+  };
+  assert.deepEqual(verifyGeminiBatch(approval, trial, now).models, [lite]);
+  assert.throws(() => verifyGeminiBatch({ ...approval, modelVersions: { ...approval.modelVersions, [model]: model } }, trial, now));
+  assert.throws(() => verifyGeminiBatch({ ...approval, maxRequests: 13 }, trial, now));
 });
 
 test('Gemini daily quota resets at Pacific midnight, including daylight-saving changes', () => {
