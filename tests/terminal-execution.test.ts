@@ -126,7 +126,7 @@ test('Command Registry & Parameter Validation: rejects unregistered commands, sh
   const spoolerRepair = getRegistryCommand('repair.windows.print_spooler_recovery')!;
   assert.throws(() => resolvePlatformExecutionArgs(spoolerRepair, 'macos', {}), /not supported on platform/);
   const winArgs = resolvePlatformExecutionArgs(spoolerRepair, 'windows', {});
-  assert.equal(winArgs.executable, 'powershell.exe');
+  assert.equal(winArgs.executable, 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
   assert.equal(winArgs.args[0], '-NoProfile');
   assert.equal(winArgs.args[1], '-NonInteractive');
 
@@ -495,7 +495,10 @@ test('Scenario 1, 2, 3 & 6: Autonomous AI intake diagnostics, Approval-gated rep
       ticketAfterDiag.data.events.some((e: any) => e.eventType === 'TERMINAL_EXECUTION_SUCCEEDED'),
       'Ticket timeline must record verified terminal diagnostic result'
     );
-    assert.match(ticketAfterDiag.data.ticket.aiSuggestedFix, /Verified device diagnostic/);
+    assert.match(ticketAfterDiag.data.ticket.aiSuggestedFix, /Verified Device Diagnostic/);
+    // Phase 6 safeguard: a read-only diagnostic exit code 0 alone NEVER marks the ticket CLOSED or RESOLVED_PENDING_CONFIRMATION!
+    assert.equal(ticketAfterDiag.data.ticket.status, 'ASSIGNED_TO_IT');
+    assert.equal(ticketAfterDiag.data.ticket.resolvedAt, null);
 
     // -------------------------------------------------------------------------
     // SCENARIO 2: Medium-risk Repair requires human Approval; remains blocked
@@ -571,7 +574,7 @@ test('Scenario 1, 2, 3 & 6: Autonomous AI intake diagnostics, Approval-gated rep
     assert.equal(repairDetail.data.job.status, 'SUCCEEDED');
     assert.equal(repairDetail.data.job.verification.verified, true);
     assert.match(repairDetail.data.job.stdoutPreview, /Pre-Check diag\.system\.disk_storage/);
-    assert.match(repairDetail.data.job.stdoutPreview, /Cleaned 1 temporary file/);
+    assert.match(repairDetail.data.job.stdoutPreview, /Cleaned 1 regular file/);
 
     // -------------------------------------------------------------------------
     // SCENARIO 6: Offline device receives NO unauthorized fallback execution on backend host

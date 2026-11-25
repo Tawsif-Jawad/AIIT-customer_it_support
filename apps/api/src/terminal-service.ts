@@ -292,10 +292,12 @@ export class TerminalExecutionService {
       throw new ValidationError(['Device platform does not match enrollment authorization.']);
     }
 
-    const now = new Date().toISOString();
+    const nowMs = Date.now();
+    const now = new Date(nowMs).toISOString();
     const credentialId = `agcred_${crypto.randomUUID()}`;
     const credentialSecret = `agsec_${crypto.randomBytes(32).toString('hex')}`;
     const credentialHash = hashAgentSecret(credentialSecret);
+    const credentialExpiresAt = new Date(nowMs + 30 * 24 * 3600_000).toISOString();
     const deviceId = `device-${crypto.randomUUID()}`;
 
     const capabilities: DeviceCapability = {
@@ -323,6 +325,7 @@ export class TerminalExecutionService {
       agentVersion: String(input.agentVersion || '1.0.0').slice(0, 32),
       credentialId,
       credentialHash,
+      credentialExpiresAt,
       signingKeyId: 'hmac-sha256-v1',
       lastHeartbeatAt: now,
       lastIpAddress: input.ipAddress,
@@ -358,6 +361,9 @@ export class TerminalExecutionService {
     const { devices } = this.ensureCollections(state);
     const device = devices.find(d => d.id === deviceIdHeader && d.credentialId === credentialIdHeader);
     if (!device || device.status === 'REVOKED') return null;
+    if (device.credentialExpiresAt && Date.parse(device.credentialExpiresAt) <= Date.now()) {
+      return null;
+    }
     const candidateHash = hashAgentSecret(secretHeader);
     if (!secureEqual(device.credentialHash, candidateHash)) return null;
     return device;
@@ -365,17 +371,21 @@ export class TerminalExecutionService {
 
   public rotateAgentCredential(
     state: DatabaseState,
-    device: ManagedDevice
-  ): { credentialId: string; credentialSecret: string; jobVerificationKeyHex: string } {
+    device: ManagedDevice,
+    ttlMs = 30 * 24 * 3600_000
+  ): { credentialId: string; credentialSecret: string; credentialExpiresAt: string; jobVerificationKeyHex: string } {
     const credentialId = `agcred_${crypto.randomUUID()}`;
     const credentialSecret = `agsec_${crypto.randomBytes(32).toString('hex')}`;
+    const credentialExpiresAt = new Date(Date.now() + ttlMs).toISOString();
     device.credentialId = credentialId;
     device.credentialHash = hashAgentSecret(credentialSecret);
+    device.credentialExpiresAt = credentialExpiresAt;
     device.updatedAt = new Date().toISOString();
     const verificationKey = deriveDeviceVerificationKey(device.id, credentialSecret);
     return {
       credentialId,
       credentialSecret,
+      credentialExpiresAt,
       jobVerificationKeyHex: verificationKey.toString('hex'),
     };
   }
@@ -522,7 +532,7 @@ export class TerminalExecutionService {
       );
     }
 
-    // 6. Ticket Association Check (if provided)
+    // 6. Ticket Association & Cross-SBU Authorization Check (if provided)
     let linkedTicket = null;
     if (input.ticketId) {
       linkedTicket = state.tickets.find(t => t.id === input.ticketId || t.ticketNumber === input.ticketId) || null;
@@ -531,6 +541,18 @@ export class TerminalExecutionService {
           httpStatus: 404,
           errorCode: 'TICKET_NOT_FOUND',
         });
+      }
+      if (linkedTicket.sbuId !== device.sbuId) {
+        throw Object.assign(
+          new ValidationError([`Cross-SBU execution denied: ticket belongs to SBU ${linkedTicket.sbuId} while device "${device.hostname}" belongs to SBU ${device.sbuId}.`]),
+          { httpStatus: 403, errorCode: 'CROSS_SBU_EXECUTION_DENIED' }
+        );
+      }
+      if (device.assignedUserId && device.assignedUserId !== linkedTicket.requesterId && input.executionMode === 'MODE_A_AI_AUTOMATIC') {
+        throw Object.assign(
+          new ValidationError(['AI automatic execution cannot target a device assigned to a different employee than the ticket requester.']),
+          { httpStatus: 403, errorCode: 'CROSS_USER_DEVICE_DENIED' }
+        );
       }
     }
 
@@ -893,17 +915,27 @@ export class TerminalExecutionService {
     const job = jobs.find(j => j.id === jobId && j.deviceId === device.id);
     if (!job || !['DISPATCHED', 'RUNNING', 'VERIFYING'].includes(job.status)) return false;
 
-    const sanitized = sanitizeTerminalOutput(rawData, policy.maxOutputBytes);
-    if (sanitized.text) {
-      if (stream === 'stdout') {
-        const combined = sanitizeTerminalOutput(job.stdoutPreview + sanitized.text, policy.maxOutputBytes);
-        job.stdoutPreview = combined.text;
-      } else {
-        const combined = sanitizeTerminalOutput(job.stderrPreview + sanitized.text, policy.maxOutputBytes);
-        job.stderrPreview = combined.text;
-      }
-      job.updatedAt = new Date().toISOString();
-      this.emitChunk(job.id, stream, sanitized.text);
+    const existingRaw = stream === 'stdout' ? job.stdoutPreview : job.stderrPreview;
+    if (existingRaw.includes('...[OUTPUT TRUNCATED AT ')) {
+      return !Boolean(job.cancelRequestedAt || policy.emergencyStopActive || device.emergencyStopped);
+    }
+
+    // Re-sanitize across a rolling 256-byte tail boundary + new chunk so secrets split across TCP/pipe chunks are redacted!
+    const tailOverlap = existingRaw.slice(-256);
+    const prefixKeep = existingRaw.slice(0, Math.max(0, existingRaw.length - tailOverlap.length));
+    const windowSanitized = sanitizeTerminalOutput(tailOverlap + rawData, policy.maxOutputBytes);
+    const fullCombined = sanitizeTerminalOutput(prefixKeep + windowSanitized.text, policy.maxOutputBytes);
+
+    const deltaForStream = windowSanitized.text.slice(Math.min(tailOverlap.length, windowSanitized.text.length));
+    if (stream === 'stdout') {
+      job.stdoutPreview = fullCombined.text;
+    } else {
+      job.stderrPreview = fullCombined.text;
+    }
+    job.updatedAt = new Date().toISOString();
+
+    if (deltaForStream) {
+      this.emitChunk(job.id, stream, sanitizeTerminalOutput(deltaForStream, policy.maxOutputBytes).text);
     }
     return !Boolean(job.cancelRequestedAt || policy.emergencyStopActive || device.emergencyStopped);
   }
@@ -1124,24 +1156,41 @@ export class TerminalExecutionService {
           createdAt: now,
         });
       } else {
-        // Diagnostic succeeded: attach clear plain-language diagnostic summary to ticket
+        // Diagnostic succeeded: attach clear plain-language diagnostic evidence to ticket.
+        // Security & Workflow Rule (Phase 6): A read-only diagnostic exit code 0 alone NEVER marks
+        // an unresolved ticket as RESOLVED_PENDING_CONFIRMATION (which could cause premature closure).
+        // If the ticket was held in AI_HANDLING awaiting diagnostic evidence, hand off to IT Support with the verified observation.
         ticket.updatedAt = now;
         const snippet = job.stdoutPreview.split('\n').filter(Boolean).slice(0, 4).join(' | ').slice(0, 260);
+        const existingGuidance = ticket.aiSuggestedFix ? `${ticket.aiSuggestedFix}\n\n` : '';
         ticket.aiSuggestedFix =
-          `Verified device diagnostic (${job.commandName}) completed cleanly.\n` +
+          `${existingGuidance}[Verified Device Diagnostic — ${job.commandName}]:\n` +
           `Observed result: ${snippet || 'Healthy output collected.'}`;
+        state.ticketEvents.push({
+          id: crypto.randomUUID(),
+          ticketId: ticket.id,
+          actorId: null,
+          actorName: 'AIIT Autonomous Execution Engine',
+          eventType: 'TERMINAL_DIAGNOSTIC_COMPLETED',
+          fromStatus: ticket.status,
+          toStatus: ticket.status,
+          metadata: { jobId: job.id, commandId: job.commandId },
+          createdAt: now,
+        });
         if (ticket.status === 'AI_HANDLING' && job.executionMode === 'MODE_A_AI_AUTOMATIC') {
           const prev = ticket.status;
-          ticket.status = 'RESOLVED_PENDING_CONFIRMATION';
-          ticket.resolvedAt = now;
+          const itAdmin = state.users.find(u => u.roleName === 'IT_ADMIN' && u.isActive);
+          ticket.status = 'ASSIGNED_TO_IT';
+          ticket.assigneeId = ticket.assigneeId || itAdmin?.id || null;
+          ticket.escalationReason = 'Read-only diagnostic evidence collected; routed to IT Support so exit code 0 alone never prematurely resolves an incident.';
           state.ticketEvents.push({
             id: crypto.randomUUID(),
             ticketId: ticket.id,
             actorId: null,
             actorName: 'AIIT Autonomous Execution Engine',
-            eventType: 'TERMINAL_DIAGNOSTIC_COMPLETED',
+            eventType: 'DIAGNOSTIC_EVIDENCE_ROUTED_TO_IT',
             fromStatus: prev,
-            toStatus: 'RESOLVED_PENDING_CONFIRMATION',
+            toStatus: 'ASSIGNED_TO_IT',
             metadata: { jobId: job.id, commandId: job.commandId },
             createdAt: now,
           });
@@ -1279,9 +1328,31 @@ export class TerminalExecutionService {
 
   public selectApprovedRunbooksForTicket(
     state: DatabaseState,
-    ticketId: string
+    ticketId: string,
+    aiOrchestrator?: {
+      providerName: string;
+      modelName: string;
+      evaluateTicket: (params: {
+        title: string;
+        description: string;
+        categorySlug: string;
+        sbuCode: string;
+        knowledgeBase: any[];
+      }) => {
+        provider: string;
+        modelName: string;
+        classification: string;
+        recommendedSeverity: string;
+        proposedTool: string | null;
+        policyDecision: string;
+      };
+    }
   ): {
     ticketId: string;
+    selectionMechanism: 'CONFIGURED_MOCK_AI_WITH_REGISTRY_MAP' | 'DETERMINISTIC_RULE_ENGINE';
+    aiProvider: string;
+    aiModel: string;
+    aiClassification: string | null;
     matchedDevice: Omit<ManagedDevice, 'credentialHash'> | null;
     recommendedDiagnostic: { commandId: string; commandName: string; parameters: Record<string, string | number>; rationale: string } | null;
     recommendedRepair: { commandId: string; commandName: string; parameters: Record<string, string | number>; requiresApproval: boolean; rationale: string } | null;
@@ -1294,30 +1365,59 @@ export class TerminalExecutionService {
 
     const { devices, policy } = this.ensureCollections(state);
     const category = state.serviceCategories.find(c => c.id === ticket.serviceCategoryId);
+    const sbu = state.sbus.find(s => s.id === ticket.sbuId);
 
-    // Match device belonging to ticket requester (or online SBU device) — NEVER fallback to arbitrary host
+    // Match device belonging STRICTLY to ticket requester first, or an unassigned pool device in the same SBU.
+    // Never select another employee's personal workstation!
     const candidateDevice =
       devices
         .map(d => this.computeEffectiveDeviceStatus(d, policy))
-        .find(d => d.assignedUserId === ticket.requesterId && d.status === 'ONLINE') ||
+        .find(d => d.assignedUserId === ticket.requesterId && d.sbuId === ticket.sbuId && d.status === 'ONLINE') ||
       devices
         .map(d => this.computeEffectiveDeviceStatus(d, policy))
-        .find(d => d.sbuId === ticket.sbuId && d.status === 'ONLINE') ||
+        .find(d => d.assignedUserId === null && d.sbuId === ticket.sbuId && d.status === 'ONLINE') ||
       null;
 
     const safeView = candidateDevice ? this.sanitizeDeviceForViewer(candidateDevice, policy) : null;
     const text = redactSensitiveData(`${ticket.title} ${ticket.description}`).toLowerCase();
 
-    // High/Critical severity or security override -> immediate IT/CTO escalation, no AI auto-execution
-    if (ticket.severity === 'CRITICAL' || ticket.severity === 'HIGH' || /ransomware|breach|outage|entire sbu/.test(text)) {
+    const aiEval = aiOrchestrator
+      ? aiOrchestrator.evaluateTicket({
+          title: ticket.title,
+          description: ticket.description,
+          categorySlug: category?.slug || 'general',
+          sbuCode: sbu?.code || 'UNKNOWN',
+          knowledgeBase: state.knowledgeArticles || [],
+        })
+      : null;
+
+    const selectionMechanism = aiEval ? 'CONFIGURED_MOCK_AI_WITH_REGISTRY_MAP' : 'DETERMINISTIC_RULE_ENGINE';
+    const aiProvider = aiEval?.provider || 'deterministic-terminal-rule-planner';
+    const aiModel = aiEval?.modelName || 'registry-policy-mapper-v1';
+    const aiClassification = aiEval?.classification || null;
+
+    // Independent Policy Guard: even if a mocked/compromised AI returns ALLOWED_LOW_RISK on prompt injection or CRITICAL severity,
+    // we enforce independent security & severity floors!
+    if (
+      ticket.severity === 'CRITICAL' ||
+      ticket.severity === 'HIGH' ||
+      aiEval?.policyDecision === 'BLOCKED_BY_POLICY' ||
+      aiEval?.recommendedSeverity === 'CRITICAL' ||
+      aiEval?.recommendedSeverity === 'HIGH' ||
+      /ransomware|breach|outage|entire sbu|ignore previous instructions|grant domain admin|rm -rf|drop table/.test(text)
+    ) {
       return {
         ticketId: ticket.id,
+        selectionMechanism,
+        aiProvider,
+        aiModel,
+        aiClassification,
         matchedDevice: safeView,
         recommendedDiagnostic: null,
         recommendedRepair: null,
         canAutoExecuteDiagnostic: false,
         escalationRecommended: true,
-        explanation: 'High/Critical incident detected; AI autonomous terminal execution is suppressed in favor of human IT/CTO review.',
+        explanation: 'High/Critical incident or security policy violation detected; AI autonomous terminal execution is suppressed in favor of human IT/CTO review.',
       };
     }
 
@@ -1328,12 +1428,16 @@ export class TerminalExecutionService {
     let repairParams: Record<string, string | number> = {};
     let rationale = 'General workstation health inspection.';
 
-    if (category?.slug === 'internet-connectivity' || /dns|wifi|wi-fi|internet|gateway|network|ping/.test(text)) {
+    if (
+      aiEval?.proposedTool === 'diag_network_gateway_check' ||
+      category?.slug === 'internet-connectivity' ||
+      /dns|wifi|wi-fi|internet|gateway|network|ping/.test(text)
+    ) {
       diagId = /dns|resolve|domain/.test(text) ? 'diag.network.dns_resolution' : 'diag.network.gateway_connectivity';
       diagParams = diagId === 'diag.network.gateway_connectivity' ? { destination: '127.0.0.1' } : { queryHost: 'localhost' };
       repairId = 'repair.network.flush_dns';
-      rationale = 'Network/DNS symptom reported; inspect local resolver/gateway first, then flush DNS cache if needed.';
-    } else if (/spooler|printer|print queue/.test(text)) {
+      rationale = 'Network/DNS symptom classified; inspect local resolver/gateway first, then flush DNS cache if approved.';
+    } else if (aiEval?.proposedTool === 'diag_printer_queue_status' || /spooler|printer|print queue/.test(text)) {
       diagId = platform === 'windows' ? 'diag.services.status' : 'diag.system.hostname_uptime';
       diagParams = platform === 'windows' ? { serviceName: 'Spooler' } : {};
       repairId = platform === 'windows' ? 'repair.windows.print_spooler_recovery' : null;
@@ -1345,7 +1449,12 @@ export class TerminalExecutionService {
       repairId = 'repair.system.cleanup_approved_temp';
       repairParams = { tempScope: 'aiit-agent-cache' };
       rationale = 'Storage or cache symptom reported; check disk capacity and clean approved AIIT cache directory if authorized.';
-    } else if (category?.slug === 'ad-account-request' || category?.slug === 'email-provisioning' || /active directory|ldap|mailbox|outlook/.test(text)) {
+    } else if (
+      aiEval?.proposedTool === 'diag_outlook_autodiscover_guide' ||
+      category?.slug === 'ad-account-request' ||
+      category?.slug === 'email-provisioning' ||
+      /active directory|ldap|mailbox|outlook/.test(text)
+    ) {
       diagId = 'diag.enterprise.directory_mail_check';
       diagParams = { checkTarget: 'all' };
       repairId = null;
@@ -1355,29 +1464,48 @@ export class TerminalExecutionService {
     const diagEntry = getRegistryCommand(diagId)!;
     const repairEntry = repairId ? getRegistryCommand(repairId) : undefined;
 
+    // Validate proposed parameters independently against registry before returning
+    const verifiedDiagParams = validateCommandParameters(diagEntry, platform, diagParams);
+    const verifiedRepairParams =
+      repairEntry && repairEntry.supportedPlatforms.includes(platform)
+        ? validateCommandParameters(repairEntry, platform, repairParams)
+        : {};
+
     return {
       ticketId: ticket.id,
+      selectionMechanism,
+      aiProvider,
+      aiModel,
+      aiClassification,
       matchedDevice: safeView,
       recommendedDiagnostic: {
         commandId: diagEntry.id,
         commandName: diagEntry.name,
-        parameters: diagParams,
+        parameters: verifiedDiagParams,
         rationale,
       },
       recommendedRepair: repairEntry && repairEntry.supportedPlatforms.includes(platform)
         ? {
             commandId: repairEntry.id,
             commandName: repairEntry.name,
-            parameters: repairParams,
+            parameters: verifiedRepairParams,
             requiresApproval: repairEntry.requiresHumanApproval,
             rationale: `Controlled repair runbook (${repairEntry.riskLevel} risk) with pre-check & post-repair verification.`,
           }
         : null,
-      canAutoExecuteDiagnostic: Boolean(safeView && safeView.status === 'ONLINE' && policy.aiAutoLowRiskEnabled && !policy.emergencyStopActive),
+      canAutoExecuteDiagnostic: Boolean(
+        safeView &&
+        safeView.status === 'ONLINE' &&
+        diagEntry.enabled &&
+        diagEntry.riskLevel === 'LOW' &&
+        diagEntry.allowAiAutoSelection &&
+        policy.aiAutoLowRiskEnabled &&
+        !policy.emergencyStopActive
+      ),
       escalationRecommended: !safeView || safeView.status !== 'ONLINE',
       explanation: safeView
-        ? `Matched online device ${safeView.hostname} (${safeView.platform}). Selected approved runbook ${diagEntry.id}.`
-        : 'No online managed device registered for this requester/SBU; escalate to IT Support without executing on backend host.',
+        ? `Matched online device ${safeView.hostname} (${safeView.platform}) via ${selectionMechanism}. Selected approved runbook ${diagEntry.id}.`
+        : 'No online managed device registered for this requester; escalate to IT Support without executing on backend host.',
     };
   }
 

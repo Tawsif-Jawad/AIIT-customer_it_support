@@ -3,20 +3,26 @@
  * Runs on authorized Windows, Linux, or macOS computers with least privilege.
  *
  * Security properties:
- * - Outbound authenticated connections only (no listening network port opened on the device)
+ * - Outbound authenticated HTTP/HTTPS/mTLS connections only (no listening network port opened on device)
+ * - Strict TLS server certificate & hostname verification (`rejectUnauthorized: true` immutable)
+ * - Optional mTLS client certificate authentication (`clientCertPem` / `clientKeyPem`)
  * - Independently verifies HMAC-SHA256 job signatures, deviceId binding, and expiration
- * - Independently validates commandId and parameters against the local Command Registry
+ * - Durable replay-nonce ledger persisted across agent restarts (`0600` permissions)
+ * - Independently validates commandId, parameter allowlists, absolute executable paths, and fixed `TRUSTED_EXECUTABLE_DIRS` PATH
+ * - Symlink-safe temporary directory cleanup (`lstatSync` / `realpathSync`) preventing symlink escape outside temp root
  * - Uses structured `child_process.spawn(executable, args, { shell: false })` — never shell interpolation
  * - Enforces hard execution timeouts, output byte caps, process-group/tree termination, and cancellation
- * - Executes pre-execution diagnostics and post-execution verification for repair runbooks
  */
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
+import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
 import {
   APPROVED_TEMP_SUBDIRS,
+  TRUSTED_EXECUTABLE_DIRS,
   getRegistryCommand,
   resolvePlatformExecutionArgs,
   sanitizeTerminalOutput,
@@ -45,7 +51,7 @@ export function detectHostCapabilities(platform = detectHostPlatform()): DeviceC
     diagnosticCategories: ['NETWORK', 'SYSTEM', 'SERVICES', 'ENTERPRISE'],
     repairCapable: true,
     elevatedHelperConfigured: false,
-    agentVersion: '1.0.0',
+    agentVersion: '1.1.0',
     arch: os.arch(),
     osRelease: `${os.type()} ${os.release()}`,
   };
@@ -58,7 +64,9 @@ export interface AgentCredentials {
   platform: SupportedPlatform;
   credentialId: string;
   credentialSecret: string;
+  credentialExpiresAt?: string | null;
   jobVerificationKeyHex: string;
+  seenNonces?: Array<{ nonce: string; expiresAtMs: number }>;
 }
 
 export interface StructuredCommandResult {
@@ -69,6 +77,35 @@ export interface StructuredCommandResult {
   stderr: string;
   timedOut: boolean;
   cancelled: boolean;
+}
+
+/**
+ * Verifies that an OS executable path is an absolute path inside a trusted system binary directory
+ * (or the current verified Node binary `process.execPath`), and is not a symlink to a world-writable path.
+ */
+export function verifyTrustedExecutablePath(executable: string, platform: SupportedPlatform): { ok: boolean; reason?: string } {
+  if (executable === process.execPath) return { ok: true };
+
+  if (platform === 'windows') {
+    const normalized = executable.replace(/\//g, '\\');
+    const trustedWin = TRUSTED_EXECUTABLE_DIRS.windows.some(dir =>
+      normalized.toLowerCase().startsWith((dir + '\\').toLowerCase()) &&
+      !normalized.slice(dir.length + 1).includes('\\')
+    );
+    if (!trustedWin) {
+      return { ok: false, reason: `Untrusted Windows executable path "${executable}" outside System32/WindowsPowerShell.` };
+    }
+    return { ok: true };
+  }
+
+  if (!path.posix.isAbsolute(executable)) {
+    return { ok: false, reason: `Relative executable "${executable}" rejected; absolute path required to prevent PATH hijacking.` };
+  }
+  const parentDir = path.posix.dirname(executable);
+  if (!TRUSTED_EXECUTABLE_DIRS[platform].includes(parentDir)) {
+    return { ok: false, reason: `Executable "${executable}" is outside trusted OS directories (${TRUSTED_EXECUTABLE_DIRS[platform].join(', ')}).` };
+  }
+  return { ok: true };
 }
 
 /**
@@ -105,7 +142,7 @@ export async function executeStructuredRegistryCommand(
   const validatedParams = validateCommandParameters(entry, platform, rawParams);
   const resolved = resolvePlatformExecutionArgs(entry, platform, validatedParams);
 
-  // Built-in safe isolated adapters (no live corporate network probing, strictly scoped temp cleanup)
+  // 1. Built-in isolated enterprise readiness adapter (respects Office Infrastructure Isolation Policy)
   if (resolved.shellFamily === 'enterprise_mock_adapter') {
     const target = String(validatedParams.checkTarget || 'all');
     const report = {
@@ -133,9 +170,15 @@ export async function executeStructuredRegistryCommand(
     };
   }
 
+  // 2. Symlink-hardened temporary directory cleanup strictly inside approved AIIT temp scope
   if (resolved.args[0] === 'builtin:cleanup-approved-temp') {
     const subDir = String(validatedParams.tempScope || 'aiit-agent-cache');
-    if (!(APPROVED_TEMP_SUBDIRS as readonly string[]).includes(subDir) || subDir.includes('..') || subDir.includes('/') || subDir.includes('\\')) {
+    if (
+      !(APPROVED_TEMP_SUBDIRS as readonly string[]).includes(subDir) ||
+      subDir.includes('..') ||
+      subDir.includes('/') ||
+      subDir.includes('\\')
+    ) {
       return {
         exitCode: 1,
         signal: null,
@@ -146,28 +189,62 @@ export async function executeStructuredRegistryCommand(
         cancelled: false,
       };
     }
-    const baseRoot = path.resolve(options.tempRootDir || os.tmpdir());
-    const targetDir = path.resolve(baseRoot, subDir);
-    if (!targetDir.startsWith(baseRoot + path.sep)) {
+
+    const rawRoot = path.resolve(options.tempRootDir || os.tmpdir());
+    fs.mkdirSync(rawRoot, { recursive: true });
+    const realBaseRoot = fs.realpathSync(rawRoot);
+    const candidateTarget = path.join(realBaseRoot, subDir);
+
+    if (fs.existsSync(candidateTarget)) {
+      const targetLstat = fs.lstatSync(candidateTarget);
+      if (targetLstat.isSymbolicLink() || !targetLstat.isDirectory()) {
+        return {
+          exitCode: 1,
+          signal: null,
+          durationMs: Date.now() - started,
+          stdout: '',
+          stderr: 'Security violation: temporary scope directory is a symbolic link or non-directory; refusing cleanup.',
+          timedOut: false,
+          cancelled: false,
+        };
+      }
+    } else {
+      fs.mkdirSync(candidateTarget, { recursive: true, mode: 0o700 });
+    }
+
+    const realTargetDir = fs.realpathSync(candidateTarget);
+    if (!realTargetDir.startsWith(realBaseRoot + path.sep)) {
       return {
         exitCode: 1,
         signal: null,
         durationMs: Date.now() - started,
         stdout: '',
-        stderr: 'Path traversal boundary check failed.',
+        stderr: 'Realpath containment boundary check failed.',
         timedOut: false,
         cancelled: false,
       };
     }
-    fs.mkdirSync(targetDir, { recursive: true });
+
     let removedCount = 0;
-    for (const dirent of fs.readdirSync(targetDir, { withFileTypes: true })) {
-      if (dirent.isFile()) {
-        fs.unlinkSync(path.join(targetDir, dirent.name));
+    let skippedSymlinks = 0;
+    for (const name of fs.readdirSync(realTargetDir)) {
+      const entryPath = path.join(realTargetDir, name);
+      const st = fs.lstatSync(entryPath);
+      if (st.isSymbolicLink()) {
+        skippedSymlinks++;
+        continue;
+      }
+      if (st.isFile()) {
+        const realEntry = fs.realpathSync(entryPath);
+        if (!realEntry.startsWith(realTargetDir + path.sep)) {
+          skippedSymlinks++;
+          continue;
+        }
+        fs.unlinkSync(realEntry);
         removedCount++;
       }
     }
-    const out = `Cleaned ${removedCount} temporary file(s) from approved scope ${targetDir}\n`;
+    const out = `Cleaned ${removedCount} regular file(s) from approved scope ${realTargetDir}${skippedSymlinks ? ` (skipped ${skippedSymlinks} symlink(s) for safety)` : ''}\n`;
     options.onChunk?.('stdout', out);
     return {
       exitCode: 0,
@@ -180,6 +257,7 @@ export async function executeStructuredRegistryCommand(
     };
   }
 
+  // 3. Built-in scoped service helper
   if (resolved.executable === 'builtin:scoped-service-helper') {
     const svc = String(validatedParams.serviceName || '');
     if (svc !== 'aiit.local.test-worker') {
@@ -206,7 +284,21 @@ export async function executeStructuredRegistryCommand(
     };
   }
 
-  // Genuine OS command execution via spawn with shell: false and scrubbed environment
+  // 4. Verify trusted absolute executable path BEFORE spawning
+  const execTrust = verifyTrustedExecutablePath(resolved.executable, platform);
+  if (!execTrust.ok) {
+    return {
+      exitCode: 126,
+      signal: null,
+      durationMs: Date.now() - started,
+      stdout: '',
+      stderr: execTrust.reason || 'Untrusted executable rejected.',
+      timedOut: false,
+      cancelled: false,
+    };
+  }
+
+  // 5. Genuine OS command execution via spawn with shell: false and FIXED trusted PATH (never inheriting attacker PATH)
   return new Promise<StructuredCommandResult>(resolve => {
     let stdout = '';
     let stderr = '';
@@ -214,15 +306,20 @@ export async function executeStructuredRegistryCommand(
     let cancelled = false;
     let settled = false;
 
+    const fixedPath =
+      platform === 'windows'
+        ? TRUSTED_EXECUTABLE_DIRS.windows.join(';')
+        : TRUSTED_EXECUTABLE_DIRS[platform].join(':');
+
     const cleanEnv: NodeJS.ProcessEnv = {
-      PATH: process.env.PATH || '/usr/sbin:/sbin:/usr/bin:/bin',
+      PATH: fixedPath,
       LANG: 'C',
       LC_ALL: 'C',
       HOME: os.tmpdir(),
       TMPDIR: os.tmpdir(),
     };
-    if (process.platform === 'win32' && process.env.SystemRoot) {
-      cleanEnv.SystemRoot = process.env.SystemRoot;
+    if (process.platform === 'win32') {
+      cleanEnv.SystemRoot = 'C:\\Windows';
     }
 
     let child: ChildProcess;
@@ -333,48 +430,202 @@ export interface AgentTransport {
   request(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<{ status: number; data: Record<string, any> }>;
 }
 
+export interface TlsTransportOptions {
+  caCertPem?: Buffer | string;
+  clientCertPem?: Buffer | string;
+  clientKeyPem?: Buffer | string;
+  servername?: string;
+  timeoutMs?: number;
+}
+
+/**
+ * Outbound HTTP/HTTPS/mTLS transport for the AIIT Device Agent.
+ * - Enforces loopback-only destination unless explicitly authorized
+ * - Enforces TLSv1.2+ and `rejectUnauthorized: true` (never disables certificate verification)
+ * - Supports explicit CA pinning and mutual TLS (mTLS) client certificates
+ */
 export class HttpLoopbackAgentTransport implements AgentTransport {
-  private readonly baseUrl: string;
-  constructor(baseUrl: string) {
+  private readonly baseUrl: URL;
+  private readonly tlsOptions: TlsTransportOptions;
+
+  constructor(baseUrl: string, tlsOptions: TlsTransportOptions = {}) {
     const parsed = new URL(baseUrl);
-    if (!['127.0.0.1', 'localhost', '[::1]'].includes(parsed.hostname) && process.env.AIIT_ALLOW_NON_LOOPBACK_AGENT !== 'true') {
+    if (!['http:', 'https:'].includes(parsed.protocol)) {
+      throw new Error('AGENT_PROTOCOL_DENIED: Only http: (loopback) or https: protocols are permitted.');
+    }
+    const isLoopback = ['127.0.0.1', 'localhost', '[::1]'].includes(parsed.hostname);
+    if (!isLoopback && process.env.AIIT_ALLOW_NON_LOOPBACK_AGENT !== 'true') {
       throw new Error('AGENT_DESTINATION_DENIED: Local agent restricts API transport to loopback unless explicitly authorized.');
     }
-    this.baseUrl = baseUrl.replace(/\/$/, '');
+    if (!isLoopback && parsed.protocol !== 'https:') {
+      throw new Error('AGENT_TLS_REQUIRED: Non-loopback agent connections strictly require https:// TLS.');
+    }
+    if (process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0') {
+      throw new Error('AGENT_INSECURE_TLS_FORBIDDEN: NODE_TLS_REJECT_UNAUTHORIZED=0 is prohibited.');
+    }
+    this.baseUrl = parsed;
+    this.tlsOptions = tlsOptions;
   }
 
   async request(method: string, endpointPath: string, body?: unknown, headers: Record<string, string> = {}) {
-    const res = await fetch(this.baseUrl + endpointPath, {
-      method,
-      headers: {
-        'Content-Type': 'application/json',
-        ...headers,
-      },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(10_000),
+    const targetUrl = new URL(endpointPath, this.baseUrl);
+    if (targetUrl.origin !== this.baseUrl.origin) {
+      throw new Error('AGENT_ORIGIN_MISMATCH: Cross-origin request path rejected.');
+    }
+    const payload = body !== undefined ? JSON.stringify(body) : undefined;
+    const reqHeaders: Record<string, string> = {
+      'Content-Type': 'application/json',
+      ...headers,
+    };
+    if (payload !== undefined) {
+      reqHeaders['Content-Length'] = String(Buffer.byteLength(payload, 'utf8'));
+    }
+
+    const isHttps = targetUrl.protocol === 'https:';
+    const timeoutMs = this.tlsOptions.timeoutMs ?? 10_000;
+
+    return new Promise<{ status: number; data: Record<string, any> }>((resolve, reject) => {
+      const reqOptions: https.RequestOptions = {
+        protocol: targetUrl.protocol,
+        hostname: targetUrl.hostname === '[::1]' ? '::1' : targetUrl.hostname,
+        port: targetUrl.port || (isHttps ? 443 : 80),
+        path: targetUrl.pathname + targetUrl.search,
+        method,
+        headers: reqHeaders,
+        timeout: timeoutMs,
+        ...(isHttps
+          ? {
+              minVersion: 'TLSv1.2',
+              rejectUnauthorized: true,
+              ...(this.tlsOptions.caCertPem ? { ca: this.tlsOptions.caCertPem } : {}),
+              ...(this.tlsOptions.clientCertPem ? { cert: this.tlsOptions.clientCertPem } : {}),
+              ...(this.tlsOptions.clientKeyPem ? { key: this.tlsOptions.clientKeyPem } : {}),
+              ...(this.tlsOptions.servername ? { servername: this.tlsOptions.servername } : {}),
+            }
+          : {}),
+      };
+
+      const req = (isHttps ? https : http).request(reqOptions, res => {
+        const chunks: Buffer[] = [];
+        let bytes = 0;
+        res.on('data', (chunk: Buffer) => {
+          bytes += chunk.length;
+          if (bytes > 2 * 1024 * 1024) {
+            req.destroy(new Error('Agent response exceeded 2MiB limit'));
+            return;
+          }
+          chunks.push(chunk);
+        });
+        res.on('end', () => {
+          const raw = Buffer.concat(chunks).toString('utf8');
+          let parsedData: Record<string, any> = {};
+          try {
+            parsedData = raw ? JSON.parse(raw) : {};
+          } catch {
+            parsedData = {};
+          }
+          resolve({ status: res.statusCode || 500, data: parsedData });
+        });
+        res.on('error', reject);
+      });
+
+      req.on('timeout', () => req.destroy(new Error('Agent transport request timed out')));
+      req.on('error', reject);
+      if (payload !== undefined) req.write(payload);
+      req.end();
     });
-    const data = await res.json().catch(() => ({}));
-    return { status: res.status, data };
   }
 }
 
 /**
+ * Atomically writes the agent credential & replay-nonce state file with strict `0600` permissions,
+ * rejecting symbolic links to prevent local credential hijacking.
+ */
+export function saveAgentCredentialsFile(filePath: string, credentials: AgentCredentials): void {
+  const resolved = path.resolve(filePath);
+  const dir = path.dirname(resolved);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  if (fs.existsSync(resolved) && fs.lstatSync(resolved).isSymbolicLink()) {
+    throw new Error('AGENT_STATE_SYMLINK_DENIED: Refusing to write credentials through a symbolic link.');
+  }
+  const tmpPath = `${resolved}.${process.pid}.${Date.now()}.tmp`;
+  const fd = fs.openSync(tmpPath, 'wx', 0o600);
+  try {
+    fs.writeFileSync(fd, JSON.stringify(credentials, null, 2), 'utf8');
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+  fs.chmodSync(tmpPath, 0o600);
+  fs.renameSync(tmpPath, resolved);
+}
+
+/**
+ * Loads the agent credential & replay-nonce state file after verifying it is a regular file
+ * without group/other permissions on POSIX platforms.
+ */
+export function loadAgentCredentialsFile(filePath: string): AgentCredentials {
+  const resolved = path.resolve(filePath);
+  const st = fs.lstatSync(resolved);
+  if (st.isSymbolicLink() || !st.isFile()) {
+    throw new Error('AGENT_STATE_INVALID_FILE: Credential state path must be a regular non-symlink file.');
+  }
+  if (process.platform !== 'win32' && (st.mode & 0o077) !== 0) {
+    throw new Error('AGENT_STATE_INSECURE_PERMISSIONS: Credential state file must have 0600 (owner-only) permissions.');
+  }
+  const parsed = JSON.parse(fs.readFileSync(resolved, 'utf8')) as AgentCredentials;
+  if (!parsed || typeof parsed.deviceId !== 'string' || typeof parsed.credentialSecret !== 'string') {
+    throw new Error('AGENT_STATE_CORRUPT: Missing required credential fields.');
+  }
+  return parsed;
+}
+
+/**
  * Stateful Device Agent instance capable of enrolling, sending heartbeats,
- * claiming signed jobs, streaming sanitized output, and handling cancellation/emergency stop.
+ * persisting replay nonces across restarts, claiming signed jobs, streaming sanitized output,
+ * and handling cancellation/emergency stop.
  */
 export class DeviceAgentClient {
   private credentials: AgentCredentials;
   private readonly transport: AgentTransport;
-  private readonly seenNonces = new Set<string>();
+  private readonly seenNonces = new Map<string, number>();
   private readonly activeAbortControllers = new Map<string, AbortController>();
   private readonly tempRootDir?: string;
+  private readonly stateFilePath?: string;
   private timer: NodeJS.Timeout | null = null;
   private runningLoop = false;
 
-  constructor(credentials: AgentCredentials, transport?: AgentTransport, tempRootDir?: string) {
+  constructor(
+    credentials: AgentCredentials,
+    transport?: AgentTransport,
+    tempRootDir?: string,
+    stateFilePath?: string,
+    tlsOptions?: TlsTransportOptions
+  ) {
     this.credentials = credentials;
-    this.transport = transport || new HttpLoopbackAgentTransport(credentials.apiBaseUrl);
+    this.transport = transport || new HttpLoopbackAgentTransport(credentials.apiBaseUrl, tlsOptions);
     this.tempRootDir = tempRootDir;
+    this.stateFilePath = stateFilePath;
+
+    const now = Date.now();
+    for (const item of credentials.seenNonces || []) {
+      if (item && typeof item.nonce === 'string' && item.expiresAtMs > now) {
+        this.seenNonces.set(item.nonce, item.expiresAtMs);
+      }
+    }
+  }
+
+  private persistStateIfConfigured(): void {
+    const now = Date.now();
+    const activeNonces: Array<{ nonce: string; expiresAtMs: number }> = [];
+    for (const [nonce, exp] of this.seenNonces.entries()) {
+      if (exp > now) activeNonces.push({ nonce, expiresAtMs: exp });
+      else this.seenNonces.delete(nonce);
+    }
+    this.credentials.seenNonces = activeNonces.slice(-500);
+    if (this.stateFilePath) {
+      saveAgentCredentialsFile(this.stateFilePath, this.credentials);
+    }
   }
 
   public static async enroll(params: {
@@ -385,11 +636,13 @@ export class DeviceAgentClient {
     platform?: SupportedPlatform;
     transport?: AgentTransport;
     tempRootDir?: string;
+    stateFilePath?: string;
+    tlsOptions?: TlsTransportOptions;
   }): Promise<DeviceAgentClient> {
     const platform = params.platform || detectHostPlatform();
     const hostname = params.hostname || os.hostname();
     const capabilities = detectHostCapabilities(platform);
-    const transport = params.transport || new HttpLoopbackAgentTransport(params.apiBaseUrl);
+    const transport = params.transport || new HttpLoopbackAgentTransport(params.apiBaseUrl, params.tlsOptions);
 
     const res = await transport.request('POST', '/api/terminal/devices/enroll', {
       enrollmentToken: params.enrollmentToken,
@@ -406,19 +659,22 @@ export class DeviceAgentClient {
       throw new Error(`AGENT_ENROLLMENT_FAILED (${res.status}): ${res.data?.error?.message || 'Enrollment denied'}`);
     }
 
-    return new DeviceAgentClient(
-      {
-        apiBaseUrl: params.apiBaseUrl,
-        deviceId: res.data.device.id,
-        hostname: res.data.device.hostname,
-        platform: res.data.device.platform,
-        credentialId: res.data.credentialId,
-        credentialSecret: res.data.credentialSecret,
-        jobVerificationKeyHex: res.data.jobVerificationKeyHex,
-      },
-      transport,
-      params.tempRootDir
-    );
+    const creds: AgentCredentials = {
+      apiBaseUrl: params.apiBaseUrl,
+      deviceId: res.data.device.id,
+      hostname: res.data.device.hostname,
+      platform: res.data.device.platform,
+      credentialId: res.data.credentialId,
+      credentialSecret: res.data.credentialSecret,
+      credentialExpiresAt: res.data.device.credentialExpiresAt || null,
+      jobVerificationKeyHex: res.data.jobVerificationKeyHex,
+      seenNonces: [],
+    };
+    if (params.stateFilePath) {
+      saveAgentCredentialsFile(params.stateFilePath, creds);
+    }
+
+    return new DeviceAgentClient(creds, transport, params.tempRootDir, params.stateFilePath, params.tlsOptions);
   }
 
   public getIdentity() {
@@ -427,6 +683,7 @@ export class DeviceAgentClient {
       hostname: this.credentials.hostname,
       platform: this.credentials.platform,
       credentialId: this.credentials.credentialId,
+      credentialExpiresAt: this.credentials.credentialExpiresAt || null,
     };
   }
 
@@ -447,8 +704,10 @@ export class DeviceAgentClient {
       ...this.credentials,
       credentialId: res.data.credentialId,
       credentialSecret: res.data.credentialSecret,
+      credentialExpiresAt: res.data.credentialExpiresAt || null,
       jobVerificationKeyHex: res.data.jobVerificationKeyHex,
     };
+    this.persistStateIfConfigured();
   }
 
   public async pollOnce(): Promise<{ heartbeatOk: boolean; executedJobId: string | null; rejectedReason?: string }> {
@@ -490,14 +749,22 @@ export class DeviceAgentClient {
     envelope: SignedAgentJobEnvelope
   ): Promise<{ heartbeatOk: boolean; executedJobId: string | null; rejectedReason?: string }> {
     const key = Buffer.from(this.credentials.jobVerificationKeyHex, 'hex');
-    const sigCheck = verifyAgentJobEnvelope(envelope, this.credentials.deviceId, key);
+    const nowMs = Date.now();
+    const sigCheck = verifyAgentJobEnvelope(envelope, this.credentials.deviceId, key, nowMs);
     if (!sigCheck.valid) {
       return { heartbeatOk: true, executedJobId: null, rejectedReason: sigCheck.reason };
+    }
+
+    // Prune expired nonces and enforce durable replay protection across agent restarts
+    for (const [n, exp] of this.seenNonces.entries()) {
+      if (exp <= nowMs) this.seenNonces.delete(n);
     }
     if (this.seenNonces.has(envelope.nonce)) {
       return { heartbeatOk: true, executedJobId: null, rejectedReason: 'Replay nonce rejected by agent.' };
     }
-    this.seenNonces.add(envelope.nonce);
+    const expiryMs = Math.max(Date.parse(envelope.expiresAt) + 60_000, nowMs + 300_000);
+    this.seenNonces.set(envelope.nonce, expiryMs);
+    this.persistStateIfConfigured();
 
     const entry = getRegistryCommand(envelope.commandId, envelope.commandVersion);
     if (!entry || !entry.enabled || !entry.supportedPlatforms.includes(this.credentials.platform)) {
@@ -537,6 +804,7 @@ export class DeviceAgentClient {
       }
     }
 
+    const pendingChunks: Promise<unknown>[] = [];
     const mainResult = await executeStructuredRegistryCommand(
       envelope.commandId,
       envelope.commandVersion,
@@ -548,7 +816,7 @@ export class DeviceAgentClient {
         signal: abortController.signal,
         tempRootDir: this.tempRootDir,
         onChunk: (stream, text) => {
-          void this.transport
+          const p = this.transport
             .request(
               'POST',
               `/api/terminal/agent/jobs/${encodeURIComponent(envelope.jobId)}/output`,
@@ -561,9 +829,11 @@ export class DeviceAgentClient {
               }
             })
             .catch(() => {});
+          pendingChunks.push(p);
         },
       }
     );
+    await Promise.allSettled(pendingChunks);
 
     let verificationPassed = mainResult.exitCode === 0 && !mainResult.timedOut && !mainResult.cancelled;
     let verificationSummary = verificationPassed

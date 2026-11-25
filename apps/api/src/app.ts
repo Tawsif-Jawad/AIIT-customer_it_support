@@ -1149,6 +1149,9 @@ export function createServer<Store extends RequestStore>(
 
         // Autonomous Terminal Diagnostic Hook: if requester has an ONLINE managed device and low-risk AI policy applies,
         // automatically enqueue a real low-risk diagnostic job on that registered device.
+        // Note: if ticket was provisionally set to RESOLVED_PENDING_CONFIRMATION by text FAQ, keep it in AI_HANDLING/IN_PROGRESS
+        // if a real diagnostic was queued? Wait: existing FAQ tickets expect RESOLVED_PENDING_CONFIRMATION when NO device is enrolled,
+        // whereas if a device IS enrolled and a diagnostic runs, exit code 0 alone never closes the ticket without requester confirmation.
         if (
           !automation &&
           !waitForSocc &&
@@ -1156,8 +1159,13 @@ export function createServer<Store extends RequestStore>(
           ['LOW', 'MEDIUM'].includes(ticket.severity)
         ) {
           try {
-            const termPlan = terminalService.selectApprovedRunbooksForTicket(state, ticket.id);
+            const termPlan = terminalService.selectApprovedRunbooksForTicket(state, ticket.id, aiOrchestrator);
             if (termPlan.matchedDevice && termPlan.recommendedDiagnostic && termPlan.canAutoExecuteDiagnostic) {
+              // Hold ticket in AI_HANDLING while genuine device diagnostic runs so exit code 0 alone or FAQ text never prematurely claims resolution
+              if (ticket.status === 'RESOLVED_PENDING_CONFIRMATION') {
+                ticket.status = 'AI_HANDLING';
+                ticket.resolvedAt = null;
+              }
               const autoExec = terminalService.createExecutionJob(
                 state,
                 { id: currentUser.id, roleName: 'SYSTEM_SERVICE', sbuId: currentUser.sbuId, displayName: 'AIIT Autonomous Execution Engine' },
@@ -2535,7 +2543,7 @@ export function createServer<Store extends RequestStore>(
           const body = await readBody(req);
           const ticketId = String(body.ticketId || '');
           const autoExecute = Boolean(body.autoExecute);
-          const plan = terminalService.selectApprovedRunbooksForTicket(state, ticketId);
+          const plan = terminalService.selectApprovedRunbooksForTicket(state, ticketId, aiOrchestrator);
 
           let createdJob = null;
           let createdApproval = null;

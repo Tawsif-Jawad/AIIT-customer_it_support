@@ -13,9 +13,20 @@ export async function createPostgresApiServer(client: PrismaClient, fixture?: Sy
   if (fixture && process.env.NODE_ENV !== 'test') throw new Error('AUTOMATION_REQUIRES_SYNTHETIC_HARNESS');
   const repository = fixture ? new AutomationRepository(client, fixture, unlockFixture, mailboxFixture, recoveryOnly) : undefined;
   const store = new PostgresRequestStore(client, repository);
-  return createServer(() => store, new PostgresAuthenticationRepository(() => store.transactionClient), await postgresAbuseCounter(client), postgresLoginFlows(client), repository && {
+  const app = createServer(() => store, new PostgresAuthenticationRepository(() => store.transactionClient), await postgresAbuseCounter(client), postgresLoginFlows(client), repository && {
     repository, transaction: () => store.transactionClient, admit: input => store.queueAutomationAdmission(input),
   });
+  // Reconcile any stranded RUNNING/DISPATCHED/VERIFYING terminal jobs in PostgreSQL across server restarts without auto-replaying repairs
+  await client.terminalExecutionJob.updateMany({
+    where: { status: { in: ['DISPATCHED', 'RUNNING', 'VERIFYING'] } },
+    data: {
+      status: 'INTERRUPTED_NEEDS_REVIEW',
+      finishedAt: new Date(),
+      rollbackStatus: 'NOT_REVERSIBLE',
+      rollbackNotes: 'PostgreSQL API restarted while job was in-flight; automatic replay suppressed for safety.',
+    },
+  }).catch(() => {});
+  return app;
 }
 
 export function storageMode(env = process.env): 'json' | 'postgres' {

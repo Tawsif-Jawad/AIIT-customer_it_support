@@ -14,6 +14,7 @@ CREATE TABLE "ManagedDevice" (
   "agentVersion" TEXT NOT NULL,
   "credentialId" TEXT NOT NULL,
   "credentialHash" TEXT NOT NULL,
+  "credentialExpiresAt" TIMESTAMPTZ(6),
   "signingKeyId" TEXT NOT NULL,
   "lastHeartbeatAt" TIMESTAMPTZ(6),
   "lastIpAddress" TEXT,

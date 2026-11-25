@@ -1,15 +1,18 @@
 /**
  * Standalone CLI Entrypoint for the AIIT Lightweight Device Agent
- * Usage:
- *   AIIT_API_URL=http://127.0.0.1:4000 AIIT_ENROLLMENT_TOKEN=enr_... node apps/worker/src/agent-cli.ts
- * Or with persisted state file:
- *   AIIT_API_URL=http://127.0.0.1:4000 AIIT_AGENT_STATE=.data/local-agent.json node apps/worker/src/agent-cli.ts
+ * Supports HTTP loopback or HTTPS/mTLS transport (`AIIT_AGENT_CA_FILE`, `AIIT_AGENT_CERT_FILE`, `AIIT_AGENT_KEY_FILE`)
+ * and strict `0600` credential + replay-nonce persistence.
  */
 
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { DeviceAgentClient, detectHostPlatform, type AgentCredentials } from './device-agent.ts';
+import {
+  DeviceAgentClient,
+  detectHostPlatform,
+  loadAgentCredentialsFile,
+  type TlsTransportOptions,
+} from './device-agent.ts';
 
 async function main() {
   const apiBaseUrl = process.env.AIIT_API_URL || 'http://127.0.0.1:4000';
@@ -17,6 +20,13 @@ async function main() {
   const enrollmentToken = process.env.AIIT_ENROLLMENT_TOKEN;
   const hostname = process.env.AIIT_AGENT_HOSTNAME || os.hostname();
   const pollMs = Math.max(500, Number(process.env.AIIT_AGENT_POLL_MS || 1500));
+
+  const tlsOptions: TlsTransportOptions = {
+    ...(process.env.AIIT_AGENT_CA_FILE ? { caCertPem: fs.readFileSync(process.env.AIIT_AGENT_CA_FILE) } : {}),
+    ...(process.env.AIIT_AGENT_CERT_FILE ? { clientCertPem: fs.readFileSync(process.env.AIIT_AGENT_CERT_FILE) } : {}),
+    ...(process.env.AIIT_AGENT_KEY_FILE ? { clientKeyPem: fs.readFileSync(process.env.AIIT_AGENT_KEY_FILE) } : {}),
+    ...(process.env.AIIT_AGENT_SERVERNAME ? { servername: process.env.AIIT_AGENT_SERVERNAME } : {}),
+  };
 
   let agent: DeviceAgentClient;
 
@@ -27,11 +37,9 @@ async function main() {
       hostname,
       displayName: process.env.AIIT_AGENT_DISPLAY_NAME,
       platform: detectHostPlatform(),
+      stateFilePath: statePath,
+      tlsOptions,
     });
-    fs.mkdirSync(path.dirname(statePath), { recursive: true });
-    // Persist agent identity with owner-only permissions (0600)
-    const raw = (agent as unknown as { credentials: AgentCredentials }).credentials;
-    fs.writeFileSync(statePath, JSON.stringify(raw, null, 2), { mode: 0o600 });
     console.log(
       JSON.stringify({
         event: 'DEVICE_AGENT_ENROLLED',
@@ -41,9 +49,9 @@ async function main() {
       })
     );
   } else if (fs.existsSync(statePath)) {
-    const saved = JSON.parse(fs.readFileSync(statePath, 'utf8')) as AgentCredentials;
+    const saved = loadAgentCredentialsFile(statePath);
     saved.apiBaseUrl = apiBaseUrl;
-    agent = new DeviceAgentClient(saved);
+    agent = new DeviceAgentClient(saved, undefined, undefined, statePath, tlsOptions);
     console.log(
       JSON.stringify({
         event: 'DEVICE_AGENT_LOADED',
@@ -56,7 +64,7 @@ async function main() {
     console.error(
       JSON.stringify({
         event: 'DEVICE_AGENT_MISSING_ENROLLMENT',
-        message: 'Provide AIIT_ENROLLMENT_TOKEN on first startup or point AIIT_AGENT_STATE to an enrolled credential file.',
+        message: 'Provide AIIT_ENROLLMENT_TOKEN on first startup or point AIIT_AGENT_STATE to an enrolled 0600 credential file.',
       })
     );
     process.exitCode = 1;

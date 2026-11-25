@@ -555,9 +555,10 @@ model ManagedDevice {
   status           String    @default("ONLINE")
   capabilities     Json
   agentVersion     String
-  credentialId     String    @unique
-  credentialHash   String
-  signingKeyId     String
+  credentialId        String    @unique
+  credentialHash      String
+  credentialExpiresAt DateTime? @db.Timestamptz(6)
+  signingKeyId        String
   lastHeartbeatAt  DateTime? @db.Timestamptz(6)
   lastIpAddress    String?
   enrolledById     String

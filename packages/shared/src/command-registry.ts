@@ -281,8 +281,8 @@ export const TERMINAL_COMMAND_REGISTRY: readonly CommandRegistryEntry[] = [
         supported: true,
       },
       macos: {
-        executable: process.execPath,
-        argsTemplate: ['-e', 'const net=require("node:net");const s=net.connect({host:process.argv[1],port:Number(process.argv[2]),timeout:2500},()=>{console.log("TCP_CONNECTED "+process.argv[1]+":"+process.argv[2]);s.end();});s.on("timeout",()=>{console.error("TCP_TIMEOUT");s.destroy();process.exit(1);});s.on("error",(e)=>{console.error("TCP_UNREACHABLE "+(e.code||e.message));process.exit(1);});', '{{destination}}', '{{port}}'],
+        executable: '/usr/bin/env',
+        argsTemplate: [process.execPath, '-e', 'const net=require("node:net");const s=net.connect({host:process.argv[1],port:Number(process.argv[2]),timeout:2500},()=>{console.log("TCP_CONNECTED "+process.argv[1]+":"+process.argv[2]);s.end();});s.on("timeout",()=>{console.error("TCP_TIMEOUT");s.destroy();process.exit(1);});s.on("error",(e)=>{console.error("TCP_UNREACHABLE "+(e.code||e.message));process.exit(1);});', '{{destination}}', '{{port}}'],
         shellFamily: 'direct',
         requiresElevation: false,
         supported: true,
@@ -960,7 +960,40 @@ export function getRegistryCommand(commandId: string, version?: string): Command
   );
 }
 
-const SHELL_INJECTION_METACHARACTERS = /[;&|`$<>\\!\n\r\0]/;
+/**
+ * Trusted absolute binary search directories per operating system.
+ * Eliminates PATH hijacking when resolving command registry executables.
+ */
+export const TRUSTED_EXECUTABLE_DIRS: Record<SupportedPlatform, readonly string[]> = {
+  macos: ['/usr/sbin', '/sbin', '/usr/bin', '/bin'],
+  linux: ['/usr/sbin', '/sbin', '/usr/bin', '/bin'],
+  windows: [
+    'C:\\Windows\\System32',
+    'C:\\Windows\\System32\\WindowsPowerShell\\v1.0',
+  ],
+};
+
+const SAFE_LINUX_ABSOLUTE_MAP: Record<string, string> = {
+  ip: '/usr/sbin/ip',
+  ping: '/bin/ping',
+  getent: '/usr/bin/getent',
+  uname: '/bin/uname',
+  uptime: '/usr/bin/uptime',
+  free: '/usr/bin/free',
+  df: '/bin/df',
+  systemctl: '/bin/systemctl',
+  id: '/usr/bin/id',
+  resolvectl: '/usr/bin/resolvectl',
+};
+
+const SAFE_WINDOWS_ABSOLUTE_MAP: Record<string, string> = {
+  'powershell.exe': 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+  'ping.exe': 'C:\\Windows\\System32\\ping.exe',
+  'whoami.exe': 'C:\\Windows\\System32\\whoami.exe',
+  'ipconfig.exe': 'C:\\Windows\\System32\\ipconfig.exe',
+};
+
+const SHELL_INJECTION_METACHARACTERS = /[;&|`$<>\\!\n\r\0'"()*?[\]{}]/;
 const PATH_TRAVERSAL_PATTERN = /(?:^|[\\/])\.\.(?:[\\/]|$)|~|[\\/]/;
 
 /**
@@ -1040,10 +1073,12 @@ export function validateCommandParameters(
       continue;
     }
 
-    if (spec.type === 'service_allowlisted' && entry.id === 'diag.services.status') {
-      const platformServices = APPROVED_SERVICE_NAMES[platform];
+    if (spec.type === 'service_allowlisted') {
+      const platformServices =
+        entry.id === 'repair.services.restart_approved'
+          ? ['aiit.local.test-worker', ...APPROVED_SERVICE_NAMES[platform]]
+          : [...APPROVED_SERVICE_NAMES[platform]];
       if (!platformServices.includes(trimmed)) {
-        // If default value was for another platform, auto-select the platform's first safe service when omitted
         if (!Object.hasOwn(rawParams, spec.name) && platformServices.length > 0) {
           validated[spec.name] = platformServices[0];
           continue;
@@ -1096,8 +1131,22 @@ export function resolvePlatformExecutionArgs(
     })
   );
 
+  let executable = adapter.executable;
+  if (adapter.shellFamily !== 'enterprise_mock_adapter' && !executable.startsWith('builtin:')) {
+    if (executable === '/usr/bin/env' && args[0] === process.execPath) {
+      executable = process.execPath;
+      args.shift();
+    } else if (executable === 'node') {
+      executable = process.execPath;
+    } else if (platform === 'linux' && SAFE_LINUX_ABSOLUTE_MAP[executable]) {
+      executable = SAFE_LINUX_ABSOLUTE_MAP[executable];
+    } else if (platform === 'windows' && SAFE_WINDOWS_ABSOLUTE_MAP[executable.toLowerCase()]) {
+      executable = SAFE_WINDOWS_ABSOLUTE_MAP[executable.toLowerCase()];
+    }
+  }
+
   return {
-    executable: adapter.executable,
+    executable,
     args,
     shellFamily: adapter.shellFamily,
     requiresElevation: adapter.requiresElevation,

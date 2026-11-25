@@ -250,6 +250,7 @@ async function commitChanges(tx: Tx, before: DatabaseState, after: DatabaseState
     await tx.managedDevice.create({ data: {
       ...dev,
       capabilities: json(dev.capabilities),
+      credentialExpiresAt: dev.credentialExpiresAt ? new Date(dev.credentialExpiresAt) : null,
       lastHeartbeatAt: dev.lastHeartbeatAt ? new Date(dev.lastHeartbeatAt) : null,
       enrolledAt: new Date(dev.enrolledAt),
       revokedAt: dev.revokedAt ? new Date(dev.revokedAt) : null,
@@ -270,6 +271,7 @@ async function commitChanges(tx: Tx, before: DatabaseState, after: DatabaseState
       agentVersion: dev.agentVersion,
       credentialId: dev.credentialId,
       credentialHash: dev.credentialHash,
+      credentialExpiresAt: dev.credentialExpiresAt ? new Date(dev.credentialExpiresAt) : null,
       signingKeyId: dev.signingKeyId,
       lastHeartbeatAt: dev.lastHeartbeatAt ? new Date(dev.lastHeartbeatAt) : null,
       lastIpAddress: dev.lastIpAddress,

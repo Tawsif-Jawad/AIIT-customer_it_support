@@ -62,6 +62,7 @@ export interface ManagedDevice {
   agentVersion: string;
   credentialId: string;
   credentialHash: string;
+  credentialExpiresAt?: string | null;
   signingKeyId: string;
   lastHeartbeatAt: string | null;
   lastIpAddress: string | null;
