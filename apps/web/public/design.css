@@ -48,3 +48,48 @@ html[lang="bn"] h1,html[lang="bn"] h2,html[lang="bn"] h3{letter-spacing:0;line-h
 .equip-actions{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px}
 @media(max-width:767px){.quick-help-row{flex-direction:column}.lifecycle-steps{grid-template-columns:repeat(2,1fr)}.lifecycle-grid{grid-template-columns:1fr}.shortcut-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.shortcut-tile{padding:12px}}
 @media(max-width:420px){.shortcut-grid{grid-template-columns:1fr}}
+
+html[lang='bn'] .app-page .tabs::before{content:'কাজের পাতা';letter-spacing:0}
+
+/* Ask AIIT stays within the existing workspace and uses its palette. */
+.ask-aiit{max-width:820px;margin:12px auto 28px;background:var(--surface);border:1px solid var(--line);border-radius:18px;overflow:hidden;min-width:0}
+.ask-header,.ask-footer{display:flex;align-items:center;gap:12px;padding:16px 20px}
+.ask-header{border-bottom:1px solid var(--line)}
+.ask-header h2,.ask-header p{margin:0}
+.ask-header h2{font-size:1.1rem}
+.ask-header p,.ask-footer{font-size:.82rem;color:var(--muted)}
+.ask-avatar{display:grid;place-items:center;background:var(--violet);color:white;border-radius:12px;width:40px;height:40px;flex:none;font-weight:750}
+.ask-actions,.ask-footer button{margin-left:auto}
+.ask-actions,.ask-replies{display:flex;flex-wrap:wrap;gap:8px}
+.ask-aiit .btn-secondary,.ask-aiit .btn-primary{min-height:44px}
+#assistant-context:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:8px 20px;background:#f5f1fb}
+#assistant-context strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+#assistant-context span{font-size:.82rem;color:var(--muted)}
+#assistant-context .ask-replies{margin-left:auto}
+.ask-messages{display:flex;flex-direction:column;gap:12px;min-height:220px;max-height:48vh;overflow-y:auto;padding:20px}
+.ask-message{align-self:flex-start;max-width:88%;padding:12px 14px;border-radius:14px;background:#f1edf8;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
+.ask-message.ask-user{align-self:flex-end;background:#5939c6;color:#fff}
+.ask-message .ask-replies{margin-top:10px;white-space:normal}
+#assistant-feedback:not(:empty){padding:4px 20px;font-size:.85rem;color:var(--muted)}
+.ask-form{display:flex;align-items:end;gap:8px;padding:12px 20px;border-top:1px solid var(--line)}
+.app-page .ask-form textarea{flex:1;min-width:0;min-height:52px;max-height:160px;resize:vertical}
+.ask-footer{padding-top:0;flex-wrap:wrap}
+@media(max-width:600px){
+ .ask-header,.ask-messages,.ask-form,.ask-footer,#assistant-context:not([hidden]){padding-left:12px;padding-right:12px}
+ .ask-header{flex-wrap:wrap}
+ .ask-actions{margin-left:0;width:100%}
+ .ask-messages{min-height:190px}
+ .ask-message{max-width:96%}
+}
+.app-page:has(#tab-btn-assistant.active) .workspace-heading,
+.app-page:has(#tab-btn-assistant.active) #metrics-container{display:none}
+#assistant-context details{margin-left:auto}
+#assistant-context details summary{color:var(--violet-dark);cursor:pointer;min-height:44px;padding:12px 4px}
+#assistant-context details[open] .ask-replies{display:inline-flex;vertical-align:middle}
+@media(min-width:601px){
+ #assistant-context details summary{display:none}
+}
+@media(max-width:600px){
+ #assistant-context details{margin-left:0;width:100%}
+ #assistant-context details[open] .ask-replies{display:flex}
+}

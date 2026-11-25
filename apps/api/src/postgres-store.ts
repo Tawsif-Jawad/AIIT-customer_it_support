@@ -9,10 +9,11 @@ import type { DatabaseState, RequestScope, RequestStore, TicketPageFilters } fro
 type Tx = Prisma.TransactionClient;
 type Row = { id: string };
 
-export function applicationUser({ role, sbu, oidcIssuer, oidcSubject, adDistinguishedName, createdAt, updatedAt, ...user }: Prisma.UserGetPayload<{ include: { role: true; sbu: true } }>): User {
+export function applicationUser({ role, sbu, oidcIssuer, oidcSubject, adDistinguishedName, preferredLanguage, createdAt, updatedAt, ...user }: Prisma.UserGetPayload<{ include: { role: true; sbu: true } }>): User {
   return {
     ...user, roleName: role.name, sbuCode: sbu.code,
     oidcSubject: oidcSubject ?? '',
+    ...(preferredLanguage === 'en' || preferredLanguage === 'bn' ? { preferredLanguage } : {}),
     ...(oidcIssuer ? { oidcIssuer } : {}),
     ...(adDistinguishedName ? { adDistinguishedName } : {}),
     createdAt: createdAt.toISOString(), updatedAt: updatedAt.toISOString(),
@@ -64,7 +65,8 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
   const notificationRead = /^\/api\/notifications\/([^/]+)\/read$/.exec(pathname);
   let notificationId: string | undefined;
   try { if (notificationRead) notificationId = decodeURIComponent(notificationRead[1]); } catch { /* HTTP validation handles malformed input */ }
-  const [users, sbus, roles, categories, tickets, events, comments, attachments, assets, approvals, notifications, aiLogs, audits, articles, sessions, counter] = await Promise.all([
+  const terminalScope = pathname.startsWith('/api/terminal') || pathname.startsWith('/api/approvals') || creating || !!ticketKey;
+  const [users, sbus, roles, categories, tickets, events, comments, attachments, assets, approvals, notifications, aiLogs, audits, articles, sessions, counter, devices, enrollTokens, terminalJobs, terminalPolicyRow] = await Promise.all([
     !scopedRead || developmentSessionDigest
       ? tx.user.findMany({
         where: scopedRead ? { sessions: { some: { id: developmentSessionDigest, kind: null } } } : undefined,
@@ -73,24 +75,28 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
     scopedRead ? [] : tx.sBU.findMany({ orderBy: [...oldest] }),
     pathname === '/api/auth/me' ? tx.role.findMany() : [],
     creating || detail || ['/api/catalog','/api/sla/policies','/api/sla/status','/api/sla/review'].includes(pathname) ? tx.serviceCategory.findMany({ orderBy: [...oldest] }) : [],
-    ticketWhere || approvalId || ['/api/sla/status', '/api/sla/review', '/api/reports/summary'].includes(pathname) ? tx.ticket.findMany({
+    ticketWhere || approvalId || pathname.startsWith('/api/terminal') || ['/api/sla/status', '/api/sla/review', '/api/reports/summary'].includes(pathname) ? tx.ticket.findMany({
       where: ticketWhere ?? (approvalId ? { approvals: { some: { id: approvalId } } } : undefined), orderBy: [...newest],
     }) : [],
-    detail || assigning ? tx.ticketEvent.findMany({ where: ticketFilter, orderBy: [...oldest] }) : [],
+    detail || assigning || pathname.startsWith('/api/terminal') || (method === 'POST' && ticketDetail?.[2] === 'socc-recovery') ? tx.ticketEvent.findMany({ where: ticketFilter, orderBy: [...oldest] }) : [],
     detail ? tx.ticketComment.findMany({ where: ticketFilter, orderBy: [...oldest] }) : [],
     ticketKey ? tx.ticketAttachment.findMany({ where: { ticketId: ticketKey }, orderBy: [...oldest] }) : pathname === '/api/reports/summary' ? tx.ticketAttachment.findMany({ orderBy: [...oldest] }) : [],
-    assetId ? tx.asset.findMany({ where: { id: assetId } }) : ['/api/assets','/api/reports/summary'].includes(pathname) ? tx.asset.findMany({ orderBy: [...oldest] }) : [],
-    detail || approvalId || pathname === '/api/reports/summary' ? tx.approval.findMany({
-      where: pathname === '/api/reports/summary' ? { status: 'PENDING' } : ticketFilter ?? { id: approvalId },
+    assetId ? tx.asset.findMany({ where: { id: assetId } }) : ['/api/assets','/api/reports/summary'].includes(pathname) || pathname.startsWith('/api/terminal') ? tx.asset.findMany({ orderBy: [...oldest] }) : [],
+    detail || approvalId || pathname === '/api/reports/summary' || pathname.startsWith('/api/terminal') ? tx.approval.findMany({
+      where: pathname === '/api/reports/summary' ? { status: 'PENDING' } : ticketFilter ?? (approvalId ? { id: approvalId } : undefined),
       orderBy: [...newest],
     }) : [],
     notificationId ? tx.notification.findMany({ where: { id: notificationId } }) : [],
     detail ? tx.aIActionLog.findMany({ where: ticketFilter, orderBy: [...newest] }) : [],
-    pathname === '/api/audit-logs' ? tx.auditLog.findMany({ orderBy: [...newest], take: 100 }) : [],
+    pathname === '/api/audit-logs' || pathname.startsWith('/api/terminal') ? tx.auditLog.findMany({ orderBy: [...newest], take: 100 }) : [],
     creating ? tx.knowledgeArticle.findMany({ where: { isApproved: true }, orderBy: [...oldest] }) : [],
     developmentSessionDigest
       ? tx.authSession.findMany({ where: { id: developmentSessionDigest, kind: null } }) : [],
     creating ? tx.ticketCounter.findUniqueOrThrow({ where: { id: 'tickets' } }) : null,
+    terminalScope ? tx.managedDevice.findMany({ orderBy: [...oldest] }) : [],
+    terminalScope ? tx.deviceEnrollmentToken.findMany({ orderBy: [...oldest] }) : [],
+    terminalScope ? tx.terminalExecutionJob.findMany({ orderBy: [...newest] }) : [],
+    terminalScope ? tx.terminalSystemPolicyState.findUnique({ where: { id: 'singleton' } }) : null,
   ]);
   return {
     users: users.map(applicationUser), sbus: project(sbus), roles: project(roles),
@@ -100,6 +106,12 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
     auditLogs: project(audits), knowledgeArticles: project(articles),
     authSessions: sessions.map(({ id, userId, expiresAt }) => ({ id, userId, expiresAt: expiresAt.getTime() })),
     ticketNumberHighWatermark: counter?.value,
+    ...(terminalScope ? {
+      managedDevices: project(devices),
+      deviceEnrollmentTokens: project(enrollTokens),
+      terminalExecutionJobs: project(terminalJobs),
+      ...(terminalPolicyRow ? { terminalPolicy: (() => { const { id: _id, updatedAt: _u, ...rest } = project<Record<string, unknown>>(terminalPolicyRow); return rest as unknown as DatabaseState['terminalPolicy']; })() } : {}),
+    } : {}),
   };
 }
 
@@ -108,11 +120,11 @@ async function commitChanges(tx: Tx, before: DatabaseState, after: DatabaseState
   if (tickets.inserted.length) await tx.ticket.createMany({ data: tickets.inserted.map(ticket => ({
     ...ticket, customFormPayload: json(ticket.customFormPayload),
   })) });
-  for (const { id, status, severity, assigneeId, escalationReason, updatedAt, resolvedAt, closedAt, slaResponseDueAt, slaResolutionDueAt, slaBreached, slaBreachedAt, slaEscalatedAt } of tickets.updated) {
+  for (const { id, status, severity, assigneeId, escalationReason, aiSuggestedFix, updatedAt, resolvedAt, closedAt, slaResponseDueAt, slaResolutionDueAt, slaBreached, slaBreachedAt, slaEscalatedAt } of tickets.updated) {
     await tx.ticket.update({
       where: { id },
       data: {
-        status, severity, assigneeId, escalationReason, updatedAt, resolvedAt, closedAt,
+        status, severity, assigneeId, escalationReason, aiSuggestedFix, updatedAt, resolvedAt, closedAt,
         slaResponseDueAt: slaResponseDueAt ? new Date(slaResponseDueAt) : null,
         slaResolutionDueAt: slaResolutionDueAt ? new Date(slaResolutionDueAt) : null,
         slaBreached: slaBreached ?? false,
@@ -121,6 +133,10 @@ async function commitChanges(tx: Tx, before: DatabaseState, after: DatabaseState
         version: { increment: 1 },
       },
     });
+  }
+
+  for (const { id, preferredLanguage } of splitChanges(before.users, after.users).updated) {
+    await tx.user.update({ where: { id }, data: { preferredLanguage } });
   }
 
   const categories = splitChanges(before.serviceCategories, after.serviceCategories);
@@ -227,6 +243,111 @@ async function commitChanges(tx: Tx, before: DatabaseState, after: DatabaseState
   for (const row of inserted) {
     await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${row.userId} FOR UPDATE`;
     await tx.authSession.create({ data: { ...row, expiresAt: new Date(row.expiresAt) } });
+  }
+
+  const devicesDiff = splitChanges(before.managedDevices || [], after.managedDevices || []);
+  for (const dev of devicesDiff.inserted) {
+    await tx.managedDevice.create({ data: {
+      ...dev,
+      capabilities: json(dev.capabilities),
+      lastHeartbeatAt: dev.lastHeartbeatAt ? new Date(dev.lastHeartbeatAt) : null,
+      enrolledAt: new Date(dev.enrolledAt),
+      revokedAt: dev.revokedAt ? new Date(dev.revokedAt) : null,
+      createdAt: new Date(dev.createdAt),
+      updatedAt: new Date(dev.updatedAt),
+    } });
+  }
+  for (const dev of devicesDiff.updated) {
+    await tx.managedDevice.update({ where: { id: dev.id }, data: {
+      hostname: dev.hostname,
+      displayName: dev.displayName,
+      osVersion: dev.osVersion,
+      arch: dev.arch,
+      assignedUserId: dev.assignedUserId,
+      assetId: dev.assetId,
+      status: dev.status,
+      capabilities: json(dev.capabilities),
+      agentVersion: dev.agentVersion,
+      credentialId: dev.credentialId,
+      credentialHash: dev.credentialHash,
+      signingKeyId: dev.signingKeyId,
+      lastHeartbeatAt: dev.lastHeartbeatAt ? new Date(dev.lastHeartbeatAt) : null,
+      lastIpAddress: dev.lastIpAddress,
+      revokedAt: dev.revokedAt ? new Date(dev.revokedAt) : null,
+      revokedReason: dev.revokedReason,
+      emergencyStopped: dev.emergencyStopped,
+      updatedAt: new Date(dev.updatedAt),
+    } });
+  }
+
+  const tokenDiff = splitChanges(before.deviceEnrollmentTokens || [], after.deviceEnrollmentTokens || []);
+  for (const tok of tokenDiff.inserted) {
+    await tx.deviceEnrollmentToken.create({ data: {
+      ...tok,
+      expiresAt: new Date(tok.expiresAt),
+      consumedAt: tok.consumedAt ? new Date(tok.consumedAt) : null,
+      createdAt: new Date(tok.createdAt),
+    } });
+  }
+  for (const tok of tokenDiff.updated) {
+    await tx.deviceEnrollmentToken.update({ where: { id: tok.id }, data: {
+      consumedAt: tok.consumedAt ? new Date(tok.consumedAt) : null,
+      consumedByDeviceId: tok.consumedByDeviceId,
+    } });
+  }
+
+  const jobDiff = splitChanges(before.terminalExecutionJobs || [], after.terminalExecutionJobs || []);
+  for (const job of jobDiff.inserted) {
+    await tx.terminalExecutionJob.create({ data: {
+      ...job,
+      parameters: json(job.parameters),
+      attempts: json(job.attempts),
+      verification: nullableJson(job.verification),
+      dispatchedEnvelope: nullableJson(job.dispatchedEnvelope),
+      cancelRequestedAt: job.cancelRequestedAt ? new Date(job.cancelRequestedAt) : null,
+      startedAt: job.startedAt ? new Date(job.startedAt) : null,
+      finishedAt: job.finishedAt ? new Date(job.finishedAt) : null,
+      createdAt: new Date(job.createdAt),
+      updatedAt: new Date(job.updatedAt),
+    } });
+  }
+  for (const job of jobDiff.updated) {
+    await tx.terminalExecutionJob.update({ where: { id: job.id }, data: {
+      status: job.status,
+      approvalId: job.approvalId,
+      policyDecision: job.policyDecision,
+      policyReason: job.policyReason,
+      attempts: json(job.attempts),
+      verification: nullableJson(job.verification),
+      rollbackStatus: job.rollbackStatus,
+      rollbackNotes: job.rollbackNotes,
+      exitCode: job.exitCode,
+      stdoutPreview: job.stdoutPreview,
+      stderrPreview: job.stderrPreview,
+      durationMs: job.durationMs,
+      dispatchedEnvelope: nullableJson(job.dispatchedEnvelope),
+      cancelRequestedAt: job.cancelRequestedAt ? new Date(job.cancelRequestedAt) : null,
+      cancelRequestedById: job.cancelRequestedById,
+      startedAt: job.startedAt ? new Date(job.startedAt) : null,
+      finishedAt: job.finishedAt ? new Date(job.finishedAt) : null,
+      updatedAt: new Date(job.updatedAt),
+    } });
+  }
+
+  if (after.terminalPolicy && !isDeepStrictEqual(before.terminalPolicy, after.terminalPolicy)) {
+    const p = after.terminalPolicy;
+    await tx.terminalSystemPolicyState.upsert({
+      where: { id: 'singleton' },
+      create: {
+        id: 'singleton',
+        ...p,
+        emergencyStopActivatedAt: p.emergencyStopActivatedAt ? new Date(p.emergencyStopActivatedAt) : null,
+      },
+      update: {
+        ...p,
+        emergencyStopActivatedAt: p.emergencyStopActivatedAt ? new Date(p.emergencyStopActivatedAt) : null,
+      },
+    });
   }
 }
 

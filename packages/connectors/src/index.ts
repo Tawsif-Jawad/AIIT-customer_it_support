@@ -514,7 +514,8 @@ export class DeterministicMockAIOrchestrator {
         dryRun: true, toolOutput: null, matchedArticles: [],
         suggestedResponse: symptom
           ? 'AIIT is checking the office printer and print queue for you now.'
-          : 'IT Support will check this printer problem for you and follow up shortly.',
+          : prefersBangla ? 'আইটি সাপোর্ট প্রিন্টারের সমস্যাটি দেখবে। নতুন খবর এই অনুরোধে পাবেন।'
+          : 'IT Support will check the printer. Look here for updates.',
         canAutoResolve: !!symptom, escalateToIT: !symptom,
         escalationReason: symptom ? undefined : 'Printer issue needs hands-on help from IT Support.',
       };

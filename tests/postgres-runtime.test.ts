@@ -621,7 +621,7 @@ test('PostgreSQL HTTP runtime parity, rollback, concurrent numbering, worker and
       where: { resourceId: ticket.id, action: 'SLA_RESOLUTION_BREACH_ESCALATION' },
     }), 1);
     const notifications = await client.notification.findMany({
-      where: { ticketId: ticket.id, subject: `[${ticket.ticketNumber}] SLA resolution breach` },
+      where: { ticketId: ticket.id, subject: `[${ticket.ticketNumber}] Support is taking longer than expected` },
       include: { job: true },
     });
     assert.equal(notifications.length, 1);

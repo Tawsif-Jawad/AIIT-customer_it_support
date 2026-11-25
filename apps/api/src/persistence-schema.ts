@@ -22,14 +22,21 @@ const schemas:Record<string,z.ZodType>={
  auditLogs:z.object({...base,actorId:text.nullable(),actorEmail:z.email().nullable(),actorRole:role.nullable(),sbuId:text.nullable(),action:text,resource:text,resourceId:text.nullable(),ipAddress:text,details:object}).passthrough(),
  knowledgeArticles:z.object({...base,slug:text,title:text,category:text,tags:z.array(text),content:text,isApproved:z.boolean(),updatedAt:date}).passthrough(),
  authSessions:z.object({id:z.string().regex(/^[a-f0-9]{64}$/),userId:text,expiresAt:z.number().finite(),kind:z.literal('oidc').optional(),issuer:z.url().optional(),subject:text.optional()}).passthrough().refine(s=>s.kind==='oidc'?!!(s.issuer&&s.subject):s.issuer===undefined&&s.subject===undefined),
+ managedDevices:z.object({...base,hostname:text,displayName:text,platform:z.enum(['windows','linux','macos']),osVersion:text,arch:text,sbuId:text,assignedUserId:text.nullable(),assetId:text.nullable(),status:z.enum(['PENDING_ENROLLMENT','ONLINE','OFFLINE','REVOKED']),capabilities:object,agentVersion:text,credentialId:text,credentialHash:z.string().length(64),signingKeyId:text,lastHeartbeatAt:date.nullable(),lastIpAddress:z.string().nullable(),enrolledById:text,enrolledAt:date,revokedAt:date.nullable(),revokedReason:z.string().nullable(),emergencyStopped:z.boolean(),updatedAt:date}).passthrough(),
+ deviceEnrollmentTokens:z.object({...base,tokenHash:z.string().length(64),expectedHostname:text,platform:z.enum(['windows','linux','macos']),sbuId:text,assignedUserId:text.nullable(),assetId:text.nullable(),issuedById:text,expiresAt:date,consumedAt:date.nullable(),consumedByDeviceId:text.nullable()}).passthrough(),
+ terminalExecutionJobs:z.object({...base,idempotencyKey:text,ticketId:text.nullable(),deviceId:text,sbuId:text,requestedById:text,requestedByRole:role,executionMode:z.enum(['MODE_A_AI_AUTOMATIC','MODE_B_IT_CONTROLLED','MODE_C_RESTRICTED_MAINTENANCE']),commandId:text,commandVersion:text,commandName:text,riskLevel:z.enum(['LOW','MEDIUM','HIGH','PROHIBITED']),parameters:object,parametersHash:z.string().length(64),status:z.enum(['AWAITING_APPROVAL','QUEUED','DISPATCHED','RUNNING','VERIFYING','SUCCEEDED','FAILED','TIMED_OUT','CANCELLED','BLOCKED','INTERRUPTED_NEEDS_REVIEW']),approvalId:text.nullable(),policyDecision:z.enum(['ALLOWED_AUTOMATIC','ALLOWED_IT_CONTROLLED','REQUIRES_APPROVAL','DENIED']),policyReason:text,attempts:z.array(object),verification:object.nullable(),rollbackStatus:z.enum(['NOT_APPLICABLE','AVAILABLE','EXECUTED','NOT_REVERSIBLE','FAILED']),rollbackNotes:z.string().nullable(),exitCode:z.number().int().nullable(),stdoutPreview:z.string(),stderrPreview:z.string(),durationMs:z.number().nonnegative().nullable(),dispatchedEnvelope:object.nullable(),cancelRequestedAt:date.nullable(),cancelRequestedById:text.nullable(),startedAt:date.nullable(),finishedAt:date.nullable(),updatedAt:date}).passthrough(),
 };
+const optionalCollections = new Set(['authSessions','ticketAttachments','managedDevices','deviceEnrollmentTokens','terminalExecutionJobs']);
 export function validateRecordSchemas(state:unknown):void {
  if(!state||typeof state!=='object'||Array.isArray(state)) throw new Error('PERSISTENCE_INVALID: Expected database object');
  const data=state as Record<string,unknown>;
  for(const [name,schema] of Object.entries(schemas)) {
-  if(name==='authSessions'&&data[name]===undefined) continue;
-  if(name==='ticketAttachments'&&data[name]===undefined) continue;
+  if(optionalCollections.has(name)&&data[name]===undefined) continue;
   const result=(name==='ticketAttachments'?schema:z.array(schema)).safeParse(data[name]);
   if(!result.success) throw new Error(`PERSISTENCE_INVALID: Invalid ${name} field types or required fields`);
+ }
+ if(data.terminalPolicy!==undefined) {
+  const policySchema=z.object({emergencyStopActive:z.boolean(),emergencyStopActivatedAt:date.nullable(),emergencyStopActivatedById:text.nullable(),emergencyStopReason:z.string().nullable(),maintenanceModeCEnabled:z.boolean(),aiAutoLowRiskEnabled:z.boolean(),aiAutoMediumRepairPolicyEnabled:z.boolean(),maxConcurrentJobsPerDevice:z.number().int().positive(),maxConcurrentJobsGlobal:z.number().int().positive(),maxOutputBytes:z.number().int().positive(),heartbeatStaleMs:z.number().int().positive()}).passthrough();
+  if(!policySchema.safeParse(data.terminalPolicy).success) throw new Error('PERSISTENCE_INVALID: Invalid terminalPolicy');
  }
 }

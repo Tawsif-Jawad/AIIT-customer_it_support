@@ -110,8 +110,10 @@ export class NotificationWorker {
             recipientId: recipient.id,
             recipientEmail: recipient.email,
             channel: 'EMAIL_AND_IN_APP',
-            subject: `[${ticket.ticketNumber}] SLA resolution breach`,
-            body: `Support request ${ticket.ticketNumber} is taking longer than its support time target and has been sent to the CTO for review.`,
+            subject: `[${ticket.ticketNumber}] ${recipient.preferredLanguage === 'bn' ? 'সহায়তায় দেরি হচ্ছে' : 'Support is taking longer than expected'}`,
+            body: recipient.preferredLanguage === 'bn'
+              ? `সহায়তার অনুরোধ ${ticket.ticketNumber} সমাধানে দেরি হচ্ছে। অনুরোধটি সিটিওর পর্যালোচনার জন্য পাঠানো হয়েছে।`
+              : `Support request ${ticket.ticketNumber} is taking longer than its support time target and has been sent to the CTO for review.`,
             status: 'QUEUED',
             createdAt: now,
             job: { create: { id: crypto.randomUUID() } },

@@ -102,7 +102,7 @@ test('ticket details show an error after a failed load and can be retried', asyn
 });
 
 test('browser customer creates and rejects mock resolution without IT privileges',async({page})=>{
- await signIn(page,customer);await tab(page,'assets');await expect(page.locator('#assets-container')).toContainText('No equipment');await create(page,'Customer audit Outlook question');await page.click('#btn-reopen-it');await expect(page.getByTestId('detail-ticket-status')).toHaveText('ASSIGNED_TO_IT');
+ await signIn(page,customer);await tab(page,'assets');await expect(page.locator('#assets-container')).toContainText('This account has no office equipment');await create(page,'Customer audit Outlook question');await page.click('#btn-reopen-it');await expect(page.getByTestId('detail-ticket-status')).toHaveText('ASSIGNED_TO_IT');
  await expect(page.locator('#btn-start-progress')).toHaveCount(0);await expect(page.locator('#tab-btn-approvals')).toBeHidden();await shot(page,'customer-desktop');
 });
 test('browser IT approval/internal note/escalation and CTO review share persisted ticket',async({page})=>{
@@ -123,7 +123,35 @@ test('AU08 logout failure remains signed in and shows retry feedback',async({pag
 });
 test('assistant creates a mock request; catalog start and recoverable panel errors work',async({page})=>{
  await signIn(page);await tab(page,'catalog');await page.locator('[data-service="cat-outlook-config"]').click();await expect(page.locator('#tab-create')).toBeVisible();
- await tab(page,'assistant');await page.selectOption('#assistant-category','cat-outlook-config');await page.selectOption('#assistant-service-osPlatform','macOS');await page.fill('#assistant-input','How do I configure Outlook TLS for this synthetic audit?');await page.locator('#assistant-form button').click();await expect(page.locator('#assistant-messages')).toContainText('MOCK AI RECOMMENDATION');await page.click('#assistant-view-ticket');await expect(page.locator('#ticket-detail-container')).toContainText('Outlook');
+ await tab(page,'assistant');
+ await page.locator('#assistant-input').fill('How do I configure Outlook TLS for this synthetic audit?');
+ await page.locator('#assistant-input').press('Enter');
+ await page.getByRole('button',{name:'Mac',exact:true}).click();
+ await expect(page.locator('#assistant-view-ticket')).toBeVisible();
+ await page.locator('#assistant-input').fill("I don't understand.");
+ await page.locator('#assistant-input').press('Enter');
+ await expect(page.locator('#assistant-messages')).toContainText('Open this request');
+ await page.reload();
+ await expect(page.locator('#workspace-section')).toBeVisible();
+ await tab(page,'assistant');
+ await expect(page.locator('#assistant-messages')).toContainText("I don't understand.");
+ await page.getByRole('button',{name:'Show the step again',exact:true}).click();
+ await page.getByRole('button',{name:'Done',exact:true}).click();
+ const pending = page.getByRole('button',{name:'Yes, it works now',exact:true});
+ await expect(pending).toBeVisible();
+ const title = 'How do I configure Outlook TLS for this synthetic audit?';
+ const matches = await (await page.request.get('/api/tickets?search='+encodeURIComponent(title))).json();
+ expect(matches.items).toHaveLength(1);
+ const change = await page.request.post('/api/tickets/'+matches.items[0].id+'/transition',{
+  headers:{origin:new URL(page.url()).origin}, data:{status:'REOPENED'},
+ });
+ expect(change.ok()).toBe(true);
+ const stale = page.waitForResponse(r=>r.url().endsWith('/transition')&&r.request().method()==='POST');
+ await pending.click();
+ expect((await stale).status()).toBe(409);
+ await expect(page.locator('#assistant-context')).toContainText('IT Support Will Help You');
+ await page.click('#assistant-view-ticket');
+ await expect(page.locator('#ticket-detail-container')).toContainText('Outlook');
  await page.route('**/api/assets',route=>route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:{message:'Synthetic panel outage'}})}));await tab(page,'assets');await expect(page.locator('#assets-container')).toContainText('Synthetic panel outage');await page.unroute('**/api/assets');await page.getByRole('button',{name:'Try again',exact:true}).click();await expect(page.locator('#assets-container table')).toBeVisible();
 });
 for(const width of [320,390,768,1440])test(`responsive landing/workspace, menu and keyboard at ${width}px`,async({page})=>{
@@ -241,4 +269,20 @@ test('Support retries authentication after a temporary API outage', async ({ pag
   await page.locator('#login-email-input').fill(employee);
   await page.locator('#login-submit-btn').click();
   await expect(page.getByTestId('active-user-badge')).toContainText('Synthetic Employee');
+});
+
+test('a stale detail confirmation refreshes the assigned request without closing it', async ({ page }) => {
+  await signIn(page);
+  const ticket = await create(page, 'Outlook TLS setup detail confirmation concurrency');
+  await expect(page.locator('#btn-confirm-close')).toBeVisible();
+  const changed = await page.request.post('/api/tickets/' + ticket.id + '/transition', {
+    headers: { origin: new URL(page.url()).origin }, data: { status: 'REOPENED' },
+  });
+  expect(changed.ok()).toBe(true);
+  const stale = page.waitForResponse(response =>
+    response.url().endsWith('/' + ticket.id + '/transition') && response.request().method() === 'POST');
+  await page.locator('#btn-confirm-close').click();
+  expect((await stale).status()).toBe(409);
+  await expect(page.getByTestId('detail-ticket-status')).toHaveText('ASSIGNED_TO_IT');
+  await expect(page.locator('#btn-confirm-close')).toHaveCount(0);
 });

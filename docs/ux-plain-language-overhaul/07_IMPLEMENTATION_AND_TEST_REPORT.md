@@ -1,4 +1,6 @@
 # Implementation and Test Report
+
+The handover independently reproduced the integrity failure on the parent revision with an ignored fixture .env and corrected its test isolation. See the [current regression evidence](../development-reports/codex-handover-final-ux-verification/05_TEST_RESULTS.md) and [Scenario 20 outcome](../development-reports/codex-handover-final-ux-verification/07_SYNTHETIC_OFFICE_VERIFICATION.md).
 Changed: `apps/web/public/{i18n.js(new),portal.js,design.css}`, `apps/web/src/server.ts`, `apps/api/src/{app,ticket-workflow}.ts`, `apps/worker/src/notification-worker.ts`, `packages/connectors/src/index.ts`, `scripts/verify-types.ts`, `tests/ux-plain-language.test.ts(new)`, `docs/ROADMAP.md`.
 
 Commands (Node 26.8.1, `TMPDIR=/tmp`, PostgreSQL 18):

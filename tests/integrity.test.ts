@@ -6,7 +6,6 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {spawn,execFileSync} from 'node:child_process';
 import {EnterpriseDataStore,createInitialSeedState,validateDatabaseState} from '../apps/api/src/store.ts';
-import {runVerification} from '../scripts/verify-local.ts';
 
 test('partial temporary write preserves original bytes and recovers memory',()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'aiit-partial-'));const file=path.join(dir,'db.json');
@@ -61,6 +60,15 @@ test('local verifier reports child startup failures and never overwrites existin
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'aiit-verifier-fault-'));
  const evidence=path.join(root,'results');const previous=process.env.PATH;
  try {
+  // Exercise the real verifier with its own isolated repository root.
+  fs.mkdirSync(path.join(root,'scripts'));
+  for(const relative of ['scripts/verify-local.ts','package.json','.node-version']){
+   fs.copyFileSync(new URL('../'+relative,import.meta.url),path.join(root,relative));
+  }
+  const {runVerification}=await import(path.join(root,'scripts','verify-local.ts'));
+  fs.writeFileSync(path.join(root,'.env'),'');
+  await assert.rejects(runVerification(path.join(root,'protected-results')), /ISOLATED_VERIFICATION_CHECKOUT_REQUIRED/);
+  fs.unlinkSync(path.join(root,'.env'));
   // Fault fixture only: removing npm from PATH must cause a real nonzero result,
   // not an always-green summary. This is not evidence of application checks.
   process.env.PATH='';

@@ -14,11 +14,15 @@ import type {
   Approval,
   Asset,
   AuditLog,
+  DeviceEnrollmentToken,
   KnowledgeArticle,
+  ManagedDevice,
   Notification,
   Role,
   SBU,
   ServiceCategory,
+  TerminalExecutionJob,
+  TerminalSystemPolicy,
   Ticket,
   TicketComment,
   TicketAttachment,
@@ -29,6 +33,10 @@ import type {
 export interface DatabaseState {
   ticketNumberHighWatermark?: number;
   authSessions?: { id: string; userId: string; expiresAt: number; kind?: 'oidc'; issuer?: string; subject?: string }[];
+  managedDevices?: ManagedDevice[];
+  deviceEnrollmentTokens?: DeviceEnrollmentToken[];
+  terminalExecutionJobs?: TerminalExecutionJob[];
+  terminalPolicy?: TerminalSystemPolicy;
   sbus: SBU[];
   roles: Role[];
   users: User[];
@@ -212,6 +220,26 @@ export function validateDatabaseState(state: DatabaseState): void {
   for (const attachment of state.ticketAttachments || [])
     if (!has('tickets', attachment.ticketId) || !has('users', attachment.uploaderId)) throw new Error('PERSISTENCE_INVALID: Broken attachment reference');
   if(new Set((state.authSessions || []).map(s=>s.id)).size!==(state.authSessions || []).length) throw new Error('PERSISTENCE_INVALID: Duplicate session ID');
+  for (const col of ['managedDevices', 'deviceEnrollmentTokens', 'terminalExecutionJobs'] as const) {
+    const arr = state[col];
+    if (arr !== undefined) {
+      const seen = new Set<string>();
+      for (const item of arr) {
+        if (!item.id || seen.has(item.id)) throw new Error('PERSISTENCE_INVALID: Duplicate ID in ' + col);
+        seen.add(item.id);
+      }
+    }
+  }
+  for (const dev of state.managedDevices || []) {
+    if (!has('sbus', dev.sbuId) || !has('users', dev.enrolledById) || (dev.assignedUserId && !has('users', dev.assignedUserId))) {
+      throw new Error('PERSISTENCE_INVALID: Orphaned managedDevice reference');
+    }
+  }
+  for (const job of state.terminalExecutionJobs || []) {
+    if (!(state.managedDevices || []).some(d => d.id === job.deviceId) || !has('sbus', job.sbuId) || (job.ticketId && !has('tickets', job.ticketId))) {
+      throw new Error('PERSISTENCE_INVALID: Orphaned terminalExecutionJob reference');
+    }
+  }
   type Collection = (typeof collections)[number] | "authSessions";
   const references: [Collection, string, Collection][] = [
     ['tickets','assigneeId','users'],['ticketEvents','actorId','users'],['ticketComments','authorId','users'],

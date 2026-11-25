@@ -58,6 +58,7 @@ export interface User {
   oidcSubject: string;
   oidcIssuer?: string;
   adDistinguishedName?: string;
+  preferredLanguage?: 'en' | 'bn';
   sbuId: string;
   roleId: string;
   roleName: RoleName;
@@ -496,3 +497,7 @@ export function validateServicePayload(fields: ServiceFormField[], payload: Reco
 
 /** Largest sequence representable by the existing PostgreSQL ticket counter. */
 export const MAX_TICKET_SEQUENCE = 2_147_483_647;
+
+export * from './terminal-contracts.ts';
+export * from './command-registry.ts';
+

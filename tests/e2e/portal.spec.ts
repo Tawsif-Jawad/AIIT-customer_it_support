@@ -17,9 +17,11 @@ test.describe('Enterprise IT Support Portal Browser Workflows', () => {
     await page.selectOption('#ticket-service-osPlatform', 'macOS');
     await page.fill('#ticket-title', 'Outlook STARTTLS setup prompt on macOS');
     await page.fill('#ticket-description', 'Please provide steps to configure IMAP 993 and SMTP 587 STARTTLS.');
+    const creation = page.waitForResponse(response =>
+      new URL(response.url()).pathname === '/api/tickets' && response.request().method() === 'POST');
     await page.click('#submit-ticket-btn');
+    expect((await creation).status()).toBe(201);
 
-    await page.click('button[data-tab="tickets"]');
     await expect(page.getByTestId('detail-ticket-status')).toContainText('RESOLVED_PENDING_CONFIRMATION');
     await expect(page.getByTestId('ai-decision-box')).toContainText('LOW_RISK_OUTLOOK_CONFIGURATION');
   });
@@ -118,4 +120,33 @@ test('development sign-in waits for initialization and keeps the entered identit
   await expect(email).toHaveValue('customer@example.test');
   await button.click();
   await expect(page.getByTestId('active-user-badge')).toContainText('Synthetic Customer');
+});
+
+
+test('the initial identity stays in the selector and can sign in with an empty email field', async ({ page }) => {
+  await page.goto('/app');
+  const button = page.locator('#login-submit-btn');
+  await expect(button).toBeEnabled();
+  await expect(page.locator('#login-email-input')).toHaveValue('');
+  await expect(page.locator('#login-identity-select')).toHaveValue('employee@example.test');
+  await button.click();
+  await expect(page.getByTestId('active-user-badge')).toContainText('Synthetic Employee');
+});
+
+
+test('home review keeps the employee’s draft when the dashboard refreshes in another language', async ({ page }) => {
+  await page.goto('/app');
+  await page.locator('#login-email-input').fill('employee@example.test');
+  await page.locator('#login-submit-btn').click();
+  const draft = page.locator('#quick-help-input');
+  const text = 'I cannot send emails.';
+  await draft.fill(text);
+  const refresh = page.waitForResponse(response => new URL(response.url()).pathname === '/api/analytics/summary');
+  await page.locator('#lang-select').selectOption('bn');
+  expect((await refresh).ok()).toBe(true);
+  await expect(draft).toHaveValue(text);
+  await page.locator('#quick-help-submit').click();
+  await expect(page.locator('#ticket-description')).toHaveValue(text);
+  await expect(page.locator('#ticket-category')).toHaveValue('cat-outlook-config');
+  await expect(page.locator('#ticket-service-osPlatform')).toHaveValue('');
 });

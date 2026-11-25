@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { createWebServer, getPortalHtml } from '../apps/web/src/server.ts';
 import { DeterministicMockAIOrchestrator } from '../packages/connectors/src/index.ts';
 import { createInitialSeedState } from '../apps/api/src/store.ts';
+import { localizeKnowledgeArticle } from '../apps/api/src/knowledge-localization.ts';
 import { planTicketCreation } from '../apps/api/src/ticket-workflow.ts';
 
 function loadI18nContext(initialSavedLang?: string) {
@@ -40,6 +41,12 @@ test('portal serves allowlisted i18n.js, plain-language navigation, and language
     assert.equal(i18nRes.headers.get('x-content-type-options'), 'nosniff');
     const i18nBody = await i18nRes.text();
     assert.match(i18nBody, /window\.AIIT_I18N/);
+
+    assert.match(await (await fetch(base)).text(), /<html lang="en">/);
+    const landing = await (await fetch(base + '/?lang=bn')).text();
+    assert.match(landing, /<html lang="bn">/);
+    assert.match(landing, /অফিসের আইটি সমস্যা/);
+    assert.match(landing, /href="\/\?lang=en"/);
 
     const appRes = await fetch(base + '/app');
     assert.equal(appRes.status, 200);
@@ -150,6 +157,12 @@ test('problem shortcuts and free-text inference understand English, Bangla, and 
   assert.equal(i18n.inferCategoryFromFreeText('পাসওয়ার্ড ভুলে গেছি লগইন হচ্ছে না', categories).categoryId, 'cat-ad-account');
   assert.equal(i18n.inferCategoryFromFreeText('নতুন ল্যাপটপ দরকার', categories).categoryId, 'cat-equipment-handover');
   assert.equal(i18n.inferCategoryFromFreeText('ল্যাপটপ ফেরত দিতে চাই', categories).categoryId, 'cat-equipment-handover');
+  assert.equal(i18n.inferCategoryFromFreeText('I cannot log in to my office account.', categories).categoryId, 'cat-ad-account');
+  assert.equal(i18n.inferCategoryFromFreeText('I cannot print my document.', [...categories, {id:'cat-synthetic-printer-queue'}]).categoryId, 'cat-synthetic-printer-queue');
+  assert.equal(i18n.inferCategoryFromFreeText('I need a new keyboard.', categories).fields.impactedSystems, 'Keyboard');
+  assert.deepEqual(Object.keys(i18n.inferCategoryFromFreeText('I cannot send emails.', categories).fields), []);
+  assert.equal(i18n.inferCategoryFromFreeText('Return my monitor', categories).fields.equipmentType, 'Monitor');
+
 });
 
 test('AI orchestrator gives numbered plain-language steps in English and Bangla, handles unavailability, and never requests passwords', () => {
@@ -210,7 +223,7 @@ test('ticket creation notifications use clear plain-language updates without int
   const itAdmin = seed.users.find(u => u.roleName === 'IT_ADMIN')!;
   const category = seed.serviceCategories.find(c => c.id === 'cat-outlook-config')!;
 
-  const planned = planTicketCreation(
+  const create = (lang: "en" | "bn") => planTicketCreation(
     {
       serviceCategoryId: category.id,
       title: 'Outlook is not syncing inbox',
@@ -225,7 +238,15 @@ test('ticket creation notifications use clear plain-language updates without int
     ai,
     'REQ-2026-9001',
     new Date('2026-11-25T05:30:00.000Z'),
+    false,
+    false,
+    lang,
   );
+  const planned = create('en');
+  const translated = create('bn');
+  assert.match(translated.notification.subject, /সম্ভাব্য সমাধান পেয়েছি/);
+  assert.match(translated.notification.body, /অনুরোধ নম্বর/);
+  assert.equal(translated.ticket.title, planned.ticket.title);
 
   assert.equal(planned.ticket.status, 'RESOLVED_PENDING_CONFIRMATION');
   const requesterNotice = planned.notification;
@@ -237,4 +258,15 @@ test('ticket creation notifications use clear plain-language updates without int
 
   // Portal HTML still preserves hidden compatibility anchor cleanly
   assert.ok(getPortalHtml().includes('CTO Escalation Dashboard'));
+});
+
+test('Bangla help displays only translations matching the approved content version', () => {
+  for (const article of createInitialSeedState().knowledgeArticles) {
+    const translated = localizeKnowledgeArticle(article);
+    assert.match(translated.title, /[\u0980-\u09ff]/);
+    assert.match(translated.content, /[\u0980-\u09ff]/);
+    assert.equal(translated.id, article.id);
+    const edited = { ...article, content: article.content + '\nUpdated policy.' };
+    assert.equal(localizeKnowledgeArticle(edited), edited);
+  }
 });

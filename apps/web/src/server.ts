@@ -283,6 +283,7 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
         <button class="tab-btn" data-tab="assistant" id="tab-btn-assistant" type="button">Ask AIIT</button>
         <button class="tab-btn" data-tab="catalog" id="tab-btn-catalog" type="button">Common Services</button>
         <button class="tab-btn" data-tab="approvals" id="tab-btn-approvals" type="button" style="display:none;">Waiting for Approval</button>
+        <button class="tab-btn" data-tab="terminal" id="tab-btn-terminal" type="button" style="display:none;">Terminal &amp; Automation</button>
         <button class="tab-btn" data-tab="sla" id="tab-btn-sla" type="button" style="display:none;">Reports &amp; Support Targets</button>
         <button class="tab-btn" data-tab="cto" id="tab-btn-cto" type="button" style="display:none;">CTO Review &amp; Critical Issues</button>
         <button class="tab-btn" data-tab="audit" id="tab-btn-audit" type="button" style="display:none;">Activity History &amp; System Status</button>
@@ -306,35 +307,28 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
         </div>
       </section>
 
-      <!-- TAB: ASK AIIT -->
       <section id="tab-assistant" class="tab-panel" style="display:none">
-        <div class="assistant-layout">
-          <div class="card">
-            <div class="eyebrow">Office IT Assistant</div>
-            <h2 id="assistant-heading" style="font-size:24px;margin:14px 0">Tell AIIT what isn't working</h2>
-            <div class="assistant-messages" id="assistant-messages" role="log" aria-live="polite">
-              <div class="bubble">
-                <strong>AIIT Support Assistant</strong>
-                <p>Describe your IT problem in everyday words. I will create a support request, suggest simple steps if available, or connect you with IT Support. Never share your password.</p>
-              </div>
+        <div class="ask-aiit">
+          <div class="ask-header">
+            <span class="ask-avatar" aria-hidden="true">A</span>
+            <div><h2 id="assistant-heading">Ask AIIT</h2><p id="assistant-subtitle">Your personal IT assistant</p></div>
+            <div class="ask-actions">
+              <button class="btn-secondary" id="assistant-new" type="button">New conversation</button>
+              <button class="btn-secondary" id="assistant-requests" type="button">My requests</button>
             </div>
-            <form id="assistant-form">
-              <label for="assistant-category" id="assistant-cat-label">What is this about?</label>
-              <select id="assistant-category" required></select>
-              <div id="assistant-service-fields"></div>
-              <label for="assistant-input" id="assistant-input-label" style="margin-top:14px">Describe your IT problem</label>
-              <div class="assistant-compose">
-                <textarea id="assistant-input" minlength="10" maxlength="5000" placeholder="For example: My Wi-Fi keeps disconnecting, or Outlook cannot send emails…" required></textarea>
-                <button class="btn-primary" type="submit" id="assistant-submit-btn">Ask AIIT &amp; Get Help</button>
-              </div>
-            </form>
           </div>
-          <aside class="card">
-            <h2 id="assistant-context-heading">Current Request</h2>
-            <p style="font-size:13px;color:var(--muted);margin:12px 0 18px" id="assistant-context-sub">Every question creates a tracked support request so nothing gets lost.</p>
-            <div id="assistant-context"><span class="badge badge-status">No request selected yet</span></div>
-            <button class="btn-secondary" data-go="kb" type="button" style="margin-top:20px" id="assistant-browse-kb">Browse Help and Solutions</button>
-          </aside>
+          <div id="assistant-context" hidden></div>
+          <div id="assistant-messages" class="ask-messages" role="log" aria-labelledby="assistant-heading"></div>
+          <div id="assistant-feedback" role="status"></div>
+          <form id="assistant-form" class="ask-form">
+            <label class="sr-only" for="assistant-input" id="assistant-input-label">Your message</label>
+            <textarea id="assistant-input" rows="2" maxlength="5000" placeholder="Tell me what's wrong..."></textarea>
+            <button class="btn-primary" type="submit" id="assistant-submit-btn">Send</button>
+          </form>
+          <div class="ask-footer">
+            <span id="assistant-privacy">Keep passwords and one-time codes private.</span>
+            <button class="btn-secondary" id="assistant-contact" type="button">Contact IT Support</button>
+          </div>
         </div>
       </section>
 
@@ -468,6 +462,24 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
         </div>
       </section>
 
+      <!-- TAB: TERMINAL & AUTOMATION (IT_ADMIN & CTO ONLY) -->
+      <section id="tab-terminal" class="tab-panel" style="display: none;">
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:1rem;margin-bottom:1rem;">
+            <div>
+              <h2 id="terminal-heading">Terminal &amp; Automation</h2>
+              <p id="terminal-sub" style="color:var(--text-muted);font-size:0.9rem;">Policy-governed remote diagnostics, approved repair runbooks, real-time sanitized output, and managed device enrollment.</p>
+            </div>
+            <div style="display:flex;gap:0.6rem;flex-wrap:wrap;align-items:center;">
+              <span id="terminal-estop-badge" class="badge badge-resolved">Execution Engine Active</span>
+              <button type="button" id="btn-terminal-refresh" class="btn-secondary">Refresh Devices &amp; Jobs</button>
+              <button type="button" id="btn-terminal-estop" class="btn-danger">Emergency Execution Stop</button>
+            </div>
+          </div>
+          <div id="terminal-workspace-root"></div>
+        </div>
+      </section>
+
       <!-- TAB: SUPPORT TARGETS & REPORTS -->
       <section id="tab-sla" class="tab-panel" style="display: none;">
         <div class="card">
@@ -557,7 +569,7 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
     }
 
     async function apiFetch(path, options = {}) {
-      const headers = Object.assign({ 'Content-Type': 'application/json' }, options.headers || {});
+      const headers = Object.assign({ 'Content-Type': 'application/json', 'Accept-Language': i18n()?.lang || 'en' }, options.headers || {});
       if (csrfToken) headers['X-CSRF-Token'] = csrfToken;
       const requestToken = authToken;
       const requestEpoch = sessionEpoch;
@@ -666,12 +678,7 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
       select.innerHTML = data.identities.map(u =>
         '<option value="' + escapeHtml(u.email) + '">' + escapeHtml(u.displayName) + ' (' + escapeHtml(u.roleName) + ' - ' + escapeHtml(u.sbuCode) + ')</option>'
       ).join('');
-      if (previousEmail) {
-        email.value = previousEmail;
-        if (data.identities.some(u => u.email === previousEmail)) select.value = previousEmail;
-      } else if (data.identities.length > 0) {
-        email.value = data.identities[0].email;
-      }
+      if (previousEmail && data.identities.some(u => u.email === previousEmail)) select.value = previousEmail;
       document.getElementById('auth-mode-notice').textContent = trText('devNoticeReady', 'Test mode is active. Choose a test account or enter an email address to sign in.');
     }
 
@@ -686,7 +693,8 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
     document.getElementById('login-submit-btn').onclick = async () => {
       const button = document.getElementById('login-submit-btn');
       button.disabled = true;
-      const email = document.getElementById('login-email-input').value.trim();
+      const email = document.getElementById('login-email-input').value.trim() ||
+        document.getElementById('login-identity-select').value;
       try {
         const res = await apiFetch('/api/auth/login', {
           method: 'POST',
@@ -694,7 +702,7 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
         });
         authToken = ''; csrfToken = res.csrfToken || ''; sessionEpoch++;
         currentUser = res.user;
-        showFeedback('Welcome, ' + currentUser.displayName + '!');
+        showFeedback((i18n()?.lang === 'bn' ? 'স্বাগতম, ' : 'Welcome, ') + currentUser.displayName + '!');
         await renderAuthenticatedWorkspace();
       } catch (err) {
         showFeedback(err.message, 'error');
@@ -702,11 +710,15 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
     };
 
     async function renderAuthenticatedWorkspace() {
+      if (!currentUser.preferredLanguage && i18n()?.lang === 'bn' && typeof saveNotificationLanguage === 'function') {
+        saveNotificationLanguage('bn');
+      }
       document.getElementById('login-section').style.display = 'none';
       document.getElementById('workspace-section').style.display = 'none';
 
       const isAdminOrCto = currentUser.roleName === 'IT_ADMIN' || currentUser.roleName === 'CTO';
       document.getElementById('tab-btn-approvals').style.display = isAdminOrCto ? 'inline-block' : 'none';
+      document.getElementById('tab-btn-terminal').style.display = isAdminOrCto ? 'inline-block' : 'none';
       document.getElementById('tab-btn-sla').style.display = isAdminOrCto ? 'inline-block' : 'none';
       document.getElementById('tab-btn-cto').style.display = isAdminOrCto ? 'inline-block' : 'none';
       document.getElementById('tab-btn-audit').style.display = isAdminOrCto ? 'inline-block' : 'none';
@@ -901,9 +913,10 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
     }
 
     async function loadKbTab() {
-      const data = await apiFetch('/api/kb');
-      const term = document.getElementById('kb-search').value.toLowerCase();
-      data.items = data.items.filter(k => (k.title + ' ' + k.content).toLowerCase().includes(term));
+      const lang = i18n()?.lang || 'en';
+      const term = document.getElementById('kb-search').value;
+      const data = await apiFetch('/api/kb?' + new URLSearchParams({ lang, q: term }));
+      if ((i18n()?.lang || 'en') !== lang || document.getElementById('kb-search').value !== term) return;
       document.getElementById('kb-container').innerHTML = data.items.map(k =>
         '<div style="border-bottom:1px solid var(--border);padding:1rem 0;">' +
           '<h3 style="font-size:1.02rem;margin-bottom:0.35rem;">' + escapeHtml(k.title) + '</h3>' +
@@ -957,6 +970,7 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
       if (tabName === 'assets') loadPanel(loadAssetsTab, 'assets-container');
       if (tabName === 'kb') loadPanel(loadKbTab, 'kb-container');
       if (tabName === 'approvals') loadPanel(loadApprovalsTab, 'approvals-container');
+      if (tabName === 'terminal' && window.aiitTerminal) window.aiitTerminal.open();
       if (tabName === 'sla') loadPanel(loadSlaAndReportTab, 'sla-status-container');
       if (tabName === 'cto') renderCtoDashboard().catch(error => showFeedback(error.message, 'error'));
       if (tabName === 'audit') loadPanel(loadAuditTab, 'audit-logs-container');
@@ -970,6 +984,8 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
     initAuth().catch(error => showFeedback(error.message, 'error'));
   </script>
   <script src="/assets/portal.js"></script>
+  <script src="/assets/assistant.js"></script>
+  <script src="/assets/terminal.js"></script>
 </body>
 </html>`;
 }
@@ -1009,11 +1025,14 @@ export function createWebServer(apiTargetUrl = API_URL, synthetic = false): http
       '/assets/design.css': ['design.css', 'text/css'],
       '/assets/public.js': ['public.js', 'text/javascript'],
       '/assets/i18n.js': ['i18n.js', 'text/javascript'],
+      '/assets/assistant.js': ['assistant.js', 'text/javascript'],
+      '/assets/terminal.js': ['terminal.js', 'text/javascript'],
       '/assets/portal.js': ['portal.js', 'text/javascript'],
       '/assets/grain.svg': ['grain.svg', 'image/svg+xml'],
       '/assets/atmosphere.svg': ['atmosphere.svg', 'image/svg+xml'],
     };
-    const pathname = new URL(url, 'http://localhost').pathname;
+    const requestUrl = new URL(url, 'http://localhost');
+    const pathname = requestUrl.pathname;
     if (assets[pathname]) {
       const [file, type] = assets[pathname];
       res.writeHead(200, { 'Content-Type': type + '; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
@@ -1022,7 +1041,7 @@ export function createWebServer(apiTargetUrl = API_URL, synthetic = false): http
     }
     if (pathname === '/') {
       res.writeHead(200, htmlSecurityHeaders());
-      res.end(getLandingHtml());
+      res.end(getLandingHtml(requestUrl.searchParams.get('lang') === 'bn' ? 'bn' : 'en'));
       return;
     }
     if (!pathname.startsWith('/api/') && pathname !== '/app') {
@@ -1056,10 +1075,14 @@ export function createWebServer(apiTargetUrl = API_URL, synthetic = false): http
         },
         (proxyRes) => {
           res.writeHead(proxyRes.statusCode || 500, proxyRes.headers);
+          if (String(proxyRes.headers['content-type'] || '').includes('text/event-stream')) {
+            res.flushHeaders?.();
+          }
           proxyRes.pipe(res, { end: true });
         }
       );
-      proxyReq.setTimeout(10000, () => proxyReq.destroy(new Error('Backend request timed out')));
+      const isStream = pathname.endsWith('/stream');
+      proxyReq.setTimeout(isStream ? 35000 : 10000, () => proxyReq.destroy(new Error('Backend request timed out')));
       proxyReq.on('error', () => {
         res.writeHead(502, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: { code: 'BAD_GATEWAY', message: 'Backend API is unavailable.' } }));

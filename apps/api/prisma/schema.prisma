@@ -95,6 +95,7 @@ model User {
   sbuId          String
   roleId         String
   isActive       Boolean  @default(true)
+  preferredLanguage String?
   createdAt      DateTime @default(now()) @db.Timestamptz(6)
   updatedAt      DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
@@ -539,4 +540,106 @@ model SyntheticMailboxWitness {
   epoch String @id
   generation Int
   digest String
+}
+
+model ManagedDevice {
+  id               String    @id @default(dbgenerated("(uuid_generate_v4())::text"))
+  hostname         String
+  displayName      String
+  platform         String
+  osVersion        String
+  arch             String
+  sbuId            String
+  assignedUserId   String?
+  assetId          String?
+  status           String    @default("ONLINE")
+  capabilities     Json
+  agentVersion     String
+  credentialId     String    @unique
+  credentialHash   String
+  signingKeyId     String
+  lastHeartbeatAt  DateTime? @db.Timestamptz(6)
+  lastIpAddress    String?
+  enrolledById     String
+  enrolledAt       DateTime  @default(now()) @db.Timestamptz(6)
+  revokedAt        DateTime? @db.Timestamptz(6)
+  revokedReason    String?
+  emergencyStopped Boolean   @default(false)
+  createdAt        DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+
+  executions       TerminalExecutionJob[]
+  @@index([sbuId, status])
+  @@index([assignedUserId])
+}
+
+model DeviceEnrollmentToken {
+  id                 String    @id @default(dbgenerated("(uuid_generate_v4())::text"))
+  tokenHash          String    @unique
+  expectedHostname   String
+  platform           String
+  sbuId              String
+  assignedUserId     String?
+  assetId            String?
+  issuedById         String
+  expiresAt          DateTime  @db.Timestamptz(6)
+  consumedAt         DateTime? @db.Timestamptz(6)
+  consumedByDeviceId String?
+  createdAt          DateTime  @default(now()) @db.Timestamptz(6)
+}
+
+model TerminalExecutionJob {
+  id                  String    @id @default(dbgenerated("(uuid_generate_v4())::text"))
+  idempotencyKey      String    @unique
+  ticketId            String?
+  deviceId            String
+  sbuId               String
+  requestedById       String
+  requestedByRole     RoleName
+  executionMode       String
+  commandId           String
+  commandVersion      String
+  commandName         String
+  riskLevel           String
+  parameters          Json
+  parametersHash      String
+  status              String    @default("QUEUED")
+  approvalId          String?   @unique
+  policyDecision      String
+  policyReason        String
+  attempts            Json      @default("[]")
+  verification        Json?
+  rollbackStatus      String    @default("NOT_APPLICABLE")
+  rollbackNotes       String?
+  exitCode            Int?
+  stdoutPreview       String    @default("")
+  stderrPreview       String    @default("")
+  durationMs          Int?
+  dispatchedEnvelope  Json?
+  cancelRequestedAt   DateTime? @db.Timestamptz(6)
+  cancelRequestedById String?
+  startedAt           DateTime? @db.Timestamptz(6)
+  finishedAt          DateTime? @db.Timestamptz(6)
+  createdAt           DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt           DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+
+  device              ManagedDevice @relation(fields: [deviceId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  @@index([deviceId, status, createdAt])
+  @@index([ticketId, createdAt])
+}
+
+model TerminalSystemPolicyState {
+  id                              String    @id @default("singleton")
+  emergencyStopActive             Boolean   @default(false)
+  emergencyStopActivatedAt        DateTime? @db.Timestamptz(6)
+  emergencyStopActivatedById      String?
+  emergencyStopReason             String?
+  maintenanceModeCEnabled         Boolean   @default(false)
+  aiAutoLowRiskEnabled            Boolean   @default(true)
+  aiAutoMediumRepairPolicyEnabled Boolean   @default(false)
+  maxConcurrentJobsPerDevice      Int       @default(1)
+  maxConcurrentJobsGlobal         Int       @default(8)
+  maxOutputBytes                  Int       @default(65536)
+  heartbeatStaleMs                Int       @default(45000)
+  updatedAt                       DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
 }

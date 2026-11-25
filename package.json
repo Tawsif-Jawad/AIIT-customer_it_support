@@ -15,9 +15,11 @@
   "scripts": {
     "dev:api": "node --watch apps/api/src/main.ts",
     "dev:worker": "node --watch apps/worker/src/main.ts",
+    "dev:agent": "node --watch apps/worker/src/agent-cli.ts",
     "dev:web": "node --watch apps/web/src/server.ts",
     "start:api": "node apps/api/src/main.ts",
     "start:worker": "node apps/worker/src/main.ts",
+    "start:agent": "node apps/worker/src/agent-cli.ts",
     "synthetic:handoff": "env -i LC_ALL=C TMPDIR=/tmp PATH=\"$PATH\" PG_BINDIR=\"${PG_BINDIR:-}\" node scripts/synthetic/cli.ts",
     "synthetic:up": "env -i LC_ALL=C PATH=\"$PATH\" PG_BINDIR=\"${PG_BINDIR:-}\" node scripts/synthetic/cli.ts up",
     "synthetic:demo": "env -i LC_ALL=C PATH=\"$PATH\" PG_BINDIR=\"${PG_BINDIR:-}\" node scripts/synthetic/cli.ts demo",

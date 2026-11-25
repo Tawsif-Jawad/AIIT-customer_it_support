@@ -1,3 +1,4 @@
+import { configuredSoccRecovery, soccIncident, soccRecoveryNotice } from './socc-recovery.ts';
 import { isPrivilegedAction, mailboxRunbook, privilegedDefinition, privilegedRunbookIds } from '../../../packages/shared/src/synthetic-mailbox.ts';
 import { unlockRunbook } from '../../../packages/shared/src/synthetic-unlock.ts';
 import { unlockDigest } from './synthetic-unlock-execution.ts';
@@ -37,9 +38,11 @@ import {
 import { sha256Params } from './functional-extension.ts';
 import { planTicketCreation, ticketNumberFor, escalationNotification } from './ticket-workflow.ts';
 import { isAssignableStatus, validateAssignmentInput } from './assignment.ts';
+import { localizeKnowledgeArticle } from './knowledge-localization.ts';
 import { EnterpriseDataStore, type RequestStore } from './store.ts';
 import { issueOIDCToken, verifyOIDCToken, isDevelopmentAuthEnabled } from './auth.ts';
 import { NotificationQueueProcessor } from './queue.ts';
+import { TerminalExecutionService } from './terminal-service.ts';
 import {EnterpriseAuthAdapter,JsonAuthenticationRepository,readEnterpriseSettings,cookieValue,sessionDigest,csrfForSession,secureEqual} from './enterprise-auth.ts';
 
 import { SessionPersistenceError, type AuthenticationRepository, type LoginFlowStore } from './enterprise-auth.ts';
@@ -60,6 +63,7 @@ export interface AppInstance<Store extends RequestStore = EnterpriseDataStore> {
   emailTransport: DevelopmentEmailTransport;
   mailboxProvisioner: UnconfiguredMailboxProvisioningAdapter;
   queueProcessor: NotificationQueueProcessor;
+  terminalService: TerminalExecutionService;
 }
 
 function redactValue(value: unknown): any {
@@ -87,6 +91,7 @@ export function createServer<Store extends RequestStore>(
   const policy = abusePolicy();
   const store = createStore();
   const postgres = !!durableAuth;
+  const soccRecovery = postgres && automation ? configuredSoccRecovery() : undefined;
   const authRepository = durableAuth ?? new JsonAuthenticationRepository(store);
   // Configuration is captured per server; a failure never enables dev fallback.
   let enterpriseAuth: EnterpriseAuthAdapter | undefined;
@@ -109,6 +114,8 @@ export function createServer<Store extends RequestStore>(
   });
   const mailboxProvisioner = new UnconfiguredMailboxProvisioningAdapter();
   const queueProcessor = new NotificationQueueProcessor(store, emailTransport, !!postgres);
+  const terminalService = new TerminalExecutionService(store);
+  if (!postgres) terminalService.reconcileInterruptedJobsOnStartup();
 
 
   function logStructured(level: 'INFO' | 'WARN' | 'ERROR', event: string, meta: Record<string, unknown> = {}) {
@@ -132,6 +139,7 @@ export function createServer<Store extends RequestStore>(
     action: string;
     resource: string;
     resourceId?: string | null;
+    sbuId?: string;
     ipAddress?: string;
     details?: Record<string, unknown>;
   }) {
@@ -141,7 +149,7 @@ export function createServer<Store extends RequestStore>(
       actorId: params.actor?.id || null,
       actorEmail: params.actor?.email || null,
       actorRole: params.actor?.roleName || null,
-      sbuId: params.actor?.sbuId || null,
+      sbuId: params.sbuId ?? params.actor?.sbuId ?? null,
       action: params.action,
       resource: params.resource,
       resourceId: params.resourceId || null,
@@ -160,7 +168,7 @@ export function createServer<Store extends RequestStore>(
       'Referrer-Policy': 'strict-origin-when-cross-origin',
       'Cache-Control': 'no-store',
       ...(process.env.CORS_ORIGIN && process.env.CORS_ORIGIN !== '*' ? {'Access-Control-Allow-Origin': process.env.CORS_ORIGIN, 'Vary': 'Origin'} : {}),
-      'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-CSRF-Token',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-CSRF-Token, X-Agent-Device-Id, X-Agent-Credential-Id, X-Agent-Secret',
       'Access-Control-Allow-Methods': 'GET, POST, PATCH, PUT, DELETE, OPTIONS',
     });
     res.end(JSON.stringify(data));
@@ -366,6 +374,11 @@ export function createServer<Store extends RequestStore>(
               model: aiOrchestrator.modelName,
               note: 'Deterministic policy-governed mock provider (not a live LLM)',
             },
+            terminalExecutionEngine: {
+              status: 'READY',
+              modeCEnabled: false,
+              commandRegistryCount: terminalService.getCatalogue(false).length,
+            },
           },
           timestamp: new Date().toISOString(),
         });
@@ -435,6 +448,26 @@ export function createServer<Store extends RequestStore>(
             '/api/tickets/{id}/attachments': { get: { summary: 'List authorized ticket attachments' }, post: { summary: 'Upload a synthetic base64 ticket attachment' } },
             '/api/notifications/{id}/read': { post: { summary: 'Mark a notification read as its recipient' } },
             '/api/audit-logs': { get: { summary: 'View immutable security and administrative audit logs (IT_ADMIN / CTO)' } },
+            '/api/terminal/devices': { get: { summary: 'List managed devices and live online/offline status (IT_ADMIN / CTO)' } },
+            '/api/terminal/devices/enrollment-tokens': { post: { summary: 'Issue one-time expiring device enrollment token (IT_ADMIN / CTO)' } },
+            '/api/terminal/devices/enroll': { post: { summary: 'Enroll a managed device agent using a one-time enrollment token' } },
+            '/api/terminal/devices/{id}/revoke': { post: { summary: 'Revoke a managed device and cancel active executions' } },
+            '/api/terminal/agent/heartbeat': { post: { summary: 'Authenticated device agent heartbeat & status telemetry' } },
+            '/api/terminal/agent/claim': { post: { summary: 'Claim next cryptographically signed execution job for authenticated agent' } },
+            '/api/terminal/agent/rotate-credential': { post: { summary: 'Rotate device agent shared credential and signing key' } },
+            '/api/terminal/agent/jobs/{id}/output': { post: { summary: 'Stream sanitized stdout/stderr output chunks from agent' } },
+            '/api/terminal/agent/jobs/{id}/complete': { post: { summary: 'Report final exit code, verification receipt, and sanitized output' } },
+            '/api/terminal/commands': { get: { summary: 'Retrieve approved Command & Runbook Registry catalogue' } },
+            '/api/terminal/executions': {
+              get: { summary: 'List terminal execution history with device/ticket filtering' },
+              post: { summary: 'Create policy-validated terminal execution job or approval request' },
+            },
+            '/api/terminal/executions/{id}': { get: { summary: 'Inspect execution job status, attempts, verification, and output' } },
+            '/api/terminal/executions/{id}/stream': { get: { summary: 'Authenticated Server-Sent Events (SSE) output stream for an execution job' } },
+            '/api/terminal/executions/{id}/cancel': { post: { summary: 'Cancel queued or running execution job and terminate process tree' } },
+            '/api/terminal/ai/troubleshoot': { post: { summary: 'AI-assisted runbook selection and autonomous diagnostic execution for a ticket' } },
+            '/api/terminal/emergency-stop': { post: { summary: 'Activate or clear global or per-device Emergency Execution Stop' } },
+            '/api/terminal/policy': { get: { summary: 'Read current terminal execution policy and emergency stop status' } },
           },
         });
         return;
@@ -560,10 +593,208 @@ export function createServer<Store extends RequestStore>(
         return;
       }
 
+      // ======================================================================
+      // 2B. DEVICE AGENT ENROLLMENT & M2M AUTHENTICATED ENDPOINTS
+      // ======================================================================
+      if (method === 'POST' && pathname === '/api/terminal/devices/enroll') {
+        const body = await readBody(req);
+        const state = store.getState();
+        try {
+          const enrolled = terminalService.enrollDeviceWithToken(state, {
+            enrollmentToken: String(body.enrollmentToken || ''),
+            hostname: String(body.hostname || ''),
+            displayName: typeof body.displayName === 'string' ? body.displayName : undefined,
+            platform: body.platform as 'windows' | 'linux' | 'macos',
+            osVersion: String(body.osVersion || 'unknown'),
+            arch: String(body.arch || 'unknown'),
+            agentVersion: String(body.agentVersion || '1.0.0'),
+            capabilities: (body.capabilities && typeof body.capabilities === 'object' ? body.capabilities : {}) as Record<string, unknown>,
+            ipAddress: clientIp,
+          });
+          store.persist();
+          recordAudit({
+            actor: null,
+            action: 'DEVICE_ENROLLED',
+            resource: 'ManagedDevice',
+            resourceId: enrolled.device.id,
+            sbuId: enrolled.device.sbuId,
+            ipAddress: clientIp,
+            details: {
+              hostname: enrolled.device.hostname,
+              platform: enrolled.device.platform,
+              agentVersion: enrolled.device.agentVersion,
+            },
+          });
+          sendJson(res, 201, enrolled);
+        } catch (err) {
+          recordAudit({
+            actor: null,
+            action: 'DEVICE_ENROLLMENT_REJECTED',
+            resource: 'ManagedDevice',
+            ipAddress: clientIp,
+            details: { reason: err instanceof Error ? err.message : 'Invalid enrollment request' },
+          });
+          throw err;
+        }
+        return;
+      }
+
+      if (pathname.startsWith('/api/terminal/agent/')) {
+        const state = store.getState();
+        const agentDevice = terminalService.authenticateAgentRequest(
+          state,
+          typeof req.headers['x-agent-device-id'] === 'string' ? req.headers['x-agent-device-id'] : undefined,
+          typeof req.headers['x-agent-credential-id'] === 'string' ? req.headers['x-agent-credential-id'] : undefined,
+          typeof req.headers['x-agent-secret'] === 'string' ? req.headers['x-agent-secret'] : undefined
+        );
+        if (!agentDevice) {
+          recordAudit({
+            actor: null,
+            action: 'UNAUTHORIZED_AGENT_REQUEST_BLOCKED',
+            resource: 'ManagedDevice',
+            resourceId: typeof req.headers['x-agent-device-id'] === 'string' ? req.headers['x-agent-device-id'] : null,
+            ipAddress: clientIp,
+            details: { pathname },
+          });
+          sendError(res, 401, 'AGENT_UNAUTHORIZED', 'Valid device agent credentials are required.');
+          return;
+        }
+
+        if (method === 'POST' && pathname === '/api/terminal/agent/heartbeat') {
+          const body = await readBody(req);
+          const result = terminalService.recordHeartbeat(state, agentDevice, clientIp, {
+            osVersion: typeof body.osVersion === 'string' ? body.osVersion : undefined,
+            capabilities: (body.capabilities && typeof body.capabilities === 'object' ? body.capabilities : undefined) as Record<string, unknown> | undefined,
+          });
+          store.persist();
+          sendJson(res, 200, result);
+          return;
+        }
+
+        if (method === 'POST' && pathname === '/api/terminal/agent/rotate-credential') {
+          const rotated = terminalService.rotateAgentCredential(state, agentDevice);
+          store.persist();
+          recordAudit({
+            actor: null,
+            action: 'DEVICE_CREDENTIAL_ROTATED',
+            resource: 'ManagedDevice',
+            resourceId: agentDevice.id,
+            sbuId: agentDevice.sbuId,
+            ipAddress: clientIp,
+            details: { hostname: agentDevice.hostname, newCredentialId: rotated.credentialId },
+          });
+          sendJson(res, 200, rotated);
+          return;
+        }
+
+        if (method === 'POST' && pathname === '/api/terminal/agent/claim') {
+          const envelope = terminalService.claimNextJobForAgent(state, agentDevice);
+          if (envelope) {
+            store.persist();
+            recordAudit({
+              actor: null,
+              action: 'TERMINAL_JOB_DISPATCHED_TO_AGENT',
+              resource: 'TerminalExecutionJob',
+              resourceId: envelope.jobId,
+              sbuId: agentDevice.sbuId,
+              ipAddress: clientIp,
+              details: { deviceId: agentDevice.id, hostname: agentDevice.hostname, commandId: envelope.commandId, attemptNumber: envelope.attemptNumber },
+            });
+          }
+          sendJson(res, 200, { envelope });
+          return;
+        }
+
+        const agentOutputMatch = pathname.match(/^\/api\/terminal\/agent\/jobs\/([^/]+)\/output$/);
+        if (method === 'POST' && agentOutputMatch) {
+          const jobId = decodeURIComponent(agentOutputMatch[1]);
+          const body = await readBody(req);
+          const stream = body.stream === 'stderr' ? 'stderr' : 'stdout';
+          const data = typeof body.data === 'string' ? body.data : '';
+          const continueExecution = terminalService.appendAgentOutputChunk(state, agentDevice, jobId, stream, data);
+          store.persist();
+          sendJson(res, 200, { accepted: true, continueExecution });
+          return;
+        }
+
+        const agentCompleteMatch = pathname.match(/^\/api\/terminal\/agent\/jobs\/([^/]+)\/complete$/);
+        if (method === 'POST' && agentCompleteMatch) {
+          const jobId = decodeURIComponent(agentCompleteMatch[1]);
+          const body = await readBody(req);
+          const job = terminalService.completeAgentJob(state, agentDevice, jobId, {
+            attemptNumber: Number(body.attemptNumber || 1),
+            nonce: String(body.nonce || ''),
+            exitCode: body.exitCode === null || body.exitCode === undefined ? null : Number(body.exitCode),
+            signal: typeof body.signal === 'string' ? body.signal : null,
+            durationMs: Number(body.durationMs || 0),
+            stdout: typeof body.stdout === 'string' ? body.stdout : '',
+            stderr: typeof body.stderr === 'string' ? body.stderr : '',
+            timedOut: Boolean(body.timedOut),
+            cancelled: Boolean(body.cancelled),
+            verificationPassed: typeof body.verificationPassed === 'boolean' ? body.verificationPassed : undefined,
+            verificationSummary: typeof body.verificationSummary === 'string' ? body.verificationSummary : undefined,
+          });
+          store.persist();
+          recordAudit({
+            actor: null,
+            action: `TERMINAL_EXECUTION_${job.status}`,
+            resource: 'TerminalExecutionJob',
+            resourceId: job.id,
+            sbuId: job.sbuId,
+            ipAddress: clientIp,
+            details: {
+              deviceId: agentDevice.id,
+              hostname: agentDevice.hostname,
+              commandId: job.commandId,
+              exitCode: job.exitCode,
+              durationMs: job.durationMs,
+              verified: job.verification?.verified ?? false,
+            },
+          });
+          if (job.ticketId) {
+            const ticket = state.tickets.find(t => t.id === job.ticketId);
+            const requester = ticket ? state.users.find(u => u.id === ticket.requesterId && u.isActive) : null;
+            if (ticket && requester) {
+              await queueProcessor.enqueueNotification({
+                ticketId: ticket.id,
+                recipientId: requester.id,
+                recipientEmail: requester.email,
+                subject: `[${ticket.ticketNumber}] ${job.status === 'SUCCEEDED' ? 'Diagnostic / Repair Update Ready' : 'IT Support is reviewing your device check'}`,
+                body: job.status === 'SUCCEEDED'
+                  ? `AIIT completed "${job.commandName}" on your device (${agentDevice.hostname}). Open your support request to review the outcome.`
+                  : `Automated check "${job.commandName}" could not finish automatically and was routed to IT Support.`,
+              }).catch(() => {});
+            }
+          }
+          sendJson(res, 200, { job });
+          return;
+        }
+
+        sendError(res, 404, 'ROUTE_NOT_FOUND', `Unknown agent endpoint ${pathname}`);
+        return;
+      }
+
       // Require authenticated user for all subsequent routes
       const currentUser = await extractAuthenticatedUser(req);
       if (!currentUser) {
         sendError(res, 401, 'UNAUTHORIZED', 'Authentication required. Provide a valid Bearer OIDC token or session.');
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/api/auth/language') {
+        const input = await readBody(req);
+        if (Object.keys(input).length !== 1 || (input.language !== 'en' && input.language !== 'bn')) {
+          sendError(res, 400, 'VALIDATION_ERROR', 'Choose English or Bangla.');
+          return;
+        }
+        const user = store.getState().users.find(candidate => candidate.id === currentUser.id);
+        if (!user) {
+          sendError(res, 404, 'USER_NOT_FOUND', 'Your user account is unavailable.');
+          return;
+        }
+        user.preferredLanguage = input.language;
+        store.persist();
+        sendJson(res, 200, { language: user.preferredLanguage });
         return;
       }
 
@@ -721,8 +952,10 @@ export function createServer<Store extends RequestStore>(
               ticketId: ticket.id,
               recipientId: recipient.id,
               recipientEmail: recipient.email,
-              subject: `[${ticket.ticketNumber}] SLA breach`,
-              body: `Ticket ${ticket.ticketNumber} breached ${resolutionBreach ? 'resolution' : 'response'} SLA and was escalated to ${recipient.roleName}.`,
+              subject: `[${ticket.ticketNumber}] ${recipient.preferredLanguage === 'bn' ? 'সহায়তায় দেরি হচ্ছে' : 'Support is taking longer than expected'}`,
+              body: recipient.preferredLanguage === 'bn'
+                ? 'নির্ধারিত সময়ের মধ্যে সহায়তা দেওয়া যায়নি। অনুরোধটি খুলে পরবর্তী পদক্ষেপ দেখুন।'
+                : 'The support time target has passed. Open the request to review the next step.',
             });
           }
         }
@@ -744,8 +977,9 @@ export function createServer<Store extends RequestStore>(
           ? await store.approvedKnowledgeItems()
           : store.getState().knowledgeArticles;
         const q = (parsedUrl.searchParams.get('q') || '').trim().toLowerCase();
-        const articles = knowledge.filter((a) => {
-          if (!a.isApproved) return false;
+        const approved = knowledge.filter(a => a.isApproved);
+        const translated = parsedUrl.searchParams.get('lang') === 'bn' ? approved.map(localizeKnowledgeArticle) : approved;
+        const articles = translated.filter((a) => {
           if (!q) return true;
           return (
             a.title.toLowerCase().includes(q) ||
@@ -842,6 +1076,33 @@ export function createServer<Store extends RequestStore>(
           return;
         }
 
+        const externalIncident = req.headers['x-aiit-socc-incident'];
+        let waitForSocc = false;
+        if (externalIncident !== undefined) {
+          if (!soccRecovery || !soccRecovery.authorized(req.headers['x-aiit-socc-token']) ||
+              typeof externalIncident !== 'string' || !soccIncident.test(externalIncident) ||
+              currentUser.roleName !== 'EMPLOYEE' || category.id !== 'cat-internet-conn' ||
+              !category.aiEligible || category.requiresApprovalRole ||
+              !validInput.title.startsWith(`[SOCC:${externalIncident}] `)) {
+            sendError(res, 403, 'SOCC_ADMISSION_DENIED', 'The synthetic repair request could not be authorized.');
+            return;
+          }
+          const admission = await soccRecovery.inspect(externalIncident);
+          if (admission?.stage !== 'ready' || admission.requesterEmail !== currentUser.email) {
+            sendError(res, 409, 'SOCC_ADMISSION_MISMATCH', 'The synthetic fault is unavailable or does not match the requester.');
+            return;
+          }
+          const existing = await automation!.transaction().ticketEvent.findFirst({
+            where: { eventType: 'SOCC_DNS_ADMITTED', metadata: { path: ['incidentId'], equals: externalIncident } },
+            select: { ticketId: true },
+          });
+          if (existing) {
+            sendError(res, 409, 'SOCC_ALREADY_ADMITTED', 'This synthetic fault already has a support request.');
+            return;
+          }
+          waitForSocc = true;
+        }
+
         const actionRunbook = category.slug === unlockRunbook.category ? unlockRunbook : category.slug === mailboxRunbook.category ? mailboxRunbook : null;
         if (actionRunbook && (Object.keys(rawBody).some(key => !['title', 'description', 'severity', 'serviceCategoryId', 'customFormPayload'].includes(key)) ||
             Object.keys(validInput.customFormPayload ?? {}).length)) {
@@ -863,17 +1124,75 @@ export function createServer<Store extends RequestStore>(
           validInput, category, currentUser, state.users.filter(u => u.roleName === 'IT_ADMIN' && u.isActive)
             .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))[0],
           automation ? [] : state.knowledgeArticles, aiOrchestrator, ticketNumberFor(category.slug, sequence, now), now,
-          currentUser.roleName === 'EMPLOYEE' && !!automation,
+          !waitForSocc && currentUser.roleName === 'EMPLOYEE' && !!automation,
           !!actionRunbook && currentUser.roleName === 'EMPLOYEE' && !automation?.repository.recoveryOnly &&
             !!await automation?.repository.unlock?.canAdmit(currentUser.id, currentUser.sbuId, actionRunbook.id),
+          waitForSocc ? currentUser.preferredLanguage ?? 'en'
+            : req.headers['accept-language'] === 'bn' ? 'bn' : 'en',
+          waitForSocc,
         );
         const { ticket, events, approvals, aiLog, aiDecision, auditDetails, notification } = workflow;
+        if (waitForSocc && ticket.status === 'AI_HANDLING') {
+          events.push({
+            id: crypto.randomUUID(), ticketId: ticket.id, actorId: null, actorName: 'Synthetic Automation',
+            eventType: 'SOCC_DNS_ADMITTED', fromStatus: 'AI_HANDLING', toStatus: 'AI_HANDLING',
+            metadata: { incidentId: externalIncident, target: 'dns-server', action: 'restart-dns', ticketVersion: 0 },
+            createdAt: now.toISOString(),
+          });
+        }
         if (workflow.automationAdmission) automation!.admit(workflow.automationAdmission);
         state.ticketNumberHighWatermark = sequence;
         state.tickets.unshift(ticket);
         state.ticketEvents.push(...events);
         state.approvals.unshift(...approvals);
         state.aiActionLogs.unshift(aiLog);
+
+        // Autonomous Terminal Diagnostic Hook: if requester has an ONLINE managed device and low-risk AI policy applies,
+        // automatically enqueue a real low-risk diagnostic job on that registered device.
+        if (
+          !automation &&
+          !waitForSocc &&
+          aiDecision.policyDecision === 'ALLOWED_LOW_RISK' &&
+          ['LOW', 'MEDIUM'].includes(ticket.severity)
+        ) {
+          try {
+            const termPlan = terminalService.selectApprovedRunbooksForTicket(state, ticket.id);
+            if (termPlan.matchedDevice && termPlan.recommendedDiagnostic && termPlan.canAutoExecuteDiagnostic) {
+              const autoExec = terminalService.createExecutionJob(
+                state,
+                { id: currentUser.id, roleName: 'SYSTEM_SERVICE', sbuId: currentUser.sbuId, displayName: 'AIIT Autonomous Execution Engine' },
+                {
+                  idempotencyKey: `intake-auto-diag-${ticket.id}`,
+                  deviceId: termPlan.matchedDevice.id,
+                  commandId: termPlan.recommendedDiagnostic.commandId,
+                  parameters: termPlan.recommendedDiagnostic.parameters,
+                  executionMode: 'MODE_A_AI_AUTOMATIC',
+                  ticketId: ticket.id,
+                  justification: `Autonomous intake diagnostic on ${termPlan.matchedDevice.hostname}: ${termPlan.recommendedDiagnostic.rationale}`,
+                }
+              );
+              state.ticketEvents.push({
+                id: crypto.randomUUID(),
+                ticketId: ticket.id,
+                actorId: null,
+                actorName: 'AIIT Autonomous Execution Engine',
+                eventType: 'AI_TERMINAL_DIAGNOSTIC_QUEUED',
+                fromStatus: ticket.status,
+                toStatus: ticket.status,
+                metadata: {
+                  jobId: autoExec.job.id,
+                  deviceId: termPlan.matchedDevice.id,
+                  hostname: termPlan.matchedDevice.hostname,
+                  commandId: autoExec.job.commandId,
+                },
+                createdAt: now.toISOString(),
+              });
+            }
+          } catch {
+            // Non-blocking: ticket creation succeeds even if optional device diagnostic is skipped
+          }
+        }
+
         recordAudit({
           actor: currentUser,
           action: 'TICKET_CREATED',
@@ -1016,9 +1335,71 @@ export function createServer<Store extends RequestStore>(
           return;
         }
 
+        if (method === 'POST' && subAction === 'socc-recovery') {
+          if (!soccRecovery || !soccRecovery.authorized(req.headers['x-aiit-socc-token']) ||
+              currentUser.roleName !== 'EMPLOYEE' || ticket.requesterId !== currentUser.id) {
+            sendError(res, 403, 'SOCC_RECONCILIATION_DENIED', 'The synthetic repair result could not be authorized.');
+            return;
+          }
+          const input = await readBody(req);
+          const incidentId = input.incidentId;
+          const events = state.ticketEvents.filter(event => event.ticketId === ticket.id);
+          const admission = events.find(event => event.eventType === 'SOCC_DNS_ADMITTED');
+          if (Object.keys(input).length !== 1 || typeof incidentId !== 'string' || !soccIncident.test(incidentId) ||
+              admission?.metadata.incidentId !== incidentId || ticket.serviceCategoryId !== 'cat-internet-conn') {
+            sendError(res, 409, 'SOCC_CORRELATION_MISMATCH', 'The synthetic repair does not match this request.');
+            return;
+          }
+          const reconciled = events.find(event => event.eventType === 'SOCC_DNS_RECONCILED');
+          if (reconciled) {
+            sendJson(res, 200, { changed: false, status: ticket.status, verified: reconciled.metadata.verified === true });
+            return;
+          }
+          const currentVersion = await automation!.transaction().ticket.findUnique({
+            where: { id: ticket.id }, select: { version: true },
+          });
+          if (ticket.status !== 'AI_HANDLING' || currentVersion?.version !== admission.metadata.ticketVersion) {
+            sendError(res, 409, 'SOCC_REQUEST_CHANGED', 'The request has already moved to another stage.');
+            return;
+          }
+          const proof = await soccRecovery.inspect(incidentId);
+          if (proof?.stage !== 'executed' || proof.ticketId !== ticket.id || proof.requesterEmail !== currentUser.email) {
+            sendError(res, 409, 'SOCC_PROOF_UNAVAILABLE', 'A matching synthetic repair result is unavailable.');
+            return;
+          }
+
+          const at = new Date().toISOString();
+          const status = proof.verified ? 'RESOLVED_PENDING_CONFIRMATION' : 'ASSIGNED_TO_IT';
+          const notice = soccRecoveryNotice(proof.verified, currentUser.preferredLanguage === 'bn');
+          ticket.status = status;
+          ticket.updatedAt = at;
+          ticket.resolvedAt = proof.verified ? at : null;
+          ticket.aiSuggestedFix = notice.body;
+          if (!proof.verified) {
+            ticket.assigneeId = state.users.find(user => user.roleName === 'IT_ADMIN' && user.isActive)?.id ?? null;
+            ticket.escalationReason = notice.body;
+          }
+          const metadata = { incidentId, attemptId: proof.attemptId, target: 'dns-server', action: 'restart-dns',
+            evidence: 'loopback-protocol', attemptedAt: proof.attemptedAt, verified: proof.verified };
+          state.ticketEvents.push({
+            id: crypto.randomUUID(), ticketId: ticket.id, actorId: null, actorName: 'Synthetic Automation',
+            eventType: 'SOCC_DNS_RECONCILED', fromStatus: 'AI_HANDLING', toStatus: status, metadata, createdAt: at,
+          });
+          recordAudit({ actor: null, action: 'SOCC_DNS_RECONCILED', resource: 'Ticket', resourceId: ticket.id,
+            sbuId: ticket.sbuId, ipAddress: clientIp, details: metadata });
+          await queueProcessor.enqueueNotification({
+            ticketId: ticket.id, recipientId: currentUser.id, recipientEmail: currentUser.email,
+            subject: `[${ticket.ticketNumber}] ${notice.subject}`, body: notice.body,
+          });
+          sendJson(res, 200, { changed: true, status, verified: proof.verified });
+          return;
+        }
+
         if (method === 'GET' && !subAction) {
           const events = state.ticketEvents.filter((e) => e.ticketId === ticket.id);
           const canSeeInternal = ['IT_ADMIN', 'CTO'].includes(currentUser.roleName);
+          const trustedRecoveryReader = ticket.requesterId === currentUser.id &&
+            soccRecovery?.authorized(req.headers['x-aiit-socc-token']);
           const canAssign = currentUser.roleName === 'IT_ADMIN' && isAssignableStatus(ticket.status);
           const assignee = canSeeInternal ? state.users.find(user => user.id === ticket.assigneeId) : undefined;
           const comments = state.ticketComments
@@ -1043,7 +1424,8 @@ export function createServer<Store extends RequestStore>(
               categoryName: category?.name || '',
             },
             events: canSeeInternal ? events : events.map(event =>
-              event.eventType === 'TICKET_REASSIGNED' ? { ...event, metadata: {} } : event),
+              event.eventType === 'TICKET_REASSIGNED' || (event.eventType.startsWith('SOCC_DNS_') && !trustedRecoveryReader)
+                ? { ...event, metadata: {} } : event),
             ...(canSeeInternal ? {
               assigneeName: assignee?.displayName ?? null,
               assigneeIsActive: assignee?.isActive ?? null,
@@ -1118,8 +1500,8 @@ export function createServer<Store extends RequestStore>(
             ticketId: ticket.id,
             recipientId: target.id,
             recipientEmail: target.email,
-            subject: '[' + ticket.ticketNumber + '] IT Assignment',
-            body: 'Ticket ' + ticket.ticketNumber + ' has been assigned to you.',
+            subject: '[' + ticket.ticketNumber + '] ' + (target.preferredLanguage === 'bn' ? 'আপনার কাছে একটি অনুরোধ পাঠানো হয়েছে' : 'IT Assignment'),
+            body: target.preferredLanguage === 'bn' ? 'অনুরোধটি খুলে দেখুন কী সাহায্য দরকার।' : 'Ticket ' + ticket.ticketNumber + ' has been assigned to you.',
           });
           sendJson(res, 200, { ticket, changed: true });
           return;
@@ -1129,6 +1511,12 @@ export function createServer<Store extends RequestStore>(
         if (method === 'POST' && subAction === 'transition') {
           const body = await readBody(req);
           const targetStatus = body.status as TicketStatus;
+          if ((body.expectedStatus !== undefined && body.expectedStatus !== ticket.status) ||
+              (body.expectedUpdatedAt !== undefined && body.expectedUpdatedAt !== ticket.updatedAt)) {
+            sendError(res, 409, 'TICKET_STATUS_CHANGED', 'This request has changed. Check its current status and try again.');
+            return;
+          }
+
           if (targetStatus === 'ESCALATED_TO_CTO') {
             await escalateTicket(res, currentUser, ticket, body.reason ?? body.notes, clientIp);
             return;
@@ -1245,16 +1633,32 @@ export function createServer<Store extends RequestStore>(
                 `Your request (${ticket.ticketNumber}) has been sent to senior IT leadership (the CTO) for priority review.`,
               ],
             };
-            const [subjText, bodyIntro] = transitionInfo[ticket.status] || [
+              transitionInfo.AWAITING_USER = ['IT Support needs more information', 'Open your request and answer IT Support’s question.'];
+            transitionInfo.AWAITING_APPROVAL = ['Your request is waiting for approval', 'We will update you after the review.'];
+            transitionInfo.REOPENED = ['Your request has reopened', 'Your request is open again. Check its progress in AIIT.'];
+            const banglaTransitionInfo: Record<string, [string, string]> = {
+              IN_PROGRESS: ['আইটি সাপোর্ট কাজ শুরু করেছে', 'আইটি সাপোর্ট আপনার অনুরোধটি দেখছে। এখন আপনার কিছু করার দরকার নেই।'],
+              RESOLVED_PENDING_CONFIRMATION: ['সমস্যাটি ঠিক হয়েছে কি না জানান', 'আইটি সাপোর্ট সমস্যাটি সমাধান করেছে। অনুরোধটি খুলে দেখুন এবং সব ঠিক আছে কি না জানান।'],
+              CLOSED: ['আপনার সহায়তার অনুরোধ শেষ হয়েছে', 'সমস্যাটি ঠিক হয়েছে বলে নিশ্চিত করার পর অনুরোধটি বন্ধ করা হয়েছে।'],
+              ASSIGNED_TO_IT: ['আইটি সাপোর্ট আপনাকে সাহায্য করবে', 'আপনার অনুরোধটি আইটি সাপোর্টের কাছে আছে। তারা আপনার সঙ্গে যোগাযোগ করবে।'],
+              AWAITING_USER: ['আপনার কাছ থেকে আরও তথ্য দরকার', 'অনুরোধটি খুলে দেখুন এবং আইটি সাপোর্টের প্রশ্নের উত্তর দিন।'],
+              AWAITING_APPROVAL: ['আপনার অনুরোধ অনুমোদনের অপেক্ষায়', 'পর্যালোচনা শেষ হলে পরবর্তী ধাপ জানানো হবে।'],
+              REOPENED: ['আপনার অনুরোধ আবার খোলা হয়েছে', 'সমস্যাটি এখনও হচ্ছে বলে আমরা জেনেছি। আপনার অনুরোধের অগ্রগতি দেখতে অনুরোধটি খুলুন।'],
+            };
+            const bangla = requester.preferredLanguage === 'bn';
+            const noticeStatus = targetStatus === 'REOPENED' ? targetStatus : ticket.status;
+            const [subjText, bodyIntro] = (bangla ? banglaTransitionInfo[noticeStatus] : transitionInfo[noticeStatus]) || (bangla
+              ? ['আপনার অনুরোধের নতুন খবর', 'সর্বশেষ তথ্য দেখতে আপনার অনুরোধটি খুলুন।']
+              : [
               `Request update (${ticket.status.replaceAll('_', ' ')})`,
               `Your support request (${ticket.ticketNumber}) was updated by ${currentUser.displayName}.`,
-            ];
+            ]);
             const enqueue = queueProcessor.enqueueNotification({
               ticketId: ticket.id,
               recipientId: requester.id,
               recipientEmail: requester.email,
               subject: `[${ticket.ticketNumber}] ${subjText}`,
-              body: `${bodyIntro}${notes ? `\n\nUpdate note: ${notes}` : ''}`,
+              body: `${bodyIntro}${notes ? `\n\n${bangla ? "নতুন তথ্য" : "Update note"}: ${notes}` : ''}`,
             });
             if (postgres) await enqueue;
             else await enqueue.catch(() => {});
@@ -1493,6 +1897,8 @@ export function createServer<Store extends RequestStore>(
         approval.consumedAt = approval.decidedAt;
         approval.expectedVersion = (approval.expectedVersion || 0) + 1;
 
+        terminalService.onApprovalDecided(state, approval);
+
         const ticket = state.tickets.find((t) => t.id === approval.ticketId);
         if (ticket) {
           state.ticketEvents.push({
@@ -1506,6 +1912,18 @@ export function createServer<Store extends RequestStore>(
             metadata: { approvalId: approval.id, actionType: approval.actionType, decisionNotes },
             createdAt: approval.decidedAt,
           });
+          const requester = state.users.find(user => user.id === ticket.requesterId && user.isActive);
+          if (requester) {
+            const bangla = requester.preferredLanguage === 'bn';
+            const subject = decision === 'APPROVED'
+              ? (bangla ? 'আপনার অনুরোধ অনুমোদন পেয়েছে' : 'Your request has been approved')
+              : (bangla ? 'আপনার অনুরোধ অনুমোদন পায়নি' : 'Your request was not approved');
+            await queueProcessor.enqueueNotification({
+              ticketId: ticket.id, recipientId: requester.id, recipientEmail: requester.email,
+              subject: `[${ticket.ticketNumber}] ${subject}`,
+              body: bangla ? 'সিদ্ধান্ত ও পরবর্তী ধাপ দেখতে অনুরোধটি খুলুন।' : 'Open your support request to see the decision and next steps.',
+            });
+          }
         }
 
         store.persist();
@@ -1865,6 +2283,331 @@ export function createServer<Store extends RequestStore>(
         return;
       }
 
+      // ======================================================================
+      // 9. TERMINAL & AUTOMATION EXECUTION MANAGEMENT (IT_ADMIN & CTO ONLY)
+      // ======================================================================
+      if (pathname.startsWith('/api/terminal/')) {
+        if (!['IT_ADMIN', 'CTO'].includes(currentUser.roleName)) {
+          recordAudit({
+            actor: currentUser,
+            action: 'UNAUTHORIZED_TERMINAL_ACCESS_BLOCKED',
+            resource: 'TerminalExecution',
+            ipAddress: clientIp,
+            details: { method, pathname, role: currentUser.roleName },
+          });
+          sendError(res, 403, 'TERMINAL_FORBIDDEN', 'Terminal & Automation access is restricted exclusively to authorized IT Administrators and the CTO.');
+          return;
+        }
+
+        const state = store.getState();
+        const termPolicy = terminalService.getPolicy(state);
+
+        if (method === 'GET' && pathname === '/api/terminal/policy') {
+          sendJson(res, 200, { policy: termPolicy });
+          return;
+        }
+
+        if (method === 'GET' && pathname === '/api/terminal/commands') {
+          const includeDisabled = parsedUrl.searchParams.get('includeDisabled') === 'true';
+          const platformFilter = parsedUrl.searchParams.get('platform');
+          let items = terminalService.getCatalogue(includeDisabled);
+          if (platformFilter && ['windows', 'linux', 'macos'].includes(platformFilter)) {
+            items = items.filter(c => c.supportedPlatforms.includes(platformFilter as 'windows' | 'linux' | 'macos'));
+          }
+          sendJson(res, 200, { items });
+          return;
+        }
+
+        if (method === 'GET' && pathname === '/api/terminal/devices') {
+          const devices = (state.managedDevices || []).map(d => {
+            const view = terminalService.sanitizeDeviceForViewer(d, termPolicy);
+            const sbu = state.sbus.find(s => s.id === d.sbuId);
+            const assigned = d.assignedUserId ? state.users.find(u => u.id === d.assignedUserId) : null;
+            return {
+              ...view,
+              sbuCode: sbu?.code || '',
+              assignedUserEmail: assigned?.email || null,
+              assignedUserName: assigned?.displayName || null,
+            };
+          });
+          sendJson(res, 200, { items: devices, policy: termPolicy });
+          return;
+        }
+
+        if (method === 'POST' && pathname === '/api/terminal/devices/enrollment-tokens') {
+          const body = await readBody(req);
+          const issued = terminalService.issueEnrollmentToken(state, currentUser, {
+            expectedHostname: String(body.expectedHostname || ''),
+            platform: body.platform as 'windows' | 'linux' | 'macos',
+            sbuId: typeof body.sbuId === 'string' ? body.sbuId : currentUser.sbuId,
+            assignedUserId: typeof body.assignedUserId === 'string' && body.assignedUserId ? body.assignedUserId : null,
+            assetId: typeof body.assetId === 'string' && body.assetId ? body.assetId : null,
+            ttlMinutes: body.ttlMinutes !== undefined ? Number(body.ttlMinutes) : 30,
+          });
+          store.persist();
+          recordAudit({
+            actor: currentUser,
+            action: 'DEVICE_ENROLLMENT_TOKEN_ISSUED',
+            resource: 'DeviceEnrollmentToken',
+            resourceId: issued.record.id,
+            ipAddress: clientIp,
+            details: { expectedHostname: issued.record.expectedHostname, platform: issued.record.platform, sbuId: issued.record.sbuId },
+          });
+          sendJson(res, 201, {
+            enrollmentToken: issued.enrollmentToken,
+            tokenRecord: {
+              id: issued.record.id,
+              expectedHostname: issued.record.expectedHostname,
+              platform: issued.record.platform,
+              sbuId: issued.record.sbuId,
+              expiresAt: issued.record.expiresAt,
+            },
+          });
+          return;
+        }
+
+        const revokeDeviceMatch = pathname.match(/^\/api\/terminal\/devices\/([^/]+)\/revoke$/);
+        if (method === 'POST' && revokeDeviceMatch) {
+          const deviceId = decodeURIComponent(revokeDeviceMatch[1]);
+          const body = await readBody(req);
+          const revoked = terminalService.revokeDevice(state, deviceId, typeof body.reason === 'string' ? body.reason : 'Revoked by administrator');
+          store.persist();
+          recordAudit({
+            actor: currentUser,
+            action: 'DEVICE_REVOKED',
+            resource: 'ManagedDevice',
+            resourceId: revoked.id,
+            sbuId: revoked.sbuId,
+            ipAddress: clientIp,
+            details: { hostname: revoked.hostname, reason: revoked.revokedReason },
+          });
+          sendJson(res, 200, { device: terminalService.sanitizeDeviceForViewer(revoked, termPolicy) });
+          return;
+        }
+
+        if (method === 'GET' && pathname === '/api/terminal/executions') {
+          const deviceFilter = parsedUrl.searchParams.get('deviceId');
+          const ticketFilter = parsedUrl.searchParams.get('ticketId');
+          const items = (state.terminalExecutionJobs || [])
+            .filter(j => {
+              if (deviceFilter && j.deviceId !== deviceFilter) return false;
+              if (ticketFilter && j.ticketId !== ticketFilter) return false;
+              return true;
+            })
+            .slice(0, 100)
+            .map(j => {
+              const dev = (state.managedDevices || []).find(d => d.id === j.deviceId);
+              const app = j.approvalId ? state.approvals.find(a => a.id === j.approvalId) : null;
+              const { dispatchedEnvelope: _env, ...safeJob } = j;
+              return {
+                ...safeJob,
+                deviceHostname: dev?.hostname || 'Unknown',
+                devicePlatform: dev?.platform || 'unknown',
+                approvalStatus: app?.status || null,
+              };
+            });
+          sendJson(res, 200, { items });
+          return;
+        }
+
+        if (method === 'POST' && pathname === '/api/terminal/executions') {
+          const body = await readBody(req);
+          try {
+            const created = terminalService.createExecutionJob(state, currentUser, {
+              idempotencyKey: typeof body.idempotencyKey === 'string' ? body.idempotencyKey : (typeof req.headers['idempotency-key'] === 'string' ? req.headers['idempotency-key'] : ''),
+              deviceId: String(body.deviceId || ''),
+              commandId: String(body.commandId || ''),
+              commandVersion: typeof body.commandVersion === 'string' ? body.commandVersion : undefined,
+              parameters: (body.parameters && typeof body.parameters === 'object' && !Array.isArray(body.parameters) ? body.parameters : {}) as Record<string, unknown>,
+              executionMode: (body.executionMode as 'MODE_A_AI_AUTOMATIC' | 'MODE_B_IT_CONTROLLED' | 'MODE_C_RESTRICTED_MAINTENANCE') || 'MODE_B_IT_CONTROLLED',
+              ticketId: typeof body.ticketId === 'string' && body.ticketId ? body.ticketId : null,
+              approvalId: typeof body.approvalId === 'string' && body.approvalId ? body.approvalId : null,
+              justification: typeof body.justification === 'string' ? body.justification : undefined,
+            });
+            store.persist();
+            if (!created.idempotentReplay) {
+              recordAudit({
+                actor: currentUser,
+                action: created.job.status === 'AWAITING_APPROVAL' ? 'TERMINAL_EXECUTION_APPROVAL_REQUESTED' : 'TERMINAL_EXECUTION_CREATED',
+                resource: 'TerminalExecutionJob',
+                resourceId: created.job.id,
+                sbuId: created.job.sbuId,
+                ipAddress: clientIp,
+                details: {
+                  deviceId: created.job.deviceId,
+                  commandId: created.job.commandId,
+                  executionMode: created.job.executionMode,
+                  riskLevel: created.job.riskLevel,
+                  status: created.job.status,
+                  approvalId: created.job.approvalId,
+                },
+              });
+            }
+            const { dispatchedEnvelope: _env, ...safeJob } = created.job;
+            sendJson(res, created.idempotentReplay ? 200 : 201, {
+              job: safeJob,
+              approval: created.approval || null,
+              idempotentReplay: created.idempotentReplay,
+            });
+          } catch (err) {
+            const status = (err as { httpStatus?: number }).httpStatus;
+            const code = (err as { errorCode?: string }).errorCode;
+            recordAudit({
+              actor: currentUser,
+              action: 'TERMINAL_EXECUTION_REJECTED',
+              resource: 'TerminalExecutionJob',
+              ipAddress: clientIp,
+              details: {
+                deviceId: body.deviceId || null,
+                commandId: body.commandId || null,
+                code: code || 'VALIDATION_ERROR',
+                reason: err instanceof Error ? err.message : 'Rejected',
+              },
+            });
+            if (status && code && err instanceof Error) {
+              sendError(res, status, code, err.message);
+              return;
+            }
+            throw err;
+          }
+          return;
+        }
+
+        const execDetailMatch = pathname.match(/^\/api\/terminal\/executions\/([^/]+)(?:\/([^/]+))?$/);
+        if (execDetailMatch) {
+          const jobId = decodeURIComponent(execDetailMatch[1]);
+          const sub = execDetailMatch[2] || null;
+          const job = (state.terminalExecutionJobs || []).find(j => j.id === jobId);
+          if (!job) {
+            sendError(res, 404, 'JOB_NOT_FOUND', 'Terminal execution job not found.');
+            return;
+          }
+          // Enforce device scope if deviceId query guard is passed (prevents cross-device confusion)
+          const expectedDevice = parsedUrl.searchParams.get('deviceId');
+          if (expectedDevice && expectedDevice !== job.deviceId) {
+            recordAudit({
+              actor: currentUser,
+              action: 'CROSS_DEVICE_OUTPUT_ACCESS_BLOCKED',
+              resource: 'TerminalExecutionJob',
+              resourceId: job.id,
+              ipAddress: clientIp,
+              details: { requestedDeviceId: expectedDevice, actualDeviceId: job.deviceId },
+            });
+            sendError(res, 403, 'CROSS_DEVICE_MISMATCH', 'Execution job belongs to a different managed device.');
+            return;
+          }
+
+          if (method === 'GET' && !sub) {
+            const dev = (state.managedDevices || []).find(d => d.id === job.deviceId);
+            const app = job.approvalId ? state.approvals.find(a => a.id === job.approvalId) : null;
+            const { dispatchedEnvelope: _env, ...safeJob } = job;
+            sendJson(res, 200, {
+              job: {
+                ...safeJob,
+                deviceHostname: dev?.hostname || 'Unknown',
+                devicePlatform: dev?.platform || 'unknown',
+                approvalStatus: app?.status || null,
+              },
+              chunks: terminalService.getBufferedChunks(job.id),
+            });
+            return;
+          }
+
+          if (method === 'POST' && sub === 'cancel') {
+            const cancelled = terminalService.cancelJob(state, currentUser, job.id);
+            store.persist();
+            recordAudit({
+              actor: currentUser,
+              action: 'TERMINAL_EXECUTION_CANCELLED',
+              resource: 'TerminalExecutionJob',
+              resourceId: cancelled.id,
+              sbuId: cancelled.sbuId,
+              ipAddress: clientIp,
+              details: { deviceId: cancelled.deviceId, commandId: cancelled.commandId, rollbackStatus: cancelled.rollbackStatus },
+            });
+            const { dispatchedEnvelope: _env, ...safeJob } = cancelled;
+            sendJson(res, 200, { job: safeJob });
+            return;
+          }
+        }
+
+        if (method === 'POST' && pathname === '/api/terminal/ai/troubleshoot') {
+          const body = await readBody(req);
+          const ticketId = String(body.ticketId || '');
+          const autoExecute = Boolean(body.autoExecute);
+          const plan = terminalService.selectApprovedRunbooksForTicket(state, ticketId);
+
+          let createdJob = null;
+          let createdApproval = null;
+          if (autoExecute && plan.matchedDevice && plan.recommendedDiagnostic && plan.canAutoExecuteDiagnostic) {
+            const execRes = terminalService.createExecutionJob(state, currentUser, {
+              idempotencyKey: `ai-diag-${plan.ticketId}-${Date.now()}`,
+              deviceId: plan.matchedDevice.id,
+              commandId: plan.recommendedDiagnostic.commandId,
+              parameters: plan.recommendedDiagnostic.parameters,
+              executionMode: 'MODE_A_AI_AUTOMATIC',
+              ticketId: plan.ticketId,
+              justification: `AI autonomous low-risk diagnostic for ticket ${plan.ticketId}: ${plan.recommendedDiagnostic.rationale}`,
+            });
+            const { dispatchedEnvelope: _env, ...safeJob } = execRes.job;
+            createdJob = safeJob;
+            createdApproval = execRes.approval || null;
+            store.persist();
+            recordAudit({
+              actor: currentUser,
+              action: 'AI_TERMINAL_DIAGNOSTIC_DISPATCHED',
+              resource: 'TerminalExecutionJob',
+              resourceId: execRes.job.id,
+              sbuId: execRes.job.sbuId,
+              ipAddress: clientIp,
+              details: { ticketId: plan.ticketId, deviceId: plan.matchedDevice.id, commandId: plan.recommendedDiagnostic.commandId },
+            });
+          } else if (autoExecute && (!plan.matchedDevice || plan.escalationRecommended)) {
+            const ticket = state.tickets.find(t => t.id === plan.ticketId);
+            if (ticket && !['CLOSED', 'ESCALATED_TO_CTO', 'ASSIGNED_TO_IT', 'IN_PROGRESS'].includes(ticket.status)) {
+              const prev = ticket.status;
+              ticket.status = 'ASSIGNED_TO_IT';
+              ticket.escalationReason = plan.explanation;
+              ticket.updatedAt = new Date().toISOString();
+              state.ticketEvents.push({
+                id: crypto.randomUUID(),
+                ticketId: ticket.id,
+                actorId: currentUser.id,
+                actorName: 'AIIT Autonomous Execution Engine',
+                eventType: 'AI_TERMINAL_ESCALATED_TO_IT',
+                fromStatus: prev,
+                toStatus: 'ASSIGNED_TO_IT',
+                metadata: { reason: plan.explanation },
+                createdAt: ticket.updatedAt,
+              });
+              store.persist();
+            }
+          }
+
+          sendJson(res, 200, { plan, job: createdJob, approval: createdApproval });
+          return;
+        }
+
+        if (method === 'POST' && pathname === '/api/terminal/emergency-stop') {
+          const body = await readBody(req);
+          const active = Boolean(body.active);
+          const reason = typeof body.reason === 'string' ? body.reason : '';
+          const deviceId = typeof body.deviceId === 'string' && body.deviceId ? body.deviceId : undefined;
+          const result = terminalService.setEmergencyStop(state, currentUser, active, reason, deviceId);
+          store.persist();
+          recordAudit({
+            actor: currentUser,
+            action: active ? 'TERMINAL_EMERGENCY_STOP_ACTIVATED' : 'TERMINAL_EMERGENCY_STOP_CLEARED',
+            resource: 'TerminalPolicy',
+            resourceId: deviceId || 'global',
+            ipAddress: clientIp,
+            details: { active, reason, deviceId: deviceId || null, cancelledJobCount: result.cancelledJobIds.length },
+          });
+          sendJson(res, 200, result);
+          return;
+        }
+      }
+
       sendError(res, 404, 'ROUTE_NOT_FOUND', `No endpoint matches ${method} ${pathname}`);
     } catch (err) {
       if (err instanceof SessionPersistenceError) {
@@ -1987,6 +2730,127 @@ export function createServer<Store extends RequestStore>(
         sendError(res, String(err).includes('1MB') ? 413 : 400, 'VALIDATION_ERROR', 'Invalid or oversized JSON request.');
         return;
       }
+      const sseMatch = method === 'GET' ? pathname.match(/^\/api\/terminal\/executions\/([^/]+)\/stream$/) : null;
+      if (sseMatch) {
+        const jobId = decodeURIComponent(sseMatch[1]);
+        const expectedDevice = new URL(rawTarget, 'http://localhost').searchParams.get('deviceId');
+        let streamUser: User | null = null;
+        let streamJobStatus = '';
+        let streamJobDeviceId = '';
+        let authDeniedStatus: 401 | 403 | 404 = 200 as any;
+        let authDeniedCode = '';
+        let authDeniedMsg = '';
+
+        await store.transaction(async () => {
+          streamUser = await extractAuthenticatedUser(req);
+          if (!streamUser) {
+            authDeniedStatus = 401;
+            authDeniedCode = 'UNAUTHORIZED';
+            authDeniedMsg = 'Authentication required for output streaming.';
+            return false;
+          }
+          if (!['IT_ADMIN', 'CTO'].includes(streamUser.roleName)) {
+            recordAudit({
+              actor: streamUser,
+              action: 'UNAUTHORIZED_STREAM_SUBSCRIPTION_BLOCKED',
+              resource: 'TerminalExecutionJob',
+              resourceId: jobId,
+              ipAddress: clientIp,
+              details: { role: streamUser.roleName },
+            });
+            authDeniedStatus = 403;
+            authDeniedCode = 'TERMINAL_FORBIDDEN';
+            authDeniedMsg = 'Only IT Administrators and the CTO may subscribe to terminal output streams.';
+            return true;
+          }
+          const st = store.getState();
+          const job = (st.terminalExecutionJobs || []).find(j => j.id === jobId);
+          if (!job) {
+            authDeniedStatus = 404;
+            authDeniedCode = 'JOB_NOT_FOUND';
+            authDeniedMsg = 'Execution job not found.';
+            return false;
+          }
+          if (expectedDevice && expectedDevice !== job.deviceId) {
+            recordAudit({
+              actor: streamUser,
+              action: 'CROSS_DEVICE_STREAM_ACCESS_BLOCKED',
+              resource: 'TerminalExecutionJob',
+              resourceId: jobId,
+              ipAddress: clientIp,
+              details: { expectedDevice, actualDevice: job.deviceId },
+            });
+            authDeniedStatus = 403;
+            authDeniedCode = 'CROSS_DEVICE_MISMATCH';
+            authDeniedMsg = 'Cross-device output subscription denied.';
+            return true;
+          }
+          streamJobStatus = job.status;
+          streamJobDeviceId = job.deviceId;
+          return false;
+        }, { pathname, method, developmentSessionDigest: isDevelopmentAuthEnabled() && extractSessionToken(req) ? sessionDigest(extractSessionToken(req)!) : undefined });
+
+        if (authDeniedCode) {
+          sendError(res, authDeniedStatus, authDeniedCode, authDeniedMsg);
+          return;
+        }
+
+        // Release the local JSON serial queue BEFORE holding open the SSE stream
+        // so concurrent agent output/completion POST requests can commit immediately!
+        done?.();
+        done = undefined;
+
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache, no-transform',
+          'Connection': 'keep-alive',
+          'X-Content-Type-Options': 'nosniff',
+        });
+
+        const sendEvent = (event: string, payload: unknown) => {
+          res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
+        };
+
+        sendEvent('connected', { jobId, deviceId: streamJobDeviceId, initialStatus: streamJobStatus });
+        for (const chunk of terminalService.getBufferedChunks(jobId)) {
+          sendEvent('chunk', chunk);
+        }
+
+        if (['SUCCEEDED', 'FAILED', 'TIMED_OUT', 'CANCELLED', 'BLOCKED', 'INTERRUPTED_NEEDS_REVIEW'].includes(streamJobStatus)) {
+          sendEvent('complete', { jobId, status: streamJobStatus });
+          res.end();
+          return;
+        }
+
+        await new Promise<void>(resolve => {
+          const timeout = setTimeout(() => {
+            cleanup();
+            res.end();
+            resolve();
+          }, 25_000);
+
+          const unsub = terminalService.subscribeJobOutput(jobId, chunk => {
+            sendEvent('chunk', chunk);
+            if (chunk.stream === 'system' && /Finished with status|cancelled before dispatch|Cancellation signal issued|Execution blocked/.test(chunk.data)) {
+              sendEvent('complete', { jobId });
+              cleanup();
+              res.end();
+              resolve();
+            }
+          });
+
+          const cleanup = () => {
+            clearTimeout(timeout);
+            unsub();
+          };
+          req.on('close', () => {
+            cleanup();
+            resolve();
+          });
+        });
+        return;
+      }
+
       const operation = async () => {
         await runRequest(req, buffered, clientIp, login);
         // Denials may contain a security audit event; only server failures roll back.
@@ -2080,5 +2944,6 @@ export function createServer<Store extends RequestStore>(
     emailTransport,
     mailboxProvisioner,
     queueProcessor,
+    terminalService,
   };
 }
