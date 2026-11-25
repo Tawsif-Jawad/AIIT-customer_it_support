@@ -1,0 +1,212 @@
+{
+  "generatedAt": "2026-11-25T05:58:10.396Z",
+  "scenarios": [
+    {
+      "id": 16,
+      "name": "Bangla language switching, reload persistence, and Bangla AI response",
+      "status": "PASS",
+      "evidence": {
+        "htmlLang": "bn",
+        "greeting": "আজ আমরা কীভাবে আপনাকে সাহায্য করতে পারি?",
+        "banglaAiStepsVerified": true
+      }
+    },
+    {
+      "id": 15,
+      "name": "English language switching restores English labels and html[lang=\"en\"]",
+      "status": "PASS",
+      "evidence": {
+        "htmlLang": "en"
+      }
+    },
+    {
+      "id": 1,
+      "name": "Employee reports an internet problem using plain-language shortcut",
+      "status": "PASS",
+      "evidence": {
+        "ticketNumber": "REQ-2026-1005"
+      }
+    },
+    {
+      "id": 7,
+      "name": "AIIT provides simple numbered troubleshooting instructions and hides raw AI confidence",
+      "status": "PASS",
+      "evidence": {
+        "numberedSteps": true,
+        "confidenceHiddenFromEmployee": true,
+        "fourLifecycleQuestionsShown": true
+      }
+    },
+    {
+      "id": 14,
+      "name": "User confirms problem is solved (\"Yes, it works now\") and closes request",
+      "status": "PASS",
+      "evidence": {
+        "ticketNumber": "REQ-2026-1005",
+        "displayedStatus": "✓ Request Completed"
+      }
+    },
+    {
+      "id": 2,
+      "name": "Employee reports an email problem and receives step-by-step Outlook guidance",
+      "status": "PASS",
+      "evidence": {
+        "viaAssistant": true
+      }
+    },
+    {
+      "id": 3,
+      "name": "Employee reports a computer problem",
+      "status": "PASS",
+      "evidence": {
+        "ticketNumber": "INC-2026-1007"
+      }
+    },
+    {
+      "id": 9,
+      "name": "AIIT transfers hardware/non-auto-resolvable request to IT Support with clear explanation",
+      "status": "PASS",
+      "evidence": {
+        "ticketNumber": "INC-2026-1007",
+        "displayedStatus": "◐ IT Support Will Help You"
+      }
+    },
+    {
+      "id": 4,
+      "name": "Employee reports a printer problem",
+      "status": "PASS",
+      "evidence": {
+        "title": "Office printer is not printing"
+      }
+    },
+    {
+      "id": 5,
+      "name": "Employee requests new office equipment from My Equipment",
+      "status": "PASS",
+      "evidence": {
+        "ticketNumber": "REQ-2026-1009"
+      }
+    },
+    {
+      "id": 6,
+      "name": "Employee submits an equipment return request",
+      "status": "PASS",
+      "evidence": {
+        "ticketNumber": "REQ-2026-1010"
+      }
+    },
+    {
+      "id": 13,
+      "name": "User receives plain-language notifications and can mark them as read",
+      "status": "PASS",
+      "evidence": {
+        "jargonFreeNotifications": true
+      }
+    },
+    {
+      "id": 8,
+      "name": "AIIT handles an unavailable AI provider gracefully and routes to IT Support",
+      "status": "PASS",
+      "evidence": {
+        "statusAfterFallback": "ASSIGNED_TO_IT",
+        "message": "Suggested Solution StepsAI Help is temporarily unavailable, so we sent your request directly to IT Support. A member of our IT team will review your problem and help you shortly. Classification: AI_SERVICE_UNAVAILABLE_FALLBACK (0% confidence) | Policy: ESCALATE_TO_IT"
+      }
+    },
+    {
+      "id": 18,
+      "name": "Unauthorized users (Customer & cross-SBU Employee) cannot access restricted tickets, equipment, approvals, or audit logs",
+      "status": "PASS",
+      "evidence": {
+        "customerForbiddenChecks": {
+          "empTicketStatus": 403,
+          "auditStatus": 403,
+          "approvalsStatus": 403
+        },
+        "crossSbuEmployeeTicketStatus": 403
+      }
+    },
+    {
+      "id": 10,
+      "name": "IT Support sees essential summary first, expands technical details on demand, and resolves a request",
+      "status": "PASS",
+      "evidence": {
+        "ticketNumber": "INC-2026-1007",
+        "progressiveDisclosureVerified": true
+      }
+    },
+    {
+      "id": 11,
+      "name": "IT Support escalates a critical office problem to the CTO",
+      "status": "PASS",
+      "evidence": {
+        "escalatedTicketId": "ticket-f99c1c4b-f454-45a3-b294-8c9ce344ed44"
+      }
+    },
+    {
+      "id": 19,
+      "name": "Approval rationale validation, one-time decision enforcement, and dry-run execution safety remain intact",
+      "status": "PASS",
+      "evidence": {
+        "emptyRationaleBlocked": true,
+        "validDecisionRecorded": true,
+        "adTicketId": "ticket-6559f57c-17e5-410a-8ce1-44bb3da9022e"
+      }
+    },
+    {
+      "id": 12,
+      "name": "CTO reviews executive impact metrics and resolves an escalated critical office request",
+      "status": "PASS",
+      "evidence": {
+        "escalatedTicketId": "ticket-f99c1c4b-f454-45a3-b294-8c9ce344ed44",
+        "businessImpactDisplayed": true
+      }
+    },
+    {
+      "id": 17,
+      "name": "Mobile (390x844), Tablet (768x1024), and Desktop (1440x900) navigation, Escape drawer, and forms work without horizontal overflow",
+      "status": "PASS",
+      "evidence": {
+        "responsiveChecks": [
+          {
+            "viewport": "390x844",
+            "noHorizontalOverflow": true
+          },
+          {
+            "viewport": "768x1024",
+            "noHorizontalOverflow": true
+          },
+          {
+            "viewport": "1440x900",
+            "noHorizontalOverflow": true
+          }
+        ]
+      }
+    }
+  ],
+  "accessibility": {
+    "wcagTarget": "WCAG 2.2 AA practices (automated sample verification)",
+    "contrasts": {
+      "headingOnPaper": 15.1,
+      "mutedOnPaper": 7.14,
+      "mutedOnWhiteCard": 7.86,
+      "primaryButtonWhiteOnViolet": 7
+    },
+    "formControls": {
+      "visibleCount": 2,
+      "unlabeledCount": 0
+    },
+    "touchTargets": {
+      "quickCreateButtonHeightPx": 47,
+      "minRecommendedPx": 42
+    },
+    "keyboardFocus": {
+      "outlineStyle": "none",
+      "outlineWidth": "3px"
+    },
+    "nonColorStatusSymbolsVerified": true,
+    "bilingualHtmlLangAttributeVerified": [
+      "en",
+      "bn"
+    ]
+  }
+}

@@ -1223,12 +1223,38 @@ export function createServer<Store extends RequestStore>(
 
           const requester = state.users.find((u) => u.id === ticket.requesterId);
           if (requester) {
+            const transitionInfo: Record<string, [string, string]> = {
+              IN_PROGRESS: [
+                'IT Support is working on your request',
+                `IT Support has started working on your request (${ticket.ticketNumber}). No action is needed from you right now.`,
+              ],
+              RESOLVED_PENDING_CONFIRMATION: [
+                'Your problem has been marked as solved — please confirm',
+                `IT Support marked your problem as solved (${ticket.ticketNumber}). Please open your request to confirm that everything is working, or click "No, I still need help".`,
+              ],
+              CLOSED: [
+                'Your support request is complete',
+                `Your support request (${ticket.ticketNumber}) has been confirmed solved and closed.`,
+              ],
+              ASSIGNED_TO_IT: [
+                'IT Support will help you',
+                `Your request (${ticket.ticketNumber}) is now with our IT Support team. A specialist will follow up shortly.`,
+              ],
+              ESCALATED_TO_CTO: [
+                'Your request has been sent to the CTO for review',
+                `Your request (${ticket.ticketNumber}) has been sent to senior IT leadership (the CTO) for priority review.`,
+              ],
+            };
+            const [subjText, bodyIntro] = transitionInfo[ticket.status] || [
+              `Request update (${ticket.status.replaceAll('_', ' ')})`,
+              `Your support request (${ticket.ticketNumber}) was updated by ${currentUser.displayName}.`,
+            ];
             const enqueue = queueProcessor.enqueueNotification({
               ticketId: ticket.id,
               recipientId: requester.id,
               recipientEmail: requester.email,
-              subject: `[${ticket.ticketNumber}] Status Updated to ${ticket.status}`,
-              body: `Ticket ${ticket.ticketNumber} transitioned from ${previousStatus} to ${ticket.status} by ${currentUser.displayName}.\nNotes: ${notes || 'None'}`,
+              subject: `[${ticket.ticketNumber}] ${subjText}`,
+              body: `${bodyIntro}${notes ? `\n\nUpdate note: ${notes}` : ''}`,
             });
             if (postgres) await enqueue;
             else await enqueue.catch(() => {});

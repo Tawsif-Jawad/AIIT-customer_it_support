@@ -111,7 +111,7 @@ export class NotificationWorker {
             recipientEmail: recipient.email,
             channel: 'EMAIL_AND_IN_APP',
             subject: `[${ticket.ticketNumber}] SLA resolution breach`,
-            body: `Ticket ${ticket.ticketNumber} breached its resolution deadline and was escalated automatically.`,
+            body: `Support request ${ticket.ticketNumber} is taking longer than its support time target and has been sent to the CTO for review.`,
             status: 'QUEUED',
             createdAt: now,
             job: { create: { id: crypto.randomUUID() } },

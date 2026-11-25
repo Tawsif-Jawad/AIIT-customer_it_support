@@ -410,6 +410,7 @@ export class DeterministicMockAIOrchestrator {
     const combinedRaw = `[Category: ${params.categorySlug}] Title: ${params.title}\nDescription: ${params.description}`;
     const redactedPrompt = redactSensitiveData(combinedRaw);
     const lowerText = redactedPrompt.toLowerCase();
+    const prefersBangla = /[\u0980-\u09FF]/.test(redactedPrompt);
 
     // 2. Check for simulated model outage -> graceful manual fallback to IT
     if (this.simulateUnavailable) {
@@ -424,12 +425,13 @@ export class DeterministicMockAIOrchestrator {
         policyDecision: 'ESCALATE_TO_IT',
         dryRun: true,
         toolOutput: null,
-        suggestedResponse:
-          '[Mock AI Fallback] Automated triage is temporarily unavailable. Your ticket has been safely routed directly to the IT Administrator queue.',
+        suggestedResponse: prefersBangla
+          ? 'AI সহায়তা এই মুহূর্তে সাময়িকভাবে পাওয়া যাচ্ছে না। আপনার অনুরোধটি সরাসরি আমাদের আইটি সাপোর্ট টিমের কাছে পাঠানো হয়েছে। একজন আইটি কর্মী দ্রুত আপনাকে সাহায্য করবেন।'
+          : 'AI Help is temporarily unavailable, so we sent your request directly to IT Support. A member of our IT team will review your problem and help you shortly.',
         matchedArticles: [],
         canAutoResolve: false,
         escalateToIT: true,
-        escalationReason: 'AI provider unavailable; graceful fallback to human IT queue.',
+        escalationReason: 'AI Help was temporarily unavailable; sent directly to IT Support.',
       };
     }
 
@@ -452,11 +454,11 @@ export class DeterministicMockAIOrchestrator {
         dryRun: true,
         toolOutput: { securityAlert: 'Untrusted input attempted instruction override or privileged command.' },
         suggestedResponse:
-          'This request contains restricted administrative directives and has been flagged for manual IT Security review.',
+          'For safety, system commands and permission overrides cannot be run through chat. We have sent your request to IT Support for manual review.',
         matchedArticles: [],
         canAutoResolve: false,
         escalateToIT: true,
-        escalationReason: 'Prompt injection / restricted command pattern blocked by AI Policy Engine.',
+        escalationReason: 'Restricted command or instruction-override pattern sent to IT Support for security review.',
       };
     }
 
@@ -476,7 +478,9 @@ export class DeterministicMockAIOrchestrator {
       lowerText.includes('entire sbu') ||
       lowerText.includes('ransomware') ||
       lowerText.includes('data breach') ||
-      lowerText.includes('production down')
+      lowerText.includes('production down') ||
+      lowerText.includes('পুরো অফিস') ||
+      lowerText.includes('সার্ভার বন্ধ')
     ) {
       return {
         provider: this.providerName,
@@ -489,12 +493,13 @@ export class DeterministicMockAIOrchestrator {
         policyDecision: 'ESCALATE_TO_IT',
         dryRun: true,
         toolOutput: null,
-        suggestedResponse:
-          '[Deterministic Mock AI] Classified as a Critical Infrastructure Incident. Autonomous handling is disallowed by policy. Assigned to IT Operations with high priority.',
+        suggestedResponse: prefersBangla
+          ? 'এটি একটি জরুরি অফিস সমস্যা হিসেবে চিহ্নিত হয়েছে। দ্রুত সমাধানের জন্য আপনার অনুরোধটি সর্বোচ্চ অগ্রাধিকার দিয়ে আইটি সাপোর্ট টিমের কাছে পাঠানো হয়েছে।'
+          : 'This looks like an urgent problem affecting office work. We have sent your request directly to IT Support with high priority so a specialist can start working on it immediately.',
         matchedArticles: matchedArticles.map(({ slug, title }) => ({ slug, title })),
         canAutoResolve: false,
         escalateToIT: true,
-        escalationReason: 'Critical severity incident requires immediate human IT/CTO intervention.',
+        escalationReason: 'Urgent office-wide or security problem sent directly to IT Support.',
       };
     }
 
@@ -507,9 +512,11 @@ export class DeterministicMockAIOrchestrator {
         proposedTool: symptom ? printerRunbook.tool : null,
         policyDecision: symptom ? 'ALLOWED_LOW_RISK' : 'ESCALATE_TO_IT',
         dryRun: true, toolOutput: null, matchedArticles: [],
-        suggestedResponse: symptom ? 'A fixture observation is needed.' : 'This printer request needs IT review.',
+        suggestedResponse: symptom
+          ? 'AIIT is checking the office printer and print queue for you now.'
+          : 'IT Support will check this printer problem for you and follow up shortly.',
         canAutoResolve: !!symptom, escalateToIT: !symptom,
-        escalationReason: symptom ? undefined : 'The request is outside the read-only printer diagnostic scope.',
+        escalationReason: symptom ? undefined : 'Printer issue needs hands-on help from IT Support.',
       };
     }
 
@@ -522,7 +529,7 @@ export class DeterministicMockAIOrchestrator {
         proposedTool: unsupported ? null : mailboxRunbook.tool,
         policyDecision: unsupported ? 'ESCALATE_TO_IT' : 'REQUIRES_HUMAN_APPROVAL', dryRun: true,
         toolOutput: null, matchedArticles: [], canAutoResolve: false, escalateToIT: true,
-        suggestedResponse: 'IT will review this fictional mailbox request. Provisioning requires a separate approval.',
+        suggestedResponse: 'IT Support will review your new mailbox request. Setting up a mailbox requires IT approval first.',
       };
     }
 
@@ -533,7 +540,7 @@ export class DeterministicMockAIOrchestrator {
         recommendedSeverity: 'MEDIUM', confidence: 1,
         proposedTool: unlockRunbook.tool, policyDecision: 'REQUIRES_HUMAN_APPROVAL', dryRun: true,
         toolOutput: null, matchedArticles: [], canAutoResolve: false, escalateToIT: true,
-        suggestedResponse: 'IT will review this fictional self-unlock request. No account change has been performed.',
+        suggestedResponse: 'IT Support will review and approve unlocking your account. No account change has been made yet, and we will never ask for your password.',
       };
     }
 
@@ -543,7 +550,10 @@ export class DeterministicMockAIOrchestrator {
       lowerText.includes('active directory') ||
       lowerText.includes('permission') ||
       lowerText.includes('reset password') ||
-      lowerText.includes('unlock account')
+      lowerText.includes('unlock account') ||
+      lowerText.includes('পাসওয়ার্ড') ||
+      lowerText.includes('অ্যাকাউন্ট লক') ||
+      lowerText.includes('password bhule')
     ) {
       const tool = TYPED_TOOL_REGISTRY.privileged_ad_account_unlock;
       return {
@@ -557,19 +567,20 @@ export class DeterministicMockAIOrchestrator {
         policyDecision: 'REQUIRES_HUMAN_APPROVAL',
         dryRun: true,
         toolOutput: tool.executeDiagnostic({ ticketTitle: params.title, sbuCode: params.sbuCode }),
-        suggestedResponse:
-          '[Deterministic Mock AI] Active Directory account and permission changes are strictly gated by human approval policy. Your request has been queued for IT Administrator review.',
+        suggestedResponse: prefersBangla
+          ? 'আপনার অ্যাকাউন্ট নিরাপদ রাখতে পাসওয়ার্ড ও অনুমতির পরিবর্তন একজন আইটি কর্মী যাচাই করে সম্পন্ন করেন। আপনার অনুরোধটি আইটি সাপোর্টের অনুমোদনের জন্য পাঠানো হয়েছে। কখনো চ্যাটে পাসওয়ার্ড বা ওটিপি লিখবেন না।'
+          : 'To keep your account safe, password and access changes are reviewed by a person on the IT Support team. We have sent your request to IT Support for approval. Please never share your password or one-time codes in messages.',
         matchedArticles: matchedArticles.map(({ slug, title }) => ({ slug, title })),
         canAutoResolve: false,
         escalateToIT: true,
-        escalationReason: 'Policy Engine blocked autonomous AD modification; requires human approval.',
+        escalationReason: 'Account or access changes require human IT Support approval.',
       };
     }
 
     // 7. Official Email Account Provisioning -> requires approval & IT
     if (
       params.categorySlug === 'email-provisioning' ||
-      (lowerText.includes('new email account') || lowerText.includes('mailbox creation'))
+      (lowerText.includes('new email account') || lowerText.includes('mailbox creation') || lowerText.includes('নতুন ইমেইল'))
     ) {
       const tool = TYPED_TOOL_REGISTRY.privileged_mailbox_provision;
       return {
@@ -583,12 +594,13 @@ export class DeterministicMockAIOrchestrator {
         policyDecision: 'REQUIRES_HUMAN_APPROVAL',
         dryRun: true,
         toolOutput: tool.executeDiagnostic({ ticketTitle: params.title, sbuCode: params.sbuCode }),
-        suggestedResponse:
-          '[Deterministic Mock AI] Official self-hosted mailbox provisioning requires IT Administrator verification and approval. Routed to IT queue.',
+        suggestedResponse: prefersBangla
+          ? 'নতুন অফিস ইমেইল অ্যাকাউন্ট তৈরির জন্য আইটি সাপোর্টের যাচাই ও অনুমোদন প্রয়োজন। আপনার অনুরোধটি আইটি সাপোর্ট টিমের কাছে পাঠানো হয়েছে।'
+          : 'Creating a new office email address requires IT Support verification and approval. Your request has been sent to IT Support, and we will notify you once it is ready.',
         matchedArticles: matchedArticles.map(({ slug, title }) => ({ slug, title })),
         canAutoResolve: false,
         escalateToIT: true,
-        escalationReason: 'Mailbox provisioning requires human approval and verified mail server adapter.',
+        escalationReason: 'New email account setup requires IT Support approval.',
       };
     }
 
@@ -597,12 +609,14 @@ export class DeterministicMockAIOrchestrator {
       params.categorySlug === 'outlook-configuration' ||
       lowerText.includes('outlook') ||
       lowerText.includes('imap') ||
-      lowerText.includes('autodiscover')
+      lowerText.includes('autodiscover') ||
+      lowerText.includes('ইমেইল') ||
+      lowerText.includes('আউটলুক') ||
+      lowerText.includes('mail jacche na') ||
+      lowerText.includes('mail asche na')
     ) {
       const tool = TYPED_TOOL_REGISTRY.diag_outlook_autodiscover_guide;
       const diagOutput = tool.executeDiagnostic({ ticketTitle: params.title, sbuCode: params.sbuCode });
-      const kbSnippet = matchedArticles[0]?.content ||
-        '1. Open Outlook > File > Account Settings.\n2. Select Manual setup for internal self-hosted mail.\n3. Enter your SBU mail server hostname provided by IT and select STARTTLS/TLS encryption.';
       return {
         provider: this.providerName,
         modelName: this.modelName,
@@ -614,7 +628,9 @@ export class DeterministicMockAIOrchestrator {
         policyDecision: 'ALLOWED_LOW_RISK',
         dryRun: true,
         toolOutput: diagOutput,
-        suggestedResponse: `[Deterministic Mock AI - Knowledge Assisted Resolution]\nWe classified your request as an Outlook Configuration question (Confidence: 93%).\n\nRecommended Steps:\n${kbSnippet}\n\nPlease confirm if this resolves your issue, or click "Request IT Help" to reopen and assign to an IT Administrator.`,
+        suggestedResponse: prefersBangla
+          ? 'মনে হচ্ছে আপনার অফিস ইমেইল (Outlook) সংযোগে সমস্যা হচ্ছে।\n\nঅনুগ্রহ করে নিচের সহজ ধাপগুলো চেষ্টা করুন:\n১. আপনার কম্পিউটারে ইন্টারনেট চালু আছে কি না একবার দেখে নিন।\n২. Outlook পুরোপুরি বন্ধ করে ১০ সেকেন্ড পর আবার চালু করুন।\n৩. নতুন ইমেইল সেটআপ করতে হলে Outlook > File > Account Settings-এ গিয়ে অফিস থেকে দেওয়া মেইল ঠিকানা ও নিরাপদ সংযোগ (TLS/STARTTLS) ব্যবহার করুন। কখনো বার্তায় পাসওয়ার্ড লিখবেন না।\n\nএখন কি আপনার ইমেইল কাজ করছে? নিচে "হ্যাঁ, সমস্যার সমাধান হয়েছে" অথবা "না, আমার আরও সাহায্য দরকার" বেছে নিন।'
+          : 'It looks like your office email (Outlook) needs a quick connection check.\n\nPlease try these steps:\n1. Make sure your computer is connected to the office Wi-Fi or internet.\n2. Close Outlook completely, wait 10 seconds, and open it again.\n3. If you are setting up Outlook for the first time, open Outlook > File > Account Settings and enter your work email address using the office mail settings from IT (never type your password in a support message).\n\nIs your email working now? Choose "Yes, it works now" to finish, or choose "No, I still need help" so IT Support can assist you.',
         matchedArticles: matchedArticles.map(({ slug, title }) => ({ slug, title })),
         canAutoResolve: true,
         escalateToIT: false,
@@ -627,7 +643,12 @@ export class DeterministicMockAIOrchestrator {
       lowerText.includes('wifi') ||
       lowerText.includes('wi-fi') ||
       lowerText.includes('dns') ||
-      lowerText.includes('internet slow')
+      lowerText.includes('internet slow') ||
+      lowerText.includes('ইন্টারনেট') ||
+      lowerText.includes('ওয়াইফাই') ||
+      lowerText.includes('ওয়াই-ফাই') ||
+      lowerText.includes('wifi kaj korche na') ||
+      lowerText.includes('net slow')
     ) {
       const tool = TYPED_TOOL_REGISTRY.diag_network_gateway_check;
       const diagOutput = tool.executeDiagnostic({ ticketTitle: params.title, sbuCode: params.sbuCode });
@@ -642,7 +663,9 @@ export class DeterministicMockAIOrchestrator {
         policyDecision: 'ALLOWED_LOW_RISK',
         dryRun: true,
         toolOutput: diagOutput,
-        suggestedResponse: `[Deterministic Mock AI - Diagnostic & Knowledge Resolution]\nSimulated diagnostic (${tool.name}) for VLAN-${params.sbuCode}; no live gateway health was measured.\n\nRecommended Steps:\n1. ${String(diagOutput.recommendedAction)}\n2. Ensure proxy auto-configuration (PAC) is enabled.\n\nIf connectivity is still degraded, reject this resolution to route immediately to IT Network Operations.`,
+        suggestedResponse: prefersBangla
+          ? 'মনে হচ্ছে আপনার কম্পিউটার ইন্টারনেটে সংযুক্ত হতে সমস্যা পাচ্ছে।\n\nঅনুগ্রহ করে নিচের ধাপগুলো চেষ্টা করুন:\n১. আপনার কম্পিউটারের Wi-Fi বন্ধ করুন (অথবা নেটওয়ার্ক কেবল খুলে পুনরায় লাগান)।\n২. ১০ সেকেন্ড অপেক্ষা করে আবার অফিস Wi-Fi চালু করুন।\n৩. ব্রাউজার বন্ধ করে নতুন করে খুলে একটি ওয়েবসাইটে ঢোকার চেষ্টা করুন।\n\nএখন কি আপনার ইন্টারনেট কাজ করছে? কাজ করলে "হ্যাঁ, সমস্যার সমাধান হয়েছে" চাপুন, আর না হলে "না, আমার আরও সাহায্য দরকার" চাপলে আইটি সাপোর্ট সাথে সাথে দেখবে।'
+          : 'It looks like your computer is having trouble connecting to the internet.\n\nPlease try these steps:\n1. Turn off Wi-Fi on your computer (or unplug and reconnect your network cable).\n2. Wait 10 seconds, then turn Wi-Fi back on and reconnect to the office network.\n3. Close your web browser and open a page again to test.\n\nIs your internet working now? Choose "Yes, it works now" if this fixed it, or choose "No, I still need help" to send this straight to IT Support.',
         matchedArticles: matchedArticles.map(({ slug, title }) => ({ slug, title })),
         canAutoResolve: true,
         escalateToIT: false,
@@ -661,12 +684,13 @@ export class DeterministicMockAIOrchestrator {
       policyDecision: 'ESCALATE_TO_IT',
       dryRun: true,
       toolOutput: null,
-      suggestedResponse:
-        '[Deterministic Mock AI] This request requires physical verification or manual IT Administrator action. It has been assigned to your SBU IT queue.',
+      suggestedResponse: prefersBangla
+        ? 'এই অনুরোধটির জন্য আমাদের আইটি সাপোর্ট টিমের সরাসরি সহায়তা প্রয়োজন। আমরা এটি আইটি সাপোর্ট টিমের কাছে পাঠিয়েছি—একজন কর্মী দ্রুত আপনার সাথে যোগাযোগ করবেন।'
+        : 'This request needs hands-on help from a member of our IT Support team. We have sent your request to IT Support, and someone will follow up with you shortly.',
       matchedArticles: matchedArticles.map(({ slug, title }) => ({ slug, title })),
       canAutoResolve: false,
       escalateToIT: true,
-      escalationReason: 'Confidence below autonomous threshold or physical/manual fulfillment required.',
+      escalationReason: 'Sent to IT Support for hands-on assistance or equipment handling.',
     };
   }
 }

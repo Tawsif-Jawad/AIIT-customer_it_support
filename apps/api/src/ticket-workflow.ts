@@ -195,9 +195,9 @@ export function planTicketCreation(
     aiDecision.canAutoResolve = false;
     aiDecision.toolOutput = null;
     aiDecision.suggestedResponse = runbook?.kind === "outlook"
-      ? "Synthetic Outlook guidance is queued. Check this request for the result."
-      : runbook?.kind === "printer" ? "A synthetic printer diagnostic is queued. Check this request for the observations."
-      : "A synthetic network diagnostic is queued. Its observations will appear in the request.";
+      ? "AIIT is preparing step-by-step email setup instructions for you. Refresh this request in a moment to view them."
+      : runbook?.kind === "printer" ? "AIIT is checking your office printer and print queue now. Refresh this request in a moment to see what we found."
+      : "AIIT is checking your office network connection now. Refresh this request in a moment to see the result.";
   }
 
   if (!automationAdmission && (automationEnabled || category.slug === printerRunbook.category) && aiDecision.canAutoResolve &&
@@ -206,8 +206,8 @@ export function planTicketCreation(
     aiDecision.escalateToIT = true;
     aiDecision.policyDecision = "ESCALATE_TO_IT";
     aiDecision.toolOutput = null;
-    aiDecision.suggestedResponse = "This request needs IT review.";
-    aiDecision.escalationReason = "No approved diagnostic matched this service and classification.";
+    aiDecision.suggestedResponse = "We sent your request to IT Support so a team member can check it directly.";
+    aiDecision.escalationReason = "Sent to IT Support because this problem requires a closer check by a specialist.";
   }
 
   const aiLog: AIActionLog = {
@@ -332,15 +332,29 @@ export function planTicketCreation(
     classifierSeverity: aiDecision.recommendedSeverity,
     aiClassification: aiDecision.classification,
   };
+  const statusIntro =
+    ticket.status === "RESOLVED_PENDING_CONFIRMATION"
+      ? "We found steps that may solve your problem. Please try them and confirm whether everything is working, or let us know if you still need help from IT Support."
+      : ticket.status === "AI_HANDLING"
+        ? "AIIT is checking your problem right now. No action is needed from you yet."
+        : approvals.length > 0
+          ? "Your request is with IT Support and waiting for required approval. We will notify you as soon as it is reviewed."
+          : "IT Support is handling your request and will update you soon.";
+  const subjectLabel =
+    ticket.status === "RESOLVED_PENDING_CONFIRMATION"
+      ? "Possible solution ready — please confirm"
+      : ticket.status === "AI_HANDLING"
+        ? "Your support request has been received — AIIT is checking it"
+        : "Your support request has been received — IT Support will help you";
   const notification = {
     ticketId: ticket.id,
     recipientId: currentUser.id,
     recipientEmail: currentUser.email,
     subject: redactSensitiveData(
-      `[${ticket.ticketNumber}] Ticket Received - ${ticket.title}`,
+      `[${ticket.ticketNumber}] ${subjectLabel}: ${ticket.title}`,
     ),
     body: redactSensitiveData(
-      `Hello ${currentUser.displayName},\n\nYour ticket (${ticket.ticketNumber}) is currently in status: ${ticket.status}.\n\n${ticket.aiSuggestedFix || ""}`,
+      `Hello ${currentUser.displayName},\n\n${statusIntro}\n\nRequest Number: ${ticket.ticketNumber}\n${ticket.aiSuggestedFix ? `\n${ticket.aiSuggestedFix}` : ""}`,
     ),
   };
   return {
@@ -366,10 +380,10 @@ export function escalationNotification(
     recipientId: recipient.id,
     recipientEmail: recipient.email,
     subject: redactSensitiveData(
-      `[CTO ESCALATION] ${ticket.ticketNumber}: ${ticket.title}`,
+      `[${ticket.ticketNumber}] Sent to the CTO for review: ${ticket.title}`,
     ),
     body: redactSensitiveData(
-      `Ticket ${ticket.ticketNumber} has been escalated to the CTO Queue by ${actor.displayName}.\nReason: ${reason}`,
+      `Support request ${ticket.ticketNumber} was sent to the CTO for executive review by ${actor.displayName}.\n\nWhy this needs attention: ${reason}`,
     ),
   };
 }

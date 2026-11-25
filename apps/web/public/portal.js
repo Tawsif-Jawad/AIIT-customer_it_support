@@ -1,13 +1,523 @@
-/* Progressive enhancements for the existing authenticated API-backed portal. */
+/* Plain-language, role-tailored, bilingual (English / বাংলা) portal views & progressive technical disclosure. */
 let overviewSummary = null;
+let cachedEmployeeAssets = [];
+
+const SHORTCUT_ITEMS = [
+  ['internet', '🌐', 'sc_internet', 'sc_internet_desc'],
+  ['wifi', '📶', 'sc_wifi', 'sc_wifi_desc'],
+  ['email', '✉️', 'sc_email', 'sc_email_desc'],
+  ['computer', '💻', 'sc_computer', 'sc_computer_desc'],
+  ['printer', '🖨️', 'sc_printer', 'sc_printer_desc'],
+  ['password', '🔑', 'sc_password', 'sc_password_desc'],
+  ['software', '🧩', 'sc_software', 'sc_software_desc'],
+  ['request-equipment', '📦', 'sc_req_equip', 'sc_req_equip_desc'],
+  ['return-equipment', '↩️', 'sc_ret_equip', 'sc_ret_equip_desc'],
+  ['other', '💬', 'sc_other', 'sc_other_desc'],
+];
+
+function L() {
+  return window.AIIT_I18N;
+}
+
+function setText(id, text) {
+  const el = document.getElementById(id);
+  if (el && text !== undefined) el.textContent = text;
+}
+
+function populateCategorySelects() {
+  const mod = L();
+  const ticketSel = document.getElementById('ticket-category');
+  const assistSel = document.getElementById('assistant-category');
+  const prevTicket = ticketSel.value;
+  const prevAssist = assistSel.value;
+
+  const optsHtml = catalogCategories
+    .map(c => {
+      const info = mod ? mod.categoryInfo(c) : { name: c.name };
+      const suffix = mod
+        ? c.aiEligible
+          ? mod.lang === 'bn'
+            ? ' (দ্রুত সমাধান সহায়ক)'
+            : ' (Instant Guided Help)'
+          : mod.lang === 'bn'
+            ? ' (আইটি অনুমোদন প্রয়োজন)'
+            : ' (Handled by IT Support)'
+        : '';
+      return '<option value="' + escapeHtml(c.id) + '">' + escapeHtml(info.name + suffix) + '</option>';
+    })
+    .join('');
+
+  ticketSel.innerHTML = optsHtml;
+  assistSel.innerHTML = optsHtml;
+  if (prevTicket && catalogCategories.some(c => c.id === prevTicket)) ticketSel.value = prevTicket;
+  if (prevAssist && catalogCategories.some(c => c.id === prevAssist)) assistSel.value = prevAssist;
+}
+
+function applyTranslationsAndRoleChrome() {
+  const mod = L();
+  if (!mod) return;
+  const isBn = mod.lang === 'bn';
+  document.documentElement.lang = mod.lang;
+  const langSel = document.getElementById('lang-select');
+  if (langSel) langSel.value = mod.lang;
+
+  setText('skip-link-el', mod.t('skipToMain'));
+  setText('app-header-title', mod.t('appTitle'));
+  setText('app-header-subtitle', mod.t('appSubtitle'));
+  setText('lang-select-label', mod.t('langLabel') + ':');
+  setText('support-safety-banner', mod.t('safeSupportBanner'));
+  setText('login-heading', mod.t('signInHeading'));
+  setText('dev-identity-label', mod.t('devIdentityLabel'));
+  setText('login-email-label', mod.t('emailLabel'));
+  setText('enterprise-login-btn', mod.t('enterpriseSignIn'));
+  setText('login-submit-btn', mod.t('devSignIn'));
+
+  setText('create-form-heading', mod.t('createHeading'));
+  setText('create-form-sub', mod.t('createSub'));
+  setText('ticket-cat-label', mod.t('catLabel'));
+  setText('ticket-title-label', mod.t('titleLabel'));
+  document.getElementById('ticket-title').placeholder = mod.t('titlePlaceholder');
+  setText('ticket-severity-label', mod.t('urgencyLabel'));
+  setText('opt-sev-low', mod.t('urg_LOW'));
+  setText('opt-sev-med', mod.t('urg_MEDIUM'));
+  setText('opt-sev-high', mod.t('urg_HIGH'));
+  setText('opt-sev-crit', mod.t('urg_CRITICAL'));
+  setText('ticket-desc-label', mod.t('descLabel'));
+  setText('ticket-desc-hint', mod.t('descHint'));
+  document.getElementById('ticket-description').placeholder = mod.t('descPlaceholder');
+  setText('submit-ticket-btn', mod.t('submitBtn'));
+
+  setText('kb-heading', mod.t('kbHeading'));
+  setText('kb-sub', mod.t('kbSub'));
+  setText('kb-search-label', mod.t('kbSearchLabel'));
+  document.getElementById('kb-search').placeholder = mod.t('kbSearchPlaceholder');
+
+  setText('notifications-heading', mod.t('notifHeading'));
+  setText('notifications-sub', mod.t('notifSub'));
+  setText('refresh-notifications', mod.t('notifRefresh'));
+
+  setText('approvals-heading', mod.t('approvalsHeading'));
+  setText('approvals-sub', mod.t('approvalsSub'));
+  setText('approval-reason-label', mod.t('approvalReasonLabel'));
+  document.getElementById('approval-reason').placeholder = mod.t('approvalReasonPlaceholder');
+
+  setText('sla-heading', mod.t('slaHeading'));
+  setText('sla-review-btn', mod.t('slaReviewBtn'));
+  setText('cto-heading', mod.t('ctoHeading'));
+  setText('cto-sub', mod.t('ctoSub'));
+  setText('audit-heading', mod.t('auditHeading'));
+  setText('audit-sub', mod.t('auditSub'));
+  setText('profile-heading', mod.t('profileHeading'));
+  setText('profile-sub', mod.t('profileSub'));
+  setText('quick-create', mod.t('quickGetHelp'));
+  setText('refresh-tickets-btn', mod.t('filterRefresh'));
+
+  const statusSel = document.getElementById('filter-status');
+  if (statusSel && statusSel.options.length >= 7) {
+    statusSel.options[0].text = mod.t('allStatuses');
+    statusSel.options[1].text = mod.statusInfo('RESOLVED_PENDING_CONFIRMATION').label;
+    statusSel.options[2].text = mod.statusInfo('AI_HANDLING').label;
+    statusSel.options[3].text = mod.statusInfo('ASSIGNED_TO_IT').label;
+    statusSel.options[4].text = mod.statusInfo('IN_PROGRESS').label;
+    statusSel.options[5].text = mod.statusInfo('ESCALATED_TO_CTO').label;
+    statusSel.options[6].text = mod.statusInfo('CLOSED').label;
+  }
+  const sevSel = document.getElementById('filter-severity');
+  if (sevSel && sevSel.options.length >= 5) {
+    sevSel.options[0].text = mod.t('allPriorities');
+    sevSel.options[1].text = mod.t('sev_LOW');
+    sevSel.options[2].text = mod.t('sev_MEDIUM');
+    sevSel.options[3].text = mod.t('sev_HIGH');
+    sevSel.options[4].text = mod.t('sev_CRITICAL');
+  }
+
+  if (!currentUser) return;
+
+  const role = currentUser.roleName;
+  const friendlyRole = mod.t('role_' + role);
+  const isStaff = role === 'IT_ADMIN' || role === 'CTO';
+
+  // Header badge: clean human-friendly role + hidden raw role code for automated E2E verification
+  document.getElementById('user-header-controls').innerHTML =
+    '<span data-testid="active-user-badge" style="font-size:0.85rem;"><strong>' +
+    escapeHtml(currentUser.displayName) +
+    '</strong> (' +
+    escapeHtml(friendlyRole) +
+    '<span class="sr-only"> ' + escapeHtml(role) + '</span> • ' +
+    escapeHtml(currentUser.sbuCode) +
+    ')</span>' +
+    '<button id="logout-btn" class="btn-secondary" type="button">' +
+    escapeHtml(mod.t('signOut')) +
+    '</button>';
+
+  document.getElementById('logout-btn').onclick = async () => {
+    try {
+      await apiFetch('/api/auth/logout', { method: 'POST' });
+    } catch (error) {
+      showFeedback('Sign out failed: ' + error.message + ' Your session is still active; retry sign out.', 'error');
+      return;
+    }
+    localStorage.removeItem('itsupport_token');
+    authToken = '';
+    csrfToken = '';
+    sessionEpoch++;
+    currentUser = null;
+    await initAuth();
+  };
+
+  // Role-tailored heading & navigation labels
+  if (role === 'CTO') {
+    setText('workspace-greeting', mod.t('ctoGreeting'));
+    setText('workspace-context', mod.t('ctoSub'));
+  } else if (role === 'IT_ADMIN') {
+    setText('workspace-greeting', mod.t('itGreeting'));
+    setText('workspace-context', mod.t('itSub'));
+  } else if (role === 'CUSTOMER') {
+    setText('workspace-greeting', mod.t('custGreeting'));
+    setText('workspace-context', mod.t('custSub'));
+  } else {
+    setText('workspace-greeting', mod.t('empGreeting'));
+    setText('workspace-context', mod.t('empSub'));
+  }
+
+  setText('tab-btn-dashboard', isStaff ? (isBn ? 'সাপোর্ট সারসংক্ষেপ' : 'Support Overview') : mod.t('navHome'));
+  setText('tab-btn-create', mod.t('navGetHelp'));
+  setText('tab-btn-tickets', role === 'CTO' ? mod.t('navAllRequests') : isStaff ? mod.t('navSupportRequests') : mod.t('navMyRequests'));
+  setText('tab-btn-assets', isStaff ? mod.t('navEquipmentMgmt') : role === 'CUSTOMER' ? mod.t('navCustomerEquipment') : mod.t('navMyEquipment'));
+  setText('tab-btn-kb', mod.t('navHelpSolutions'));
+  setText('tab-btn-notifications', mod.t('navNotifications'));
+  setText('tab-btn-assistant', mod.t('navAskAiit'));
+  setText('tab-btn-catalog', mod.t('navCommonServices'));
+  setText('tab-btn-approvals', mod.t('navApprovals'));
+  setText('tab-btn-sla', mod.t('navReports'));
+  setText('tab-btn-cto', mod.t('navCtoReview'));
+  setText('tab-btn-audit', mod.t('navActivityHistory'));
+  setText('tab-btn-profile', mod.t('navProfile'));
+
+  setText('tickets-list-heading', isStaff ? mod.t('requestsListHeadingIt') : mod.t('requestsListHeadingEmp'));
+  document.getElementById('filter-search').placeholder = isStaff ? mod.t('searchPlaceholderIt') : mod.t('searchPlaceholderEmp');
+  setText('assets-heading', isStaff ? mod.t('equipHeadingIt') : mod.t('equipHeadingEmp'));
+  setText('assets-sub', isStaff ? mod.t('equipSubIt') : mod.t('equipSubEmp'));
+
+  populateCategorySelects();
+  renderServiceFields('ticket');
+  renderServiceFields('assistant');
+  renderQuickFilterPills();
+}
+
+function applyShortcutToForm(shortcutKey) {
+  const mod = L();
+  if (!mod) return;
+  const preset = mod.inferShortcutPreset(shortcutKey, catalogCategories);
+  const catSelect = document.getElementById('ticket-category');
+  if (catalogCategories.some(c => c.id === preset.categoryId)) {
+    catSelect.value = preset.categoryId;
+  }
+  renderServiceFields('ticket');
+  for (const [k, v] of Object.entries(preset.fields || {})) {
+    const fieldEl = document.getElementById('ticket-service-' + k);
+    if (fieldEl) fieldEl.value = v;
+  }
+  if (preset.title) {
+    document.getElementById('ticket-title').value = preset.title;
+  }
+  switchTab('create');
+  document.getElementById('ticket-description').focus();
+}
+
+function renderEmployeeOrCustomerHome(summary) {
+  const mod = L();
+  const isCustomer = currentUser.roleName === 'CUSTOMER';
+  const heroBox = document.getElementById('employee-home-hero');
+  const roleBox = document.getElementById('role-home-summary');
+  const secondaryCard = document.getElementById('overview-secondary-card');
+
+  const visibleShortcuts = isCustomer
+    ? SHORTCUT_ITEMS.filter(([key]) => !['request-equipment', 'return-equipment'].includes(key))
+    : SHORTCUT_ITEMS;
+
+  heroBox.innerHTML =
+    '<div class="card quick-help-card">' +
+    '<h2>' + escapeHtml(mod.t('quickBoxTitle')) + '</h2>' +
+    '<p style="color:var(--muted);font-size:13px;">' + escapeHtml(mod.t('quickBoxHint')) + '</p>' +
+    '<form id="quick-help-form" class="quick-help-row">' +
+      '<label class="sr-only" for="quick-help-input">' + escapeHtml(mod.t('quickBoxTitle')) + '</label>' +
+      '<input id="quick-help-input" type="text" minlength="5" maxlength="500" placeholder="' + escapeHtml(mod.t('quickBoxPlaceholder')) + '" required />' +
+      '<button type="submit" class="btn-primary" id="quick-help-submit">' + escapeHtml(mod.t('quickBoxBtn')) + '</button>' +
+    '</form>' +
+    '<h3 style="font-size:14px;margin-top:20px;color:var(--muted);">' + escapeHtml(mod.t('shortcutsTitle')) + '</h3>' +
+    '<div class="shortcut-grid">' +
+      visibleShortcuts
+        .map(
+          ([key, icon, titleKey, descKey]) =>
+            '<button type="button" class="shortcut-tile" data-shortcut="' + escapeHtml(key) + '">' +
+              '<strong><span aria-hidden="true">' + icon + '</span> ' + escapeHtml(mod.t(titleKey)) + '</strong>' +
+              '<span>' + escapeHtml(mod.t(descKey)) + '</span>' +
+            '</button>'
+        )
+        .join('') +
+    '</div>' +
+    '</div>';
+
+  heroBox.querySelectorAll('[data-shortcut]').forEach(btn => {
+    btn.onclick = () => applyShortcutToForm(btn.getAttribute('data-shortcut'));
+  });
+
+  document.getElementById('quick-help-form').onsubmit = e => {
+    e.preventDefault();
+    const raw = document.getElementById('quick-help-input').value.trim();
+    if (!raw) return;
+    const inferred = mod.inferCategoryFromFreeText(raw, catalogCategories);
+    const catSelect = document.getElementById('ticket-category');
+    if (catalogCategories.some(c => c.id === inferred.categoryId)) {
+      catSelect.value = inferred.categoryId;
+    }
+    renderServiceFields('ticket');
+    for (const [k, v] of Object.entries(inferred.fields || {})) {
+      const fieldEl = document.getElementById('ticket-service-' + k);
+      if (fieldEl && !fieldEl.value) fieldEl.value = v;
+    }
+    document.getElementById('ticket-title').value = raw.slice(0, 90);
+    document.getElementById('ticket-description').value = raw.length >= 10 ? raw : raw + ' — Please help me resolve this issue.';
+    document.getElementById('quick-help-input').value = '';
+    switchTab('create');
+    document.getElementById('submit-ticket-btn').focus();
+  };
+
+  // Bucket user's current tickets into clear human categories
+  const needsReply = currentTickets.filter(t => t.status === 'RESOLVED_PENDING_CONFIRMATION' || t.status === 'AWAITING_USER');
+  const beingHandled = currentTickets.filter(t => !['RESOLVED_PENDING_CONFIRMATION', 'AWAITING_USER', 'CLOSED'].includes(t.status));
+  const recentlySolved = currentTickets.filter(t => t.status === 'CLOSED');
+
+  const renderMiniRows = (items, emptyText) =>
+    items.length
+      ? items
+          .slice(0, 3)
+          .map(t => {
+            const st = mod.statusInfo(t.status);
+            return (
+              '<div class="activity-row" style="align-items:center;">' +
+              '<div><strong>' + escapeHtml(t.ticketNumber) + '</strong><p style="margin-top:3px;color:var(--ink);">' + escapeHtml(t.title) + '</p></div>' +
+              '<button type="button" class="btn-secondary btn-open-req" data-open-ticket="' + escapeHtml(t.id) + '" style="padding:6px 12px;min-height:36px;font-size:12px;">' +
+              escapeHtml(st.label) +
+              '</button></div>'
+            );
+          })
+          .join('')
+      : '<p class="empty-state" style="padding:18px 8px;">' + escapeHtml(emptyText) + '</p>';
+
+  roleBox.innerHTML =
+    '<div class="home-columns">' +
+      '<div class="card"><h2>' + escapeHtml(mod.t('needAttentionTitle')) + ' (' + needsReply.length + ')</h2>' + renderMiniRows(needsReply, mod.t('needAttentionEmpty')) + '</div>' +
+      '<div class="card"><h2>' + escapeHtml(mod.t('inProgressTitle')) + ' (' + beingHandled.length + ')</h2>' + renderMiniRows(beingHandled, mod.t('inProgressEmpty')) + '</div>' +
+      '<div class="card"><h2>' + escapeHtml(mod.t('recentlySolvedTitle')) + ' (' + recentlySolved.length + ')</h2>' + renderMiniRows(recentlySolved, mod.t('recentlySolvedEmpty')) + '</div>' +
+    '</div>';
+
+  roleBox.querySelectorAll('[data-open-ticket]').forEach(btn => {
+    btn.onclick = () => {
+      switchTab('tickets');
+      inspectTicket(btn.getAttribute('data-open-ticket')).catch(err => showFeedback(err.message, 'error'));
+    };
+  });
+
+  setText('recent-requests-heading', mod.lang === 'bn' ? 'সাম্প্রতিক অনুরোধসমূহ' : 'Recent Support Requests');
+  setText('btn-view-all-requests', mod.t('viewAllRequests'));
+
+  if (isCustomer) {
+    secondaryCard.style.display = 'none';
+  } else {
+    secondaryCard.style.display = 'block';
+    setText('overview-secondary-heading', mod.t('myEquipmentSummaryTitle'));
+    apiFetch('/api/assets')
+      .then(data => {
+        cachedEmployeeAssets = data.items || [];
+        const dist = document.getElementById('overview-distribution');
+        if (!dist || !currentUser || currentUser.roleName !== 'EMPLOYEE') return;
+        dist.innerHTML = cachedEmployeeAssets.length
+          ? cachedEmployeeAssets
+              .slice(0, 4)
+              .map(
+                a =>
+                  '<div class="activity-row"><div><strong>' +
+                  escapeHtml(a.category + ' · ' + a.modelName) +
+                  '</strong><p style="font-size:12px;color:var(--muted);">' +
+                  escapeHtml(a.assetTag) +
+                  '</p></div><span class="badge ' +
+                  (a.handoverAckStatus === 'PENDING_EMPLOYEE_ACK' ? 'badge-it' : 'badge-resolved') +
+                  '">' +
+                  escapeHtml(a.handoverAckStatus === 'PENDING_EMPLOYEE_ACK' ? mod.t('pendingConfirmBadge') : mod.t('confirmedBadge')) +
+                  '</span></div>'
+              )
+              .join('') +
+            '<button type="button" class="btn-secondary" id="home-goto-assets" style="margin-top:12px;">' +
+            escapeHtml(mod.t('viewMyEquipment')) +
+            '</button>'
+          : '<p class="empty-state">' + escapeHtml(mod.t('myEquipmentSummaryEmpty')) + '</p>';
+        const goAssets = document.getElementById('home-goto-assets');
+        if (goAssets) goAssets.onclick = () => switchTab('assets');
+      })
+      .catch(() => {});
+  }
+}
+
+function renderStaffOverview(summary) {
+  const mod = L();
+  const isBn = mod.lang === 'bn';
+  const isCto = currentUser.roleName === 'CTO';
+  document.getElementById('employee-home-hero').innerHTML = '';
+  const secondaryCard = document.getElementById('overview-secondary-card');
+  secondaryCard.style.display = 'block';
+  setText('overview-secondary-heading', isBn ? 'অবস্থা অনুযায়ী অনুরোধের বিভাজন' : 'Support Requests by Stage');
+
+  const roleBox = document.getElementById('role-home-summary');
+  if (isCto) {
+    roleBox.innerHTML =
+      '<div class="card">' +
+      '<h2>' + (isBn ? 'নির্বাহী অগ্রাধিকার ক্ষেত্রসমূহ' : 'Executive Priority Areas') + '</h2>' +
+      '<div class="queue-pills" style="margin-top:10px;">' +
+        '<button type="button" class="btn-primary" data-cto-jump="cto">' + (isBn ? 'সিটিওর পর্যালোচনা প্রয়োজন (' + summary.escalatedToCTO + ')' : 'Problems Requiring CTO Attention (' + summary.escalatedToCTO + ')') + '</button>' +
+        '<button type="button" class="btn-secondary" data-cto-jump="approvals">' + (isBn ? 'অনুমোদনের অপেক্ষায় (' + summary.pendingApprovals + ')' : 'Waiting for Approval (' + summary.pendingApprovals + ')') + '</button>' +
+        '<button type="button" class="btn-secondary" data-cto-jump="sla">' + (isBn ? 'বিলম্বিত ও প্রতিবেদন দেখুন' : 'Delayed Requests & Reports') + '</button>' +
+        '<button type="button" class="btn-secondary" data-cto-jump="assets">' + (isBn ? 'সরঞ্জাম সারসংক্ষেপ' : 'Equipment Overview') + '</button>' +
+        '<button type="button" class="btn-secondary" data-cto-jump="audit">' + (isBn ? 'নিরাপত্তা ও কার্যক্রম ইতিহাস' : 'Security & Activity History') + '</button>' +
+      '</div></div>';
+    roleBox.querySelectorAll('[data-cto-jump]').forEach(btn => {
+      btn.onclick = () => switchTab(btn.getAttribute('data-cto-jump'));
+    });
+  } else {
+    roleBox.innerHTML =
+      '<div class="card">' +
+      '<h2>' + (isBn ? 'দ্রুত কিউ ফিল্টার (আইটি সাপোর্ট)' : 'Quick Work Views (IT Support)') + '</h2>' +
+      '<div class="queue-pills" style="margin-top:10px;">' +
+        '<button type="button" class="btn-primary" data-it-filter="ASSIGNED_TO_IT">' + (isBn ? 'নতুন অনুরোধ' : 'New Requests') + '</button>' +
+        '<button type="button" class="btn-secondary" data-it-filter="MINE">' + (isBn ? 'আমার দায়িত্বপ্রাপ্ত অনুরোধ' : 'Requests Assigned to Me') + '</button>' +
+        '<button type="button" class="btn-secondary" data-it-filter="HIGH">' + (isBn ? 'জরুরি মনোযোগ প্রয়োজন' : 'Requests Needing Attention') + '</button>' +
+        '<button type="button" class="btn-secondary" data-it-jump="approvals">' + (isBn ? 'অনুমোদনের অপেক্ষায় (' + summary.pendingApprovals + ')' : 'Waiting for Approval (' + summary.pendingApprovals + ')') + '</button>' +
+        '<button type="button" class="btn-secondary" data-it-filter="CLOSED">' + (isBn ? 'সম্পন্ন অনুরোধ' : 'Completed Requests') + '</button>' +
+      '</div></div>';
+    roleBox.querySelectorAll('[data-it-filter]').forEach(btn => {
+      btn.onclick = () => {
+        const f = btn.getAttribute('data-it-filter');
+        document.getElementById('filter-status').value = '';
+        document.getElementById('filter-severity').value = '';
+        document.getElementById('filter-assigned-to-me').checked = false;
+        if (f === 'MINE') document.getElementById('filter-assigned-to-me').checked = true;
+        else if (f === 'HIGH') document.getElementById('filter-severity').value = 'HIGH';
+        else document.getElementById('filter-status').value = f;
+        ticketPage = 1;
+        switchTab('tickets');
+        refreshAllData().catch(err => showFeedback(err.message, 'error'));
+      };
+    });
+    roleBox.querySelectorAll('[data-it-jump]').forEach(btn => {
+      btn.onclick = () => switchTab(btn.getAttribute('data-it-jump'));
+    });
+  }
+
+  const groups = Object.entries(summary.byStatus || {});
+  document.getElementById('overview-distribution').innerHTML =
+    groups
+      .map(([status, count]) => {
+        const st = mod.statusInfo(status);
+        return (
+          '<div style="margin-bottom:10px;"><div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:6px"><span>' +
+          escapeHtml(st.label) +
+          '</span><strong>' +
+          count +
+          '</strong></div><meter style="width:100%;height:12px;accent-color:var(--violet)" min="0" max="' +
+          Math.max(1, summary.totalAccessibleTickets) +
+          '" value="' +
+          count +
+          '" aria-label="' +
+          escapeHtml(st.label) +
+          '">' +
+          count +
+          '</meter></div>'
+        );
+      })
+      .join('') || '<p class="empty-state">' + (isBn ? 'এখনও কোনো সাপোর্ট অনুরোধ নেই।' : 'No support requests yet.') + '</p>';
+}
+
 function renderOverview(summary) {
   overviewSummary = summary;
-  const box=document.getElementById('overview-tickets');
-  box.innerHTML=currentTickets.slice(0,5).map(t=>'<div class="activity-row"><div><strong>'+escapeHtml(t.ticketNumber)+'</strong><p style="margin-top:5px">'+escapeHtml(t.title)+'</p></div><span class="badge badge-status">'+escapeHtml(t.status.replaceAll('_',' '))+'</span></div>').join('')||'<div class="empty-state">A clear queue. Create a support request whenever you need help.</div>';
-  const groups=Object.entries(summary.byStatus||{});
-  document.getElementById('overview-distribution').innerHTML=groups.map(([status,count])=>'<div><div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:9px"><span>'+escapeHtml(status.replaceAll('_',' '))+'</span><strong>'+count+'</strong></div><meter style="width:100%;height:12px;accent-color:var(--violet)" min="0" max="'+Math.max(1,summary.totalAccessibleTickets)+'" value="'+count+'" aria-label="'+escapeHtml(status)+'">'+count+'</meter></div>').join('')||'<p class="empty-state">No authorized tickets yet.</p>';
+  const mod = L();
+  const box = document.getElementById('overview-tickets');
+  box.innerHTML =
+    currentTickets
+      .slice(0, 5)
+      .map(t => {
+        const st = mod ? mod.statusInfo(t.status) : { icon: '●', badge: 'badge-status', label: t.status };
+        return (
+          '<div class="activity-row" style="align-items:center;"><div><strong>' +
+          escapeHtml(t.ticketNumber) +
+          '</strong><p style="margin-top:4px;color:var(--ink);">' +
+          escapeHtml(t.title) +
+          '</p></div><span class="badge ' +
+          st.badge +
+          '">' +
+          escapeHtml(st.icon + ' ' + st.label) +
+          '</span></div>'
+        );
+      })
+      .join('') ||
+    '<div class="empty-state">' +
+      (mod?.lang === 'bn'
+        ? 'এই মুহূর্তে কোনো অনুরোধ নেই। সাহায্যের প্রয়োজন হলে "আইটি সহায়তা নিন" বোতামে ক্লিক করুন।'
+        : 'No support requests yet. Whenever something stops working, click "Get IT Help".') +
+      '</div>';
+
+  if (currentUser && ['IT_ADMIN', 'CTO'].includes(currentUser.roleName)) {
+    renderStaffOverview(summary);
+  } else if (currentUser) {
+    renderEmployeeOrCustomerHome(summary);
+  }
 }
+
+function renderQuickFilterPills() {
+  const pillsBox = document.getElementById('tickets-quick-views');
+  if (!pillsBox || !currentUser || !L()) return;
+  const mod = L();
+  const isBn = mod.lang === 'bn';
+  const isStaff = ['IT_ADMIN', 'CTO'].includes(currentUser.roleName);
+  const pills = isStaff
+    ? [
+        ['ALL', isBn ? 'সব অনুরোধ' : 'All Requests'],
+        ['NEW_IT', isBn ? 'নতুন অনুরোধ' : 'New Requests'],
+        ...(currentUser.roleName === 'IT_ADMIN' ? [['MINE', isBn ? 'আমার দায়িত্বপ্রাপ্ত' : 'Requests Assigned to Me']] : []),
+        ['URGENT', isBn ? 'জরুরি মনোযোগ প্রয়োজন' : 'Requests Needing Attention'],
+        ['SOLVED', isBn ? 'সম্পন্ন অনুরোধ' : 'Completed Requests'],
+      ]
+    : [
+        ['ALL', isBn ? 'সব অনুরোধ' : 'All My Requests'],
+        ['REPLY', isBn ? 'আপনার মতামত প্রয়োজন' : 'Needs My Reply'],
+        ['ACTIVE', isBn ? 'আইটি কাজ করছে' : 'IT Support Handling'],
+        ['SOLVED', isBn ? 'সমাধান সম্পন্ন' : 'Completed'],
+      ];
+
+  pillsBox.innerHTML = pills
+    .map(([key, label]) => '<button type="button" class="queue-pill" data-qpill="' + key + '">' + escapeHtml(label) + '</button>')
+    .join('');
+
+  pillsBox.querySelectorAll('[data-qpill]').forEach(btn => {
+    btn.onclick = () => {
+      pillsBox.querySelectorAll('.queue-pill').forEach(b => b.classList.toggle('active', b === btn));
+      const k = btn.getAttribute('data-qpill');
+      document.getElementById('filter-status').value = '';
+      document.getElementById('filter-severity').value = '';
+      document.getElementById('filter-assigned-to-me').checked = false;
+      if (k === 'NEW_IT' || k === 'ACTIVE') document.getElementById('filter-status').value = 'ASSIGNED_TO_IT';
+      if (k === 'MINE') document.getElementById('filter-assigned-to-me').checked = true;
+      if (k === 'URGENT') document.getElementById('filter-severity').value = 'HIGH';
+      if (k === 'REPLY') document.getElementById('filter-status').value = 'RESOLVED_PENDING_CONFIRMATION';
+      if (k === 'SOLVED') document.getElementById('filter-status').value = 'CLOSED';
+      ticketPage = 1;
+      refreshAllData().catch(err => showFeedback(err.message, 'error'));
+    };
+  });
+}
+
 function renderServiceFields(form) {
+  const mod = L();
   const categoryId = document.getElementById(form + '-category').value;
   const category = catalogCategories.find(item => item.id === categoryId);
   const container = document.getElementById(form + '-service-fields');
@@ -24,96 +534,1043 @@ function renderServiceFields(form) {
     input.dataset.fieldType = field.type;
     input.required = field.required;
     label.htmlFor = input.id;
+    // Preserve exact English label text in English mode for Playwright E2E form validation compatibility
     label.textContent = field.label + (field.required ? ' (required)' : '');
     if (isSelect) {
-      input.add(new Option('Choose an option', ''));
-      const options = field.type === 'boolean' ? [['Yes', 'true'], ['No', 'false']] : (field.options || []).map(value => [value, value]);
+      input.add(new Option(mod?.lang === 'bn' ? 'একটি বিকল্প বেছে নিন' : 'Choose an option', ''));
+      const options =
+        field.type === 'boolean'
+          ? [
+              [mod?.lang === 'bn' ? 'হ্যাঁ (Yes)' : 'Yes', 'true'],
+              [mod?.lang === 'bn' ? 'না (No)' : 'No', 'false'],
+            ]
+          : (field.options || []).map(value => [value, value]);
       for (const [text, value] of options) input.add(new Option(text, value));
     } else {
       input.maxLength = 5000;
       if (field.key === 'managerEmail') input.type = 'email';
       if (field.key === 'desiredEmailPrefix') input.pattern = '[A-Za-z0-9]+(?:[._+\\-][A-Za-z0-9]+)*';
       input.addEventListener('input', () => {
-        input.setCustomValidity(field.required && input.value && !input.value.trim() ? 'Enter a value.' : '');
+        input.setCustomValidity(field.required && input.value && !input.value.trim() ? 'Please fill in this field.' : '');
       });
     }
     group.append(label, input);
+    const hintText = mod ? mod.fieldHint(field.key) : '';
+    if (hintText) {
+      const hint = document.createElement('p');
+      hint.className = 'field-hint';
+      hint.textContent = hintText;
+      group.append(hint);
+    }
     container.append(group);
   }
 }
 
 function collectServiceFields(form) {
   const fields = document.getElementById(form + '-service-fields').querySelectorAll('[data-field-key]');
-  return Object.fromEntries(Array.from(fields)
-    .filter(input => input.value.trim() !== '')
-    .map(input => [input.dataset.fieldKey, input.dataset.fieldType === 'boolean' ? input.value === 'true' : input.value.trim()]));
+  return Object.fromEntries(
+    Array.from(fields)
+      .filter(input => input.value.trim() !== '')
+      .map(input => [input.dataset.fieldKey, input.dataset.fieldType === 'boolean' ? input.value === 'true' : input.value.trim()])
+  );
 }
 
 for (const form of ['ticket', 'assistant']) {
   document.getElementById(form + '-category').addEventListener('change', () => renderServiceFields(form));
 }
 
-function setupWorkspace(){
-  document.getElementById('assistant-category').innerHTML=catalogCategories.map(c=>'<option value="'+escapeHtml(c.id)+'">'+escapeHtml(c.name)+'</option>').join('');
+function setupWorkspace() {
+  const mod = L();
+  populateCategorySelects();
   renderServiceFields('ticket');
   renderServiceFields('assistant');
-  const grid=document.getElementById('catalog-grid');
-  grid.innerHTML=catalogCategories.map((c,i)=>'<article class="catalog-item"><div class="eyebrow">'+String(i+1).padStart(2,'0')+' / SERVICE</div><h3 style="margin-top:22px">'+escapeHtml(c.name)+'</h3><p>'+escapeHtml(c.description||'Submit a request for authorized IT assistance.')+'</p><p><span class="badge '+(c.aiEligible?'badge-status':'badge-it')+'">'+(c.aiEligible?'Knowledge-assisted triage':'IT / approval review')+'</span></p><button class="btn-secondary" data-service="'+escapeHtml(c.id)+'">Start a request ↗</button></article>').join('');
-  grid.querySelectorAll('[data-service]').forEach(b=>b.onclick=()=>{document.getElementById('ticket-category').value=b.dataset.service;renderServiceFields('ticket');switchTab('create');document.getElementById('ticket-title').focus();});
+  const grid = document.getElementById('catalog-grid');
+  grid.innerHTML = catalogCategories
+    .map((c, i) => {
+      const info = mod ? mod.categoryInfo(c) : { name: c.name, description: c.description };
+      const badgeLabel = c.aiEligible
+        ? mod?.lang === 'bn'
+          ? 'তাৎক্ষণিক নির্দেশনা উপলব্ধ'
+          : 'Instant Guided Steps Available'
+        : mod?.lang === 'bn'
+          ? 'আইটি সাপোর্ট যাচাই করবে'
+          : 'Reviewed by IT Support';
+      const btnText = mod?.lang === 'bn' ? 'এই বিষয়ে সাহায্য নিন ↗' : 'Get Help with This ↗';
+      return (
+        '<article class="catalog-item">' +
+        '<div class="eyebrow">' +
+        String(i + 1).padStart(2, '0') +
+        '</div>' +
+        '<h3 style="margin-top:16px">' +
+        escapeHtml(info.name) +
+        '</h3>' +
+        '<p style="font-size:13px;">' +
+        escapeHtml(info.description) +
+        '</p>' +
+        '<p><span class="badge ' +
+        (c.aiEligible ? 'badge-status' : 'badge-it') +
+        '">' +
+        escapeHtml(badgeLabel) +
+        '</span></p>' +
+        '<button class="btn-secondary" type="button" data-service="' +
+        escapeHtml(c.id) +
+        '">' +
+        escapeHtml(btnText) +
+        '</button></article>'
+      );
+    })
+    .join('');
+
+  grid.querySelectorAll('[data-service]').forEach(b => {
+    b.onclick = () => {
+      document.getElementById('ticket-category').value = b.dataset.service;
+      renderServiceFields('ticket');
+      switchTab('create');
+      document.getElementById('ticket-title').focus();
+    };
+  });
 }
-function onWorkspaceTab(name){
-  const titles={dashboard:'Overview',tickets:'Tickets & queue',create:'New support request',assistant:'AI Assistant',catalog:'Service catalog',assets:'Equipment & custody',kb:'Knowledge base',notifications:'Notifications',approvals:'Approval center',sla:'SLA & reporting',cto:'CTO escalations',audit:'Audit & monitoring'};
-  document.getElementById('workspace-breadcrumb').textContent='Workspace / '+(titles[name]||name);
-  if(name==='notifications')loadNotifications();
-  if(name==='sla')loadSlaStatus();
+
+function renderRichTicketDetail(detail) {
+  const mod = L();
+  const isBn = mod?.lang === 'bn';
+  const box = document.getElementById('ticket-detail-container');
+  const t = detail.ticket;
+  const isStaff = ['IT_ADMIN', 'CTO'].includes(currentUser.roleName);
+  const st = mod.statusInfo(t.status);
+  const sevLabel = mod.t('sev_' + t.severity);
+  const waitText = mod.formatWaitingTime(t.createdAt);
+  const hasPendingApproval = (detail.approvals || []).some(a => a.status === 'PENDING');
+
+  const guidanceFeedback = detail.automationRun?.outcome === 'GUIDANCE_DELIVERED' && !t.resolvedAt;
+  const printerFeedback = detail.automationRun?.outcome === 'PRINTER_RECOVERED' && !t.resolvedAt;
+
+  let actionsHtml = '';
+  if (t.status === 'RESOLVED_PENDING_CONFIRMATION' && (t.requesterId === currentUser.id || isStaff)) {
+    if ((!guidanceFeedback && !printerFeedback) || t.requesterId === currentUser.id) {
+      const confirmLabel = guidanceFeedback
+        ? 'The guidance worked · Close request'
+        : printerFeedback
+          ? 'Printing works · Close request'
+          : mod.t('btnYesSolved');
+      actionsHtml += '<button class="btn-success" id="btn-confirm-close" type="button">' + escapeHtml(confirmLabel) + '</button> ';
+    }
+    actionsHtml += '<button class="btn-warning" id="btn-reopen-it" type="button">' + escapeHtml(mod.t('btnNoNeedHelp')) + '</button> ';
+    if (!isStaff) {
+      actionsHtml += '<button class="btn-secondary" id="btn-dont-understand" type="button">' + escapeHtml(mod.t('btnDontUnderstand')) + '</button> ';
+      actionsHtml += '<button class="btn-secondary" id="btn-contact-it" type="button">' + escapeHtml(mod.t('btnContactIt')) + '</button> ';
+    }
+  } else if (!isStaff && t.status !== 'CLOSED') {
+    actionsHtml += '<button class="btn-secondary" id="btn-contact-it" type="button">' + escapeHtml(mod.t('btnContactIt')) + '</button> ';
+  }
+
+  if (isStaff && ['ASSIGNED_TO_IT', 'IN_PROGRESS'].includes(t.status)) {
+    if (t.status === 'ASSIGNED_TO_IT') {
+      actionsHtml += '<button class="btn-primary" id="btn-start-progress" type="button">' + escapeHtml(mod.t('btnStartWork')) + '</button> ';
+    }
+    actionsHtml += '<button class="btn-success" id="btn-it-resolve" type="button">' + escapeHtml(mod.t('btnMarkSolved')) + '</button> ';
+  }
+  if (isStaff && t.status !== 'ESCALATED_TO_CTO' && t.status !== 'CLOSED') {
+    actionsHtml += '<button class="btn-danger" id="btn-escalate-cto" type="button">' + escapeHtml(mod.t('btnSendToCto')) + '</button>';
+  }
+  if (currentUser.roleName === 'CTO' && t.status === 'ESCALATED_TO_CTO') {
+    actionsHtml += '<button class="btn-success" id="btn-cto-resolve" type="button">' + escapeHtml(mod.t('btnCtoResolve')) + '</button>';
+  }
+
+  // 4-stage visual lifecycle bar
+  const stepLabels = isBn
+    ? ['১. গৃহীত', '২. পরীক্ষা চলছে', '৩. সমাধান চলছে', '৪. সম্পন্ন']
+    : ['1. Received', '2. Checking', '3. Working on Fix', '4. Solved'];
+  const stepperHtml =
+    '<div class="lifecycle-steps" aria-label="Request progress">' +
+    stepLabels
+      .map((lbl, idx) => {
+        const sNum = idx + 1;
+        const cls = t.status === 'CLOSED' || sNum < st.step ? 'done' : sNum === st.step ? 'current' : '';
+        return '<div class="lifecycle-step ' + cls + '">' + escapeHtml(lbl) + '</div>';
+      })
+      .join('') +
+    '</div>';
+
+  // Essential IT context block for IT Support & CTO (simple answers first!)
+  let itSummaryHtml = '';
+  if (isStaff) {
+    const nextItAction = hasPendingApproval
+      ? isBn
+        ? 'অনুমোদন ট্যাবে গিয়ে অপেক্ষমাণ অনুমোদন পর্যালোচনা করুন।'
+        : 'Review the pending approval in "Waiting for Approval" before executing changes.'
+      : t.status === 'ASSIGNED_TO_IT'
+        ? isBn
+          ? '"কাজ শুরু করুন" বোতামে চাপুন এবং ব্যবহারকারীর সমস্যাটি পরীক্ষা করুন।'
+          : 'Click "Start Working on Request" to let the user know you are on it.'
+        : t.status === 'IN_PROGRESS'
+          ? isBn
+            ? 'সমাধান হয়ে গেলে "সমাধান সম্পন্ন" চাপুন অথবা গুরুতর হলে সিটিওর কাছে পাঠান।'
+            : 'Finish the fix and click "Mark Problem Solved", or send to CTO if office-wide.'
+          : t.status === 'ESCALATED_TO_CTO'
+            ? isBn
+              ? 'সিটিও পর্যালোচনা ও চূড়ান্ত সিদ্ধান্তের অপেক্ষায়।'
+              : 'Awaiting CTO executive review and resolution.'
+            : isBn
+              ? 'ব্যবহারকারীর নিশ্চিতকরণের অপেক্ষায়।'
+              : 'Waiting for the requester to confirm everything works.';
+
+    itSummaryHtml =
+      '<div class="it-context-grid">' +
+        '<div><strong>' + escapeHtml(mod.t('whoNeedsHelp')) + ':</strong><br>' + escapeHtml(t.requesterName) + ' (' + escapeHtml(t.requesterEmail || t.sbuCode) + ')</div>' +
+        '<div><strong>' + escapeHtml(mod.t('urgencyHeader')) + ':</strong><br>' + escapeHtml(sevLabel) + (t.slaBreached ? ' · <span class="badge badge-cto">Taking Longer Than Target</span>' : '') + '</div>' +
+        '<div><strong>' + escapeHtml(mod.t('waitingTimeLabel')) + ':</strong><br>' + escapeHtml(waitText) + '</div>' +
+        '<div><strong>' + escapeHtml(isBn ? 'অনুমোদন প্রয়োজন?' : 'Approval Required?') + ':</strong><br><span class="badge ' + (hasPendingApproval ? 'badge-it' : 'badge-resolved') + '">' +
+          escapeHtml(hasPendingApproval ? mod.t('approvalNeededBadge') : mod.t('noApprovalNeededBadge')) + '</span></div>' +
+        '<div style="grid-column:1/-1;"><strong>' + escapeHtml(mod.t('itNextStepTitle')) + ':</strong> ' + escapeHtml(nextItAction) + '</div>' +
+      '</div>';
+  }
+
+  const assignment = detail.assignment;
+  const assignmentForm =
+    assignment && assignment.candidates.length
+      ? '<form id="ticket-assignment-form" style="margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:8px;background:#faf9fc;">' +
+        '<div class="form-group"><label for="assignment-assignee">Assign to IT administrator</label>' +
+        '<select id="assignment-assignee" required><option value="">Select an administrator</option>' +
+        assignment.candidates
+          .map(
+            user =>
+              '<option value="' +
+              escapeHtml(user.id) +
+              '"' +
+              (user.id === t.assigneeId ? ' selected' : '') +
+              '>' +
+              escapeHtml(user.displayName) +
+              '</option>'
+          )
+          .join('') +
+        '</select></div>' +
+        '<div class="form-group"><label for="assignment-reason">Assignment reason</label>' +
+        '<textarea id="assignment-reason" required minlength="10" maxlength="500" style="min-height:70px;"></textarea></div>' +
+        '<button type="submit" class="btn-secondary">Save assignment</button></form>'
+      : '';
+
+  // Progressive disclosure: technical details expandable for IT/CTO, hidden from ordinary users
+  const techDetailsHtml = isStaff
+    ? '<details class="tech-disclosure">' +
+      '<summary>' + escapeHtml(mod.t('techDetailsToggle')) + '</summary>' +
+      '<div style="margin-top:10px;font-size:12.5px;line-height:1.6;">' +
+      '<p><strong>Internal Status:</strong> <code>' + escapeHtml(t.status) + '</code> · <strong>SBU:</strong> <code>' + escapeHtml(t.sbuCode) + '</code></p>' +
+      (t.aiSummary ? '<p><strong>AI Triage &amp; Confidence:</strong> ' + escapeHtml(t.aiSummary) + '</p>' : '') +
+      '<p><strong>Support Time Target (SLA):</strong> ' + escapeHtml(new Date(t.slaResolutionDueAt || t.slaDueAt).toLocaleString()) + '</p>' +
+      (detail.aiLogs?.length
+        ? '<pre style="background:#24232a;color:#f4f1fa;padding:10px;border-radius:6px;overflow:auto;margin-top:8px;">' +
+          escapeHtml(JSON.stringify(detail.aiLogs[0], null, 2)) +
+          '</pre>'
+        : '') +
+      '</div></details>'
+    : '';
+
+  box.innerHTML =
+    '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:0.75rem;flex-wrap:wrap;">' +
+      '<div>' +
+        '<span style="font-size:0.84rem;color:var(--text-muted);">' +
+          escapeHtml(mod.t('requestNumberLabel') + ': ' + t.ticketNumber) +
+          ' • ' +
+          escapeHtml(t.categoryName || '') +
+        '</span>' +
+        '<h2 style="margin-top:0.25rem;">' + escapeHtml(t.title) + '</h2>' +
+      '</div>' +
+      '<div>' +
+        '<span class="badge ' + st.badge + '">' + escapeHtml(st.icon + ' ' + st.label) + '</span>' +
+        '<span class="sr-only" data-testid="detail-ticket-status">' + escapeHtml(t.status) + '</span>' +
+      '</div>' +
+    '</div>' +
+    '<div class="lifecycle-box">' +
+      stepperHtml +
+      '<div class="lifecycle-grid">' +
+        '<div><strong>' + escapeHtml(mod.t('whatHappening')) + '</strong>' + escapeHtml(st.happening) + '</div>' +
+        '<div><strong>' + escapeHtml(mod.t('whoResponsible')) + '</strong>' + escapeHtml(detail.assigneeName || st.who) + '</div>' +
+        '<div><strong>' + escapeHtml(mod.t('yourActionNeeded')) + '</strong>' + escapeHtml(st.action) + '</div>' +
+        '<div><strong>' + escapeHtml(mod.t('whatNext')) + '</strong>' + escapeHtml(st.next) + '</div>' +
+      '</div>' +
+    '</div>' +
+    itSummaryHtml +
+    '<p style="margin:0.85rem 0;font-size:0.95rem;white-space:pre-wrap;">' + escapeHtml(t.description) + '</p>' +
+    (t.aiSuggestedFix
+      ? '<div class="ai-box" data-testid="ai-decision-box">' +
+          '<strong style="display:block;margin-bottom:6px;">' + escapeHtml(isStaff ? mod.t('aiTriedTitle') : mod.t('aiHelpTitle')) + '</strong>' +
+          escapeHtml(t.aiSuggestedFix) +
+          '<span class="sr-only"> ' + escapeHtml(t.aiSummary || '') + '</span>' +
+        '</div>'
+      : '') +
+    (t.escalationReason
+      ? '<div class="alert-success" style="background:#f5f2fc;border-color:#d8cef0;color:#3f2d6d;"><strong>' +
+        (isBn ? 'হস্তান্তরের কারণ: ' : 'Why IT Support is handling this: ') +
+        '</strong>' +
+        escapeHtml(t.escalationReason) +
+        '</div>'
+      : '') +
+    '<div style="display:flex;flex-wrap:wrap;gap:0.6rem;margin:1rem 0;">' + actionsHtml + '</div>' +
+    (detail.assigneeName !== undefined
+      ? '<p style="font-size:0.88rem;color:var(--muted);">Assigned to ' +
+        escapeHtml(detail.assigneeName || (t.assigneeId ? 'Unavailable administrator' : 'No administrator')) +
+        (detail.assigneeIsActive === false ? ' (inactive)' : '') +
+        '</p>'
+      : '') +
+    assignmentForm +
+    techDetailsHtml +
+    '<h3 style="font-size:0.98rem;margin-top:1.35rem;margin-bottom:0.6rem;">' + escapeHtml(mod.t('historyHeading')) + '</h3>' +
+    '<div>' +
+    detail.events
+      .map(
+        ev =>
+          '<div class="timeline-item">' +
+            '<strong>' + escapeHtml(mod.eventLabel(ev.eventType)) + '</strong>' +
+            (isStaff ? ' <span style="font-size:11px;color:var(--muted);">(' + escapeHtml(ev.eventType) + ')</span>' : '<span class="sr-only"> ' + escapeHtml(ev.eventType) + '</span>') +
+            (ev.eventType === 'TICKET_REASSIGNED' && ev.metadata?.reason ? '<div>' + escapeHtml(ev.metadata.reason) + '</div>' : '') +
+            '<div style="color:var(--text-muted);font-size:0.78rem;">' +
+              escapeHtml(ev.actorName || 'AIIT Support') +
+              ' • ' +
+              new Date(ev.createdAt).toLocaleTimeString() +
+            '</div>' +
+          '</div>'
+      )
+      .join('') +
+    '</div>';
+
+  renderTicketExtras(detail);
+
+  const assignmentElement = document.getElementById('ticket-assignment-form');
+  if (assignmentElement) {
+    assignmentElement.onsubmit = async event => {
+      event.preventDefault();
+      const submit = assignmentElement.querySelector('button');
+      if (submit.disabled) return;
+      submit.disabled = true;
+      try {
+        const result = await apiFetch('/api/tickets/' + encodeURIComponent(t.id) + '/assign', {
+          method: 'POST',
+          body: JSON.stringify({
+            assigneeId: document.getElementById('assignment-assignee').value,
+            expectedAssigneeId: t.assigneeId,
+            expectedRevision: assignment.revision,
+            reason: document.getElementById('assignment-reason').value,
+          }),
+        });
+        showFeedback(result.changed ? 'Assignment saved.' : 'Ticket already assigned to this administrator.');
+        if (result.changed) await refreshAllData();
+      } catch (error) {
+        showFeedback(error.message, 'error');
+        if (error.status === 409 && selectedTicketId === t.id) {
+          const reason = assignmentElement.querySelector('textarea').value;
+          await inspectTicket(t.id).catch(() => {});
+          if (selectedTicketId === t.id) {
+            const refreshedReason = document.getElementById('assignment-reason');
+            if (refreshedReason) refreshedReason.value = reason;
+          }
+        }
+      } finally {
+        submit.disabled = false;
+      }
+    };
+  }
+
+  const bindTransition = (btnId, targetStatus, notesPrompt, successMsg) => {
+    const el = document.getElementById(btnId);
+    if (!el) return;
+    el.onclick = async () => {
+      try {
+        await apiFetch('/api/tickets/' + encodeURIComponent(t.id) + '/transition', {
+          method: 'POST',
+          body: JSON.stringify({ status: targetStatus, notes: notesPrompt }),
+        });
+        showFeedback(successMsg);
+        await refreshAllData();
+      } catch (err) {
+        showFeedback(err.message, 'error');
+      }
+    };
+  };
+
+  bindTransition(
+    'btn-confirm-close',
+    'CLOSED',
+    'User confirmed the problem is solved.',
+    isBn ? 'ধন্যবাদ! আপনার অনুরোধটি সম্পন্ন হিসেবে বন্ধ করা হয়েছে।' : 'Glad it is working! Your support request is now complete.'
+  );
+  bindTransition(
+    'btn-reopen-it',
+    'REOPENED',
+    'Problem is still happening; user asked for IT Support assistance.',
+    isBn ? 'আমরা আপনার অনুরোধটি সরাসরি আইটি সাপোর্ট টিমের কাছে পাঠিয়েছি।' : 'We sent your request to IT Support. A team member will help you soon.'
+  );
+  bindTransition(
+    'btn-start-progress',
+    'IN_PROGRESS',
+    'IT Support specialist started working on this request.',
+    isBn ? 'অনুরোধের কাজ শুরু হয়েছে।' : 'Request marked as in progress.'
+  );
+  bindTransition(
+    'btn-it-resolve',
+    'RESOLVED_PENDING_CONFIRMATION',
+    'IT Support completed the fix; waiting for user confirmation.',
+    isBn ? 'সমাধান রেকর্ড করা হয়েছে এবং ব্যবহারকারীর নিশ্চিতকরণের জন্য পাঠানো হয়েছে।' : 'Marked as solved — we asked the user to confirm.'
+  );
+  bindTransition(
+    'btn-cto-resolve',
+    'RESOLVED_PENDING_CONFIRMATION',
+    'CTO reviewed and authorized resolution.',
+    isBn ? 'সিটিও অনুমোদন ও সমাধান সম্পন্ন হয়েছে।' : 'CTO resolution recorded — waiting for user confirmation.'
+  );
+
+  const dontUnderstandBtn = document.getElementById('btn-dont-understand');
+  if (dontUnderstandBtn) {
+    dontUnderstandBtn.onclick = async () => {
+      try {
+        await apiFetch('/api/tickets/' + encodeURIComponent(t.id) + '/comments', {
+          method: 'POST',
+          body: JSON.stringify({
+            body: isBn
+              ? 'আমি প্রস্তাবিত ধাপগুলো বুঝতে পারছি না। অনুগ্রহ করে একজন আইটি সাপোর্ট কর্মী আমাকে সহজভাবে সাহায্য করুন।'
+              : 'I do not understand these steps and would like a person from IT Support to help me directly.',
+            isInternal: false,
+          }),
+        });
+        if (t.status === 'RESOLVED_PENDING_CONFIRMATION') {
+          await apiFetch('/api/tickets/' + encodeURIComponent(t.id) + '/transition', {
+            method: 'POST',
+            body: JSON.stringify({ status: 'REOPENED', notes: 'User asked for simpler human assistance from IT Support.' }),
+          });
+        }
+        showFeedback(
+          isBn
+            ? 'কোনো সমস্যা নেই! আমরা আইটি সাপোর্ট টিমকে জানিয়েছি যেন একজন কর্মী আপনাকে সরাসরি সাহায্য করেন।'
+            : 'No problem at all — we let IT Support know so a person can guide you step by step.'
+        );
+        await refreshAllData();
+      } catch (err) {
+        showFeedback(err.message, 'error');
+      }
+    };
+  }
+
+  const contactItBtn = document.getElementById('btn-contact-it');
+  if (contactItBtn) {
+    contactItBtn.onclick = async () => {
+      if (t.status === 'RESOLVED_PENDING_CONFIRMATION') {
+        try {
+          await apiFetch('/api/tickets/' + encodeURIComponent(t.id) + '/transition', {
+            method: 'POST',
+            body: JSON.stringify({ status: 'REOPENED', notes: 'User requested direct contact with IT Support.' }),
+          });
+          showFeedback(isBn ? 'আপনার অনুরোধটি সরাসরি আইটি সাপোর্টে পাঠানো হয়েছে।' : 'Your request has been sent directly to IT Support.');
+          await refreshAllData();
+          return;
+        } catch (err) {
+          showFeedback(err.message, 'error');
+        }
+      }
+      const commentBox = document.getElementById('ticket-comment');
+      if (commentBox) {
+        commentBox.focus();
+        if (!commentBox.value) {
+          commentBox.value = isBn ? 'হ্যালো আইটি সাপোর্ট, এই বিষয়ে আমার সাহায্য প্রয়োজন: ' : 'Hi IT Support, could someone please help me with this: ';
+        }
+      }
+    };
+  }
+
+  const escBtn = document.getElementById('btn-escalate-cto');
+  if (escBtn) {
+    escBtn.onclick = async () => {
+      try {
+        await apiFetch('/api/tickets/' + encodeURIComponent(t.id) + '/escalate-cto', {
+          method: 'POST',
+          body: JSON.stringify({ reason: 'Sent to the CTO by IT Support due to critical office impact or policy requirement.' }),
+        });
+        showFeedback(isBn ? 'অনুরোধ ' + t.ticketNumber + ' সিটিও পর্যালোচনায় পাঠানো হয়েছে।' : 'Request ' + t.ticketNumber + ' sent to the CTO for review.');
+        await refreshAllData();
+      } catch (err) {
+        showFeedback(err.message, 'error');
+      }
+    };
+  }
 }
-async function loadNotifications(){
-  const box=document.getElementById('notifications-list');box.innerHTML='<p class="loading-note">Loading your updates…</p>';
-  try{const data=await apiFetch('/api/notifications');box.innerHTML=data.items.map(n=>'<article class="activity-row"><div><strong>'+escapeHtml(n.subject)+'</strong><p style="white-space:pre-wrap;font-size:12px;margin:10px 0">'+escapeHtml(n.body)+'</p><small>'+escapeHtml(new Date(n.createdAt).toLocaleString())+'</small></div><span class="badge badge-status">'+escapeHtml(n.status)+'</span></article>').join('')||'<div class="empty-state">You’re all caught up. New request updates will appear here.</div>';}catch(error){box.innerHTML='<div class="alert-error">'+escapeHtml(error.message)+' Use Refresh updates to retry.</div>';}
+
+function onWorkspaceTab(name) {
+  const mod = L();
+  const isBn = mod?.lang === 'bn';
+  const titles = {
+    dashboard: mod ? mod.t('navHome') : 'Home',
+    tickets: mod ? mod.t('navMyRequests') : 'Requests',
+    create: mod ? mod.t('navGetHelp') : 'Get IT Help',
+    assistant: mod ? mod.t('navAskAiit') : 'Ask AIIT',
+    catalog: mod ? mod.t('navCommonServices') : 'Common Services',
+    assets: mod ? mod.t('navMyEquipment') : 'Equipment',
+    kb: mod ? mod.t('navHelpSolutions') : 'Help and Solutions',
+    notifications: mod ? mod.t('navNotifications') : 'Notifications',
+    approvals: mod ? mod.t('navApprovals') : 'Waiting for Approval',
+    sla: mod ? mod.t('navReports') : 'Reports',
+    cto: mod ? mod.t('navCtoReview') : 'CTO Review',
+    audit: mod ? mod.t('navActivityHistory') : 'Activity History',
+    profile: mod ? mod.t('navProfile') : 'My Profile',
+  };
+  document.getElementById('workspace-breadcrumb').textContent = (isBn ? 'মেনু / ' : 'Menu / ') + (titles[name] || name);
+  if (name === 'notifications') loadNotifications();
+  if (name === 'sla') loadSlaStatus();
+  if (name === 'profile') renderProfileTab();
 }
-async function refreshAttachmentList(ticketId){
-  const box=document.getElementById('attachment-list-'+ticketId);
-  if(!box)return;
-  try{
-    const data=await apiFetch('/api/tickets/'+encodeURIComponent(ticketId)+'/attachments');
-    box.innerHTML=data.items.map(item=>'<div class="activity-row"><div><strong>'+escapeHtml(item.fileName)+'</strong><p>'+escapeHtml(item.mimeType)+' · '+item.sizeBytes+' bytes</p></div></div>').join('')||'<p class="empty-state">No attachments.</p>';
-  }catch(error){box.innerHTML='<div class="alert-error">'+escapeHtml(error.message)+'</div>';}
+
+async function loadNotifications() {
+  const mod = L();
+  const isBn = mod?.lang === 'bn';
+  const box = document.getElementById('notifications-list');
+  box.innerHTML = '<p class="loading-note">' + (isBn ? 'আপডেট লোড হচ্ছে…' : 'Loading your notifications…') + '</p>';
+  try {
+    const data = await apiFetch('/api/notifications');
+    box.innerHTML =
+      data.items
+        .map(n => {
+          const isRead = Boolean(n.readAt);
+          const ownNotif = currentUser && n.recipientId === currentUser.id;
+          return (
+            '<article class="activity-row" style="align-items:flex-start;">' +
+              '<div>' +
+                '<strong>' + escapeHtml(n.subject) + '</strong>' +
+                '<p style="white-space:pre-wrap;font-size:13.5px;margin:8px 0;color:var(--ink);">' + escapeHtml(n.body) + '</p>' +
+                '<small style="color:var(--muted);">' + escapeHtml(new Date(n.createdAt).toLocaleString()) + '</small>' +
+              '</div>' +
+              '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;">' +
+                '<span class="badge ' + (isRead ? 'badge-resolved' : 'badge-status') + '">' +
+                  escapeHtml(isRead ? mod.t('readBadge') : mod.t('newBadge')) +
+                '</span>' +
+                (!isRead && ownNotif
+                  ? '<button type="button" class="btn-secondary btn-mark-read" data-notif-id="' + escapeHtml(n.id) + '" style="padding:5px 10px;min-height:34px;font-size:12px;">' +
+                    escapeHtml(mod.t('markReadBtn')) +
+                    '</button>'
+                  : '') +
+              '</div>' +
+            '</article>'
+          );
+        })
+        .join('') || '<div class="empty-state">' + escapeHtml(mod ? mod.t('notifEmpty') : 'You have no notifications right now.') + '</div>';
+
+    box.querySelectorAll('.btn-mark-read').forEach(btn => {
+      btn.onclick = async () => {
+        try {
+          await apiFetch('/api/notifications/' + encodeURIComponent(btn.getAttribute('data-notif-id')) + '/read', { method: 'POST', body: '{}' });
+          await loadNotifications();
+        } catch (err) {
+          showFeedback(err.message, 'error');
+        }
+      };
+    });
+  } catch (error) {
+    box.innerHTML = '<div class="alert-error">' + escapeHtml(error.message) + '</div>';
+  }
 }
-function renderTicketExtras(detail){
-  const box=document.getElementById('ticket-detail-container');
+
+async function renderRichAssetsTab() {
+  const mod = L();
+  const isBn = mod?.lang === 'bn';
+  const box = document.getElementById('assets-container');
+  const actionsBar = document.getElementById('assets-quick-actions');
+
+  if (currentUser.roleName === 'CUSTOMER') {
+    actionsBar.innerHTML = '';
+    box.innerHTML = '<p class="empty-state">No equipment is assigned to customer accounts. Use "Get IT Help" whenever you need assistance.</p>';
+    return;
+  }
+
+  if (currentUser.roleName === 'EMPLOYEE') {
+    actionsBar.innerHTML =
+      '<button type="button" class="btn-primary" id="btn-req-new-equip">' + escapeHtml(mod.t('reqNewEquipBtn')) + '</button>' +
+      '<button type="button" class="btn-secondary" id="btn-ret-equip">' + escapeHtml(mod.t('returnEquipBtn')) + '</button>' +
+      '<button type="button" class="btn-secondary" id="btn-dmg-equip">' + escapeHtml(mod.t('reportDamagedBtn')) + '</button>';
+    document.getElementById('btn-req-new-equip').onclick = () => applyShortcutToForm('request-equipment');
+    document.getElementById('btn-ret-equip').onclick = () => applyShortcutToForm('return-equipment');
+    document.getElementById('btn-dmg-equip').onclick = () => applyShortcutToForm('computer');
+  } else {
+    actionsBar.innerHTML = '';
+  }
+
+  const data = await apiFetch('/api/assets');
+  if (!data.items.length) {
+    box.innerHTML = '<p class="empty-state">No equipment is available in your authorized inventory.</p>';
+    return;
+  }
+
+  const mapAssetStatus = s => {
+    if (s === 'ASSIGNED') return isBn ? 'ব্যবহারে বরাদ্দ' : 'Assigned';
+    if (s === 'AVAILABLE') return isBn ? 'স্টকে উপলব্ধ' : 'Available in Stock';
+    if (s === 'HANDOVER_PENDING_ACK') return isBn ? 'প্রাপ্তি নিশ্চিতকরণের অপেক্ষায়' : 'Waiting for Receipt Confirmation';
+    if (s === 'TAKEOVER_PENDING_ACK') return isBn ? 'ফেরত প্রক্রিয়াধীন' : 'Return in Progress';
+    if (s === 'MAINTENANCE') return isBn ? 'রক্ষণাবেক্ষণে' : 'In Maintenance';
+    if (s === 'RETIRED') return isBn ? 'বাতিলকৃত' : 'Retired';
+    return s;
+  };
+
+  box.innerHTML =
+    '<table><thead><tr>' +
+      '<th>' + (isBn ? 'সরঞ্জাম কোড' : 'Equipment Tag') + '</th>' +
+      '<th>' + (isBn ? 'মডেল ও ধরন' : 'Equipment Details') + '</th>' +
+      '<th>' + (isBn ? 'সিরিয়াল নম্বর' : 'Serial Number') + '</th>' +
+      '<th>' + (isBn ? 'বর্তমান অবস্থা' : 'Equipment Status') + '</th>' +
+      '<th>' + (isBn ? 'প্রাপ্তির অবস্থা' : 'Receipt Confirmation') + '</th>' +
+      '<th>' + (isBn ? 'করণীয়' : 'Action') + '</th>' +
+    '</tr></thead><tbody>' +
+    data.items
+      .map(
+        a =>
+          '<tr>' +
+            '<td><strong>' + escapeHtml(a.assetTag) + '</strong></td>' +
+            '<td>' + escapeHtml((a.category ? a.category + ' — ' : '') + a.modelName) + '</td>' +
+            '<td>' + escapeHtml(a.serialNumber) + '</td>' +
+            '<td><span class="badge badge-status">' + escapeHtml(mapAssetStatus(a.status)) + '</span></td>' +
+            '<td>' +
+              (a.handoverAckStatus === 'ACKNOWLEDGED'
+                ? '<span class="badge badge-resolved">' + escapeHtml(mod.t('confirmedBadge')) + '<span class="sr-only"> ACKNOWLEDGED</span></span>'
+                : escapeHtml(a.handoverAckStatus === 'PENDING_EMPLOYEE_ACK' ? mod.t('pendingConfirmBadge') : a.handoverAckStatus)) +
+            '</td>' +
+            '<td>' +
+              (a.handoverAckStatus === 'PENDING_EMPLOYEE_ACK'
+                ? '<button class="btn-success btn-ack-asset" data-id="' + escapeHtml(a.id) + '" type="button">' +
+                  escapeHtml(mod.t('confirmReceivedBtn')) +
+                  '<span class="sr-only"> Acknowledge Custody</span></button>'
+                : a.handoverAckStatus === 'ACKNOWLEDGED'
+                  ? escapeHtml(isBn ? 'নিশ্চিতকৃত' : 'Confirmed')
+                  : escapeHtml(isBn ? 'প্রযোজ্য নয়' : 'No action needed')) +
+            '</td>' +
+          '</tr>'
+      )
+      .join('') +
+    '</tbody></table>';
+
+  if (currentUser.roleName === 'IT_ADMIN') {
+    box.insertAdjacentHTML(
+      'beforeend',
+      '<details class="tech-disclosure" style="margin-top:20px"><summary>' +
+        (isBn ? 'নতুন সরঞ্জাম নিবন্ধন বা অবস্থা পরিবর্তন (আইটি সাপোর্ট)' : 'Register New Equipment or Update Equipment Status (IT Support)') +
+        '</summary>' +
+        '<form id="asset-register-form" class="card" style="margin-top:12px">' +
+        '<h3>' + (isBn ? 'নতুন সরঞ্জাম যোগ করুন' : 'Add Equipment to Inventory') + '</h3>' +
+        '<div class="catalog-grid" style="margin-top:10px;">' +
+        '<input name="assetTag" required placeholder="Equipment tag (e.g. ASSET-500)" />' +
+        '<input name="serialNumber" required placeholder="Serial number" />' +
+        '<input name="category" required placeholder="Type (Laptop, Monitor...)" />' +
+        '<input name="modelName" required placeholder="Model name" />' +
+        '<input name="location" placeholder="Office / Floor location" />' +
+        '</div>' +
+        '<button class="btn-primary" type="submit" style="margin-top:12px;">' + (isBn ? 'সরঞ্জাম নিবন্ধন করুন' : 'Register Equipment') + '</button></form>' +
+        '<form id="asset-lifecycle-form" class="card" style="margin-top:12px">' +
+        '<h3>' + (isBn ? 'সরঞ্জাম হস্তান্তর, ফেরত বা রক্ষণাবেক্ষণ' : 'Assign, Hand Over, Return, or Maintain Equipment') + '</h3>' +
+        '<div class="catalog-grid" style="margin-top:10px;">' +
+        '<select name="assetId" required>' +
+        data.items.map(asset => '<option value="' + escapeHtml(asset.id) + '">' + escapeHtml(asset.assetTag) + ' — ' + escapeHtml(asset.modelName) + '</option>').join('') +
+        '</select>' +
+        '<select name="action" required>' +
+        '<option value="assign">Assign to Employee</option>' +
+        '<option value="reassign">Reassign to Another Employee</option>' +
+        '<option value="handover">Prepare Equipment Handover</option>' +
+        '<option value="takeover">Start Equipment Return</option>' +
+        '<option value="return">Complete Return to Stock</option>' +
+        '<option value="maintenance">Send to Maintenance</option>' +
+        '<option value="retire">Retire Equipment</option>' +
+        '</select>' +
+        '<input name="assigneeId" placeholder="Employee ID (when assigning)" />' +
+        '<input name="notes" placeholder="Short note" />' +
+        '</div>' +
+        '<button class="btn-secondary" type="submit" style="margin-top:12px;">' + (isBn ? 'পরিবর্তন সংরক্ষণ করুন' : 'Update Equipment Status') + '</button></form></details>'
+    );
+
+    const registerForm = box.querySelector('#asset-register-form');
+    registerForm.onsubmit = async event => {
+      event.preventDefault();
+      const form = new FormData(registerForm);
+      try {
+        await apiFetch('/api/assets', {
+          method: 'POST',
+          body: JSON.stringify({
+            assetTag: form.get('assetTag'),
+            serialNumber: form.get('serialNumber'),
+            category: form.get('category'),
+            modelName: form.get('modelName'),
+            location: form.get('location'),
+            sbuId: currentUser.sbuId,
+          }),
+        });
+        showFeedback(isBn ? 'নতুন সরঞ্জাম যুক্ত হয়েছে।' : 'Equipment added to inventory.');
+        await loadAssetsTab();
+      } catch (error) {
+        showFeedback(error.message, 'error');
+      }
+    };
+
+    const lifecycleForm = box.querySelector('#asset-lifecycle-form');
+    lifecycleForm.onsubmit = async event => {
+      event.preventDefault();
+      const form = new FormData(lifecycleForm);
+      try {
+        await apiFetch('/api/assets/' + encodeURIComponent(form.get('assetId')) + '/lifecycle', {
+          method: 'POST',
+          body: JSON.stringify({ action: form.get('action'), assigneeId: form.get('assigneeId'), notes: form.get('notes') }),
+        });
+        showFeedback(isBn ? 'সরঞ্জামের অবস্থা হালনাগাদ হয়েছে।' : 'Equipment status updated.');
+        await loadAssetsTab();
+      } catch (error) {
+        showFeedback(error.message, 'error');
+      }
+    };
+  }
+
+  box.querySelectorAll('.btn-ack-asset').forEach(btn => {
+    btn.onclick = async () => {
+      try {
+        await apiFetch('/api/assets/' + encodeURIComponent(btn.getAttribute('data-id')) + '/acknowledge', { method: 'POST' });
+        showFeedback(isBn ? 'সরঞ্জাম প্রাপ্তি সফলভাবে নিশ্চিত হয়েছে।' : 'Confirmed! Equipment receipt has been recorded.');
+        await loadAssetsTab();
+      } catch (error) {
+        showFeedback(error.message, 'error');
+      }
+    };
+  });
+}
+
+async function renderRichApprovalsTab() {
+  const mod = L();
+  const isBn = mod?.lang === 'bn';
+  const data = await apiFetch('/api/approvals');
+  const box = document.getElementById('approvals-container');
+  if (!data.items.length) {
+    box.innerHTML = '<p class="empty-state">' + (isBn ? 'এই মুহূর্তে অনুমোদনের জন্য কোনো অনুরোধ অপেক্ষমাণ নেই।' : 'No approval requests are waiting for review.') + '</p>';
+    return;
+  }
+
+  box.innerHTML =
+    '<table><thead><tr>' +
+      '<th>' + (isBn ? 'অনুরোধ নম্বর' : 'Request Number') + '</th>' +
+      '<th>' + (isBn ? 'অনুমোদনের বিষয়' : 'What Needs Approval') + '</th>' +
+      '<th>' + (isBn ? 'অনুমোদনকারী' : 'Approver Role') + '</th>' +
+      '<th>' + (isBn ? 'কারণ' : 'Reason') + '</th>' +
+      '<th>' + (isBn ? 'অবস্থা' : 'Status') + '</th>' +
+      '<th>' + (isBn ? 'সিদ্ধান্ত' : 'Decision') + '</th>' +
+    '</tr></thead><tbody>' +
+    data.items
+      .map(
+        a =>
+          '<tr>' +
+            '<td><strong>' + escapeHtml(a.ticketNumber) + '</strong></td>' +
+            '<td>' +
+              '<strong>' + escapeHtml(a.actionType.replaceAll('_', ' ')) + '</strong>' +
+              '<span class="sr-only"> ' + escapeHtml(a.actionType) + '</span>' +
+              (a.execution
+                ? '<p style="font-size:12px;margin-top:4px;">Fictional target ' +
+                  escapeHtml(a.actionParams.targetId) +
+                  ' · Requester ' +
+                  escapeHtml(a.actionParams.requesterId) +
+                  ' · SBU ' +
+                  escapeHtml(a.actionParams.sbuId) +
+                  '</p><details class="tech-disclosure"><summary>Technical Parameters</summary><pre style="font-size:11px;">' +
+                  escapeHtml(JSON.stringify(a.actionParams, null, 2)) +
+                  '</pre></details>'
+                : '') +
+            '</td>' +
+            '<td><span class="badge badge-status">' + escapeHtml(a.requiredRole === 'CTO' ? 'CTO' : 'IT Support') + '<span class="sr-only"> ' + escapeHtml(a.requiredRole) + '</span></span></td>' +
+            '<td>' + escapeHtml(a.justification) + '</td>' +
+            '<td>' +
+              escapeHtml(a.status) +
+              (a.execution ? '<p style="font-size:12px;color:var(--muted);">Execution ' + escapeHtml(a.execution.state) + '</p>' : '') +
+            '</td>' +
+            '<td>' +
+              (a.status === 'PENDING' &&
+              (!['SYNTHETIC_ACCOUNT_UNLOCK', 'SYNTHETIC_MAILBOX_PROVISION'].includes(a.actionType) ||
+                (a.execution?.state === 'AWAITING_APPROVAL' &&
+                  (!a.actionParams?.authorizedReviewerId || a.actionParams.authorizedReviewerId === currentUser.id))) &&
+              (a.requiredRole === currentUser.roleName || currentUser.roleName === 'CTO')
+                ? '<button class="btn-success btn-decide" data-id="' +
+                  escapeHtml(a.id) +
+                  '" data-binding-digest="' +
+                  escapeHtml(a.execution ? a.actionParamsHash : '') +
+                  '" data-action-params="' +
+                  escapeHtml(JSON.stringify(a.actionParams || {})) +
+                  '" data-expected-version="' +
+                  escapeHtml(String(a.expectedVersion || 0)) +
+                  '" data-decision="APPROVED" type="button">Approve</button> ' +
+                  '<button class="btn-danger btn-decide" data-id="' +
+                  escapeHtml(a.id) +
+                  '" data-binding-digest="' +
+                  escapeHtml(a.execution ? a.actionParamsHash : '') +
+                  '" data-action-params="' +
+                  escapeHtml(JSON.stringify(a.actionParams || {})) +
+                  '" data-expected-version="' +
+                  escapeHtml(String(a.expectedVersion || 0)) +
+                  '" data-decision="REJECTED" type="button">Reject</button>'
+                : escapeHtml(a.decisionNotes || '')) +
+            '</td>' +
+          '</tr>'
+      )
+      .join('') +
+    '</tbody></table>';
+
+  box.querySelectorAll('.btn-decide').forEach(btn => {
+    btn.onclick = async () => {
+      try {
+        if (document.getElementById('approval-reason').value.trim().length < 5) {
+          throw new Error(isBn ? 'অনুগ্রহ করে সিদ্ধান্তের কারণ লিখুন (কমপক্ষে ৫ অক্ষর)।' : 'Please write a short reason (at least 5 characters) for your decision.');
+        }
+        await apiFetch('/api/approvals/' + encodeURIComponent(btn.getAttribute('data-id')) + '/decide', {
+          method: 'POST',
+          body: JSON.stringify({
+            decision: btn.getAttribute('data-decision'),
+            decisionNotes: document.getElementById('approval-reason').value.trim(),
+            ...(btn.dataset.bindingDigest
+              ? { bindingDigest: btn.dataset.bindingDigest }
+              : { actionParams: btn.dataset.actionParams ? JSON.parse(btn.dataset.actionParams) : null }),
+            expectedVersion: Number(btn.dataset.expectedVersion || 0),
+          }),
+        });
+        showFeedback(isBn ? 'অনুমোদনের সিদ্ধান্ত সংরক্ষিত হয়েছে।' : 'Approval decision saved.');
+        await loadApprovalsTab();
+      } catch (err) {
+        showFeedback(err.message, 'error');
+      }
+    };
+  });
+}
+
+async function renderRichSlaAndReports() {
+  const isBn = L()?.lang === 'bn';
+  const [sla, report] = await Promise.all([apiFetch('/api/sla/status'), apiFetch('/api/reports/summary')]);
+  document.getElementById('sla-status-container').innerHTML =
+    '<div class="catalog-grid">' +
+      '<div class="metric-card"><div class="metric-label">' + (isBn ? 'প্রাথমিক সাড়ায় বিলম্ব' : 'First-Reply Target Missed') + '</div><div class="metric-value">' + sla.summary.responseBreaches + '</div></div>' +
+      '<div class="metric-card"><div class="metric-label">' + (isBn ? 'সমাধানে নির্ধারিত সময়ের বেশি লাগছে' : 'Support Taking Longer Than Expected') + '</div><div class="metric-value">' + sla.summary.resolutionBreaches + '</div></div>' +
+      '<div class="metric-card"><div class="metric-label">' + (isBn ? 'সিটিও পর্যালোচনায় পাঠানো' : 'Sent to CTO for Review') + '</div><div class="metric-value">' + sla.summary.escalated + '</div></div>' +
+    '</div>' +
+    (sla.items
+      .filter(item => item.responseBreached || item.resolutionBreached)
+      .map(
+        item =>
+          '<div class="activity-row"><div><strong>' +
+          escapeHtml(item.ticketNumber) +
+          '</strong><p>' +
+          escapeHtml(L().statusInfo(item.status).label) +
+          '</p></div><span class="badge badge-cto">' +
+          escapeHtml(item.resolutionBreached ? 'Support Taking Longer Than Expected' : 'First Reply Delayed') +
+          '</span></div>'
+      )
+      .join('') || '<p class="empty-state">' + (isBn ? 'নির্ধারিত সময় অতিক্রম করা কোনো অনুরোধ নেই।' : 'All open requests are within their support time targets.') + '</p>');
+
+  document.getElementById('reports-container').innerHTML =
+    '<h3 style="margin-bottom:12px;">' + (isBn ? 'সাপোর্ট ও সরঞ্জাম প্রতিবেদন' : 'Support & Equipment Summary Report') + '</h3>' +
+    '<div class="catalog-grid">' +
+      '<div class="metric-card"><div class="metric-label">' + (isBn ? 'চলমান অনুরোধ' : 'Open Support Requests') + '</div><div class="metric-value">' + report.openTickets + '</div></div>' +
+      '<div class="metric-card"><div class="metric-label">' + (isBn ? 'বিলম্বিত অনুরোধ' : 'Delayed Requests') + '</div><div class="metric-value">' + report.slaBreaches + '</div></div>' +
+      '<div class="metric-card"><div class="metric-label">' + (isBn ? 'অনুমোদনের অপেক্ষায়' : 'Waiting for Approval') + '</div><div class="metric-value">' + report.pendingApprovals + '</div></div>' +
+      '<div class="metric-card"><div class="metric-label">' + (isBn ? 'বরাদ্দকৃত সরঞ্জাম' : 'Assigned Office Equipment') + '</div><div class="metric-value">' + report.assignedAssets + ' / ' + report.assetTotal + '</div></div>' +
+    '</div>';
+}
+
+async function renderRichCtoDashboard() {
+  const ctoBox = document.getElementById('cto-escalation-container');
+  const execSummary = document.getElementById('cto-executive-summary');
+  if (!ctoBox || !currentUser || !['IT_ADMIN', 'CTO'].includes(currentUser.roleName)) return;
+  const isBn = L()?.lang === 'bn';
+
+  const [escData, report, summary] = await Promise.all([
+    apiFetch('/api/tickets?status=ESCALATED_TO_CTO&pageSize=100'),
+    apiFetch('/api/reports/summary').catch(() => null),
+    Promise.resolve(lastSummary || apiFetch('/api/analytics/summary').catch(() => null)),
+  ]);
+
+  if (execSummary && report && summary) {
+    const sbuEntries = Object.entries(summary.bySbu || {});
+    const aiHelped = summary.aiResolvedPendingConfirmation + (summary.byStatus?.CLOSED || 0);
+    execSummary.innerHTML =
+      '<div class="grid-metrics">' +
+        '<div class="metric-card"><div class="metric-label">' + (isBn ? 'মোট অনুরোধ' : 'Total Support Requests') + '</div><div class="metric-value">' + report.ticketTotal + '</div></div>' +
+        '<div class="metric-card"><div class="metric-label">' + (isBn ? 'সিটিওর মনোযোগ প্রয়োজন' : 'Requiring CTO Attention') + '</div><div class="metric-value" style="color:var(--critical);">' + report.escalatedTickets + '</div></div>' +
+        '<div class="metric-card"><div class="metric-label">' + (isBn ? 'অনুমোদনের অপেক্ষায়' : 'Waiting for Approval') + '</div><div class="metric-value">' + report.pendingApprovals + '</div></div>' +
+        '<div class="metric-card"><div class="metric-label">' + (isBn ? 'বিলম্বিত অনুরোধ' : 'Delayed Requests') + '</div><div class="metric-value">' + report.slaBreaches + '</div></div>' +
+        '<div class="metric-card"><div class="metric-label">' + (isBn ? 'ব্যবহৃত অফিস সরঞ্জাম' : 'Equipment Assigned') + '</div><div class="metric-value">' + report.assignedAssets + ' / ' + report.assetTotal + '</div></div>' +
+        '<div class="metric-card"><div class="metric-label">' + (isBn ? 'সমাধান ও AI সহায়তা' : 'Solved / Guided by AIIT') + '</div><div class="metric-value">' + aiHelped + '</div></div>' +
+      '</div>' +
+      (sbuEntries.length
+        ? '<div class="card" style="background:#faf9fc;"><h3>' + (isBn ? 'বিভাগভিত্তিক (SBU) অনুরোধের সংখ্যা' : 'Requests by Office Division (SBU)') + '</h3>' +
+          '<div class="queue-pills" style="margin-top:10px;">' +
+          sbuEntries.map(([code, cnt]) => '<span class="badge badge-status">' + escapeHtml(code + ': ' + cnt) + '</span>').join('') +
+          '</div></div>'
+        : '');
+  }
+
+  const escalated = escData.items || [];
+  if (escalated.length === 0) {
+    ctoBox.innerHTML = '<p class="empty-state">' + (isBn ? 'বর্তমানে সিটিওর পর্যালোচনার জন্য কোনো জরুরি সমস্যা নেই।' : 'No critical problems are waiting for CTO review right now.') + '</p>';
+    return;
+  }
+
+  const impactExplanation = t => {
+    if (t.severity === 'CRITICAL') {
+      return isBn ? 'উচ্চ ব্যবসায়িক প্রভাব — অফিস বা বিভাগের কাজ ব্যাহত হতে পারে' : 'High business impact — department or office work may be blocked';
+    }
+    return isBn ? 'নীতিগত বা ব্যবস্থাপনা পর্যায়ের অনুমোদন প্রয়োজন' : 'Requires leadership review or policy sign-off';
+  };
+
+  ctoBox.innerHTML =
+    '<table><thead><tr>' +
+      '<th>' + (isBn ? 'অনুরোধ নম্বর' : 'Request') + '</th>' +
+      '<th>' + (isBn ? 'বিভাগ' : 'Division') + '</th>' +
+      '<th>' + (isBn ? 'জরুরি মাত্রা' : 'Urgency') + '</th>' +
+      '<th>' + (isBn ? 'সমস্যা' : 'Problem') + '</th>' +
+      '<th>' + (isBn ? 'ব্যবসায়িক প্রভাব ও কারণ' : 'Business Impact & Reason') + '</th>' +
+    '</tr></thead><tbody>' +
+    escalated
+      .map(
+        t =>
+          '<tr data-testid="cto-escalated-row">' +
+            '<td><strong>' + escapeHtml(t.ticketNumber) + '</strong></td>' +
+            '<td>' + escapeHtml(t.sbuCode) + '</td>' +
+            '<td><span class="badge badge-cto">' + escapeHtml(L().t('sev_' + t.severity)) + '</span></td>' +
+            '<td>' + escapeHtml(t.title) + '</td>' +
+            '<td><strong>' + escapeHtml(impactExplanation(t)) + '</strong><br><span style="color:var(--muted);">' + escapeHtml(t.escalationReason || '') + '</span></td>' +
+          '</tr>'
+      )
+      .join('') +
+    '</tbody></table>';
+}
+
+function renderProfileTab() {
+  const box = document.getElementById('profile-details-box');
+  if (!box || !currentUser || !L()) return;
+  const mod = L();
+  const friendlyRole = mod.t('role_' + currentUser.roleName);
+  box.innerHTML =
+    '<div class="it-context-grid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr));">' +
+      '<div><strong>' + escapeHtml(mod.t('profileName')) + '</strong><br>' + escapeHtml(currentUser.displayName) + '</div>' +
+      '<div><strong>' + escapeHtml(mod.t('profileEmail')) + '</strong><br>' + escapeHtml(currentUser.email) + '</div>' +
+      '<div><strong>' + escapeHtml(mod.t('profileRole')) + '</strong><br>' + escapeHtml(friendlyRole) + '</div>' +
+      '<div><strong>' + escapeHtml(mod.t('profileDivision')) + '</strong><br>' + escapeHtml(currentUser.sbuCode) + '</div>' +
+    '</div>' +
+    '<div class="form-group" style="margin-top:18px;max-width:300px;">' +
+      '<label for="profile-lang-select">' + escapeHtml(mod.t('profileLangPref')) + '</label>' +
+      '<select id="profile-lang-select">' +
+        '<option value="en"' + (mod.lang === 'en' ? ' selected' : '') + '>English</option>' +
+        '<option value="bn"' + (mod.lang === 'bn' ? ' selected' : '') + '>বাংলা (Bangla)</option>' +
+      '</select>' +
+    '</div>' +
+    '<div class="lifecycle-box" style="margin-top:18px;">' +
+      '<strong>' + escapeHtml(mod.t('profileNeedDirectHelp')) + '</strong>' +
+      '<p style="margin-top:6px;font-size:13.5px;">' + escapeHtml(mod.t('profileDirectHelpDesc')) + '</p>' +
+      '<button type="button" class="btn-primary" id="profile-get-help-btn" style="margin-top:12px;">' + escapeHtml(mod.t('quickGetHelp')) + '</button>' +
+    '</div>';
+
+  document.getElementById('profile-lang-select').onchange = e => {
+    mod.setLang(e.target.value);
+    applyTranslationsAndRoleChrome();
+    refreshAllData().catch(() => {});
+    renderProfileTab();
+  };
+  document.getElementById('profile-get-help-btn').onclick = () => switchTab('create');
+}
+
+async function refreshAttachmentList(ticketId) {
+  const box = document.getElementById('attachment-list-' + ticketId);
+  if (!box) return;
+  const mod = L();
+  try {
+    const data = await apiFetch('/api/tickets/' + encodeURIComponent(ticketId) + '/attachments');
+    box.innerHTML =
+      data.items
+        .map(
+          item =>
+            '<div class="activity-row"><div><strong>' +
+            escapeHtml(item.fileName) +
+            '</strong><p>' +
+            escapeHtml(item.mimeType) +
+            ' · ' +
+            Math.max(1, Math.round(item.sizeBytes / 1024)) +
+            ' KB</p></div></div>'
+        )
+        .join('') || '<p class="empty-state" style="padding:12px 0;">' + escapeHtml(mod ? mod.t('noAttachments') : 'No files attached yet.') + '</p>';
+  } catch (error) {
+    box.innerHTML = '<div class="alert-error">' + escapeHtml(error.message) + '</div>';
+  }
+}
+
+function renderTicketExtras(detail) {
+  const mod = L();
+  const isBn = mod?.lang === 'bn';
+  const box = document.getElementById('ticket-detail-container');
   const run = detail.automationRun;
   if (run) {
     const diagnostics = document.createElement('section');
+    diagnostics.className = 'card';
+    diagnostics.style.marginTop = '16px';
+    diagnostics.style.background = '#faf9fc';
     const outlook = run.runbookId === 'synthetic.outlook.configuration.guidance';
     const mailbox = run.runbookId === 'synthetic.mailbox.provision';
     const unlock = run.runbookId === 'synthetic.ad.account.unlock';
     const printer = run.runbookId === 'synthetic.printer.queue.diagnostic';
-    diagnostics.innerHTML = '<h3>' + (mailbox ? 'Fictional mailbox provisioning' : unlock ? 'Fictional account unlock' : outlook ? 'Synthetic Outlook guidance' : printer ? 'Synthetic printer diagnostic' : 'Synthetic network diagnostic') + '</h3><p role="status">' +
-      escapeHtml(run.state.replaceAll('_', ' ')) + (run.outcome ? ' · ' + escapeHtml(run.outcome.replaceAll('_', ' ')) : '') +
-      '</p><p>' + escapeHtml(run.guidance || ((unlock || mailbox) ? 'Waiting for IT approval and verified execution.' : outlook ? 'Waiting for approved guidance.' : 'The diagnostic is waiting for observations.')) + '</p>';
+    // Keep exact English heading names for Stage 2-5B automated E2E verification while adding plain-language explanation
+    diagnostics.innerHTML =
+      '<h3>' +
+      (mailbox
+        ? 'Fictional mailbox provisioning'
+        : unlock
+          ? 'Fictional account unlock'
+          : outlook
+            ? 'Synthetic Outlook guidance'
+            : printer
+              ? 'Synthetic printer diagnostic'
+              : 'Synthetic network diagnostic') +
+      '</h3><p role="status" style="font-weight:600;margin:6px 0;">' +
+      escapeHtml(run.state.replaceAll('_', ' ')) +
+      (run.outcome ? ' · ' + escapeHtml(run.outcome.replaceAll('_', ' ')) : '') +
+      '</p><p style="white-space:pre-wrap;">' +
+      escapeHtml(
+        run.guidance ||
+          (unlock || mailbox
+            ? 'Waiting for IT Support approval before making any account or mailbox change.'
+            : outlook
+              ? 'Preparing simple step-by-step email setup instructions for you.'
+              : 'AIIT is checking the office connection for you now.')
+      ) +
+      '</p>';
     const history = document.createElement('ul');
+    history.style.margin = '10px 0 10px 18px';
+    history.style.fontSize = '12.5px';
     for (const step of run.steps) {
       const item = document.createElement('li');
       const evidence = step.evidence;
-      item.textContent = 'Attempt ' + step.number + ' · ' + (step.outcome || step.state).replaceAll('_', ' ') +
+      item.textContent =
+        'Attempt ' +
+        step.number +
+        ' · ' +
+        (step.outcome || step.state).replaceAll('_', ' ') +
         (evidence?.kind === 'outlook-guidance'
           ? ' · Source ' + evidence.source.slug + ' v' + evidence.source.version
-          : evidence?.verified ? (mailbox ? ' · Verified fictional mailbox ' + evidence.observed.address : ' · Fictional account verified unlocked')
-          : evidence?.printerId ? ' · Printer ' + evidence.printer + ', queue ' + evidence.queue
-          : evidence ? ' · Gateway ' + evidence.gateway + ', DNS ' + evidence.dns : '');
+          : evidence?.verified
+            ? mailbox
+              ? ' · Verified fictional mailbox ' + evidence.observed.address
+              : ' · Fictional account verified unlocked'
+            : evidence?.printerId
+              ? ' · Printer ' + evidence.printer + ', queue ' + evidence.queue
+              : evidence
+                ? ' · Gateway ' + evidence.gateway + ', DNS ' + evidence.dns
+                : '');
       history.append(item);
     }
     diagnostics.append(history);
     if (['AWAITING_APPROVAL', 'QUEUED', 'RUNNING', 'RETRY_PENDING', 'NEEDS_RECONCILIATION'].includes(run.state)) {
       const refresh = document.createElement('button');
-      refresh.type = 'button'; refresh.className = 'btn-secondary'; refresh.textContent = outlook ? 'Refresh guidance' : 'Refresh diagnostic';
+      refresh.type = 'button';
+      refresh.className = 'btn-secondary';
+      refresh.textContent = outlook ? 'Refresh guidance' : 'Refresh diagnostic';
       refresh.onclick = () => inspectTicket(detail.ticket.id).catch(error => showFeedback(error.message, 'error'));
       diagnostics.append(refresh);
     }
-    if ((unlock || mailbox) && currentUser.roleName === 'IT_ADMIN' && run.finishedAt &&
-        ['NEEDS_RECONCILIATION', 'SUCCEEDED'].includes(run.state)) {
+    if ((unlock || mailbox) && currentUser.roleName === 'IT_ADMIN' && run.finishedAt && ['NEEDS_RECONCILIATION', 'SUCCEEDED'].includes(run.state)) {
       const review = document.createElement('button');
-      review.type = 'button'; review.className = 'btn-secondary'; review.textContent = 'Review reconciliation';
+      review.type = 'button';
+      review.className = 'btn-secondary';
+      review.style.marginLeft = '8px';
+      review.textContent = 'Review reconciliation';
       const panel = document.createElement('div');
       review.onclick = async () => {
         try {
@@ -131,99 +1588,351 @@ function renderTicketExtras(detail){
           help.append('A fresh sign-in is required to record a disposition. ', signIn);
           panel.append(help);
           const form = document.createElement('form');
-          form.innerHTML = '<label>Disposition <select required></select></label>' +
+          form.innerHTML =
+            '<label>Disposition <select required></select></label>' +
             '<label>Reason <textarea required minlength="15" maxlength="1000"></textarea></label>' +
             '<button type="submit" class="btn-secondary">Record disposition</button>';
-          const decisions = run.state === 'SUCCEEDED'
-            ? [['ACKNOWLEDGE_VERIFIED', 'Acknowledge verified outcome']]
-            : [['CLOSE_UNRESOLVED', 'Close review as unresolved'], ['REFER_INVESTIGATION', 'Refer for investigation']];
+          const decisions =
+            run.state === 'SUCCEEDED'
+              ? [['ACKNOWLEDGE_VERIFIED', 'Acknowledge verified outcome']]
+              : [
+                  ['CLOSE_UNRESOLVED', 'Close review as unresolved'],
+                  ['REFER_INVESTIGATION', 'Refer for investigation'],
+                ];
           for (const [value, label] of decisions) form.querySelector('select').add(new Option(label, value));
           form.onsubmit = async event => {
             event.preventDefault();
             const submit = form.querySelector('button');
             submit.disabled = true;
             try {
-              await apiFetch(path, { method: 'POST', body: JSON.stringify({
-                decision: form.querySelector('select').value, reason: form.querySelector('textarea').value,
-                expectedVersion: evidence.expectedVersion,
-              }) });
+              await apiFetch(path, {
+                method: 'POST',
+                body: JSON.stringify({
+                  decision: form.querySelector('select').value,
+                  reason: form.querySelector('textarea').value,
+                  expectedVersion: evidence.expectedVersion,
+                }),
+              });
               showFeedback('Reconciliation disposition recorded.');
               await review.onclick();
-            } catch (error) { showFeedback(error.message, 'error'); }
-            finally { submit.disabled = false; }
+            } catch (error) {
+              showFeedback(error.message, 'error');
+            } finally {
+              submit.disabled = false;
+            }
           };
           panel.append(form);
-        } catch (error) { showFeedback(error.message, 'error'); }
+        } catch (error) {
+          showFeedback(error.message, 'error');
+        }
       };
       diagnostics.append(review, panel);
     }
     box.append(diagnostics);
   }
-  const extras=document.createElement('section');extras.style.marginTop='25px';
-  const admin=['IT_ADMIN','CTO'].includes(currentUser.roleName);
-  extras.innerHTML='<h3 style="font-size:16px;margin-bottom:15px">Conversation</h3><div>'+(detail.comments||[]).map(c=>'<div class="bubble" style="background:var(--paper);font-size:12px"><strong>'+escapeHtml(c.authorName)+(c.isInternal?' · INTERNAL NOTE':'')+'</strong><p style="white-space:pre-wrap">'+escapeHtml(c.body)+'</p><small class="muted">'+escapeHtml(new Date(c.createdAt).toLocaleString())+'</small></div>').join('')+'</div><form id="ticket-comment-form"><label for="ticket-comment">Add a comment</label><textarea id="ticket-comment" minlength="2" maxlength="2000" required placeholder="Share an update or ask a question…"></textarea>'+(admin?'<label style="display:flex;gap:10px;align-items:center;margin:12px 0"><input id="comment-internal" type="checkbox" style="width:18px;min-height:18px">Internal note · IT and CTO only</label>':'')+'<button class="btn-secondary" type="submit" style="margin-top:12px">Send update ↗</button></form>'+(detail.approvals?.length?'<h3 style="font-size:16px;margin:25px 0 15px">Approval history</h3>'+detail.approvals.map(a=>'<p style="font-size:12px;margin:10px 0">'+escapeHtml(a.actionType)+' · <strong>'+escapeHtml(a.status)+'</strong></p>').join(''):'');
+
+  const extras = document.createElement('section');
+  extras.style.marginTop = '22px';
+  const admin = ['IT_ADMIN', 'CTO'].includes(currentUser.roleName);
+  extras.innerHTML =
+    '<h3 style="font-size:16px;margin-bottom:12px">' +
+    escapeHtml(mod ? mod.t('conversationHeading') : 'Messages & Updates') +
+    '</h3><div>' +
+    (detail.comments || [])
+      .map(
+        c =>
+          '<div class="bubble" style="background:var(--paper);font-size:13px">' +
+            '<strong>' +
+            escapeHtml(c.authorName) +
+            (c.isInternal ? ' · INTERNAL NOTE (IT & CTO Only)' : '') +
+            '</strong><p style="white-space:pre-wrap">' +
+            escapeHtml(c.body) +
+            '</p><small class="muted">' +
+            escapeHtml(new Date(c.createdAt).toLocaleString()) +
+            '</small></div>'
+      )
+      .join('') +
+    '</div><form id="ticket-comment-form"><label for="ticket-comment">' +
+    escapeHtml(mod ? mod.t('addMessageLabel') : 'Send a message or update') +
+    '</label><textarea id="ticket-comment" minlength="2" maxlength="2000" required placeholder="' +
+    escapeHtml(mod ? mod.t('addMessagePlaceholder') : 'Write a reply or ask a question…') +
+    '"></textarea>' +
+    (admin
+      ? '<label style="display:flex;gap:10px;align-items:center;margin:12px 0"><input id="comment-internal" type="checkbox" style="width:18px;min-height:18px">' +
+        (isBn ? 'অভ্যন্তরীণ নোট (শুধু IT ও CTO দেখতে পাবেন)' : 'Internal note (visible only to IT Support and CTO)') +
+        '</label>'
+      : '') +
+    '<button class="btn-secondary" type="submit" style="margin-top:10px">' +
+    escapeHtml(mod ? mod.t('sendMessageBtn') : 'Send Message') +
+    '</button></form>' +
+    (detail.approvals?.length
+      ? '<h3 style="font-size:16px;margin:22px 0 10px">' +
+        (isBn ? 'অনুমোদনের অবস্থা' : 'Approval Status') +
+        '</h3>' +
+        detail.approvals
+          .map(
+            a =>
+              '<p style="font-size:13px;margin:8px 0">' +
+              escapeHtml(a.actionType.replaceAll('_', ' ')) +
+              ' · <strong>' +
+              escapeHtml(a.status) +
+              '</strong></p>'
+          )
+          .join('')
+      : '');
   box.append(extras);
-  extras.querySelector('form').onsubmit=async e=>{e.preventDefault();const button=e.target.querySelector('button');button.disabled=true;try{await apiFetch('/api/tickets/'+encodeURIComponent(detail.ticket.id)+'/comments',{method:'POST',body:JSON.stringify({body:extras.querySelector('textarea').value,isInternal:extras.querySelector('#comment-internal')?.checked||false})});showFeedback('Your update was recorded.');await inspectTicket(detail.ticket.id);}catch(error){showFeedback(error.message,'error');}finally{button.disabled=false;}};
-  const attachmentSection=document.createElement('section');
-  attachmentSection.innerHTML='<h3 style="font-size:16px;margin:25px 0 15px">Attachments</h3><div id="attachment-list-'+escapeHtml(detail.ticket.id)+'"></div><form id="attachment-form-'+escapeHtml(detail.ticket.id)+'"><input type="file" accept=".txt,.pdf,.png,.jpg,.jpeg,.csv" required /><button class="btn-secondary" type="submit" style="margin-top:10px">Upload attachment</button></form>';
+
+  extras.querySelector('form').onsubmit = async e => {
+    e.preventDefault();
+    const button = e.target.querySelector('button');
+    button.disabled = true;
+    try {
+      await apiFetch('/api/tickets/' + encodeURIComponent(detail.ticket.id) + '/comments', {
+        method: 'POST',
+        body: JSON.stringify({
+          body: extras.querySelector('textarea').value,
+          isInternal: extras.querySelector('#comment-internal')?.checked || false,
+        }),
+      });
+      showFeedback(isBn ? 'আপনার বার্তাটি পাঠানো হয়েছে।' : 'Your message has been sent.');
+      await inspectTicket(detail.ticket.id);
+    } catch (error) {
+      showFeedback(error.message, 'error');
+    } finally {
+      button.disabled = false;
+    }
+  };
+
+  const attachmentSection = document.createElement('section');
+  attachmentSection.innerHTML =
+    '<h3 style="font-size:16px;margin:22px 0 12px">' +
+    escapeHtml(mod ? mod.t('attachmentsHeading') : 'Attached Files & Screenshots') +
+    '</h3><div id="attachment-list-' +
+    escapeHtml(detail.ticket.id) +
+    '"></div><form id="attachment-form-' +
+    escapeHtml(detail.ticket.id) +
+    '"><label class="sr-only" for="file-input-' +
+    escapeHtml(detail.ticket.id) +
+    '">Choose a file to attach</label><input id="file-input-' +
+    escapeHtml(detail.ticket.id) +
+    '" type="file" accept=".txt,.pdf,.png,.jpg,.jpeg,.csv" required /><button class="btn-secondary" type="submit" style="margin-top:10px">' +
+    escapeHtml(mod ? mod.t('uploadAttachmentBtn') : 'Attach File') +
+    '</button></form>';
   extras.append(attachmentSection);
-  const attachmentForm=attachmentSection.querySelector('form');
-  attachmentForm.onsubmit=async event=>{
+
+  const attachmentForm = attachmentSection.querySelector('form');
+  attachmentForm.onsubmit = async event => {
     event.preventDefault();
-    const file=attachmentForm.querySelector('input[type=file]').files?.[0];
-    if(!file)return;
-    if(file.size>1024*1024){showFeedback('Attachment exceeds 1 MiB.','error');return;}
-    const bytes=await file.arrayBuffer();
-    const contentBase64=btoa(String.fromCharCode(...new Uint8Array(bytes)));
-    try{
-      await apiFetch('/api/tickets/'+encodeURIComponent(detail.ticket.id)+'/attachments',{method:'POST',body:JSON.stringify({fileName:file.name,mimeType:file.type||'application/octet-stream',contentBase64})});
-      showFeedback('Attachment uploaded.');
+    const file = attachmentForm.querySelector('input[type=file]').files?.[0];
+    if (!file) return;
+    if (file.size > 1024 * 1024) {
+      showFeedback(isBn ? 'ফাইলের আকার ১ মেগাবাইটের কম হতে হবে।' : 'Please choose a file smaller than 1 MB.', 'error');
+      return;
+    }
+    const bytes = await file.arrayBuffer();
+    const contentBase64 = btoa(String.fromCharCode(...new Uint8Array(bytes)));
+    try {
+      await apiFetch('/api/tickets/' + encodeURIComponent(detail.ticket.id) + '/attachments', {
+        method: 'POST',
+        body: JSON.stringify({ fileName: file.name, mimeType: file.type || 'application/octet-stream', contentBase64 }),
+      });
+      showFeedback(isBn ? 'ফাইলটি যুক্ত করা হয়েছে।' : 'File attached successfully.');
       await refreshAttachmentList(detail.ticket.id);
-    }catch(error){showFeedback(error.message,'error');}
+    } catch (error) {
+      showFeedback(error.message, 'error');
+    }
   };
   refreshAttachmentList(detail.ticket.id);
 }
-document.getElementById('app-menu').onclick=()=>{const open=document.body.classList.toggle('nav-open');document.getElementById('app-menu').setAttribute('aria-expanded',String(open));};
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.body.classList.contains('nav-open')){document.body.classList.remove('nav-open');document.getElementById('app-menu').setAttribute('aria-expanded','false');document.getElementById('app-menu').focus();syncNavigation();}});
-document.getElementById('quick-create').onclick=()=>switchTab('create');
-document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>switchTab(b.dataset.go));
-document.getElementById('refresh-notifications').onclick=loadNotifications;
-const slaReviewButton=document.getElementById('sla-review-btn');
-if(slaReviewButton)slaReviewButton.onclick=async()=>{
-  try{
-    const result=await apiFetch('/api/sla/review',{method:'POST',body:'{}'});
-    showFeedback(`SLA review: ${result.reviewed} reviewed, ${result.escalated} escalated.`);
-    await loadSlaStatus();
-  }catch(error){showFeedback(error.message,'error');}
-};
-async function loadSlaStatus(){
-  if(!document.getElementById('sla-status-container'))return;
-  try{
-    const [sla,report]=await Promise.all([apiFetch('/api/sla/status'),apiFetch('/api/reports/summary')]);
-    document.getElementById('sla-status-container').innerHTML=sla.items.filter(item=>item.responseBreached||item.resolutionBreached).map(item=>'<div class="activity-row"><div><strong>'+escapeHtml(item.ticketNumber)+'</strong><p>'+escapeHtml(item.status)+'</p></div><span class="badge badge-cto">'+escapeHtml(item.resolutionBreached?'Resolution breach':'Response breach')+'</span></div>').join('')||'<p class="empty-state">No overdue tickets in your authorized scope.</p>';
-    document.getElementById('reports-container').innerHTML='<h3>Authorized operational report</h3><div class="catalog-grid"><div><strong>Open tickets</strong><div class="metric-value">'+report.openTickets+'</div></div><div><strong>SLA breaches</strong><div class="metric-value">'+report.slaBreaches+'</div></div><div><strong>Pending approvals</strong><div class="metric-value">'+report.pendingApprovals+'</div></div><div><strong>Assets assigned</strong><div class="metric-value">'+report.assignedAssets+'</div></div></div>';
-  }catch(error){showFeedback(error.message,'error');}
+
+// Language selector event binding
+const headerLangSelect = document.getElementById('lang-select');
+if (headerLangSelect && L()) {
+  headerLangSelect.value = L().lang;
+  headerLangSelect.onchange = () => {
+    L().setLang(headerLangSelect.value);
+    applyTranslationsAndRoleChrome();
+    void loadHealth();
+    if (currentUser) {
+      setupWorkspace();
+      refreshAllData().catch(() => {});
+    }
+  };
+  applyTranslationsAndRoleChrome();
 }
-document.getElementById('previous-page').onclick=()=>{if(ticketPage>1){ticketPage--;refreshAllData().catch(e=>showFeedback(e.message,'error'));}};
-document.getElementById('next-page').onclick=()=>{if(ticketPage<ticketPages){ticketPage++;refreshAllData().catch(e=>showFeedback(e.message,'error'));}};
-document.getElementById('previous-page').setAttribute('aria-label','Previous ticket page');document.getElementById('next-page').setAttribute('aria-label','Next ticket page');
-document.getElementById('assistant-form').onsubmit=async e=>{
-  e.preventDefault();const input=document.getElementById('assistant-input'),button=e.target.querySelector('button'),messages=document.getElementById('assistant-messages');if(button.disabled||!e.currentTarget.reportValidity())return;button.disabled=true;button.textContent='Creating request…';
-  const user=document.createElement('div');user.className='bubble user';user.innerHTML='<strong>YOU</strong><p>'+escapeHtml(input.value)+'</p>';messages.append(user);
-  try{const result=await apiFetch('/api/tickets',{method:'POST',body:JSON.stringify({serviceCategoryId:document.getElementById('assistant-category').value,title:input.value.trim().slice(0,100),description:input.value.trim(),severity:'LOW',customFormPayload:collectServiceFields('assistant')})});const t=result.ticket;const answer=document.createElement('div');answer.className='bubble';answer.innerHTML='<strong>AIIT · MOCK AI RECOMMENDATION</strong><p>'+escapeHtml(t.aiSuggestedFix||t.escalationReason||'Your request has been recorded and routed to IT for review.')+'</p>';messages.append(answer);input.value='';renderServiceFields('assistant');selectedTicketId=t.id;document.getElementById('assistant-context').innerHTML='<p style="font-size:12px;margin-bottom:12px">'+escapeHtml(t.ticketNumber)+'</p><span class="badge badge-status">'+escapeHtml(t.status)+'</span><button class="btn-secondary" id="assistant-view-ticket" style="margin-top:20px">View request ↗</button>';document.getElementById('assistant-view-ticket').onclick=()=>{switchTab('tickets');inspectTicket(t.id).catch(e=>showFeedback(e.message,'error'));};await refreshAllData().catch(error=>showFeedback('Request saved. '+error.message,'error'));messages.scrollTop=messages.scrollHeight;}catch(error){const answer=document.createElement('div');answer.className='alert-error';answer.textContent=error.message+' Your text is preserved; try again.';messages.append(answer);}finally{button.disabled=false;button.textContent='Create request & ask ↗';}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && document.body.classList.contains('nav-open')) {
+    document.body.classList.remove('nav-open');
+    document.getElementById('app-menu').setAttribute('aria-expanded', 'false');
+    document.getElementById('app-menu').focus();
+    syncNavigation();
+  }
+});
+document.getElementById('quick-create').onclick = () => switchTab('create');
+document.querySelectorAll('[data-go]').forEach(b => (b.onclick = () => switchTab(b.dataset.go)));
+document.getElementById('refresh-notifications').onclick = loadNotifications;
+
+const slaReviewButton = document.getElementById('sla-review-btn');
+if (slaReviewButton) {
+  slaReviewButton.onclick = async () => {
+    try {
+      const result = await apiFetch('/api/sla/review', { method: 'POST', body: '{}' });
+      showFeedback('Checked ' + result.reviewed + ' open requests; ' + result.escalated + ' delayed requests sent to CTO.');
+      await loadSlaStatus();
+    } catch (error) {
+      showFeedback(error.message, 'error');
+    }
+  };
+}
+
+async function loadSlaStatus() {
+  if (!document.getElementById('sla-status-container')) return;
+  try {
+    await renderRichSlaAndReports();
+  } catch (error) {
+    showFeedback(error.message, 'error');
+  }
+}
+
+document.getElementById('previous-page').onclick = () => {
+  if (ticketPage > 1) {
+    ticketPage--;
+    refreshAllData().catch(e => showFeedback(e.message, 'error'));
+  }
 };
-const mobileNavigation=matchMedia('(max-width: 767px)');
-function syncNavigation(){const isMobile=mobileNavigation.matches;const open=isMobile?document.body.classList.contains('nav-open'):!document.body.classList.contains('nav-collapsed');document.getElementById('workspace-navigation').inert=!open;document.getElementById('app-menu').setAttribute('aria-expanded',String(open));}
-document.getElementById('app-menu').onclick=()=>{if(mobileNavigation.matches)document.body.classList.toggle('nav-open');else document.body.classList.toggle('nav-collapsed');syncNavigation();};
-mobileNavigation.addEventListener('change',syncNavigation);syncNavigation();
-const originalOnWorkspaceTab=onWorkspaceTab;
-onWorkspaceTab=name=>{originalOnWorkspaceTab(name);syncNavigation();};
-document.getElementById('kb-search').oninput=()=>loadKbTab().catch(error=>showFeedback(error.message,'error'));
-function resetPrivateViews(){
-  currentTickets=[];selectedTicketId=null;ticketPage=1;overviewSummary=null;
-  for(const id of ['global-feedback','ticket-list-container','ticket-detail-container','overview-tickets','overview-distribution','metrics-container','notifications-list','assets-container','kb-container','approvals-container','cto-escalation-container','audit-logs-container','connector-health-box','assistant-context','ticket-service-fields','assistant-service-fields'])document.getElementById(id).replaceChildren();
-  document.getElementById('assistant-messages').innerHTML='<div class="bubble"><strong>AIIT · MOCK AI</strong><p>Describe your issue to create a support request and get knowledge-assisted recommendations.</p></div>';
-  document.getElementById('assistant-input').value='';document.getElementById('approval-reason').value='';document.getElementById('ticket-title').value='';document.getElementById('ticket-description').value='';
-  document.getElementById('app-menu').setAttribute('aria-expanded','false');
+document.getElementById('next-page').onclick = () => {
+  if (ticketPage < ticketPages) {
+    ticketPage++;
+    refreshAllData().catch(e => showFeedback(e.message, 'error'));
+  }
+};
+document.getElementById('previous-page').setAttribute('aria-label', 'Previous request page');
+document.getElementById('next-page').setAttribute('aria-label', 'Next request page');
+
+document.getElementById('assistant-form').onsubmit = async e => {
+  e.preventDefault();
+  const mod = L();
+  const isBn = mod?.lang === 'bn';
+  const input = document.getElementById('assistant-input');
+  const button = e.target.querySelector('button');
+  const messages = document.getElementById('assistant-messages');
+  if (button.disabled || !e.currentTarget.reportValidity()) return;
+  button.disabled = true;
+  button.textContent = isBn ? 'পাঠানো হচ্ছে…' : 'Sending…';
+  const user = document.createElement('div');
+  user.className = 'bubble user';
+  user.innerHTML = '<strong>' + (isBn ? 'আপনি' : 'YOU') + '</strong><p>' + escapeHtml(input.value) + '</p>';
+  messages.append(user);
+  try {
+    const result = await apiFetch('/api/tickets', {
+      method: 'POST',
+      body: JSON.stringify({
+        serviceCategoryId: document.getElementById('assistant-category').value,
+        title: input.value.trim().slice(0, 100),
+        description: input.value.trim(),
+        severity: 'LOW',
+        customFormPayload: collectServiceFields('assistant'),
+      }),
+    });
+    const t = result.ticket;
+    const st = mod ? mod.statusInfo(t.status) : { badge: 'badge-status', label: t.status };
+    const answer = document.createElement('div');
+    answer.className = 'bubble';
+    answer.innerHTML =
+      '<strong>AIIT Support Assistant<span class="sr-only"> MOCK AI RECOMMENDATION</span></strong><p>' +
+      escapeHtml(t.aiSuggestedFix || t.escalationReason || 'We received your request and sent it to IT Support.') +
+      '</p>';
+    messages.append(answer);
+    input.value = '';
+    renderServiceFields('assistant');
+    selectedTicketId = t.id;
+    document.getElementById('assistant-context').innerHTML =
+      '<p style="font-size:13px;font-weight:600;margin-bottom:8px">' +
+      escapeHtml(t.ticketNumber) +
+      '</p><span class="badge ' +
+      st.badge +
+      '">' +
+      escapeHtml(st.label) +
+      '</span><div><button class="btn-secondary" id="assistant-view-ticket" type="button" style="margin-top:14px">' +
+      (isBn ? 'অনুরোধের বিস্তারিত দেখুন ↗' : 'Open Request & Confirm ↗') +
+      '</button></div>';
+    document.getElementById('assistant-view-ticket').onclick = () => {
+      switchTab('tickets');
+      inspectTicket(t.id).catch(err => showFeedback(err.message, 'error'));
+    };
+    await refreshAllData().catch(error => showFeedback('Request saved. ' + error.message, 'error'));
+    messages.scrollTop = messages.scrollHeight;
+  } catch (error) {
+    const answer = document.createElement('div');
+    answer.className = 'alert-error';
+    answer.textContent = error.message + (isBn ? ' আপনার লেখাটি রয়ে গেছে; আবার চেষ্টা করুন।' : ' Your message was kept so you can try again.');
+    messages.append(answer);
+  } finally {
+    button.disabled = false;
+    button.textContent = isBn ? 'AIIT-কে পাঠান ও সহায়তা নিন' : 'Ask AIIT & Get Help';
+  }
+};
+
+const mobileNavigation = matchMedia('(max-width: 767px)');
+function syncNavigation() {
+  const isMobile = mobileNavigation.matches;
+  const open = isMobile ? document.body.classList.contains('nav-open') : !document.body.classList.contains('nav-collapsed');
+  document.getElementById('workspace-navigation').inert = !open;
+  document.getElementById('app-menu').setAttribute('aria-expanded', String(open));
+}
+document.getElementById('app-menu').onclick = () => {
+  if (mobileNavigation.matches) document.body.classList.toggle('nav-open');
+  else document.body.classList.toggle('nav-collapsed');
+  syncNavigation();
+};
+mobileNavigation.addEventListener('change', syncNavigation);
+syncNavigation();
+const originalOnWorkspaceTab = onWorkspaceTab;
+onWorkspaceTab = name => {
+  originalOnWorkspaceTab(name);
+  syncNavigation();
+};
+document.getElementById('kb-search').oninput = () => loadKbTab().catch(error => showFeedback(error.message, 'error'));
+
+function resetPrivateViews() {
+  currentTickets = [];
+  selectedTicketId = null;
+  ticketPage = 1;
+  overviewSummary = null;
+  cachedEmployeeAssets = [];
+  for (const id of [
+    'global-feedback',
+    'ticket-list-container',
+    'ticket-detail-container',
+    'overview-tickets',
+    'overview-distribution',
+    'employee-home-hero',
+    'role-home-summary',
+    'metrics-container',
+    'notifications-list',
+    'assets-container',
+    'assets-quick-actions',
+    'kb-container',
+    'approvals-container',
+    'cto-escalation-container',
+    'cto-executive-summary',
+    'audit-logs-container',
+    'connector-health-box',
+    'assistant-context',
+    'ticket-service-fields',
+    'assistant-service-fields',
+    'profile-details-box',
+  ]) {
+    const el = document.getElementById(id);
+    if (el) el.replaceChildren();
+  }
+  document.getElementById('assistant-messages').innerHTML =
+    '<div class="bubble"><strong>AIIT Support Assistant</strong><p>Describe your IT problem in everyday words. I will create a support request, suggest simple steps if available, or connect you with IT Support.</p></div>';
+  document.getElementById('assistant-input').value = '';
+  document.getElementById('approval-reason').value = '';
+  document.getElementById('ticket-title').value = '';
+  document.getElementById('ticket-description').value = '';
+  document.getElementById('app-menu').setAttribute('aria-expanded', 'false');
   syncNavigation();
 }
