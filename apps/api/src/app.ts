@@ -36,6 +36,7 @@ import {
   UnconfiguredMailboxProvisioningAdapter,
 } from '../../../packages/connectors/src/index.ts';
 import { sha256Params } from './functional-extension.ts';
+import { categorySchema, evaluateOfflineModel, minimalModelInput, modelProposalSchema, type OfflineModelProvider } from '../../../packages/shared/src/model-provider-contract.ts';
 import { planTicketCreation, ticketNumberFor, escalationNotification } from './ticket-workflow.ts';
 import { isAssignableStatus, validateAssignmentInput } from './assignment.ts';
 import { localizeKnowledgeArticle } from './knowledge-localization.ts';
@@ -73,8 +74,8 @@ function redactValue(value: unknown): any {
   return value;
 }
 
-export function createApiServer(customStorePath?: string): AppInstance {
-  return createServer(() => new EnterpriseDataStore(customStorePath));
+export function createApiServer(customStorePath?: string, advisoryProvider?: OfflineModelProvider): AppInstance {
+  return createServer(() => new EnterpriseDataStore(customStorePath), undefined, undefined, undefined, undefined, advisoryProvider);
 }
 
 export function createServer<Store extends RequestStore>(
@@ -83,7 +84,9 @@ export function createServer<Store extends RequestStore>(
   abuse: AbuseCounter = new LocalAbuseCounter(),
   loginFlows?: LoginFlowStore,
   automation?: { repository: AutomationRepository; transaction(): Prisma.TransactionClient; admit(input: AutomationAdmission): void },
+  advisoryProvider?: OfflineModelProvider,
 ): AppInstance<Store> {
+  if (advisoryProvider && process.env.NODE_ENV !== 'test') throw new Error('OFFLINE_ADVISORY_FIXTURE_ONLY');
   if (process.env.MAIL_PROVIDER && process.env.MAIL_PROVIDER !== 'mock') throw new Error(durableAuth ? 'POSTGRES_REQUIRES_MOCK_MAIL' : 'JSON_MODE_REQUIRES_MOCK_MAIL');
   const ingress = authenticatedForwarders(process.env.API_TRUSTED_PROXY_IPS, process.env.API_PROXY_TOKEN);
   const publicOrigin = configuredOrigin(process.env.API_PUBLIC_ORIGIN);
@@ -721,7 +724,7 @@ export function createServer<Store extends RequestStore>(
         if (method === 'POST' && agentCompleteMatch) {
           const jobId = decodeURIComponent(agentCompleteMatch[1]);
           const body = await readBody(req);
-          const job = terminalService.completeAgentJob(state, agentDevice, jobId, {
+          const { job, idempotentReplay } = terminalService.completeAgentJob(state, agentDevice, jobId, {
             attemptNumber: Number(body.attemptNumber || 1),
             nonce: String(body.nonce || ''),
             exitCode: body.exitCode === null || body.exitCode === undefined ? null : Number(body.exitCode),
@@ -734,6 +737,10 @@ export function createServer<Store extends RequestStore>(
             verificationPassed: typeof body.verificationPassed === 'boolean' ? body.verificationPassed : undefined,
             verificationSummary: typeof body.verificationSummary === 'string' ? body.verificationSummary : undefined,
           });
+          if (idempotentReplay) {
+            sendJson(res, 200, { job });
+            return;
+          }
           store.persist();
           recordAudit({
             actor: null,
@@ -2596,6 +2603,30 @@ export function createServer<Store extends RequestStore>(
             }
           }
 
+          if (advisoryProvider && !autoExecute) {
+            const ticket = state.tickets.find(row => row.id === plan.ticketId)!;
+            const category = categorySchema.safeParse(state.serviceCategories.find(row => row.id === ticket.serviceCategoryId)?.slug);
+            const response = await evaluateOfflineModel(advisoryProvider, minimalModelInput({
+              requestId: 'terminal-preview', title: ticket.title.slice(0, 200),
+              description: ticket.description.slice(0, 5000), serviceHint: category.success ? category.data : null, context: [],
+            }));
+            const proposal = 'raw' in response ? modelProposalSchema.safeParse(response.raw) : null;
+            if ('failure' in response || !proposal?.success) {
+              sendJson(res, 200, { plan, job: null, approval: null, advisory: {
+                mode: 'DETERMINISTIC_FALLBACK', reason: 'failure' in response ? response.failure : 'INVALID_OUTPUT',
+              } });
+              return;
+            }
+            const canReview = category.success && proposal.data.category === category.data &&
+              (proposal.data.confidence ?? 0) >= 0.8 &&
+              !['HIGH', 'CRITICAL'].includes(proposal.data.severity) && plan.canAutoExecuteDiagnostic;
+            sendJson(res, 200, { plan, job: null, approval: null, advisory: {
+              mode: 'OFFLINE_MODEL_REVIEW',
+              recommendation: canReview ? proposal.data.recommendation : 'ESCALATE',
+              runbook: canReview ? proposal.data.runbook : null,
+            } });
+            return;
+          }
           sendJson(res, 200, { plan, job: createdJob, approval: createdApproval });
           return;
         }

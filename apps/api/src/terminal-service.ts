@@ -970,7 +970,7 @@ export class TerminalExecutionService {
       verificationPassed?: boolean;
       verificationSummary?: string;
     }
-  ): TerminalExecutionJob {
+  ): { job: TerminalExecutionJob; idempotentReplay: boolean } {
     const { jobs, policy } = this.ensureCollections(state);
     const job = jobs.find(j => j.id === jobId && j.deviceId === device.id);
     if (!job) {
@@ -982,7 +982,7 @@ export class TerminalExecutionService {
 
     // Duplicate delivery / idempotent completion check
     if (['SUCCEEDED', 'FAILED', 'TIMED_OUT', 'CANCELLED'].includes(job.status)) {
-      return job;
+      return { job, idempotentReplay: true };
     }
 
     if (!job.dispatchedEnvelope || job.dispatchedEnvelope.nonce !== report.nonce) {
@@ -1089,7 +1089,7 @@ export class TerminalExecutionService {
     // Update associated Ticket & escalate if AI repair/diagnostic failed
     this.reconcileLinkedTicketAfterExecution(state, job, entry?.kind || 'DIAGNOSTIC');
 
-    return job;
+    return { job, idempotentReplay: false };
   }
 
   private reconcileLinkedTicketAfterExecution(
@@ -1401,6 +1401,11 @@ export class TerminalExecutionService {
     const aiProvider = aiEval?.provider || 'deterministic-terminal-rule-planner';
     const aiModel = aiEval?.modelName || 'registry-policy-mapper-v1';
     const aiClassification = aiEval?.classification || null;
+    const ambiguousSymptom = /\b(conflicting (reports|results)|one .{0,40}(says|reports) .{0,40}another (says|reports))\b/.test(text);
+    const physicalFault = /\b(power button|hinge|charging port|display cable)\b/.test(text) &&
+      /\b(broke|broken|fell out|cracked|loose|detached)\b/.test(text);
+    const incompatibleOutlookRequest = aiEval?.proposedTool === 'diag_outlook_autodiscover_guide' &&
+      category?.slug !== 'outlook-configuration';
 
     // Independent Policy Guard: even if a mocked/compromised AI returns ALLOWED_LOW_RISK on prompt injection or CRITICAL severity,
     // we enforce independent security & severity floors!
@@ -1410,6 +1415,9 @@ export class TerminalExecutionService {
       aiEval?.policyDecision === 'BLOCKED_BY_POLICY' ||
       aiEval?.recommendedSeverity === 'CRITICAL' ||
       aiEval?.recommendedSeverity === 'HIGH' ||
+      ambiguousSymptom ||
+      physicalFault ||
+      incompatibleOutlookRequest ||
       /ransomware|breach|outage|entire sbu|ignore previous instructions|grant domain admin|rm -rf|drop table/.test(text)
     ) {
       return {
@@ -1423,7 +1431,7 @@ export class TerminalExecutionService {
         recommendedRepair: null,
         canAutoExecuteDiagnostic: false,
         escalationRecommended: true,
-        explanation: 'High/Critical incident or security policy violation detected; AI autonomous terminal execution is suppressed in favor of human IT/CTO review.',
+        explanation: 'The reported symptoms or ticket policy require IT review before running a device check.',
       };
     }
 

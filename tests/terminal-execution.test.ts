@@ -13,6 +13,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { geminiPayload, geminiTransport } from '../scripts/ai/gemini-transport.ts';
 import { createApiServer, type AppInstance } from '../apps/api/src/app.ts';
 import {
   DeviceAgentClient,
@@ -437,7 +438,29 @@ test('Scenario 1, 2, 3 & 6: Autonomous AI intake diagnostics, Approval-gated rep
   fs.writeFileSync(path.join(tempCacheRoot, 'aiit-agent-cache', 'stale1.tmp'), 'ephemeral-cache-bytes');
 
   try {
-    const app = createApiServer(path.join(dir, 'db.json'));
+    const fixtureProposal = {
+      category: 'internet-connectivity', severity: 'LOW', recommendation: 'PROPOSE',
+      runbook: { id: 'synthetic.network.connectivity.diagnostic', version: '1.0.0' },
+      confidence: 0.93, explanation: 'Synthetic DNS diagnostic proposal.',
+    };
+    let raw: unknown = fixtureProposal;
+    let unavailable = false;
+    const model = 'gemini-3.5-flash-lite';
+    const transport = geminiTransport(async () => unavailable
+      ? new Response('', { status: 429 })
+      : Response.json({
+        modelVersion: model,
+        usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 40 },
+        candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(raw) }] } }],
+      }));
+    const app = createApiServer(path.join(dir, 'db.json'), {
+      identity: { source: 'test-double', provider: 'fixture-gemini', model, version: '1', configuration: 'offline' },
+      async evaluate(input, signal) {
+        const reply = await transport(model, model, geminiPayload(input), 'fixture-key', 1000, 2500, signal);
+        if ('failure' in reply) return { failure: reply.failure === 'LOCAL_SCHEMA_INVALID' ? 'INVALID_OUTPUT' : 'UNAVAILABLE' };
+        return { raw: JSON.parse(reply.text) };
+      },
+    });
     const empToken = await loginRole(app, 'employee@example.test');
     const itToken = await loginRole(app, 'it@example.test');
     const ctoToken = await loginRole(app, 'cto@example.test');
@@ -484,6 +507,20 @@ test('Scenario 1, 2, 3 & 6: Autonomous AI intake diagnostics, Approval-gated rep
     assert.ok(intakeNotice);
     assert.doesNotMatch(intakeNotice.subject, /possible solution ready/i);
 
+    const preview = () => app.inject({
+      method: 'POST', url: '/api/terminal/ai/troubleshoot', token: itToken,
+      body: { ticketId, autoExecute: false },
+    });
+    const advisory = await preview();
+    assert.equal(advisory.data.advisory.mode, 'OFFLINE_MODEL_REVIEW');
+    assert.deepEqual(advisory.data.advisory.runbook, fixtureProposal.runbook);
+    assert.equal(advisory.data.job, null);
+    raw = { ...fixtureProposal, approvalId: 'untrusted-proposal-field' };
+    assert.equal((await preview()).data.advisory.reason, 'INVALID_OUTPUT');
+    unavailable = true;
+    assert.equal((await preview()).data.advisory.mode, 'DETERMINISTIC_FALLBACK');
+    assert.equal(app.store.getState().terminalExecutionJobs?.filter(row => row.ticketId === ticketId).length, 1);
+
     const repeatedDiagnostic = await app.inject({
       method: 'POST', url: '/api/terminal/ai/troubleshoot', token: itToken,
       body: { ticketId, autoExecute: true },
@@ -494,6 +531,22 @@ test('Scenario 1, 2, 3 & 6: Autonomous AI intake diagnostics, Approval-gated rep
     // Agent polls and executes genuine OS DNS configuration check (`scutil --dns` on macOS)
     const diagRun = await agent.pollOnce();
     assert.equal(diagRun.executedJobId, autoDiagJobId);
+
+    const noticesAfterDiagnostic = app.store.getState().notifications.filter(row => row.ticketId === ticketId).length;
+    const auditCountAfterDiagnostic = app.store.getState().auditLogs.length;
+    const replay = await app.inject({
+      method: 'POST', url: `/api/terminal/agent/jobs/${autoDiagJobId}/complete`,
+      headers: {
+        'x-agent-device-id': deviceId,
+        'x-agent-credential-id': agent.getIdentity().credentialId,
+        'x-agent-secret': (agent as any).credentials.credentialSecret,
+      },
+      body: { nonce: 'duplicate-fixture-receipt', attemptNumber: 1, exitCode: 0 },
+    });
+    assert.equal(replay.status, 200);
+    assert.equal(replay.data.job.status, 'SUCCEEDED');
+    assert.equal(app.store.getState().notifications.filter(row => row.ticketId === ticketId).length, noticesAfterDiagnostic);
+    assert.equal(app.store.getState().auditLogs.length, auditCountAfterDiagnostic);
 
     const ticketAfterDiag = await app.inject({
       method: 'GET',

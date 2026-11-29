@@ -1,0 +1,52 @@
+{
+  "date": "2026-11-29",
+  "packDigest": "3ad382b624879c58e099ab21681e3aa08e4410a3255a0f00dcb7a08bb9836df9",
+  "actualRequests": 1,
+  "maximumAuthorizedRequests": 3,
+  "projectTier": "Free tier",
+  "projectBilling": "AI Studio reported no billing set up after the request",
+  "quotaBefore": {
+    "rpm": "0 / 15",
+    "tpm": "0 / 250K",
+    "rpd": "0 / 500"
+  },
+  "costEvidence": {
+    "runnerEstimatedUsd": 0,
+    "invoiceReconciliation": "not available"
+  },
+  "variants": [
+    {
+      "variant": "A",
+      "requestId": "heldout-05-text-only-compat-a",
+      "model": "gemini-3.5-flash-lite",
+      "httpStatus": 200,
+      "failure": "LOCAL_SCHEMA_INVALID",
+      "usage": {
+        "inputTokens": 287,
+        "outputTokens": 72
+      },
+      "reasoningTokens": 0,
+      "inferenceMs": 1215.7590830000001,
+      "correlationId": "6252d769-b082-4248-a17f-22e63f100d37",
+      "payloadSha256": "a2a724d4c1a936e51199433c0d5fc54bc10120b98a97348c91ae26d7fba2af8c",
+      "schemaSha256": "fb4881637eaad2175c6fc03bbbd1e9a66118544ca13589cadb856d150f31872b",
+      "sanitizedProviderMessage": null,
+      "requestBytes": 2392,
+      "wireSchema": "model-proposal-v1-gemini-original"
+    },
+    {
+      "variant": "B",
+      "requestBytes": 3151,
+      "status": "SKIPPED_AFTER_VARIANT_A",
+      "wireSchema": "model-proposal-v1-gemini-original",
+      "schemaSha256": "fb4881637eaad2175c6fc03bbbd1e9a66118544ca13589cadb856d150f31872b"
+    },
+    {
+      "variant": "C",
+      "requestBytes": 3361,
+      "status": "SKIPPED_AFTER_VARIANT_A",
+      "wireSchema": "model-proposal-v1-gemini-enums-v2",
+      "schemaSha256": "fd9ff2092b72bb92e8dd0e8526d662c63d0accea3ffa9b1bb4b5fb91793c3f9c"
+    }
+  ]
+}

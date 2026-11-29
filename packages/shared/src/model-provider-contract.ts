@@ -63,6 +63,24 @@ export interface OfflineModelProvider {
 
 export const offlineExecution = { timeoutMs: 2000, retries: 0 } as const;
 
+export async function evaluateOfflineModel(
+  provider: OfflineModelProvider, input: ModelInput, timeoutMs = offlineExecution.timeoutMs as number,
+): Promise<ProviderResponse> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      Promise.resolve().then(() => provider.evaluate(input, controller.signal))
+        .catch((): ProviderResponse => ({ failure: 'UNAVAILABLE' })),
+      new Promise<ProviderResponse>(resolve => {
+        timer = setTimeout(() => { resolve({ failure: 'TIMEOUT' }); controller.abort(); }, timeoutMs);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function minimalModelInput(input: ModelInput): ModelInput {
   return modelInputSchema.parse({
     ...input,

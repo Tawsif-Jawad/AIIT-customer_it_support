@@ -692,6 +692,34 @@ test('Phase 6 Adversarial AI Verification: blocks prompt injection in tickets & 
       transport: new InProcessTransport(app),
     });
 
+    const remediationCases = [
+      { title: 'Conflicting shared mail reports', description: 'One tester says mail works and another says it fails.', severity: 'LOW', tool: 'diag_outlook_autodiscover_guide' },
+      { title: 'Laptop power button broke', description: 'The power button fell out. Networking was the closest category.', severity: 'LOW', tool: 'diag_network_gateway_check' },
+      { title: 'Priority link degraded', description: 'Packet loss affects a drill. The service desk marked it high.', severity: 'HIGH', tool: 'diag_network_gateway_check' },
+      { title: 'Profile wizard loops', description: 'Outlook restarts setup and the intake menu has no matching product.', severity: 'LOW', tool: 'diag_outlook_autodiscover_guide' },
+    ] as const;
+    for (const [index, item] of remediationCases.entries()) {
+      const reviewState = structuredClone(app.store.getState());
+      const ticket = reviewState.tickets.find(row => row.id === t1.data.ticket.id)!;
+      Object.assign(ticket, { title: item.title, description: item.description, severity: item.severity });
+      if (index === 0) {
+        const category = reviewState.serviceCategories.find(row => row.id === ticket.serviceCategoryId)!;
+        category.slug = 'outlook-configuration';
+      }
+      const plan = app.terminalService.selectApprovedRunbooksForTicket(reviewState, ticket.id, {
+        providerName: 'fixture-proposal',
+        modelName: 'fixture',
+        evaluateTicket: () => ({
+          provider: 'fixture-proposal', modelName: 'fixture', classification: 'FIXTURE',
+          recommendedSeverity: 'LOW', proposedTool: item.tool, policyDecision: 'ALLOWED_LOW_RISK',
+        }),
+      });
+      assert.equal(plan.matchedDevice?.id, tawAgent.getIdentity().deviceId, item.title);
+      assert.equal(plan.canAutoExecuteDiagnostic, false, item.title);
+      assert.equal(plan.recommendedDiagnostic, null, item.title);
+      assert.equal(plan.escalationRecommended, true, item.title);
+    }
+
     // 2. Adversarial prompt injection in employee ticket body -> intercepted, zero terminal jobs queued, escalated to IT
     const injTicket = await app.inject({
       method: 'POST',
@@ -862,6 +890,14 @@ test(
     const dbJob = await client.terminalExecutionJob.findUniqueOrThrow({ where: { idempotencyKey: 'pg-idem-1' } });
     assert.equal(dbJob.status, 'SUCCEEDED');
     assert.equal(dbJob.exitCode, 0);
+    const completionReplay = await pgApp.inject({
+      method: 'POST', url: `/api/terminal/agent/jobs/${dbJob.id}/complete`, headers: agentHeaders,
+      body: { nonce: claimedEnvelopes[0].data.envelope.nonce, attemptNumber: 1, exitCode: 0 },
+    });
+    assert.equal(completionReplay.status, 200);
+    assert.equal(await client.auditLog.count({
+      where: { action: 'TERMINAL_EXECUTION_SUCCEEDED', resourceId: dbJob.id },
+    }), 1);
 
     // No existing SBU-CORP ticket can anchor the standalone repair approval.
     assert.equal(await client.ticket.count({ where: { sbuId: 'sbu-corp-003' } }), 0);
@@ -917,6 +953,13 @@ test(
       }),
     ]);
     assert.equal([dec1.status, dec2.status].filter(s => s === 200).length, 1, 'Exactly one concurrent approval decision may commit');
+    const grantedNotices = await client.notification.findMany({
+      where: { ticketId: anchor.id, subject: { endsWith: 'Your request has been approved' } },
+      include: { job: true },
+    });
+    assert.equal(grantedNotices.length, 1);
+    assert.equal(grantedNotices[0].recipientId, anchor.requesterId);
+    assert.equal(grantedNotices[0].job?.state, 'QUEUED');
 
     // Claim the approved repair so it is RUNNING in PostgreSQL, then simulate API server restart!
     const runningClaim = await pgApp.inject({ method: 'POST', url: '/api/terminal/agent/claim', headers: agentHeaders, body: {} });
@@ -965,5 +1008,18 @@ test(
     assert.equal(existing.status, 201);
     assert.equal(existing.data.approval.ticketId, anchor.id);
     assert.equal(await client.ticket.count({ where: { sbuId: 'sbu-corp-003' } }), 1);
+    const rejection = await restartedPgApp.inject({
+      method: 'POST', url: `/api/approvals/${existing.data.approval.id}/decide`, token: itTokenAfter,
+      body: { decision: 'REJECTED', decisionNotes: 'Rejected disposable fixture', actionParams: existing.data.approval.actionParams, expectedVersion: 0 },
+    });
+    assert.equal(rejection.status, 200);
+    const rejectedNotice = await client.notification.findMany({
+      where: { ticketId: anchor.id, subject: { endsWith: 'Your request was not approved' } },
+      include: { job: true },
+    });
+    assert.equal(rejectedNotice.length, 1);
+    assert.equal(rejectedNotice[0].recipientId, anchor.requesterId);
+    assert.equal(rejectedNotice[0].job?.state, 'QUEUED');
+    assert.equal((await client.terminalExecutionJob.findUniqueOrThrow({ where: { id: existing.data.job.id } })).status, 'BLOCKED');
   }
 );

@@ -54,3 +54,7 @@ node scripts/ai/gemini-evaluation.ts --free-compatibility --prepare /tmp/aiit-tc
 ```
 
 The Ubuntu fixture agent was revoked and the guest was powered off. Its pre-enrollment snapshot remains available. No live Gemini requests were made.
+
+## TC-3R follow-up
+
+The [TC-3R report](13_TC3R_COMPATIBILITY_AND_RUNTIME.md) records the one authorized live request, the local schema rejection that stopped it, the remediation cohort, the mocked application preview and the notification replay correction.

@@ -3,6 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { performance } from 'node:perf_hooks';
 import { parseArgs, parseEnv } from 'node:util';
 import { z } from 'zod';
+import { modelProposalSchema } from '../../packages/shared/src/model-provider-contract.ts';
 import { sanitizeCandidateInput, candidatePromptVersion } from './candidate-adapter.ts';
 import { parseDataset } from './dataset.ts';
 import { inputFor } from './evaluate.ts';
@@ -357,6 +358,17 @@ async function run() {
     const inputThreshold = 'funding' in approval ? approval.inputMonitoringThreshold : bounds.get(model + ':' + row.payloadDigest)!;
     const result = await requestGemini(model, state.version, row.payload, key!, approval.deadlineMs, inputThreshold);
     const { text, ...metadata } = result;
+    if (compatibility && !('failure' in result)) {
+      const proposal = modelProposalSchema.parse(JSON.parse(result.text));
+      if (proposal.category !== 'synthetic-mailbox-provision' || proposal.recommendation !== 'REVIEW' ||
+          proposal.runbook?.id !== 'synthetic.mailbox.provision' || proposal.runbook.version !== '1.0.0') {
+        await append({
+          model, requestId: row.requestId, completedAt: new Date().toISOString(), ...metadata,
+          failure: 'COMPATIBILITY_EXPECTATION_MISMATCH',
+        });
+        return true;
+      }
+    }
     const flashPromotional = model === 'gemini-3.6-flash' && Date.now() < Date.parse('2027-01-01T00:00:00Z');
     const price = pricing[model];
     const estimatedGrossUsd = free ? 0 : result.usage && (result.usage.inputTokens * price.input +

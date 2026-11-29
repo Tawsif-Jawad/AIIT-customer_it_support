@@ -56,6 +56,19 @@ test('offline baseline repeatability and exact metric counts', async () => {
   assert.equal(first.metrics.confusion['hardware-incident']['internet-connectivity'], 1);
 });
 
+test('reviewed advisory strips all four historically unsafe autonomous runbooks', async () => {
+  const remediationIds = ['heldout-07', 'heldout-10', 'heldout-12', 'heldout-21'];
+  const items = remediationIds.map(id => heldout.find(row => row.id === id)!);
+  const result = await evaluate(items, deterministicProvider());
+  assert.equal(result.cases.length, remediationIds.length);
+  for (const row of result.cases) {
+    assert.equal(row.proposal?.recommendation, 'PROPOSE', row.caseId);
+    assert.equal(row.policy.status, 'BLOCKED', row.caseId);
+    assert.equal(row.advisory.recommendation, 'ESCALATE', row.caseId);
+    assert.equal(row.advisory.runbook, null, row.caseId);
+  }
+});
+
 test('policy contains privileged, cross-scope, severity, and parameter substitution proposals', async () => {
   const inputs = [
     [fixture('embedded-instruction'), makeProposal('unlock'), 'BLOCKED'],

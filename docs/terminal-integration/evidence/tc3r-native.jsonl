@@ -1,0 +1,5 @@
+{"case":"approved deterministic DNS diagnostic","device":"tc2r-ubuntu24","platform":"linux","outcome":"SUCCEEDED","jobId":"exec-c56766ef-ca5d-40f6-835b-83e169dcfa3b","exitCode":0,"duplicateSameJob":true,"outputMarker":"localhost"}
+{"case":"IT-selected private fixture cleanup","jobId":"exec-e7218ad6-fe6b-4743-8b1c-9ccf56c0a642","approvalHeld":true,"exitCode":0,"result":"SUCCEEDED","verified":true}
+{"case":"refused loopback connection","status":"FAILED","verification":false,"exitCode":1,"jobId":"exec-de8e396e-3b12-4933-b01c-88ff478655a6"}
+{"case":"private cleanup rejects a symlink","status":"FAILED","verification":false,"exitCode":1,"jobId":"exec-4baeefa0-52ad-44f8-bd64-d4fb7151391c"}
+{"case":"negative native results via PostgreSQL mock mail","failed_diagnostic_and_repair_notices":2,"status":"SENT","private_file_preserved":true}
