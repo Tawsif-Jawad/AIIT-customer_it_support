@@ -1,0 +1,66 @@
+# TC-2 command matrix
+
+This source-derived matrix records declarations and resolved default executables. Windows and Linux rows have no native execution evidence. macOS runtime evidence is in the TC-1 report. The shared TCP diagnostic was also exercised on the development Mac in TC-2. Verify successful commands through dashboard output, exit code, target and audit record. For repairs, verify approval, fixture state before dispatch, and fixture readback after completion.
+
+| Command and version | Platform | Executable | Privilege | Parameters | Expected output | Risk / approval | Result |
+|---|---|---|---|---|---|---|---|
+| `diag.network.ip_config@1.0.0` | windows | `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe` | STANDARD_AGENT | — | Interface names, operational flags, and assigned IPv4/IPv6 addresses. | LOW / none | Not verified in TC-2 |
+| `diag.network.ip_config@1.0.0` | linux | `/usr/sbin/ip` | STANDARD_AGENT | — | Interface names, operational flags, and assigned IPv4/IPv6 addresses. | LOW / none | Not verified in TC-2 |
+| `diag.network.ip_config@1.0.0` | macos | `/sbin/ifconfig` | STANDARD_AGENT | — | Interface names, operational flags, and assigned IPv4/IPv6 addresses. | LOW / none | Native in TC-1 |
+| `diag.network.adapter_status@1.0.0` | windows | `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe` | STANDARD_AGENT | — | Hardware ports, device identifiers, and link state. | LOW / none | Not verified in TC-2 |
+| `diag.network.adapter_status@1.0.0` | linux | `/usr/sbin/ip` | STANDARD_AGENT | — | Hardware ports, device identifiers, and link state. | LOW / none | Not verified in TC-2 |
+| `diag.network.adapter_status@1.0.0` | macos | `/usr/sbin/networksetup` | STANDARD_AGENT | — | Hardware ports, device identifiers, and link state. | LOW / none | Native in TC-1 |
+| `diag.network.gateway_connectivity@1.0.0` | windows | `C:\Windows\System32\ping.exe` | STANDARD_AGENT | destination: hostname_allowlisted (default 127.0.0.1) | ICMP echo reply statistics and round-trip latency. | LOW / none | Not verified in TC-2 |
+| `diag.network.gateway_connectivity@1.0.0` | linux | `/bin/ping` | STANDARD_AGENT | destination: hostname_allowlisted (default 127.0.0.1) | ICMP echo reply statistics and round-trip latency. | LOW / none | Not verified in TC-2 |
+| `diag.network.gateway_connectivity@1.0.0` | macos | `/sbin/ping` | STANDARD_AGENT | destination: hostname_allowlisted (default 127.0.0.1) | ICMP echo reply statistics and round-trip latency. | LOW / none | Native in TC-1 |
+| `diag.network.dns_resolution@1.0.0` | windows | `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe` | STANDARD_AGENT | queryHost: hostname_allowlisted (default localhost) | Configured resolver information | LOW / none | Not verified in TC-2 |
+| `diag.network.dns_resolution@1.0.0` | linux | `/usr/bin/getent` | STANDARD_AGENT | queryHost: hostname_allowlisted (default localhost) | NSS host lookup | LOW / none | Not verified in TC-2 |
+| `diag.network.dns_resolution@1.0.0` | macos | `/usr/sbin/scutil` | STANDARD_AGENT | queryHost: hostname_allowlisted (default localhost) | Configured resolver information | LOW / none | Native in TC-1 |
+| `diag.network.routing_table@1.0.0` | windows | `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe` | STANDARD_AGENT | — | Active IPv4 routing entries and default gateway. | LOW / none | Not verified in TC-2 |
+| `diag.network.routing_table@1.0.0` | linux | `/usr/sbin/ip` | STANDARD_AGENT | — | Active IPv4 routing entries and default gateway. | LOW / none | Not verified in TC-2 |
+| `diag.network.routing_table@1.0.0` | macos | `/usr/sbin/netstat` | STANDARD_AGENT | — | Active IPv4 routing entries and default gateway. | LOW / none | Native in TC-1 |
+| `diag.network.approved_destination_check@1.0.0` | windows | `current Node executable` | STANDARD_AGENT | destination: hostname_allowlisted (default 127.0.0.1), port: integer (default 4000) | TCP handshake status against allowlisted endpoint. | LOW / none | Not verified in TC-2 |
+| `diag.network.approved_destination_check@1.0.0` | linux | `current Node executable` | STANDARD_AGENT | destination: hostname_allowlisted (default 127.0.0.1), port: integer (default 4000) | TCP handshake status against allowlisted endpoint. | LOW / none | Not verified in TC-2 |
+| `diag.network.approved_destination_check@1.0.0` | macos | `current Node executable` | STANDARD_AGENT | destination: hostname_allowlisted (default 127.0.0.1), port: integer (default 4000) | TCP handshake status against allowlisted endpoint. | LOW / none | Native in TC-1 |
+| `diag.system.os_info@1.0.0` | windows | `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe` | STANDARD_AGENT | — | OS product name, build/kernel version, and architecture. | LOW / none | Not verified in TC-2 |
+| `diag.system.os_info@1.0.0` | linux | `/bin/uname` | STANDARD_AGENT | — | OS product name, build/kernel version, and architecture. | LOW / none | Not verified in TC-2 |
+| `diag.system.os_info@1.0.0` | macos | `/usr/bin/sw_vers` | STANDARD_AGENT | — | OS product name, build/kernel version, and architecture. | LOW / none | Native in TC-1 |
+| `diag.system.hostname_uptime@1.0.0` | windows | `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe` | STANDARD_AGENT | — | Current time, system uptime duration, user count, and load average. | LOW / none | Not verified in TC-2 |
+| `diag.system.hostname_uptime@1.0.0` | linux | `/usr/bin/uptime` | STANDARD_AGENT | — | Current time, system uptime duration, user count, and load average. | LOW / none | Not verified in TC-2 |
+| `diag.system.hostname_uptime@1.0.0` | macos | `/usr/bin/uptime` | STANDARD_AGENT | — | Current time, system uptime duration, user count, and load average. | LOW / none | Native in TC-1 |
+| `diag.system.cpu_memory@1.0.0` | windows | `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe` | STANDARD_AGENT | — | Memory page statistics, free/active memory, and swap activity. | LOW / none | Not verified in TC-2 |
+| `diag.system.cpu_memory@1.0.0` | linux | `/usr/bin/free` | STANDARD_AGENT | — | Memory page statistics, free/active memory, and swap activity. | LOW / none | Not verified in TC-2 |
+| `diag.system.cpu_memory@1.0.0` | macos | `/usr/bin/vm_stat` | STANDARD_AGENT | — | Memory page statistics, free/active memory, and swap activity. | LOW / none | Native in TC-1 |
+| `diag.system.disk_storage@1.0.0` | windows | `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe` | STANDARD_AGENT | — | Filesystem size, used bytes, available storage, and mount capacity percentage. | LOW / none | Not verified in TC-2 |
+| `diag.system.disk_storage@1.0.0` | linux | `/bin/df` | STANDARD_AGENT | — | Filesystem size, used bytes, available storage, and mount capacity percentage. | LOW / none | Not verified in TC-2 |
+| `diag.system.disk_storage@1.0.0` | macos | `/bin/df` | STANDARD_AGENT | — | Filesystem size, used bytes, available storage, and mount capacity percentage. | LOW / none | Native in TC-1 |
+| `diag.services.status@1.0.0` | windows | `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe` | STANDARD_AGENT | serviceName: service_allowlisted (default com.apple.syslogd) | Service state, PID (if active), and sanitized diagnostic summary. | LOW / none | Not verified in TC-2 |
+| `diag.services.status@1.0.0` | linux | `/bin/systemctl` | STANDARD_AGENT | serviceName: service_allowlisted (default com.apple.syslogd) | Service state, PID (if active), and sanitized diagnostic summary. | LOW / none | Not verified in TC-2 |
+| `diag.services.status@1.0.0` | macos | `/bin/launchctl` | STANDARD_AGENT | serviceName: service_allowlisted (default com.apple.syslogd) | Service state, PID (if active), and sanitized diagnostic summary. | LOW / none | Native in TC-1 |
+| `diag.enterprise.identity_enrollment@1.0.0` | windows | `C:\Windows\System32\whoami.exe` | STANDARD_AGENT | — | Least-privilege agent execution identity and device enrollment verification. | LOW / none | Not verified in TC-2 |
+| `diag.enterprise.identity_enrollment@1.0.0` | linux | `/usr/bin/id` | STANDARD_AGENT | — | Least-privilege agent execution identity and device enrollment verification. | LOW / none | Not verified in TC-2 |
+| `diag.enterprise.identity_enrollment@1.0.0` | macos | `/usr/bin/id` | STANDARD_AGENT | — | Least-privilege agent execution identity and device enrollment verification. | LOW / none | Native in TC-1 |
+| `diag.enterprise.directory_mail_check@1.0.0` | windows | `enterprise_mock_adapter` | ENTERPRISE_BRIDGE | checkTarget: enum (default all) | Isolated directory/mail adapter readiness and synthetic domain status. | LOW / none | Not verified in TC-2 |
+| `diag.enterprise.directory_mail_check@1.0.0` | linux | `enterprise_mock_adapter` | ENTERPRISE_BRIDGE | checkTarget: enum (default all) | Isolated directory/mail adapter readiness and synthetic domain status. | LOW / none | Not verified in TC-2 |
+| `diag.enterprise.directory_mail_check@1.0.0` | macos | `enterprise_mock_adapter` | ENTERPRISE_BRIDGE | checkTarget: enum (default all) | Isolated directory/mail adapter readiness and synthetic domain status. | LOW / none | Simulated in TC-1 |
+| `repair.network.flush_dns@1.0.0` | windows | `C:\Windows\System32\ipconfig.exe` | STANDARD_AGENT | — | DNS resolver cache flushed cleanly followed by verified DNS readback. | MEDIUM / IT_ADMIN | Not verified in TC-2 |
+| `repair.network.flush_dns@1.0.0` | linux | `/usr/bin/resolvectl` | STANDARD_AGENT | — | DNS resolver cache flushed cleanly followed by verified DNS readback. | MEDIUM / IT_ADMIN | Not verified in TC-2 |
+| `repair.network.flush_dns@1.0.0` | macos | `/usr/bin/dscacheutil` | STANDARD_AGENT | — | DNS resolver cache flushed cleanly followed by verified DNS readback. | MEDIUM / IT_ADMIN | Not verified in TC-2 |
+| `repair.system.cleanup_approved_temp@1.0.0` | windows | `current Node executable` | STANDARD_AGENT | tempScope: directory_allowlisted (default aiit-agent-cache) | Count of removed expired cache files and verified available storage. | MEDIUM / IT_ADMIN | Not verified in TC-2 |
+| `repair.system.cleanup_approved_temp@1.0.0` | linux | `current Node executable` | STANDARD_AGENT | tempScope: directory_allowlisted (default aiit-agent-cache) | Count of removed expired cache files and verified available storage. | MEDIUM / IT_ADMIN | Not verified in TC-2 |
+| `repair.system.cleanup_approved_temp@1.0.0` | macos | `current Node executable` | STANDARD_AGENT | tempScope: directory_allowlisted (default aiit-agent-cache) | Count of removed expired cache files and verified available storage. | MEDIUM / IT_ADMIN | Not verified in TC-2 |
+| `repair.services.restart_approved@1.0.0` | windows | `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe` | SCOPED_SERVICE_HELPER (elevation declared) | serviceName: service_allowlisted (default aiit.local.test-worker) | Service restarted and verified running. | MEDIUM / IT_ADMIN | Not verified in TC-2 |
+| `repair.services.restart_approved@1.0.0` | linux | `/bin/systemctl` | SCOPED_SERVICE_HELPER (elevation declared) | serviceName: service_allowlisted (default aiit.local.test-worker) | Service restarted and verified running. | MEDIUM / IT_ADMIN | Not verified in TC-2 |
+| `repair.services.restart_approved@1.0.0` | macos | `builtin:scoped-service-helper` | SCOPED_SERVICE_HELPER | serviceName: service_allowlisted (default aiit.local.test-worker) | Service restarted and verified running. | MEDIUM / IT_ADMIN | Not verified in TC-2 |
+| `repair.windows.print_spooler_recovery@1.0.0` | windows | `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe` | SCOPED_SERVICE_HELPER (elevation declared) | — | Windows Print Spooler service restarted and verified Running. | MEDIUM / IT_ADMIN | Not verified in TC-2 |
+| `repair.windows.print_spooler_recovery@1.0.0` | linux | — | — | — | Dispatch denied | MEDIUM | Unsupported |
+| `repair.windows.print_spooler_recovery@1.0.0` | macos | — | — | — | Dispatch denied | MEDIUM | Unsupported |
+| `repair.network.recover_config@1.0.0` | windows | `C:\Windows\System32\ipconfig.exe` | SCOPED_SERVICE_HELPER (elevation declared) | — | Network configuration refreshed and gateway reachability verified. | MEDIUM / IT_ADMIN | Not verified in TC-2 |
+| `repair.network.recover_config@1.0.0` | linux | `/usr/bin/resolvectl` | SCOPED_SERVICE_HELPER (elevation declared) | — | Network configuration refreshed and gateway reachability verified. | MEDIUM / IT_ADMIN | Not verified in TC-2 |
+| `repair.network.recover_config@1.0.0` | macos | `/usr/bin/dscacheutil` | SCOPED_SERVICE_HELPER | — | Network configuration refreshed and gateway reachability verified. | MEDIUM / IT_ADMIN | Not verified in TC-2 |
+| `highrisk.ad.account_modification@1.0.0` | windows | — | — | — | Dispatch denied | HIGH | Disabled |
+| `highrisk.ad.account_modification@1.0.0` | linux | — | — | — | Dispatch denied | HIGH | Disabled |
+| `highrisk.ad.account_modification@1.0.0` | macos | — | — | — | Dispatch denied | HIGH | Disabled |
+| `highrisk.system.firewall_policy_change@1.0.0` | windows | — | — | — | Dispatch denied | HIGH | Disabled |
+| `highrisk.system.firewall_policy_change@1.0.0` | linux | — | — | — | Dispatch denied | HIGH | Disabled |
+| `highrisk.system.firewall_policy_change@1.0.0` | macos | — | — | — | Dispatch denied | HIGH | Disabled |

@@ -16,6 +16,14 @@ import {
 } from './terminal-contracts.ts';
 import { ValidationError } from './index.ts';
 
+const LOOPBACK_TCP_ADAPTER = {
+  executable: 'node',
+  argsTemplate: ['-e', 'const net=require("node:net");const s=net.connect({host:process.argv[1],port:Number(process.argv[2]),timeout:2500},()=>{console.log("TCP_CONNECTED "+process.argv[1]+":"+process.argv[2]);s.end();});s.on("timeout",()=>{console.error("TCP_TIMEOUT");s.destroy();process.exit(1);});s.on("error",(e)=>{console.error("TCP_UNREACHABLE "+e.code);process.exit(1);});', '{{destination}}', '{{port}}'],
+  shellFamily: 'direct',
+  requiresElevation: false,
+  supported: true,
+} satisfies NonNullable<CommandRegistryEntry['adapters']['windows']>;
+
 export const TERMINAL_COMMAND_REGISTRY: readonly CommandRegistryEntry[] = [
   // ==========================================================================
   // 1. NETWORK DIAGNOSTICS (LOW RISK)
@@ -266,27 +274,9 @@ export const TERMINAL_COMMAND_REGISTRY: readonly CommandRegistryEntry[] = [
     kind: 'DIAGNOSTIC',
     supportedPlatforms: ['windows', 'linux', 'macos'],
     adapters: {
-      windows: {
-        executable: 'powershell.exe',
-        argsTemplate: ['-NoProfile', '-NonInteractive', '-Command', 'Test-NetConnection -ComputerName {{destination}} -Port {{port}} -InformationLevel Detailed'],
-        shellFamily: 'powershell',
-        requiresElevation: false,
-        supported: true,
-      },
-      linux: {
-        executable: 'node',
-        argsTemplate: ['-e', 'const net=require("node:net");const s=net.connect({host:process.argv[1],port:Number(process.argv[2]),timeout:2500},()=>{console.log("TCP_CONNECTED "+process.argv[1]+":"+process.argv[2]);s.end();});s.on("timeout",()=>{console.error("TCP_TIMEOUT");s.destroy();process.exit(1);});s.on("error",(e)=>{console.error("TCP_UNREACHABLE "+e.code);process.exit(1);});', '{{destination}}', '{{port}}'],
-        shellFamily: 'direct',
-        requiresElevation: false,
-        supported: true,
-      },
-      macos: {
-        executable: '/usr/bin/env',
-        argsTemplate: [process.execPath, '-e', 'const net=require("node:net");const s=net.connect({host:process.argv[1],port:Number(process.argv[2]),timeout:2500},()=>{console.log("TCP_CONNECTED "+process.argv[1]+":"+process.argv[2]);s.end();});s.on("timeout",()=>{console.error("TCP_TIMEOUT");s.destroy();process.exit(1);});s.on("error",(e)=>{console.error("TCP_UNREACHABLE "+(e.code||e.message));process.exit(1);});', '{{destination}}', '{{port}}'],
-        shellFamily: 'direct',
-        requiresElevation: false,
-        supported: true,
-      },
+      windows: LOOPBACK_TCP_ADAPTER,
+      linux: LOOPBACK_TCP_ADAPTER,
+      macos: LOOPBACK_TCP_ADAPTER,
     },
     allowedParameters: [
       {

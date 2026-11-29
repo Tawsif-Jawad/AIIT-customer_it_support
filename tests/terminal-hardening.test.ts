@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import https from 'node:https';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -54,6 +55,37 @@ async function login(app: AppInstance<any>, email: string): Promise<string> {
 // ============================================================================
 // PHASE 2: EXECUTION SECURITY HARDENING REGRESSION SUITE
 // ============================================================================
+
+test('TCP diagnostics report success only for an established loopback connection', async () => {
+  const commandId = 'diag.network.approved_destination_check';
+  const entry = getRegistryCommand(commandId)!;
+  const listener = net.createServer(socket => socket.end());
+  await new Promise<void>((resolve, reject) => {
+    listener.once('error', reject);
+    listener.listen(0, '127.0.0.1', resolve);
+  });
+  const { port } = listener.address() as net.AddressInfo;
+  const params = { destination: '127.0.0.1', port };
+  const options = { timeoutMs: 8000, maxOutputBytes: 2048 };
+  let connected;
+  try {
+    for (const platform of entry.supportedPlatforms) {
+      const validated = validateCommandParameters(entry, platform, params);
+      const execution = resolvePlatformExecutionArgs(entry, platform, validated);
+      assert.equal(execution.executable, process.execPath);
+      assert.deepEqual(execution.args.slice(-2), ['127.0.0.1', String(port)]);
+    }
+    connected = await executeStructuredRegistryCommand(commandId, entry.version, detectHostPlatform(), params, options);
+  } finally {
+    await new Promise<void>((resolve, reject) => listener.close(error => error ? reject(error) : resolve()));
+  }
+  assert.equal(connected.exitCode, 0);
+  assert.match(connected.stdout, /TCP_CONNECTED/);
+
+  const refused = await executeStructuredRegistryCommand(commandId, entry.version, detectHostPlatform(), params, options);
+  assert.equal(refused.exitCode, 1);
+  assert.match(refused.stderr, /TCP_UNREACHABLE/);
+});
 
 test('Phase 2 Hardening: absolute executable paths, malicious PATH immunity, symlink escape defense, split-chunk secret redaction, credential file 0600 & durable replay nonces, cross-SBU & cross-user device guards', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aiit-p2-hard-'));
