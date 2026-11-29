@@ -59,6 +59,7 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
     if (assetLifecycle) assetId = decodeURIComponent(assetLifecycle[1]);
   } catch { /* HTTP validation handles malformed input */ }
   const creating = method === 'POST' && pathname === '/api/tickets';
+  const creatingTerminalJob = method === 'POST' && pathname === '/api/terminal/executions';
   const detail = !!ticketKey && method === 'GET' && !ticketDetail?.[2];
   const assigning = !!ticketKey && method === 'POST' && ticketDetail?.[2] === 'assign';
   const ticketFilter = ticketKey ? { ticket: ticketWhere } : undefined;
@@ -74,7 +75,7 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
       }) : [],
     scopedRead ? [] : tx.sBU.findMany({ orderBy: [...oldest] }),
     pathname === '/api/auth/me' ? tx.role.findMany() : [],
-    creating || detail || ['/api/catalog','/api/sla/policies','/api/sla/status','/api/sla/review'].includes(pathname) ? tx.serviceCategory.findMany({ orderBy: [...oldest] }) : [],
+    creating || creatingTerminalJob || detail || ['/api/catalog','/api/sla/policies','/api/sla/status','/api/sla/review'].includes(pathname) ? tx.serviceCategory.findMany({ orderBy: [...oldest] }) : [],
     ticketWhere || approvalId || pathname.startsWith('/api/terminal') || ['/api/sla/status', '/api/sla/review', '/api/reports/summary'].includes(pathname) ? tx.ticket.findMany({
       where: ticketWhere ?? (approvalId ? { approvals: { some: { id: approvalId } } } : undefined), orderBy: [...newest],
     }) : [],
@@ -92,7 +93,7 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
     creating ? tx.knowledgeArticle.findMany({ where: { isApproved: true }, orderBy: [...oldest] }) : [],
     developmentSessionDigest
       ? tx.authSession.findMany({ where: { id: developmentSessionDigest, kind: null } }) : [],
-    creating ? tx.ticketCounter.findUniqueOrThrow({ where: { id: 'tickets' } }) : null,
+    creating || creatingTerminalJob ? tx.ticketCounter.findUniqueOrThrow({ where: { id: 'tickets' } }) : null,
     terminalScope ? tx.managedDevice.findMany({ orderBy: [...oldest] }) : [],
     terminalScope ? tx.deviceEnrollmentToken.findMany({ orderBy: [...oldest] }) : [],
     terminalScope ? tx.terminalExecutionJob.findMany({ orderBy: [...newest] }) : [],

@@ -72,3 +72,7 @@ Check both the directory and the created file with `icacls` after enrollment and
 | Terminal browser slice | 1 passed |
 
 The serial suite included PostgreSQL, local TLS/mTLS, parameter validation, cross-device and cross-SBU guards, signed replay rejection, competing claims, timeout, cancellation, offline handling, emergency stop and restart recovery. The [dashboard screenshot](evidence/tc2-macos-terminal.png) shows a genuine macOS command from the TC-2 browser run. The tested repair remained scoped to a private cache fixture. SOCC and its bridge were unchanged. There is no Windows or Linux dashboard capture.
+
+## TC-2R update
+
+An isolated Ubuntu 24.04.5 LTS ARM64 guest ran on QEMU/HVF and connected to host PostgreSQL staging through a loopback-only TLS relay. See the [VM and network guide](10_TC2R_VIRTUAL_MACHINES.md), [native Linux evidence](evidence/tc2r-ubuntu-results.jsonl) and [dashboard capture](evidence/tc2r-ubuntu-terminal.png). Windows remains blocked by compliant VM availability. Ubuntu system-service recovery still lacks a scoped approval-to-privilege mechanism and remains pending TC-4. Native Linux results now appear in the command matrix.

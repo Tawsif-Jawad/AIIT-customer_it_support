@@ -1,0 +1,23 @@
+{"command":"diag.system.os_info","parameters":{},"jobId":"exec-6792e630-2cdb-4b8d-a929-2190a38446b7","device":"tc2r-ubuntu24","status":"SUCCEEDED","exitCode":0,"verified":true,"outputMarker":"Linux","executableMissing":false}
+{"command":"diag.system.hostname_uptime","parameters":{},"jobId":"exec-26095d31-c425-482d-8a71-5a8094926fd7","device":"tc2r-ubuntu24","status":"SUCCEEDED","exitCode":0,"verified":true,"outputMarker":"load average","executableMissing":false}
+{"command":"diag.network.ip_config","parameters":{},"jobId":"exec-4d7b34cc-fe7d-4ddf-a103-ea5b43807be8","device":"tc2r-ubuntu24","status":"SUCCEEDED","exitCode":0,"verified":true,"outputMarker":"127.0.0.1","executableMissing":false}
+{"command":"diag.network.adapter_status","parameters":{},"jobId":"exec-d264ad3c-8834-48ee-a404-12971862bb1a","device":"tc2r-ubuntu24","status":"SUCCEEDED","exitCode":0,"verified":true,"outputMarker":"lo","executableMissing":false}
+{"command":"diag.network.dns_resolution","parameters":{"queryHost":"localhost"},"jobId":"exec-5a041c2d-6aed-49d8-a02f-5029eb30ec82","device":"tc2r-ubuntu24","status":"SUCCEEDED","exitCode":0,"verified":true,"outputMarker":"localhost","executableMissing":false}
+{"command":"diag.network.routing_table","parameters":{},"jobId":"exec-72efde0e-c0cb-414c-b6fb-c24e96427264","device":"tc2r-ubuntu24","status":"SUCCEEDED","exitCode":0,"verified":true,"outputMarker":"10.0.2.0/24","executableMissing":false}
+{"command":"diag.system.cpu_memory","parameters":{},"jobId":"exec-3e99bed7-ff22-4272-bf0d-fbae9b5bdbe6","device":"tc2r-ubuntu24","status":"SUCCEEDED","exitCode":0,"verified":true,"outputMarker":"Mem:","executableMissing":false}
+{"command":"diag.system.disk_storage","parameters":{},"jobId":"exec-a845287a-64d9-42a1-9f2e-19d4138542ed","device":"tc2r-ubuntu24","status":"SUCCEEDED","exitCode":0,"verified":true,"outputMarker":"Filesystem","executableMissing":false}
+{"command":"diag.services.status","parameters":{"serviceName":"systemd-resolved"},"jobId":"exec-ac42b0fa-3440-4b8e-be17-a44702eae767","device":"tc2r-ubuntu24","status":"SUCCEEDED","exitCode":0,"verified":true,"outputMarker":"systemd-resolved","executableMissing":false}
+{"command":"diag.enterprise.identity_enrollment","parameters":{},"jobId":"exec-bf6c233d-e325-44c1-9b7e-6fb76bbcdb64","device":"tc2r-ubuntu24","status":"SUCCEEDED","exitCode":0,"verified":true,"outputMarker":"aiittest","executableMissing":false}
+{"command":"diag.network.gateway_connectivity","parameters":{"destination":"127.0.0.1"},"jobId":"exec-d5cc5aee-1aa5-432d-a389-d44c2d18f623","device":"tc2r-ubuntu24","status":"SUCCEEDED","exitCode":0,"verified":true,"outputMarker":"packets transmitted","executableMissing":false}
+{"command":"diag.network.approved_destination_check","parameters":{"destination":"127.0.0.1","port":42077},"jobId":"exec-bf904beb-ff4e-44f1-b46c-bf07f03670d2","device":"tc2r-ubuntu24","status":"SUCCEEDED","exitCode":0,"verified":true,"outputMarker":"TCP_CONNECTED","executableMissing":false}
+{"command":"diag.network.approved_destination_check","parameters":{"destination":"127.0.0.1","port":42078},"jobId":"exec-bb7fa8b2-53ae-4502-becc-bac22e420156","device":"tc2r-ubuntu24","status":"FAILED","exitCode":1,"verified":false,"outputMarker":"TCP_UNREACHABLE","executableMissing":false}
+{"fault":"unapproved destination","httpStatus":400,"code":"VALIDATION_ERROR"}
+{"fault":"disposable cache fixture","approval":"APPROVED","status":"SUCCEEDED","verified":true,"exitCode":0,"jobId":"exec-c4caada8-7533-48c3-81e9-f4542c462706","ticketId":"ticket-2f9895d8-47cc-4208-8b34-d324e97f28ae","filePresentBeforeApproval":true,"fileAbsentAfterRepair":true,"ticketStatus":"RESOLVED_PENDING_CONFIRMATION","audit":["TERMINAL_EXECUTION_APPROVAL_REQUESTED","TERMINAL_JOB_DISPATCHED_TO_AGENT","TERMINAL_EXECUTION_SUCCEEDED"]}
+{"case":"native execution controls","timedOut":true,"timedSignal":"SIGKILL","cancelled":true,"cancelSignal":"SIGKILL","fixture":"approved loopback ping"}
+{"case":"guest boot and credential state","os":"Ubuntu 24.04.5 LTS","architecture":"aarch64","init":"systemd","node":"26.8.1","agentUser":"aiittest","credentialMode":"0600"}
+{"case":"competing dispatch","result":"PERSISTENCE_FAILURE","retry":"unchanged idempotency key"}
+{"case":"simultaneous dispatch","device":"tc2r-ubuntu24","jobId":"exec-33d4069b-3656-4b04-b2e1-92df807249a0","status":"SUCCEEDED","outputMarker":"Linux"}
+{"case":"simultaneous dispatch","device":"tc1-disposable-mac.local","jobId":"exec-f81053a9-8b3a-4772-bd3d-8314d4536707","status":"SUCCEEDED","outputMarker":"macOS"}
+{"case":"disconnected Ubuntu agent","result":"DEVICE_OFFLINE","backendExecuted":false}
+{"case":"agent restart","sameDevice":true,"status":"ONLINE"}
+{"case":"device revocation","status":"REVOKED","newJob":"DEVICE_REVOKED"}

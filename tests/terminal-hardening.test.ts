@@ -778,7 +778,7 @@ test(
       method: 'POST',
       url: '/api/terminal/devices/enrollment-tokens',
       token: itToken,
-      body: { expectedHostname: 'pg-managed-node.local', platform: detectHostPlatform(), sbuId: 'sbu-tech-001', assignedUserId: 'user-emp-tawsif' },
+      body: { expectedHostname: 'pg-managed-node.local', platform: detectHostPlatform(), sbuId: 'sbu-corp-003' },
     });
     assert.equal(tokRes.status, 201);
 
@@ -829,6 +829,10 @@ test(
     assert.equal(dbJob.status, 'SUCCEEDED');
     assert.equal(dbJob.exitCode, 0);
 
+    // No existing SBU-CORP ticket can anchor the standalone repair approval.
+    assert.equal(await client.ticket.count({ where: { sbuId: 'sbu-corp-003' } }), 0);
+    const counterBeforeRepair = await client.ticketCounter.findUniqueOrThrow({ where: { id: 'tickets' } });
+
     // 4. Concurrent opposing approvals on a repair job in PostgreSQL: exactly one decision commits
     const repairRes = await pgApp.inject({
       method: 'POST',
@@ -844,6 +848,9 @@ test(
     });
     assert.equal(repairRes.status, 201);
     const approvalId = repairRes.data.approval.id;
+    const anchor = await client.ticket.findUniqueOrThrow({ where: { id: repairRes.data.approval.ticketId } });
+    assert.equal(anchor.sbuId, 'sbu-corp-003');
+    assert.match(anchor.ticketNumber, new RegExp(`-${counterBeforeRepair.value + 1}$`));
     const ctoToken = await login(pgApp, 'cto@example.test');
 
     const [dec1, dec2] = await Promise.all([

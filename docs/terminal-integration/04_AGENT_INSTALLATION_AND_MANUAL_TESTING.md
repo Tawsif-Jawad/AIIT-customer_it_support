@@ -81,3 +81,7 @@ Follow the TC-1 verification guide to start the API, frontend and worker. Use th
 
 ### Step 14: Stop All Test Processes Safely
 Stop the fixture agent, frontend, API and worker with Ctrl+C, then stop the disposable PostgreSQL cluster with `pg_ctl -D "$TC1_DIR/pg" -m fast -w stop`.
+
+## Ubuntu ARM64 guest
+
+Use the [TC-2R QEMU guide](10_TC2R_VIRTUAL_MACHINES.md) for verified ARM64 image preparation, offline Node dependencies, TLS relay and enrollment under the standard guest account. The [TC-2 guide](08_TC2_NATIVE_VALIDATION.md) retains the proposed Windows credential DACL and native test steps.

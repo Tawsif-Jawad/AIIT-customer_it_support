@@ -16,6 +16,7 @@ import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import {
   DEFAULT_TERMINAL_POLICY,
+  MAX_TICKET_SEQUENCE,
   ValidationError,
   frameUntrustedTerminalOutputForAI,
   getRegistryCommand,
@@ -773,6 +774,12 @@ export class TerminalExecutionService {
       state.users[0];
     const now = new Date();
     const seq = (state.ticketNumberHighWatermark ?? 1000) + 1;
+    if (seq > MAX_TICKET_SEQUENCE) {
+      throw Object.assign(new ValidationError(['A maintenance ticket number could not be allocated.']), {
+        httpStatus: 409,
+        errorCode: 'TICKET_NUMBER_EXHAUSTED',
+      });
+    }
     state.ticketNumberHighWatermark = seq;
     const autoTicket = {
       id: `ticket-${crypto.randomUUID()}`,
