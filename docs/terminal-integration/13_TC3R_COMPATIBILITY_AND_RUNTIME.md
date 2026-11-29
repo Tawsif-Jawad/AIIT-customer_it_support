@@ -58,3 +58,7 @@ npm run test:e2e:postgres
 The Ubuntu guest is powered off, its `ready` snapshot is preserved and its test identity was revoked. Native macOS evidence is in the [focused suite output](evidence/tc3r-macos.jsonl). Windows native acceptance and owner workflow acceptance are open. SOCC and its bridge were preserved. TC-4 and SOCC Milestone 9 remain on hold.
 
 Build, typecheck and lint passed. The full serial Node suite passed **333** tests. The focused terminal and AI suite passed **33**, security passed **55**, and the dedicated PostgreSQL suite passed **59**. Chromium passed **33** JSON-mode tests with seven existing skips, and **23** PostgreSQL-mode tests. The dedicated PostgreSQL command was `node --test --test-concurrency=1 tests/database.test.ts tests/postgres-runtime.test.ts tests/postgres-abuse.test.ts` with the same test environment.
+
+## TC-3R.1 follow-up
+
+The Variant A investigation, the corrected decision contract, runtime orchestration, native evidence and the proposed minimal live validation are in [14_TC3R1_RUNTIME_INTEGRATION.md](14_TC3R1_RUNTIME_INTEGRATION.md).

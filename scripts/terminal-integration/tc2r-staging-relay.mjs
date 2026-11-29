@@ -26,7 +26,8 @@ https.createServer({
 
   const upstream = http.request({
     host: '127.0.0.1',
-    port: 44000,
+    // Default upstream is the disposable PostgreSQL API; TC-3R.1 may target a separate disposable port.
+    port: Number(process.env.AIIT_TC2R_UPSTREAM_PORT || 44000),
     method: request.method,
     path: pathname,
     headers: Object.fromEntries(Object.entries(request.headers).filter(([name]) => agentHeaders.has(name))),

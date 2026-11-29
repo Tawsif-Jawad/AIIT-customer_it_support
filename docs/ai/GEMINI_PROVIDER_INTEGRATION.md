@@ -43,3 +43,7 @@ Import each private recording with the existing `pnpm ai:evaluate --sanitized --
 ## TC-3 status
 
 The [TC-3 evaluation and terminal report](../terminal-integration/12_TC3_PROVIDER_EVALUATION.md) records the offline and mocked validation, native deterministic terminal evidence, and the exact digest and budget of the proposed Free Tier compatibility run. The existing live runner requires fresh pack-bound owner authorization. Terminal dispatch continues through application-owned policy.
+
+## TC-3R.1 runtime contract
+
+The runtime no longer uses the advisory preview for dispatch. Decisions follow contract `aiit-troubleshoot-decision-v1` in `packages/shared/src/ai-decision-contract.ts`, whose single specification generates the Gemini `responseJsonSchema` and the strict local validator. Mocked and live Gemini share `createGeminiDecisionProvider` in `apps/api/src/troubleshooting-provider.ts`; live mode stays disabled unless separately authorized. Validation failures record sanitized stage, contract version, schema digest, codes and safe paths only. See [TC-3R.1 report](../terminal-integration/14_TC3R1_RUNTIME_INTEGRATION.md).
