@@ -40,7 +40,7 @@ test('approved fictional mailbox provisioning and rollback-safe recovery', {
     return async (path: string, expected: number, body?: object) => {
       const result = await fetch(base + '/api/' + path, {
         method: body ? 'POST' : 'GET',
-        headers: { cookie, origin: base, 'x-csrf-token': csrfToken, 'content-type': 'application/json', 'idempotency-key': 'fixture-retry' },
+        headers: { cookie, origin: base, 'x-csrf-token': csrfToken, 'content-type': 'application/json', 'idempotency-key': 'fixture-retry-' + crypto.randomUUID() },
         body: body && JSON.stringify(body),
       });
       const data = await result.json();

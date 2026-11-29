@@ -337,9 +337,10 @@ export async function exerciseDay3(
           sbuId: "sbu-tech-001",
         },
       });
+      // DW-2A (D-05): staff cannot acknowledge custody for an employee.
       await assert.rejects(
         repo.acknowledgeCustody(admin, available.id, 0),
-        /ASSET_STATE_CONFLICT/,
+        /FORBIDDEN/,
       );
       await client.asset.update({
         where: { id: asset.id },

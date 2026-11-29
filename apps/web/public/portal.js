@@ -646,15 +646,17 @@ function renderRichTicketDetail(detail) {
   const printerFeedback = detail.automationRun?.outcome === 'PRINTER_RECOVERED' && !t.resolvedAt;
 
   let actionsHtml = '';
-  if (t.status === 'RESOLVED_PENDING_CONFIRMATION' && (t.requesterId === currentUser.id || isStaff)) {
-    if ((!guidanceFeedback && !printerFeedback) || t.requesterId === currentUser.id) {
-      const confirmLabel = guidanceFeedback
-        ? 'The guidance worked · Close request'
-        : printerFeedback
-          ? 'Printing works · Close request'
-          : mod.t('btnYesSolved');
-      actionsHtml += '<button class="btn-success" id="btn-confirm-close" type="button">' + escapeHtml(confirmLabel) + '</button> ';
-    }
+  if (t.status === 'RESOLVED_PENDING_CONFIRMATION' && t.requesterId !== currentUser.id && isStaff) {
+    // Only the requester can confirm a solution (DW-2A, D-01).
+    actionsHtml += '<p class="field-hint" data-testid="awaiting-requester-confirmation">' +
+      escapeHtml(L()?.lang === 'bn' ? 'অনুরোধকারীর নিশ্চিতকরণের অপেক্ষায়।' : 'Waiting for the requester to confirm the solution.') + '</p>';
+  } else if (t.status === 'RESOLVED_PENDING_CONFIRMATION' && t.requesterId === currentUser.id) {
+    const confirmLabel = guidanceFeedback
+      ? 'The guidance worked · Close request'
+      : printerFeedback
+        ? 'Printing works · Close request'
+        : mod.t('btnYesSolved');
+    actionsHtml += '<button class="btn-success" id="btn-confirm-close" type="button">' + escapeHtml(confirmLabel) + '</button> ';
     actionsHtml += '<button class="btn-warning" id="btn-reopen-it" type="button">' + escapeHtml(mod.t('btnNoNeedHelp')) + '</button> ';
     if (!isStaff) {
       actionsHtml += '<button class="btn-secondary" id="btn-dont-understand" type="button">' + escapeHtml(mod.t('btnDontUnderstand')) + '</button> ';
@@ -1171,6 +1173,7 @@ async function renderRichAssetsTab() {
         '<option value="takeover">Start Equipment Return</option>' +
         '<option value="return">Complete Return to Stock</option>' +
         '<option value="maintenance">Send to Maintenance</option>' +
+        '<option value="restore">Finish Maintenance · Return to Stock</option>' +
         '<option value="retire">Retire Equipment</option>' +
         '</select>' +
         '<input name="assigneeId" placeholder="Employee ID (when assigning)" />' +
@@ -1360,7 +1363,9 @@ async function renderRichSlaAndReports() {
   document.getElementById('reports-container').innerHTML =
     '<h3 style="margin-bottom:12px;">' + (isBn ? 'সাপোর্ট ও সরঞ্জাম প্রতিবেদন' : 'Support & Equipment Summary Report') + '</h3>' +
     '<div class="catalog-grid">' +
-      '<div class="metric-card"><div class="metric-label">' + (isBn ? 'চলমান অনুরোধ' : 'Open Support Requests') + '</div><div class="metric-value">' + report.openTickets + '</div></div>' +
+      '<div class="metric-card"><div class="metric-label">' + (isBn ? 'চলমান অনুরোধ' : 'Open Support Requests') + '</div><div class="metric-value" data-testid="report-open">' + report.openTickets + '</div></div>' +
+      '<div class="metric-card"><div class="metric-label">' + (isBn ? 'নিশ্চিতকরণের অপেক্ষায়' : 'Waiting for Confirmation') + '</div><div class="metric-value" data-testid="report-awaiting">' + report.awaitingConfirmationTickets + '</div></div>' +
+      '<div class="metric-card"><div class="metric-label">' + (isBn ? 'সম্পন্ন অনুরোধ' : 'Completed Requests') + '</div><div class="metric-value" data-testid="report-closed">' + report.closedTickets + '</div></div>' +
       '<div class="metric-card"><div class="metric-label">' + (isBn ? 'বিলম্বিত অনুরোধ' : 'Delayed Requests') + '</div><div class="metric-value">' + report.slaBreaches + '</div></div>' +
       '<div class="metric-card"><div class="metric-label">' + (isBn ? 'অনুমোদনের অপেক্ষায়' : 'Waiting for Approval') + '</div><div class="metric-value">' + report.pendingApprovals + '</div></div>' +
       '<div class="metric-card"><div class="metric-label">' + (isBn ? 'বরাদ্দকৃত সরঞ্জাম' : 'Assigned Office Equipment') + '</div><div class="metric-value">' + report.assignedAssets + ' / ' + report.assetTotal + '</div></div>' +
@@ -1381,7 +1386,8 @@ async function renderRichCtoDashboard() {
 
   if (execSummary && report && summary) {
     const sbuEntries = Object.entries(summary.bySbu || {});
-    const aiHelped = summary.aiResolvedPendingConfirmation + (summary.byStatus?.CLOSED || 0);
+    // Confirmed outcomes only: closed tickets solved autonomously or with AIIT guidance.
+    const aiHelped = summary.outcomes ? summary.outcomes.autonomous + summary.outcomes.aiGuided : 0;
     execSummary.innerHTML =
       '<div class="grid-metrics">' +
         '<div class="metric-card"><div class="metric-label">' + (isBn ? 'মোট অনুরোধ' : 'Total Support Requests') + '</div><div class="metric-value">' + report.ticketTotal + '</div></div>' +

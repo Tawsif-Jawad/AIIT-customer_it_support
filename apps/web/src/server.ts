@@ -556,9 +556,22 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
         .replace(/"/g, '&quot;');
     }
 
+    // One key per distinct request body in this page session: a double submit or a
+    // resend after a lost response returns the original ticket instead of a copy.
+    const submissionNonce = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+    async function ticketSubmissionKey(body) {
+      try {
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(submissionNonce + '|' + body));
+        return 'web-' + Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('').slice(0, 48);
+      } catch { return 'web-' + submissionNonce + '-' + Date.now().toString(36); }
+    }
+
     async function apiFetch(path, options = {}) {
       const headers = Object.assign({ 'Content-Type': 'application/json' }, options.headers || {});
       if (csrfToken) headers['X-CSRF-Token'] = csrfToken;
+      if (path === '/api/tickets' && String(options.method || '').toUpperCase() === 'POST' && !headers['Idempotency-Key']) {
+        headers['Idempotency-Key'] = await ticketSubmissionKey(String(options.body || ''));
+      }
       const requestToken = authToken;
       const requestEpoch = sessionEpoch;
       const controller = new AbortController();
@@ -756,8 +769,9 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
           '<div class="metric-card"><div class="metric-label">' + (isBn ? 'সিটিও পর্যালোচনায়' : 'Sent to CTO for Review') + '</div><div class="metric-value" style="color:var(--critical);">' + summary.escalatedToCTO + '</div></div>';
       } else {
         const isBn = i18n()?.lang === 'bn';
-        const closedCount = summary.byStatus?.CLOSED || 0;
-        const activeCount = Math.max(0, summary.totalAccessibleTickets - closedCount - summary.aiResolvedPendingConfirmation);
+        // Shared status partition: open + awaiting confirmation + closed = total.
+        const closedCount = summary.partition.closed;
+        const activeCount = summary.partition.open;
         metricsBox.innerHTML =
           '<div class="metric-card"><div class="metric-label">' + (isBn ? 'আমার মোট অনুরোধ' : 'My Total Requests') + '</div><div class="metric-value" data-testid="metric-total">' + summary.totalAccessibleTickets + '</div></div>' +
           '<div class="metric-card"><div class="metric-label">' + (isBn ? 'আপনার মতামত প্রয়োজন' : 'Needs Your Reply') + '</div><div class="metric-value">' + summary.aiResolvedPendingConfirmation + '</div></div>' +

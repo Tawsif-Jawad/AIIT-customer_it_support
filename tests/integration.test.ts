@@ -194,9 +194,15 @@ describe('Milestone 1 Full-Stack Acceptance & Integration Suite', () => {
   });
 
   it('8. Verifies Audit Events and Development Email Notification Queue processing', async () => {
-    const notifications = await apiRequest('GET', '/api/notifications', itAdminKamalToken);
+    // DW-2A (D-08): each feed holds only the caller's own notifications.
+    const notifications = await apiRequest('GET', '/api/notifications', employeeTawsifToken);
     assert.equal(notifications.status, 200);
     assert.ok(notifications.data.items.length > 0);
+    const employeeId = notifications.data.items[0].recipientId;
+    assert.ok(notifications.data.items.every((n: any) => n.recipientId === employeeId));
+    const staffFeed = await apiRequest('GET', '/api/notifications', itAdminKamalToken);
+    assert.equal(staffFeed.status, 200);
+    assert.ok(staffFeed.data.items.every((n: any) => n.recipientId !== employeeId));
     assert.ok(notifications.data.deliveredTransportCount > 0);
     assert.ok(notifications.data.items.some((n: any) => n.status === 'SENT'));
 

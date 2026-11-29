@@ -111,6 +111,10 @@ export interface Ticket {
   slaBreached?: boolean;
   slaBreachedAt?: string | null;
   slaEscalatedAt?: string | null;
+  /** First human staff response (public comment, status change or escalation). */
+  firstRespondedAt?: string | null;
+  idempotencyKey?: string | null;
+  idempotencyHash?: string | null;
   resolvedAt: string | null;
   closedAt: string | null;
   createdAt: string;
@@ -313,6 +317,9 @@ export function validateStatusTransition(
 
   if (actorRole === 'SYSTEM_SERVICE' && !(['NEW', 'TRIAGED', 'AI_HANDLING', 'FAILED_RETRY'].includes(from) && ['TRIAGED', 'AI_HANDLING', 'RESOLVED_PENDING_CONFIRMATION', 'ASSIGNED_TO_IT', 'FAILED_RETRY'].includes(to))) return { valid: false, reason: 'Service transition is outside triage policy.' };
   if (to === 'CLOSED' && from !== 'RESOLVED_PENDING_CONFIRMATION') return { valid: false, reason: 'Closure requires a proposed resolution and requester confirmation.' };
+  // Closure is the requester's confirmation that the problem is solved. Staff may
+  // reopen, reassign or comment, but never confirm on the requester's behalf (D-01).
+  if (to === 'CLOSED' && !isTicketOwner) return { valid: false, reason: 'Only the requester can confirm that the issue is resolved.' };
   if (from === 'ESCALATED_TO_CTO' && actorRole !== 'CTO') return { valid: false, reason: 'CTO review is required for escalated cases.' };
 
   // Role-based transition guards
@@ -352,6 +359,20 @@ export function ticketAccessScope(user: User): 'all' | 'owned' | 'none' {
 export function canAccessTicket(user: User, ticket: Pick<Ticket, 'requesterId' | 'sbuId'>): boolean {
   const scope = ticketAccessScope(user);
   return scope === 'all' || (scope === 'owned' && ticket.requesterId === user.id && ticket.sbuId === user.sbuId);
+}
+
+/** Service categories an external customer may request. Every other category
+ * describes internal employee services (accounts, equipment, mailboxes). */
+export const CUSTOMER_SERVICE_CATEGORY_SLUGS: readonly string[] = ['outlook-configuration', 'internet-connectivity'];
+
+export function canRequestServiceCategory(user: Pick<User, 'roleName'>, category: Pick<ServiceCategory, 'slug'>): boolean {
+  if (user.roleName === 'SYSTEM_SERVICE') return false;
+  return user.roleName !== 'CUSTOMER' || CUSTOMER_SERVICE_CATEGORY_SLUGS.includes(category.slug);
+}
+
+/** Staff actions that count as the first human response for the response SLA. */
+export function isStaffResponder(user: Pick<User, 'roleName'>): boolean {
+  return user.roleName === 'IT_ADMIN' || user.roleName === 'CTO';
 }
 
 export function canModifyTicketStatus(user: User, ticket: Ticket, targetStatus: TicketStatus): {

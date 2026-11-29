@@ -26,15 +26,18 @@ import {
   validateCreateTicketInput,
   validateEscalationReason,
   selectEscalationRecipient,
+  canRequestServiceCategory,
+  isStaffResponder,
   MAX_TICKET_SEQUENCE,
 } from '../../../packages/shared/src/index.ts';
+import { METRICS_VERSION, firstStaffResponse, partitionStatuses, responseBreached, summarizeOutcomes, type OutcomeEvent } from './metrics.ts';
 import {
   DeterministicMockAIOrchestrator,
   DevelopmentEmailTransport,
   MockActiveDirectoryAdapter,
   UnconfiguredMailboxProvisioningAdapter,
 } from '../../../packages/connectors/src/index.ts';
-import { sha256Params } from './functional-extension.ts';
+import { isAssetLifecycleAction, sha256Params, statusAfterReturn, validateAssetTransition } from './functional-extension.ts';
 import { planTicketCreation, ticketNumberFor, escalationNotification } from './ticket-workflow.ts';
 import { isAssignableStatus, validateAssignmentInput } from './assignment.ts';
 import { EnterpriseDataStore, type RequestStore } from './store.ts';
@@ -238,6 +241,24 @@ export function createServer<Store extends RequestStore>(
     return user || null;
   }
 
+  /** Records the first human staff response used by the response SLA (D-02). */
+  function markFirstResponse(ticket: Ticket, actor: User, at: string) {
+    if (isStaffResponder(actor) && !ticket.firstRespondedAt) ticket.firstRespondedAt = at;
+  }
+
+  /** Ticket history with actor roles, as the shared metrics module expects. */
+  function outcomeHistory(ticketId: string): OutcomeEvent[] {
+    const state = store.getState();
+    const roles = new Map(state.users.map(user => [user.id, user.roleName]));
+    return state.ticketEvents.filter(event => event.ticketId === ticketId)
+      .map(event => ({ ...event, actorRole: event.actorId ? roles.get(event.actorId) ?? null : null }));
+  }
+
+  /** JSON tickets written before DW-2A carry no field; PostgreSQL rows are backfilled by migration. */
+  function respondedAt(ticket: Ticket) {
+    return ticket.firstRespondedAt !== undefined ? ticket.firstRespondedAt : firstStaffResponse(outcomeHistory(ticket.id));
+  }
+
   async function escalateTicket(res: http.ServerResponse, actor: User, ticket: Ticket, reasonValue: unknown, clientIp: string) {
     const state = store.getState();
           if (!['IT_ADMIN', 'CTO'].includes(actor.roleName)) {
@@ -271,6 +292,7 @@ export function createServer<Store extends RequestStore>(
           ticket.severity = 'CRITICAL';
           ticket.escalationReason = reason;
           ticket.updatedAt = new Date().toISOString();
+          markFirstResponse(ticket, actor, ticket.updatedAt);
 
           state.ticketEvents.push({
             id: crypto.randomUUID(),
@@ -388,7 +410,7 @@ export function createServer<Store extends RequestStore>(
             '/api/catalog': { get: { summary: 'List IT service catalog categories and custom schemas' } },
             '/api/tickets': {
               get: { summary: 'List tickets scoped by role and SBU with filtering and pagination' },
-              post: { summary: 'Submit a new ticket and run deterministic AI triage & safety policy engine' },
+              post: { summary: 'Submit a new ticket and run deterministic AI triage & safety policy engine; optional Idempotency-Key header (8-128 visible ASCII) returns the original ticket on retry' },
             },
             '/api/tickets/{id}': { get: { summary: 'Get ticket details, event history, AI logs, and comments' } },
             '/api/tickets/{id}/assign': {
@@ -424,14 +446,14 @@ export function createServer<Store extends RequestStore>(
               get: { summary: 'List IT equipment inventory scoped by role/employee' },
               post: { summary: 'Register synthetic equipment inventory with IT authorization' },
             },
-            '/api/assets/{id}/acknowledge': { post: { summary: 'Employee equipment handover/takeover digital acknowledgment' } },
-            '/api/assets/{id}/lifecycle': { post: { summary: 'Register and manage assign, handover, takeover, return, maintenance, reassignment or retirement' } },
+            '/api/assets/{id}/acknowledge': { post: { summary: 'Holder-only handover/takeover acknowledgment; a takeover acknowledgment ends custody' } },
+            '/api/assets/{id}/lifecycle': { post: { summary: 'Asset state machine: assign, reassign, handover, takeover, return (damaged or needs-repair returns go to maintenance), maintenance, restore or retire; RETIRED is terminal' } },
             '/api/kb': { get: { summary: 'Search approved knowledge base articles' } },
             '/api/analytics/summary': { get: { summary: 'Role-scoped dashboard metrics for Employee, IT Admin, and CTO' } },
             '/api/sla/policies': { get: { summary: 'List configurable synthetic SLA policies' }, patch: { summary: 'Update severity SLA deadlines' } },
             '/api/sla/status': { get: { summary: 'Authorized ticket SLA status and breach visibility' } },
             '/api/sla/review': { post: { summary: 'Run duplicate-safe overdue detection and escalation review' } },
-            '/api/reports/summary': { get: { summary: 'Authorized reporting summary for IT and CTO dashboards' } },
+            '/api/reports/summary': { get: { summary: 'Organisation-wide report for IT and CTO with the shared status partition and resolution outcomes' } },
             '/api/tickets/{id}/attachments': { get: { summary: 'List authorized ticket attachments' }, post: { summary: 'Upload a synthetic base64 ticket attachment' } },
             '/api/notifications/{id}/read': { post: { summary: 'Mark a notification read as its recipient' } },
             '/api/audit-logs': { get: { summary: 'View immutable security and administrative audit logs (IT_ADMIN / CTO)' } },
@@ -586,7 +608,7 @@ export function createServer<Store extends RequestStore>(
       if (method === 'GET' && pathname === '/api/catalog') {
         const state = store.getState();
         sendJson(res, 200, {
-          categories: state.serviceCategories,
+          categories: state.serviceCategories.filter(category => canRequestServiceCategory(currentUser, category)),
           sbus: state.sbus,
         });
         return;
@@ -648,7 +670,8 @@ export function createServer<Store extends RequestStore>(
         const items = accessible.map((ticket) => {
           const responseDue = Date.parse(ticket.slaResponseDueAt || ticket.slaDueAt);
           const resolutionDue = Date.parse(ticket.slaResolutionDueAt || ticket.slaDueAt);
-          const responseBreached = now > responseDue && !['CLOSED', 'RESOLVED_PENDING_CONFIRMATION'].includes(ticket.status);
+          const firstRespondedAt = respondedAt(ticket);
+          const responseBreach = responseBreached({ status: ticket.status, firstRespondedAt }, responseDue, now);
           const resolutionBreached = now > resolutionDue && !['CLOSED', 'RESOLVED_PENDING_CONFIRMATION'].includes(ticket.status);
           return {
             ticketId: ticket.id,
@@ -657,9 +680,10 @@ export function createServer<Store extends RequestStore>(
             severity: ticket.severity,
             responseDueAt: new Date(responseDue).toISOString(),
             resolutionDueAt: new Date(resolutionDue).toISOString(),
-            responseBreached,
+            firstRespondedAt: firstRespondedAt ?? null,
+            responseBreached: responseBreach,
             resolutionBreached,
-            breached: Boolean(ticket.slaBreached) || responseBreached || resolutionBreached,
+            breached: Boolean(ticket.slaBreached) || responseBreach || resolutionBreached,
             escalatedAt: ticket.slaEscalatedAt || null,
           };
         });
@@ -688,7 +712,8 @@ export function createServer<Store extends RequestStore>(
           if (['CLOSED', 'RESOLVED_PENDING_CONFIRMATION'].includes(ticket.status) || ticket.slaEscalatedAt) continue;
           const resolutionDue = Date.parse(ticket.slaResolutionDueAt || ticket.slaDueAt);
           const responseDue = Date.parse(ticket.slaResponseDueAt || ticket.slaDueAt);
-          if (now.getTime() <= responseDue && now.getTime() <= resolutionDue) continue;
+          const responseBreach = responseBreached({ status: ticket.status, firstRespondedAt: respondedAt(ticket) }, responseDue, now.getTime());
+          if (!responseBreach && now.getTime() <= resolutionDue) continue;
           reviewed++;
           ticket.slaBreached = true;
           ticket.slaBreachedAt = ticket.slaBreachedAt || now.toISOString();
@@ -841,6 +866,40 @@ export function createServer<Store extends RequestStore>(
           sendError(res, 400, 'INVALID_CATEGORY', 'Selected IT Service Category does not exist.');
           return;
         }
+        if (!canRequestServiceCategory(currentUser, category)) {
+          recordAudit({
+            actor: currentUser, action: 'TICKET_CATEGORY_NOT_PERMITTED', resource: 'ServiceCategory',
+            resourceId: category.id, ipAddress: clientIp, details: { slug: category.slug },
+          });
+          sendError(res, 403, 'CATEGORY_NOT_AVAILABLE', 'This service is not available for your account.');
+          return;
+        }
+
+        // Idempotent creation (D-11): a retried submission with the same key returns
+        // the ticket it created; the same key with a different request is refused.
+        const idempotencyHeader = req.headers['idempotency-key'];
+        if (idempotencyHeader !== undefined && (typeof idempotencyHeader !== 'string' || !/^[!-~]{8,128}$/.test(idempotencyHeader))) {
+          sendError(res, 400, 'VALIDATION_ERROR', 'Idempotency-Key must be 8 to 128 visible ASCII characters.');
+          return;
+        }
+        const idempotencyKey = typeof idempotencyHeader === 'string' ? idempotencyHeader : null;
+        const idempotencyHash = idempotencyKey ? sha256Params({
+          title: validInput.title, description: validInput.description, serviceCategoryId: category.id,
+          severity: validInput.severity ?? null, customFormPayload: validInput.customFormPayload ?? {},
+        }) : null;
+        if (idempotencyKey) {
+          const previous = store.ticketByIdempotencyKey
+            ? await store.ticketByIdempotencyKey(currentUser.id, idempotencyKey)
+            : state.tickets.find(row => row.requesterId === currentUser.id && row.idempotencyKey === idempotencyKey);
+          if (previous) {
+            if (previous.idempotencyHash !== idempotencyHash) {
+              sendError(res, 409, 'IDEMPOTENCY_KEY_REUSED', 'This request key was already used for a different request.');
+              return;
+            }
+            sendJson(res, 200, { ticket: previous, idempotentReplay: true });
+            return;
+          }
+        }
 
         const actionRunbook = category.slug === unlockRunbook.category ? unlockRunbook : category.slug === mailboxRunbook.category ? mailboxRunbook : null;
         if (actionRunbook && (Object.keys(rawBody).some(key => !['title', 'description', 'severity', 'serviceCategoryId', 'customFormPayload'].includes(key)) ||
@@ -868,6 +927,7 @@ export function createServer<Store extends RequestStore>(
             !!await automation?.repository.unlock?.canAdmit(currentUser.id, currentUser.sbuId, actionRunbook.id),
         );
         const { ticket, events, approvals, aiLog, aiDecision, auditDetails, notification } = workflow;
+        Object.assign(ticket, { firstRespondedAt: null, idempotencyKey, idempotencyHash });
         if (workflow.automationAdmission) automation!.admit(workflow.automationAdmission);
         state.ticketNumberHighWatermark = sequence;
         state.tickets.unshift(ticket);
@@ -1167,6 +1227,7 @@ export function createServer<Store extends RequestStore>(
           const previousStatus = ticket.status;
           ticket.status = targetStatus;
           ticket.updatedAt = new Date().toISOString();
+          markFirstResponse(ticket, currentUser, ticket.updatedAt);
 
           if (targetStatus === 'RESOLVED_PENDING_CONFIRMATION') {
             ticket.resolvedAt = ticket.updatedAt;
@@ -1376,7 +1437,40 @@ export function createServer<Store extends RequestStore>(
             metadata: { commentId: comment.id },
             createdAt: comment.createdAt,
           });
+          if (!isInternal) markFirstResponse(ticket, currentUser, comment.createdAt);
           store.persist();
+
+          // D-09: comments are audited and reach the other party. Internal notes reach
+          // only staff; message bodies stay in the portal and are never emailed.
+          const recipients = new Map<string, User>();
+          const requester = state.users.find(user => user.id === ticket.requesterId);
+          const assignee = ticket.assigneeId ? state.users.find(user => user.id === ticket.assigneeId) : undefined;
+          if (!isInternal && requester && requester.id !== currentUser.id) recipients.set(requester.id, requester);
+          if (assignee && assignee.id !== currentUser.id && isStaffResponder(assignee)) recipients.set(assignee.id, assignee);
+          if (!assignee && ticket.status === 'ESCALATED_TO_CTO' && currentUser.id === ticket.requesterId) {
+            const cto = selectEscalationRecipient(state.users);
+            if (cto) recipients.set(cto.id, cto);
+          }
+          recordAudit({
+            actor: currentUser,
+            action: isInternal ? 'TICKET_INTERNAL_NOTE_ADDED' : 'TICKET_COMMENT_ADDED',
+            resource: 'Ticket',
+            resourceId: ticket.id,
+            ipAddress: clientIp,
+            details: { ticketNumber: ticket.ticketNumber, commentId: comment.id, isInternal, notified: [...recipients.keys()] },
+          });
+          for (const recipient of recipients.values()) {
+            if (!recipient.isActive) continue;
+            const enqueue = queueProcessor.enqueueNotification({
+              ticketId: ticket.id,
+              recipientId: recipient.id,
+              recipientEmail: recipient.email,
+              subject: `[${ticket.ticketNumber}] ${isInternal ? 'New internal note' : 'New message on your support request'}`,
+              body: `${currentUser.displayName} added ${isInternal ? 'an internal note' : 'a message'} to ${ticket.ticketNumber}. Open the request in the portal to read it.`,
+            });
+            if (postgres) await enqueue;
+            else await enqueue.catch(() => {});
+          }
 
           sendJson(res, 201, { comment });
           return;
@@ -1613,9 +1707,21 @@ export function createServer<Store extends RequestStore>(
           return;
         }
         const body = await readBody(req);
-        const action = typeof body.action === 'string' ? body.action : '';
+        const action = body.action;
         const notes = typeof body.notes === 'string' ? redactSensitiveData(body.notes.trim()) : '';
         const now = new Date().toISOString();
+        if (!isAssetLifecycleAction(action)) {
+          sendError(res, 400, 'VALIDATION_ERROR', 'Unsupported asset lifecycle action.');
+          return;
+        }
+        if (!validateAssetTransition(asset.status, action)) {
+          recordAudit({
+            actor: currentUser, action: 'ASSET_TRANSITION_BLOCKED', resource: 'Asset', resourceId: asset.id, ipAddress: clientIp,
+            details: { assetTag: asset.assetTag, status: asset.status, action },
+          });
+          sendError(res, 409, 'ASSET_STATE_CONFLICT', `An asset in ${asset.status} cannot ${action}.`);
+          return;
+        }
 
         if (action === 'assign' || action === 'reassign') {
           const assigneeId = typeof body.assigneeId === 'string' ? body.assigneeId : '';
@@ -1628,7 +1734,11 @@ export function createServer<Store extends RequestStore>(
             sendError(res, 409, 'ASSET_ALREADY_ASSIGNED', 'Asset is already assigned.');
             return;
           }
-          if (action === 'assign' && state.assets.some((item) => item.id !== asset.id && item.assignedUserId === assigneeId &&
+          if (action === 'reassign' && asset.assignedUserId === assigneeId) {
+            sendError(res, 409, 'ASSET_ALREADY_ASSIGNED', 'Asset is already assigned to this employee.');
+            return;
+          }
+          if (state.assets.some((item) => item.id !== asset.id && item.assignedUserId === assigneeId &&
             ['ASSIGNED', 'HANDOVER_PENDING_ACK', 'TAKEOVER_PENDING_ACK'].includes(item.status))) {
             sendError(res, 409, 'EMPLOYEE_ASSET_CONFLICT', 'Employee already has an active asset assignment.');
             return;
@@ -1640,17 +1750,13 @@ export function createServer<Store extends RequestStore>(
           asset.updatedAt = now;
           asset.history.push({ date: now, action: action === 'reassign' ? 'REASSIGNED' : 'ASSIGNED', actorEmail: currentUser.email, notes: asset.handoverNotes });
         } else if (action === 'handover') {
-          if (asset.status !== 'ASSIGNED' && asset.status !== 'HANDOVER_PENDING_ACK') {
-            sendError(res, 409, 'ASSET_STATE_CONFLICT', 'Asset cannot enter handover in its current state.');
-            return;
-          }
           asset.status = 'HANDOVER_PENDING_ACK';
           asset.handoverAckStatus = 'PENDING_EMPLOYEE_ACK';
           asset.handoverNotes = notes || 'Handover pending employee acknowledgement';
           asset.updatedAt = now;
           asset.history.push({ date: now, action: 'HANDOVER_STARTED', actorEmail: currentUser.email, notes: asset.handoverNotes });
         } else if (action === 'takeover') {
-          if (!asset.assignedUserId || !['ASSIGNED', 'HANDOVER_PENDING_ACK'].includes(asset.status)) {
+          if (!asset.assignedUserId) {
             sendError(res, 409, 'ASSET_STATE_CONFLICT', 'Only an assigned asset can enter takeover.');
             return;
           }
@@ -1660,13 +1766,10 @@ export function createServer<Store extends RequestStore>(
           asset.updatedAt = now;
           asset.history.push({ date: now, action: 'TAKEOVER_STARTED', actorEmail: currentUser.email, notes: asset.handoverNotes });
         } else if (action === 'return') {
-          if (!['ASSIGNED', 'HANDOVER_PENDING_ACK', 'TAKEOVER_PENDING_ACK'].includes(asset.status)) {
-            sendError(res, 409, 'ASSET_STATE_CONFLICT', 'Asset is not in an active custody state.');
-            return;
-          }
-          const condition = ['GOOD', 'DAMAGED', 'NEEDS_REPAIR'].includes(String(body.condition)) ? body.condition : 'GOOD';
+          const condition = (['GOOD', 'DAMAGED', 'NEEDS_REPAIR'].includes(String(body.condition)) ? body.condition : 'GOOD') as 'GOOD' | 'DAMAGED' | 'NEEDS_REPAIR';
           asset.assignedUserId = null;
-          asset.status = 'AVAILABLE';
+          asset.status = statusAfterReturn(condition);
+          if (asset.status === 'MAINTENANCE') asset.lifecycleNotes = `Returned ${condition.toLowerCase().replace('_', ' ')}; inspection required`;
           asset.handoverAckStatus = 'ACKNOWLEDGED';
           asset.condition = condition as 'GOOD' | 'DAMAGED' | 'NEEDS_REPAIR';
           asset.handoverNotes = notes || 'Returned to inventory';
@@ -1678,6 +1781,12 @@ export function createServer<Store extends RequestStore>(
           asset.lifecycleNotes = notes || 'Maintenance recorded';
           asset.updatedAt = now;
           asset.history.push({ date: now, action: 'MAINTENANCE', actorEmail: currentUser.email, notes: asset.lifecycleNotes });
+        } else if (action === 'restore') {
+          asset.status = 'AVAILABLE';
+          asset.condition = 'GOOD';
+          asset.lifecycleNotes = notes || 'Maintenance completed; returned to stock';
+          asset.updatedAt = now;
+          asset.history.push({ date: now, action: 'MAINTENANCE_COMPLETED', actorEmail: currentUser.email, notes: asset.lifecycleNotes });
         } else if (action === 'retire') {
           asset.status = 'RETIRED';
           asset.assignedUserId = null;
@@ -1685,9 +1794,6 @@ export function createServer<Store extends RequestStore>(
           asset.lifecycleNotes = notes || 'Asset retired';
           asset.updatedAt = now;
           asset.history.push({ date: now, action: 'RETIRED', actorEmail: currentUser.email, notes: asset.lifecycleNotes });
-        } else {
-          sendError(res, 400, 'VALIDATION_ERROR', 'Unsupported asset lifecycle action.');
-          return;
         }
         if (typeof body.location === 'string') asset.location = body.location.trim();
         store.persist();
@@ -1712,32 +1818,49 @@ export function createServer<Store extends RequestStore>(
           sendError(res, 404, 'ASSET_NOT_FOUND', 'Asset not found.');
           return;
         }
-        if ((asset.assignedUserId !== currentUser.id || asset.sbuId !== currentUser.sbuId) && !['IT_ADMIN', 'CTO'].includes(currentUser.roleName)) {
-          sendError(res, 403, 'FORBIDDEN', 'Only the assigned employee or IT Admin may acknowledge this asset.');
+        // D-05: custody acknowledgement is the employee's own signature; staff cannot sign for them.
+        const lastEntry = asset.history[asset.history.length - 1];
+        if (!asset.assignedUserId && lastEntry?.action === 'EMPLOYEE_ACKNOWLEDGED_TAKEOVER' && lastEntry.actorEmail === currentUser.email) {
+          sendJson(res, 200, { asset }); return; // idempotent retry of a completed takeover
+        }
+        if (asset.assignedUserId !== currentUser.id || asset.sbuId !== currentUser.sbuId) {
+          recordAudit({
+            actor: currentUser, action: 'ASSET_ACKNOWLEDGEMENT_BLOCKED', resource: 'Asset', resourceId: asset.id, ipAddress: clientIp,
+            details: { assetTag: asset.assetTag },
+          });
+          sendError(res, 403, 'FORBIDDEN', 'Only the employee who holds this asset may acknowledge it.');
           return;
         }
 
-        if (asset.assignedUserId && asset.status === 'ASSIGNED' && asset.handoverAckStatus === 'ACKNOWLEDGED') {
+        if (asset.status === 'ASSIGNED' && asset.handoverAckStatus === 'ACKNOWLEDGED') {
           sendJson(res, 200, {asset}); return; // idempotent retry; preserve history
         }
-        if (!asset.assignedUserId || !['HANDOVER_PENDING_ACK', 'TAKEOVER_PENDING_ACK'].includes(asset.status) || asset.handoverAckStatus !== 'PENDING_EMPLOYEE_ACK') {
+        if (!['HANDOVER_PENDING_ACK', 'TAKEOVER_PENDING_ACK'].includes(asset.status) || asset.handoverAckStatus !== 'PENDING_EMPLOYEE_ACK') {
           sendError(res, 409, 'ASSET_STATE_CONFLICT', 'Only an assigned pending handover or takeover may be acknowledged.'); return;
         }
 
+        const takeover = asset.status === 'TAKEOVER_PENDING_ACK';
         asset.handoverAckStatus = 'ACKNOWLEDGED';
-        asset.status = 'ASSIGNED';
         asset.updatedAt = new Date().toISOString();
+        if (takeover) {
+          // D-06: acknowledging a takeover ends the employee's custody.
+          asset.assignedUserId = null;
+          asset.status = statusAfterReturn(asset.condition ?? 'GOOD');
+          asset.handoverNotes = 'Takeover acknowledged; returned to IT custody';
+        } else {
+          asset.status = 'ASSIGNED';
+        }
         asset.history.push({
           date: asset.updatedAt,
-          action: 'EMPLOYEE_ACKNOWLEDGED_HANDOVER',
+          action: takeover ? 'EMPLOYEE_ACKNOWLEDGED_TAKEOVER' : 'EMPLOYEE_ACKNOWLEDGED_HANDOVER',
           actorEmail: currentUser.email,
-          notes: `Digitally acknowledged custody by ${currentUser.displayName}`,
+          notes: takeover ? `Digitally confirmed hand-back by ${currentUser.displayName}` : `Digitally acknowledged custody by ${currentUser.displayName}`,
         });
         store.persist();
 
         recordAudit({
           actor: currentUser,
-          action: 'ASSET_HANDOVER_ACKNOWLEDGED',
+          action: takeover ? 'ASSET_TAKEOVER_ACKNOWLEDGED' : 'ASSET_HANDOVER_ACKNOWLEDGED',
           resource: 'Asset',
           resourceId: asset.id,
           ipAddress: clientIp,
@@ -1757,13 +1880,11 @@ export function createServer<Store extends RequestStore>(
           return;
         }
         const state = store.getState();
-        const items =
-          currentUser.roleName === 'IT_ADMIN' || currentUser.roleName === 'CTO'
-            ? state.notifications.slice(0, 50)
-            : state.notifications.filter((n) => n.recipientId === currentUser.id);
+        // D-08: every role, including staff, sees only notifications addressed to them.
+        const items = state.notifications.filter((n) => n.recipientId === currentUser.id);
         sendJson(res, 200, {
           items,
-          deliveredTransportCount: emailTransport.getDeliveredMessages().filter(message => ['IT_ADMIN', 'CTO'].includes(currentUser.roleName) || message.to.toLowerCase() === currentUser.email.toLowerCase()).length,
+          deliveredTransportCount: emailTransport.getDeliveredMessages().filter(message => message.to.toLowerCase() === currentUser.email.toLowerCase()).length,
         });
         return;
       }
@@ -1797,10 +1918,16 @@ export function createServer<Store extends RequestStore>(
           const sbu = state.sbus.find((s) => s.id === t.sbuId)?.code || 'UNKNOWN';
           bySbu[sbu] = (bySbu[sbu] || 0) + 1;
         }
+        const partition = partitionStatuses(visibleTickets.map(t => t.status));
+        const outcomes = summarizeOutcomes(visibleTickets.filter(t => t.status === 'CLOSED')
+          .map(t => ({ status: t.status, requesterId: t.requesterId, history: outcomeHistory(t.id) })));
 
         sendJson(res, 200, {
-          totalAccessibleTickets: visibleTickets.length,
-          aiResolvedPendingConfirmation: visibleTickets.filter((t) => t.status === 'RESOLVED_PENDING_CONFIRMATION').length,
+          metricsVersion: METRICS_VERSION,
+          totalAccessibleTickets: partition.total,
+          partition,
+          outcomes,
+          aiResolvedPendingConfirmation: partition.awaitingConfirmation,
           assignedToIT: visibleTickets.filter((t) => t.status === 'ASSIGNED_TO_IT' || t.status === 'IN_PROGRESS').length,
           escalatedToCTO: visibleTickets.filter((t) => t.status === 'ESCALATED_TO_CTO').length,
           pendingApprovals: state.approvals.filter((a) => a.status === 'PENDING' && visibleTickets.some(t => t.id === a.ticketId)).length,
@@ -1817,16 +1944,29 @@ export function createServer<Store extends RequestStore>(
         }
         const state = store.getState();
         const now = Date.now();
-        const tickets = state.tickets.filter((ticket) => currentUser.roleName === 'CTO' || ticket.sbuId === currentUser.sbuId);
+        // The report scope is the queue scope: IT and the CTO both work the
+        // organisation-wide queue, so both report on it (DW-2A, P-08).
+        const tickets = state.tickets.filter((ticket) => canAccessTicket(currentUser, ticket));
         const ticketIds = new Set(tickets.map((ticket) => ticket.id));
         const slaBreaches = tickets.filter((ticket) => {
           const resolutionDue = Date.parse(ticket.slaResolutionDueAt || ticket.slaDueAt);
           return ticket.slaBreached || (now > resolutionDue && !['CLOSED', 'RESOLVED_PENDING_CONFIRMATION'].includes(ticket.status));
         }).length;
-        const assets = state.assets.filter((asset) => currentUser.roleName === 'CTO' || asset.sbuId === currentUser.sbuId);
+        const assets = state.assets;
+        const partition = partitionStatuses(tickets.map(ticket => ticket.status));
+        const outcomes = store.closedTicketHistories
+          ? summarizeOutcomes(await store.closedTicketHistories(currentUser))
+          : summarizeOutcomes(tickets.filter(ticket => ticket.status === 'CLOSED')
+            .map(ticket => ({ status: ticket.status, requesterId: ticket.requesterId, history: outcomeHistory(ticket.id) })));
         sendJson(res, 200, {
-          ticketTotal: tickets.length,
-          openTickets: tickets.filter((ticket) => ticket.status !== 'CLOSED').length,
+          metricsVersion: METRICS_VERSION,
+          scope: 'ORGANISATION',
+          partition,
+          outcomes,
+          ticketTotal: partition.total,
+          openTickets: partition.open,
+          awaitingConfirmationTickets: partition.awaitingConfirmation,
+          closedTickets: partition.closed,
           escalatedTickets: tickets.filter((ticket) => ticket.status === 'ESCALATED_TO_CTO').length,
           slaBreaches,
           pendingApprovals: state.approvals.filter((approval) => approval.status === 'PENDING' && ticketIds.has(approval.ticketId)).length,

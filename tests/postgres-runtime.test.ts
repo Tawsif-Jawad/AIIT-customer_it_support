@@ -98,7 +98,9 @@ async function workflow(app: API) {
   assert.ok(report.pendingApprovals > 0);
   checks.reportTotals = [report.ticketTotal, report.openTickets, report.pendingApprovals];
   const itReport = await check('IT scoped report', 'GET', '/api/reports/summary', 200, it);
-  assert.ok(itReport.ticketTotal < report.ticketTotal);
+  // DW-2A (P-08): IT and CTO report on the same organisation-wide queue.
+  assert.deepEqual([itReport.ticketTotal, itReport.openTickets, itReport.pendingApprovals], checks.reportTotals);
+  assert.equal(report.partition.open + report.partition.awaitingConfirmation + report.partition.closed, report.partition.total);
   checks.itReportTotals = [itReport.ticketTotal, itReport.openTickets, itReport.pendingApprovals];
   await check('employee report denied', 'GET', '/api/reports/summary', 403, employee);
   const approvals = await check('approval list', 'GET', '/api/approvals', 200, it);

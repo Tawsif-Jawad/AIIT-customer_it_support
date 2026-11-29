@@ -256,9 +256,12 @@ describe('Day 1-9 functional completion', () => {
     assert.ok(admin);
     const tickets = new Map(state.tickets.map((ticket) => [ticket.id, ticket]));
     const pending = state.approvals.filter((item) => item.status === 'PENDING');
-    const scopedPending = pending.filter((item) => tickets.get(item.ticketId)?.sbuId === admin.sbuId);
-    assert.ok(pending.length > scopedPending.length, 'fixture must include a cross-SBU approval');
-    assert.equal(report.data.pendingApprovals, scopedPending.length);
+    const crossSbu = pending.filter((item) => tickets.get(item.ticketId)?.sbuId !== admin.sbuId);
+    assert.ok(crossSbu.length > 0, 'fixture must include a cross-SBU approval');
+    // DW-2A (P-08): the IT report covers the same organisation-wide queue IT works.
+    assert.equal(report.data.scope, 'ORGANISATION');
+    assert.equal(report.data.pendingApprovals, pending.length);
+    assert.equal(report.data.ticketTotal, state.tickets.length);
 
     const ctoToken = await login('cto@example.test');
     const organization = await app.inject({ method: 'GET', url: '/api/reports/summary', token: ctoToken });

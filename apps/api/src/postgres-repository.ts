@@ -509,10 +509,8 @@ export class PostgresRepository implements TicketRepository {
       const actor = await this.actor(tx, actorId);
       const asset = await tx.asset.findUnique({ where: { id: assetId } });
       if (!asset) fail("NOT_FOUND");
-      if (
-        !["IT_ADMIN", "CTO"].includes(actor.roleName) &&
-        (asset.assignedUserId !== actor.id || asset.sbuId !== actor.sbuId)
-      )
+      // D-05: only the employee who holds the asset may sign for it.
+      if (asset.assignedUserId !== actor.id || asset.sbuId !== actor.sbuId)
         fail("FORBIDDEN");
       if (
         asset.assignedUserId &&

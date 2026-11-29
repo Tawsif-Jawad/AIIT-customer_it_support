@@ -153,6 +153,9 @@ model Ticket {
   slaBreached       Boolean @default(false)
   slaBreachedAt     DateTime? @db.Timestamptz(6)
   slaEscalatedAt    DateTime? @db.Timestamptz(6)
+  firstRespondedAt  DateTime? @db.Timestamptz(6)
+  idempotencyKey    String?
+  idempotencyHash   String?
   resolvedAt         DateTime? @db.Timestamptz(6)
   closedAt           DateTime? @db.Timestamptz(6)
   createdAt          DateTime       @default(now()) @db.Timestamptz(6)
@@ -169,6 +172,7 @@ model Ticket {
   @@index([status, slaBreached, slaResolutionDueAt], map: "Ticket_sla_lookup_idx")
 
   @@unique([id, requesterId, sbuId])
+  @@unique([requesterId, idempotencyKey])
   automationRun      AutomationRun?
   events             TicketEvent[]
   comments           TicketComment[]

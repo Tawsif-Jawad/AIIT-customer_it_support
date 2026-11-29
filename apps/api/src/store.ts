@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 import {validateRecordSchemas} from './persistence-schema.ts';
 import { MAX_TICKET_SEQUENCE } from '../../../packages/shared/src/index.ts';
 import { approvalParamsForAction, bindApproval } from './functional-extension.ts';
+import type { OutcomeEvent, ResolutionOutcomes, StatusPartition } from './metrics.ts';
 import type {
   AIActionLog,
   Approval,
@@ -62,7 +63,12 @@ export interface TicketPageFilters {
   pageSize: number;
 }
 
+export interface ClosedTicketHistory { status: string; requesterId: string; history: OutcomeEvent[] }
+
 export interface TicketAnalytics {
+  metricsVersion: string;
+  partition: StatusPartition;
+  outcomes: ResolutionOutcomes;
   totalAccessibleTickets: number;
   aiResolvedPendingConfirmation: number;
   assignedToIT: number;
@@ -79,6 +85,10 @@ export interface RequestStore {
   assetItems?(user: User): Promise<unknown[]>;
   notificationFeed?(user: User): Promise<{ items: unknown[]; deliveredTransportCount: number }>;
   ticketAnalytics?(user: User): Promise<TicketAnalytics>;
+  /** Visible CLOSED tickets with actor-role history, for resolution outcome metrics. */
+  closedTicketHistories?(user: User): Promise<ClosedTicketHistory[]>;
+  /** The requester's ticket created with this Idempotency-Key, if any. */
+  ticketByIdempotencyKey?(requesterId: string, key: string): Promise<Ticket | undefined>;
   getState(): DatabaseState;
   persist(): void;
   isHealthy(recycleIdlePool?: () => boolean): boolean | Promise<boolean>;

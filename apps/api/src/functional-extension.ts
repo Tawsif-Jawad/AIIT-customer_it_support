@@ -33,15 +33,34 @@ export function calculateSlaDeadlines(categoryResponseMinutes: number, categoryR
   };
 }
 
-export function validateAssetTransition(status: AssetStatus, action: 'assign' | 'handover' | 'takeover' | 'return' | 'maintenance' | 'reassign' | 'retire'): boolean {
-  const allowed: Record<typeof action, AssetStatus[]> = {
-    assign: ['AVAILABLE', 'RETIRED'],
-    handover: ['ASSIGNED'],
-    takeover: ['ASSIGNED'],
-    return: ['ASSIGNED', 'HANDOVER_PENDING_ACK', 'TAKEOVER_PENDING_ACK'],
-    maintenance: ['AVAILABLE', 'ASSIGNED'],
-    reassign: ['ASSIGNED', 'AVAILABLE'],
-    retire: ['AVAILABLE', 'ASSIGNED', 'MAINTENANCE'],
-  };
-  return allowed[action].includes(status);
+export type AssetLifecycleAction = 'assign' | 'handover' | 'takeover' | 'return' | 'maintenance' | 'restore' | 'reassign' | 'retire';
+export const ASSET_LIFECYCLE_ACTIONS: readonly AssetLifecycleAction[] = ['assign', 'handover', 'takeover', 'return', 'maintenance', 'restore', 'reassign', 'retire'];
+
+/**
+ * Asset lifecycle state machine (D-04, D-06, D-07). RETIRED is terminal. Custody
+ * changes always pass through an employee acknowledgement or an IT return, and
+ * equipment in maintenance must be restored before it can be issued again.
+ */
+const ASSET_TRANSITIONS: Record<AssetLifecycleAction, readonly AssetStatus[]> = {
+  assign: ['AVAILABLE'],
+  handover: ['ASSIGNED', 'HANDOVER_PENDING_ACK'],
+  takeover: ['ASSIGNED', 'HANDOVER_PENDING_ACK'],
+  return: ['ASSIGNED', 'HANDOVER_PENDING_ACK', 'TAKEOVER_PENDING_ACK'],
+  maintenance: ['AVAILABLE', 'MAINTENANCE'],
+  restore: ['MAINTENANCE'],
+  reassign: ['ASSIGNED'],
+  retire: ['AVAILABLE', 'MAINTENANCE'],
+};
+
+export function isAssetLifecycleAction(value: unknown): value is AssetLifecycleAction {
+  return typeof value === 'string' && (ASSET_LIFECYCLE_ACTIONS as readonly string[]).includes(value);
+}
+
+export function validateAssetTransition(status: AssetStatus, action: AssetLifecycleAction): boolean {
+  return ASSET_TRANSITIONS[action].includes(status);
+}
+
+/** A returned asset that is damaged or needs repair goes to maintenance, never back to stock. */
+export function statusAfterReturn(condition: 'GOOD' | 'DAMAGED' | 'NEEDS_REPAIR'): AssetStatus {
+  return condition === 'GOOD' ? 'AVAILABLE' : 'MAINTENANCE';
 }

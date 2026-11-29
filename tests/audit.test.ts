@@ -15,8 +15,13 @@ const login=async(app:ReturnType<typeof createApiServer>,email='employee@example
 test('AU01 retired/unassigned assets cannot be resurrected through acknowledgement',()=>fixture(async app=>{
  const token=await login(app,'it@example.test');const asset=app.store.getState().assets[0];
  asset.status='RETIRED';asset.assignedUserId=null;asset.handoverAckStatus='RETURN_REQUESTED';app.store.persist();
+ // DW-2A (D-05): staff cannot sign custody for anyone, and nobody holds a retired asset.
  const result=await app.inject({method:'POST',url:`/api/assets/${asset.id}/acknowledge`,token});
- assert.equal(result.status,409);assert.equal(app.store.getState().assets[0].status,'RETIRED');
+ assert.equal(result.status,403);assert.equal(app.store.getState().assets[0].status,'RETIRED');
+ const holder=app.store.getState().users.find(u=>u.roleName==='EMPLOYEE'&&u.sbuId===asset.sbuId)!;
+ app.store.getState().assets[0].assignedUserId=holder.id;app.store.persist();
+ const own=await app.inject({method:'POST',url:`/api/assets/${asset.id}/acknowledge`,token:await login(app,holder.email)});
+ assert.equal(own.status,409);assert.equal(app.store.getState().assets[0].status,'RETIRED');
 }));
 test('AU02 repeated custody acknowledgement does not duplicate custody or audit history',()=>fixture(async app=>{
  const token=await login(app);const asset=app.store.getState().assets.find(a=>a.handoverAckStatus==='PENDING_EMPLOYEE_ACK')!;

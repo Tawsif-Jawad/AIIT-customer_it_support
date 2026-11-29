@@ -48,7 +48,7 @@ test('synthetic printer workflow uses the existing durable engine', {
     return async (path: string, status: number, body?: Record<string, unknown>) => {
       const response = await fetch(office.publicUrl + '/api/' + path, {
         method: body ? 'POST' : 'GET',
-        headers: { cookie, origin: office.publicUrl, 'x-csrf-token': csrfToken, 'content-type': 'application/json', 'idempotency-key': 'printer-test' },
+        headers: { cookie, origin: office.publicUrl, 'x-csrf-token': csrfToken, 'content-type': 'application/json', 'idempotency-key': 'printer-test-' + crypto.randomUUID() },
         body: body && JSON.stringify(body),
       });
       const json = await response.json();

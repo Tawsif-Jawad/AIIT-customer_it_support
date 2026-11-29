@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import {PrismaClient} from '@prisma/client';
 import {validateDatabaseState,type DatabaseState} from '../apps/api/src/store.ts';
+import {firstStaffResponse} from '../apps/api/src/metrics.ts';
 export const mapping=[['sbus','sBU'],['roles','role'],['users','user'],['serviceCategories','serviceCategory'],['tickets','ticket'],['ticketEvents','ticketEvent'],['ticketComments','ticketComment'],['assets','asset'],['approvals','approval'],['notifications','notification'],['aiActionLogs','aIActionLog'],['auditLogs','auditLog'],['knowledgeArticles','knowledgeArticle'],['authSessions','authSession']] as const;
 function validateImportSource(source:DatabaseState):void {
  validateDatabaseState(source);
@@ -20,12 +21,18 @@ export async function importJsonSnapshot(client:PrismaClient,source:DatabaseStat
   // Serialize repeat imports across independent processes without overwriting rows.
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(611102026)`;
   const counts:Record<string,number>={};
+  // Snapshots written before DW-2A carry no firstRespondedAt; derive it from history
+  // exactly as the 20261129000000 migration backfills existing rows.
+  const roles=new Map(source.users.map(u=>[u.id,u.roleName]));
+  const firstResponse=(ticketId:string)=>firstStaffResponse(source.ticketEvents.filter(e=>e.ticketId===ticketId)
+   .map(e=>({...e,actorRole:e.actorId?roles.get(e.actorId)??null:null})));
   for(const [collection,model] of mapping) {
    const delegate=(tx as unknown as Record<string,{findUnique(args:unknown):Promise<unknown>;create(args:unknown):Promise<unknown>}>)[model];
    const rows=source[collection] || [];counts[collection]=rows.length;
    for(const row of rows) {
     const data={...row} as Record<string,unknown>;
     if(collection==='users') {delete data.roleName;delete data.sbuCode;}
+    if(collection==='tickets'&&data.firstRespondedAt===undefined) data.firstRespondedAt=firstResponse(String(data.id));
     for(const key of Object.keys(data)) {
      if(key.endsWith('At')&&data[key]!==null) data[key]=new Date(data[key] as string|number);
     }

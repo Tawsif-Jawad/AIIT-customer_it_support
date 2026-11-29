@@ -36,7 +36,7 @@ test('synthetic unlock requires scoped approval, a single claim and verified fix
     return async (path: string, status: number, body?: Record<string, unknown>) => {
       const response = await fetch(office.publicUrl + '/api/' + path, {
         method: body ? 'POST' : 'GET',
-        headers: { cookie, origin: office.publicUrl, 'x-csrf-token': csrfToken, 'content-type': 'application/json', 'idempotency-key': 'unlock-test' },
+        headers: { cookie, origin: office.publicUrl, 'x-csrf-token': csrfToken, 'content-type': 'application/json', 'idempotency-key': 'unlock-test-' + crypto.randomUUID() },
         body: body && JSON.stringify(body),
       });
       const json = await response.json();

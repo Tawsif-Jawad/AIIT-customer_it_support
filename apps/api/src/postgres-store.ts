@@ -3,8 +3,9 @@ import type { AutomationAdmission, AutomationRepository } from './automation-rep
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { isDeepStrictEqual } from 'node:util';
-import { ticketAccessScope, type KnowledgeArticle, type User } from '../../../packages/shared/src/index.ts';
-import type { DatabaseState, RequestScope, RequestStore, TicketPageFilters } from './store.ts';
+import { ticketAccessScope, type KnowledgeArticle, type Ticket, type User } from '../../../packages/shared/src/index.ts';
+import type { ClosedTicketHistory, DatabaseState, RequestScope, RequestStore, TicketPageFilters } from './store.ts';
+import { METRICS_VERSION, partitionStatuses, statusBucket, summarizeOutcomes } from './metrics.ts';
 
 type Tx = Prisma.TransactionClient;
 type Row = { id: string };
@@ -108,11 +109,12 @@ async function commitChanges(tx: Tx, before: DatabaseState, after: DatabaseState
   if (tickets.inserted.length) await tx.ticket.createMany({ data: tickets.inserted.map(ticket => ({
     ...ticket, customFormPayload: json(ticket.customFormPayload),
   })) });
-  for (const { id, status, severity, assigneeId, escalationReason, updatedAt, resolvedAt, closedAt, slaResponseDueAt, slaResolutionDueAt, slaBreached, slaBreachedAt, slaEscalatedAt } of tickets.updated) {
+  for (const { id, status, severity, assigneeId, escalationReason, updatedAt, resolvedAt, closedAt, slaResponseDueAt, slaResolutionDueAt, slaBreached, slaBreachedAt, slaEscalatedAt, firstRespondedAt } of tickets.updated) {
     await tx.ticket.update({
       where: { id },
       data: {
         status, severity, assigneeId, escalationReason, updatedAt, resolvedAt, closedAt,
+        firstRespondedAt: firstRespondedAt ? new Date(firstRespondedAt) : null,
         slaResponseDueAt: slaResponseDueAt ? new Date(slaResponseDueAt) : null,
         slaResolutionDueAt: slaResolutionDueAt ? new Date(slaResolutionDueAt) : null,
         slaBreached: slaBreached ?? false,
@@ -336,11 +338,11 @@ export class PostgresRequestStore implements RequestStore {
   }
 
   async notificationFeed(user: User) {
-    const global = user.roleName === 'IT_ADMIN' || user.roleName === 'CTO';
-    const where = global ? {} : { recipientId: user.id };
+    // D-08: staff see only their own notifications, like every other role.
+    const where = { recipientId: user.id };
     const tx = this.transactionClient;
     const [rows, deliveredTransportCount] = await Promise.all([
-      tx.notification.findMany({ where, orderBy: [...newest], take: global ? 50 : undefined }),
+      tx.notification.findMany({ where, orderBy: [...newest] }),
       tx.notification.count({ where: { ...where, status: 'SENT', channel: 'EMAIL_AND_IN_APP' } }),
     ]);
     return { items: project<unknown[]>(rows), deliveredTransportCount };
@@ -365,13 +367,43 @@ export class PostgresRequestStore implements RequestStore {
       byStatus[status] = (byStatus[status] ?? 0) + count;
       bySbu[code] = (bySbu[code] ?? 0) + count;
     }
+    const partition = partitionStatuses([]);
+    for (const { status, count } of groups) { partition.total += count; partition[statusBucket(status)] += count; }
+    const outcomes = summarizeOutcomes(await this.closedTicketHistories(user));
     return {
+      metricsVersion: METRICS_VERSION,
       totalAccessibleTickets,
+      partition,
+      outcomes,
       aiResolvedPendingConfirmation: byStatus.RESOLVED_PENDING_CONFIRMATION ?? 0,
       assignedToIT: (byStatus.ASSIGNED_TO_IT ?? 0) + (byStatus.IN_PROGRESS ?? 0),
       escalatedToCTO: byStatus.ESCALATED_TO_CTO ?? 0,
       pendingApprovals, byStatus, bySbu,
     };
+  }
+
+  async closedTicketHistories(user: User): Promise<ClosedTicketHistory[]> {
+    const scope = ticketAccessScope(user);
+    if (scope === 'none') return [];
+    const rows = await this.transactionClient.ticket.findMany({
+      where: { status: 'CLOSED', ...(scope === 'owned' ? { requesterId: user.id, sbuId: user.sbuId } : {}) },
+      select: {
+        status: true, requesterId: true,
+        events: {
+          select: { eventType: true, actorId: true, toStatus: true, metadata: true, createdAt: true, actor: { select: { role: { select: { name: true } } } } },
+          orderBy: [...oldest],
+        },
+      },
+    });
+    return rows.map(row => ({
+      status: row.status, requesterId: row.requesterId,
+      history: row.events.map(({ actor, createdAt, ...event }) => ({ ...event, createdAt: createdAt.toISOString(), actorRole: actor?.role.name ?? null })),
+    }));
+  }
+
+  async ticketByIdempotencyKey(requesterId: string, key: string) {
+    const row = await this.transactionClient.ticket.findUnique({ where: { requesterId_idempotencyKey: { requesterId, idempotencyKey: key } } });
+    return row ? project<Ticket>(unversion([row])[0]) : undefined;
   }
 
   async isHealthy(recycleIdlePool?: () => boolean) {

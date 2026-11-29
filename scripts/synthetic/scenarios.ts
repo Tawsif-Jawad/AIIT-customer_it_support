@@ -213,7 +213,7 @@ export async function runCompleteSyntheticOfficeIntegration(office: Office) {
           origin: office.publicUrl,
           'x-csrf-token': csrfToken,
           'content-type': 'application/json',
-          'idempotency-key': 'stage7a-' + path,
+          'idempotency-key': 'stage7a-' + path + '-' + crypto.randomUUID(),
         },
         body: body ? JSON.stringify(body) : undefined,
       });

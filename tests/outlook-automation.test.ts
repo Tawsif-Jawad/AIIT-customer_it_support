@@ -36,7 +36,7 @@ test('Outlook guidance uses the durable worker and requires requester feedback',
     return async (path: string, status: number, body?: Record<string, unknown>) => {
       const response = await fetch(office.publicUrl + '/api/' + path, {
         method: body ? 'POST' : 'GET',
-        headers: { cookie, origin: office.publicUrl, 'x-csrf-token': csrfToken, 'content-type': 'application/json', 'idempotency-key': 'outlook-test' },
+        headers: { cookie, origin: office.publicUrl, 'x-csrf-token': csrfToken, 'content-type': 'application/json', 'idempotency-key': 'outlook-test-' + crypto.randomUUID() },
         body: body && JSON.stringify(body),
       });
       const json = await response.json();
