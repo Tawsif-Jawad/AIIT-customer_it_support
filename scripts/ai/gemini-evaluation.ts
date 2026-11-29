@@ -306,6 +306,7 @@ async function run() {
   await append({ receipt: approval.receipt, packDigest: approval.approvedPackDigest, promptVersion: pack.promptVersion, schemaVersion: 'schemaVersion' in pack ? pack.schemaVersion : undefined,
     continuationPolicy, maxRequests: approval.maxRequests, funding: free ? 'FREE_TIER_ONLY' : 'PAID_CREDIT', reservedUnits, deadlineMs: approval.deadlineMs, origin: geminiOrigin });
   const requestGemini = geminiTransport();
+  const fictionalCompatibility = { fictionalFixture: true } as const; // Pack inputs are fictional fixtures.
   const attempts = new Map<string, number>();
   const lastStart = new Map<GeminiModel, number>();
   let pausedUntil = 0;
@@ -356,7 +357,7 @@ async function run() {
       lastStart.set(model, performance.now());
     }
     const inputThreshold = 'funding' in approval ? approval.inputMonitoringThreshold : bounds.get(model + ':' + row.payloadDigest)!;
-    const result = await requestGemini(model, state.version, row.payload, key!, approval.deadlineMs, inputThreshold);
+    const result = await requestGemini(model, state.version, row.payload, key!, approval.deadlineMs, inputThreshold, undefined, fictionalCompatibility);
     const { text, ...metadata } = result;
     if (compatibility && !('failure' in result)) {
       const proposal = modelProposalSchema.parse(JSON.parse(result.text));

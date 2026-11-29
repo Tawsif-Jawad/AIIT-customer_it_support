@@ -40,10 +40,12 @@ import { categorySchema, evaluateOfflineModel, minimalModelInput, modelProposalS
 import { planTicketCreation, ticketNumberFor, escalationNotification } from './ticket-workflow.ts';
 import { isAssignableStatus, validateAssignmentInput } from './assignment.ts';
 import { localizeKnowledgeArticle } from './knowledge-localization.ts';
-import { EnterpriseDataStore, type RequestStore } from './store.ts';
+import { EnterpriseDataStore, type DatabaseState, type RequestStore } from './store.ts';
 import { issueOIDCToken, verifyOIDCToken, isDevelopmentAuthEnabled } from './auth.ts';
 import { NotificationQueueProcessor } from './queue.ts';
 import { TerminalExecutionService } from './terminal-service.ts';
+import { TroubleshootingOrchestrator } from './troubleshooting-orchestrator.ts';
+import { runtimeProviderFromEnv, type TroubleshootingDecisionProvider } from './troubleshooting-provider.ts';
 import {EnterpriseAuthAdapter,JsonAuthenticationRepository,readEnterpriseSettings,cookieValue,sessionDigest,csrfForSession,secureEqual} from './enterprise-auth.ts';
 
 import { SessionPersistenceError, type AuthenticationRepository, type LoginFlowStore } from './enterprise-auth.ts';
@@ -65,6 +67,7 @@ export interface AppInstance<Store extends RequestStore = EnterpriseDataStore> {
   mailboxProvisioner: UnconfiguredMailboxProvisioningAdapter;
   queueProcessor: NotificationQueueProcessor;
   terminalService: TerminalExecutionService;
+  orchestrator?: TroubleshootingOrchestrator;
 }
 
 function redactValue(value: unknown): any {
@@ -74,8 +77,8 @@ function redactValue(value: unknown): any {
   return value;
 }
 
-export function createApiServer(customStorePath?: string, advisoryProvider?: OfflineModelProvider): AppInstance {
-  return createServer(() => new EnterpriseDataStore(customStorePath), undefined, undefined, undefined, undefined, advisoryProvider);
+export function createApiServer(customStorePath?: string, advisoryProvider?: OfflineModelProvider, runtimeProvider?: TroubleshootingDecisionProvider): AppInstance {
+  return createServer(() => new EnterpriseDataStore(customStorePath), undefined, undefined, undefined, undefined, advisoryProvider, runtimeProvider);
 }
 
 export function createServer<Store extends RequestStore>(
@@ -85,8 +88,11 @@ export function createServer<Store extends RequestStore>(
   loginFlows?: LoginFlowStore,
   automation?: { repository: AutomationRepository; transaction(): Prisma.TransactionClient; admit(input: AutomationAdmission): void },
   advisoryProvider?: OfflineModelProvider,
+  runtimeProvider?: TroubleshootingDecisionProvider,
 ): AppInstance<Store> {
   if (advisoryProvider && process.env.NODE_ENV !== 'test') throw new Error('OFFLINE_ADVISORY_FIXTURE_ONLY');
+  if (runtimeProvider?.mode === 'MOCKED_GEMINI' && process.env.NODE_ENV !== 'test') throw new Error('MOCKED_GEMINI_FIXTURE_ONLY');
+  const decisionProvider = runtimeProvider ?? runtimeProviderFromEnv();
   if (process.env.MAIL_PROVIDER && process.env.MAIL_PROVIDER !== 'mock') throw new Error(durableAuth ? 'POSTGRES_REQUIRES_MOCK_MAIL' : 'JSON_MODE_REQUIRES_MOCK_MAIL');
   const ingress = authenticatedForwarders(process.env.API_TRUSTED_PROXY_IPS, process.env.API_PROXY_TOKEN);
   const publicOrigin = configuredOrigin(process.env.API_PUBLIC_ORIGIN);
@@ -119,6 +125,24 @@ export function createServer<Store extends RequestStore>(
   const queueProcessor = new NotificationQueueProcessor(store, emailTransport, !!postgres);
   const terminalService = new TerminalExecutionService(store);
   if (!postgres) terminalService.reconcileInterruptedJobsOnStartup();
+  // TC-3R.1: the provider abstraction drives real dispatch only when a runtime mode is configured.
+  const orchestrator = decisionProvider ? new TroubleshootingOrchestrator({
+    store, terminal: terminalService, provider: decisionProvider,
+    notify: notification => queueProcessor.enqueueNotification(notification),
+    audit: entry => recordAudit({ actor: null, ...entry }),
+  }) : undefined;
+  if (orchestrator && !postgres) orchestrator.recover(store.getState(), true);
+  async function runOrchestratorTransaction(ticketId: string, operation: (state: DatabaseState) => Promise<boolean> | boolean) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await store.transaction(async () => operation(store.getState()), { pathname: `/api/terminal/ai/sessions/${ticketId}`, method: 'POST' });
+        return;
+      } catch (error) {
+        if (attempt >= 20 || !/PERSISTENCE_BUSY|PERSISTENCE_CONFLICT/.test(String(error))) throw error;
+        await new Promise(resolve => setTimeout(resolve, 25 + attempt * 25));
+      }
+    }
+  }
 
 
   function logStructured(level: 'INFO' | 'WARN' | 'ERROR', event: string, meta: Record<string, unknown> = {}) {
@@ -295,6 +319,7 @@ export function createServer<Store extends RequestStore>(
             createdAt: ticket.updatedAt,
           });
 
+          orchestrator?.onTicketTransition(state, ticket.id, prevStatus, 'ESCALATED_TO_CTO');
           store.persist();
 
           recordAudit({
@@ -693,6 +718,7 @@ export function createServer<Store extends RequestStore>(
         if (method === 'POST' && pathname === '/api/terminal/agent/claim') {
           const envelope = terminalService.claimNextJobForAgent(state, agentDevice);
           if (envelope) {
+            orchestrator?.onJobClaimed(state, envelope.jobId);
             store.persist();
             recordAudit({
               actor: null,
@@ -758,6 +784,10 @@ export function createServer<Store extends RequestStore>(
               verified: job.verification?.verified ?? false,
             },
           });
+          if (orchestrator) {
+            await orchestrator.onJobCompleted(state, job.id);
+            store.persist();
+          }
           if (job.ticketId) {
             const ticket = state.tickets.find(t => t.id === job.ticketId);
             const requester = ticket ? state.users.find(u => u.id === ticket.requesterId && u.isActive) : null;
@@ -1127,11 +1157,13 @@ export function createServer<Store extends RequestStore>(
           sendError(res, 409, 'TICKET_NUMBER_EXHAUSTED', 'A ticket number could not be allocated.');
           return;
         }
+        const orchestrated = !!orchestrator && !waitForSocc && !actionRunbook && currentUser.roleName === 'EMPLOYEE' &&
+          orchestrator.eligible(state, { serviceCategoryId: category.id } as Ticket);
         const workflow = planTicketCreation(
           validInput, category, currentUser, state.users.filter(u => u.roleName === 'IT_ADMIN' && u.isActive)
             .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))[0],
           automation ? [] : state.knowledgeArticles, aiOrchestrator, ticketNumberFor(category.slug, sequence, now), now,
-          !waitForSocc && currentUser.roleName === 'EMPLOYEE' && !!automation,
+          !waitForSocc && currentUser.roleName === 'EMPLOYEE' && !!automation && !orchestrated,
           !!actionRunbook && currentUser.roleName === 'EMPLOYEE' && !automation?.repository.recoveryOnly &&
             !!await automation?.repository.unlock?.canAdmit(currentUser.id, currentUser.sbuId, actionRunbook.id),
           waitForSocc ? currentUser.preferredLanguage ?? 'en'
@@ -1159,7 +1191,14 @@ export function createServer<Store extends RequestStore>(
         // Note: if ticket was provisionally set to RESOLVED_PENDING_CONFIRMATION by text FAQ, keep it in AI_HANDLING/IN_PROGRESS
         // if a real diagnostic was queued? Wait: existing FAQ tickets expect RESOLVED_PENDING_CONFIRMATION when NO device is enrolled,
         // whereas if a device IS enrolled and a diagnostic runs, exit code 0 alone never closes the ticket without requester confirmation.
-        if (
+        if (orchestrated) {
+          // Runtime path: the configured provider (mocked or live Gemini) plans; policy and the terminal engine decide.
+          const session = await orchestrator!.startIntake(state, ticket.id);
+          if (session) {
+            notification.subject = `[${ticket.ticketNumber}] AIIT is checking your request`;
+            notification.body = 'AIIT received your request and is checking it. Open your support request to follow each step.';
+          }
+        } else if (
           !automation &&
           !waitForSocc &&
           aiDecision.policyDecision === 'ALLOWED_LOW_RISK' &&
@@ -1443,8 +1482,15 @@ export function createServer<Store extends RequestStore>(
               categoryName: category?.name || '',
             },
             events: canSeeInternal ? events : events.map(event =>
-              event.eventType === 'TICKET_REASSIGNED' || (event.eventType.startsWith('SOCC_DNS_') && !trustedRecoveryReader)
+              event.eventType === 'TICKET_REASSIGNED' || event.eventType.startsWith('AI_TROUBLESHOOT_') || (event.eventType.startsWith('SOCC_DNS_') && !trustedRecoveryReader)
                 ? { ...event, metadata: {} } : event),
+            ...(() => {
+              const session = orchestrator?.getSession(state, ticket.id);
+              return session ? { troubleshooting: {
+                state: session.state, planningMode: session.planningMode, explanation: session.employeeExplanation,
+                ...(canSeeInternal ? { session } : {}),
+              } } : {};
+            })(),
             ...(canSeeInternal ? {
               assigneeName: assignee?.displayName ?? null,
               assigneeIsActive: assignee?.isActive ?? null,
@@ -1616,6 +1662,7 @@ export function createServer<Store extends RequestStore>(
               createdAt: new Date().toISOString(),
             });
           }
+          orchestrator?.onTicketTransition(state, ticket.id, previousStatus, ticket.status);
 
           store.persist();
 
@@ -1800,6 +1847,10 @@ export function createServer<Store extends RequestStore>(
             createdAt: comment.createdAt,
           });
           store.persist();
+          if (orchestrator && !isInternal) {
+            await orchestrator.onRequesterComment(state, ticket.id, currentUser.id, comment.id);
+            store.persist();
+          }
 
           sendJson(res, 201, { comment });
           return;
@@ -1917,6 +1968,7 @@ export function createServer<Store extends RequestStore>(
         approval.expectedVersion = (approval.expectedVersion || 0) + 1;
 
         terminalService.onApprovalDecided(state, approval);
+        orchestrator?.onApprovalDecided(state, approval);
 
         const ticket = state.tickets.find((t) => t.id === approval.ticketId);
         if (ticket) {
@@ -2631,6 +2683,16 @@ export function createServer<Store extends RequestStore>(
           return;
         }
 
+        const sessionMatch = pathname.match(/^\/api\/terminal\/ai\/sessions\/([^/]+)$/);
+        if (method === 'GET' && sessionMatch) {
+          const ticket = state.tickets.find(row => row.id === decodeURIComponent(sessionMatch[1]));
+          if (!ticket || !canAccessTicket(currentUser, ticket)) { sendError(res, 404, 'SESSION_NOT_FOUND', 'Troubleshooting session was not found.'); return; }
+          if (orchestrator?.recover(state)) store.persist();
+          const session = orchestrator?.getSession(state, ticket.id) ?? null;
+          sendJson(res, 200, { runtimeMode: orchestrator?.provider.mode ?? 'DETERMINISTIC', session });
+          return;
+        }
+
         if (method === 'POST' && pathname === '/api/terminal/emergency-stop') {
           const body = await readBody(req);
           const active = Boolean(body.active);
@@ -2904,6 +2966,10 @@ export function createServer<Store extends RequestStore>(
         const token = postgres && isDevelopmentAuthEnabled() ? extractSessionToken(req) : null;
         await store.transaction(operation, { pathname, method, developmentSessionDigest: token ? sessionDigest(token) : undefined });
       }
+      // Provider calls run only after the request transaction has committed its intent.
+      if (orchestrator?.hasPending()) await orchestrator.drain(runOrchestratorTransaction).catch(() => {
+        logStructured('WARN', 'TROUBLESHOOTING_DRAIN_FAILED', { requestId });
+      });
       res.writeHead(code, headers); res.end(output);
     } catch (err) {
       const conflict = /PERSISTENCE_BUSY|PERSISTENCE_CONFLICT/.test(String(err));
@@ -2988,5 +3054,6 @@ export function createServer<Store extends RequestStore>(
     mailboxProvisioner,
     queueProcessor,
     terminalService,
+    orchestrator,
   };
 }

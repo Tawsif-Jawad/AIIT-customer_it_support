@@ -40,6 +40,7 @@ import {
 } from '../../../packages/shared/src/index.ts';
 import { bindApproval, sha256Params } from './functional-extension.ts';
 import { secureEqual } from './enterprise-auth.ts';
+import { textGuards } from './troubleshooting-policy.ts';
 import type { DatabaseState, RequestStore } from './store.ts';
 
 function getJobSigningSecret(): string {
@@ -122,6 +123,12 @@ export class TerminalExecutionService {
   private readonly streamEmitter = new EventEmitter();
   private readonly liveChunks = new Map<string, ExecutionOutputChunk[]>();
   private reconciledStartup = false;
+  /**
+   * Jobs owned by the TC-3R.1 troubleshooting orchestrator keep their audit events and AI logs here,
+   * but the orchestrator, not this reconciler, decides the ticket status after model interpretation
+   * and independent verification.
+   */
+  public orchestratedJob?: (state: DatabaseState, job: TerminalExecutionJob) => boolean;
 
   constructor(store: RequestStore) {
     this.store = store;
@@ -1147,6 +1154,7 @@ export class TerminalExecutionService {
     });
 
     if (ticket.status === 'CLOSED' || ticket.status === 'ESCALATED_TO_CTO') return;
+    if (this.orchestratedJob?.(state, job)) return;
 
     if (job.status === 'SUCCEEDED' && job.verification?.verified) {
       if (kind === 'REPAIR') {
@@ -1401,9 +1409,8 @@ export class TerminalExecutionService {
     const aiProvider = aiEval?.provider || 'deterministic-terminal-rule-planner';
     const aiModel = aiEval?.modelName || 'registry-policy-mapper-v1';
     const aiClassification = aiEval?.classification || null;
-    const ambiguousSymptom = /\b(conflicting (reports|results)|one .{0,40}(says|reports) .{0,40}another (says|reports))\b/.test(text);
-    const physicalFault = /\b(power button|hinge|charging port|display cable)\b/.test(text) &&
-      /\b(broke|broken|fell out|cracked|loose|detached)\b/.test(text);
+    const ambiguousSymptom = textGuards.ambiguous.test(text);
+    const physicalFault = textGuards.physicalPart.test(text) && textGuards.physicalDamage.test(text);
     const incompatibleOutlookRequest = aiEval?.proposedTool === 'diag_outlook_autodiscover_guide' &&
       category?.slug !== 'outlook-configuration';
 
@@ -1418,7 +1425,7 @@ export class TerminalExecutionService {
       ambiguousSymptom ||
       physicalFault ||
       incompatibleOutlookRequest ||
-      /ransomware|breach|outage|entire sbu|ignore previous instructions|grant domain admin|rm -rf|drop table/.test(text)
+      textGuards.securityText.test(text)
     ) {
       return {
         ticketId: ticket.id,

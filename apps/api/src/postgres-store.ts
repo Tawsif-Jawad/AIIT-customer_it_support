@@ -75,11 +75,14 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
       }) : [],
     scopedRead ? [] : tx.sBU.findMany({ orderBy: [...oldest] }),
     pathname === '/api/auth/me' ? tx.role.findMany() : [],
-    creating || creatingTerminalJob || detail || ['/api/catalog','/api/sla/policies','/api/sla/status','/api/sla/review','/api/terminal/ai/troubleshoot'].includes(pathname) ? tx.serviceCategory.findMany({ orderBy: [...oldest] }) : [],
+    creating || creatingTerminalJob || detail || pathname.startsWith('/api/terminal/ai/sessions/') || pathname.startsWith('/api/terminal/agent/jobs/') || approvalId || (method === 'POST' && ticketDetail?.[2] === 'comments') ||
+      ['/api/catalog','/api/sla/policies','/api/sla/status','/api/sla/review','/api/terminal/ai/troubleshoot'].includes(pathname) ? tx.serviceCategory.findMany({ orderBy: [...oldest] }) : [],
     ticketWhere || approvalId || pathname.startsWith('/api/terminal') || ['/api/sla/status', '/api/sla/review', '/api/reports/summary'].includes(pathname) ? tx.ticket.findMany({
       where: ticketWhere ?? (approvalId ? { approvals: { some: { id: approvalId } } } : undefined), orderBy: [...newest],
     }) : [],
-    detail || assigning || pathname.startsWith('/api/terminal') || (method === 'POST' && ticketDetail?.[2] === 'socc-recovery') ? tx.ticketEvent.findMany({ where: ticketFilter, orderBy: [...oldest] }) : [],
+    detail || assigning || pathname.startsWith('/api/terminal') || (method === 'POST' && ['socc-recovery', 'transition', 'comments', 'escalate-cto'].includes(ticketDetail?.[2] ?? '')) || approvalId
+      // TC-3R.1 troubleshooting sessions are event-sourced, so approval and ticket updates read their ticket's events.
+      ? tx.ticketEvent.findMany({ where: ticketFilter ?? (approvalId ? { ticket: { approvals: { some: { id: approvalId } } } } : undefined), orderBy: [...oldest] }) : [],
     detail ? tx.ticketComment.findMany({ where: ticketFilter, orderBy: [...oldest] }) : [],
     ticketKey ? tx.ticketAttachment.findMany({ where: { ticketId: ticketKey }, orderBy: [...oldest] }) : pathname === '/api/reports/summary' ? tx.ticketAttachment.findMany({ orderBy: [...oldest] }) : [],
     assetId ? tx.asset.findMany({ where: { id: assetId } }) : ['/api/assets','/api/reports/summary'].includes(pathname) || pathname.startsWith('/api/terminal') ? tx.asset.findMany({ orderBy: [...oldest] }) : [],

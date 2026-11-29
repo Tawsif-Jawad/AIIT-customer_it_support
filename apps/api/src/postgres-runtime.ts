@@ -1,3 +1,4 @@
+import type { TroubleshootingDecisionProvider } from './troubleshooting-provider.ts';
 import type { SyntheticMailboxFixture } from '../../../packages/shared/src/synthetic-mailbox.ts';
 import type { SyntheticUnlockFixture } from '../../../packages/shared/src/synthetic-unlock.ts';
 import type { SyntheticNetworkFixture } from '../../../packages/shared/src/synthetic-network.ts';
@@ -6,7 +7,7 @@ import type { PrismaClient } from '@prisma/client';
 import { disposablePostgresUrl } from '../../../packages/shared/src/isolation.ts';
 import { createServer } from './app.ts';
 
-export async function createPostgresApiServer(client: PrismaClient, fixture?: SyntheticNetworkFixture, unlockFixture?: SyntheticUnlockFixture, mailboxFixture?: SyntheticMailboxFixture, recoveryOnly = false) {
+export async function createPostgresApiServer(client: PrismaClient, fixture?: SyntheticNetworkFixture, unlockFixture?: SyntheticUnlockFixture, mailboxFixture?: SyntheticMailboxFixture, recoveryOnly = false, runtimeProvider?: TroubleshootingDecisionProvider) {
   const { PostgresRequestStore } = await import('./postgres-store.ts');
   const { PostgresAuthenticationRepository } = await import('./postgres-auth.ts');
   const { postgresAbuseCounter, postgresLoginFlows } = await import('./postgres-abuse.ts');
@@ -15,7 +16,7 @@ export async function createPostgresApiServer(client: PrismaClient, fixture?: Sy
   const store = new PostgresRequestStore(client, repository);
   const app = createServer(() => store, new PostgresAuthenticationRepository(() => store.transactionClient), await postgresAbuseCounter(client), postgresLoginFlows(client), repository && {
     repository, transaction: () => store.transactionClient, admit: input => store.queueAutomationAdmission(input),
-  });
+  }, undefined, runtimeProvider);
   // Reconcile any stranded RUNNING/DISPATCHED/VERIFYING terminal jobs in PostgreSQL across server restarts without auto-replaying repairs
   await client.terminalExecutionJob.updateMany({
     where: { status: { in: ['DISPATCHED', 'RUNNING', 'VERIFYING'] } },
@@ -26,6 +27,10 @@ export async function createPostgresApiServer(client: PrismaClient, fixture?: Sy
       rollbackNotes: 'PostgreSQL API restarted while job was in-flight; automatic replay suppressed for safety.',
     },
   }).catch(() => {});
+  // TC-3R.1: sessions whose provider result or job result was lost are marked for review, never repeated.
+  const orchestrator = app.orchestrator;
+  if (orchestrator) await store.transaction(async () => { orchestrator.recover(store.getState(), true); return true; },
+    { pathname: '/api/terminal/ai/sessions/startup', method: 'POST' });
   return app;
 }
 
