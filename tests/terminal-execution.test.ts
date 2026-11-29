@@ -480,6 +480,16 @@ test('Scenario 1, 2, 3 & 6: Autonomous AI intake diagnostics, Approval-gated rep
     const autoDiagJobId = ticketJobsBefore.data.items[0].id as string;
     assert.equal(ticketJobsBefore.data.items[0].executionMode, 'MODE_A_AI_AUTOMATIC');
     assert.equal(ticketJobsBefore.data.items[0].commandId, 'diag.network.dns_resolution');
+    const intakeNotice = app.store.getState().notifications.find(row => row.ticketId === ticketId);
+    assert.ok(intakeNotice);
+    assert.doesNotMatch(intakeNotice.subject, /possible solution ready/i);
+
+    const repeatedDiagnostic = await app.inject({
+      method: 'POST', url: '/api/terminal/ai/troubleshoot', token: itToken,
+      body: { ticketId, autoExecute: true },
+    });
+    assert.equal(repeatedDiagnostic.status, 200);
+    assert.equal(repeatedDiagnostic.data.job.id, autoDiagJobId);
 
     // Agent polls and executes genuine OS DNS configuration check (`scutil --dns` on macOS)
     const diagRun = await agent.pollOnce();

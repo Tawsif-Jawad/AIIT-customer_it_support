@@ -1161,11 +1161,6 @@ export function createServer<Store extends RequestStore>(
           try {
             const termPlan = terminalService.selectApprovedRunbooksForTicket(state, ticket.id, aiOrchestrator);
             if (termPlan.matchedDevice && termPlan.recommendedDiagnostic && termPlan.canAutoExecuteDiagnostic) {
-              // Hold ticket in AI_HANDLING while genuine device diagnostic runs so exit code 0 alone or FAQ text never prematurely claims resolution
-              if (ticket.status === 'RESOLVED_PENDING_CONFIRMATION') {
-                ticket.status = 'AI_HANDLING';
-                ticket.resolvedAt = null;
-              }
               const autoExec = terminalService.createExecutionJob(
                 state,
                 { id: currentUser.id, roleName: 'SYSTEM_SERVICE', sbuId: currentUser.sbuId, displayName: 'AIIT Autonomous Execution Engine' },
@@ -1179,6 +1174,15 @@ export function createServer<Store extends RequestStore>(
                   justification: `Autonomous intake diagnostic on ${termPlan.matchedDevice.hostname}: ${termPlan.recommendedDiagnostic.rationale}`,
                 }
               );
+              if (ticket.status === 'RESOLVED_PENDING_CONFIRMATION') {
+                ticket.status = 'AI_HANDLING';
+                ticket.resolvedAt = null;
+                const bangla = currentUser.preferredLanguage === 'bn';
+                notification.subject = `[${ticket.ticketNumber}] ${bangla ? 'ডিভাইস পরীক্ষা অপেক্ষমাণ' : 'Device check queued'}`;
+                notification.body = bangla
+                  ? 'আপনার অনুমোদিত ডিভাইসে পরীক্ষা চালানোর অনুরোধ পাঠানো হয়েছে। ফল জানতে আপনার সহায়তা অনুরোধটি দেখুন।'
+                  : 'A diagnostic is queued on your assigned device. Open your support request to view the result when available.';
+              }
               state.ticketEvents.push({
                 id: crypto.randomUUID(),
                 ticketId: ticket.id,
@@ -2549,7 +2553,7 @@ export function createServer<Store extends RequestStore>(
           let createdApproval = null;
           if (autoExecute && plan.matchedDevice && plan.recommendedDiagnostic && plan.canAutoExecuteDiagnostic) {
             const execRes = terminalService.createExecutionJob(state, currentUser, {
-              idempotencyKey: `ai-diag-${plan.ticketId}-${Date.now()}`,
+              idempotencyKey: `intake-auto-diag-${plan.ticketId}`,
               deviceId: plan.matchedDevice.id,
               commandId: plan.recommendedDiagnostic.commandId,
               parameters: plan.recommendedDiagnostic.parameters,
@@ -2561,7 +2565,7 @@ export function createServer<Store extends RequestStore>(
             createdJob = safeJob;
             createdApproval = execRes.approval || null;
             store.persist();
-            recordAudit({
+            if (!execRes.idempotentReplay) recordAudit({
               actor: currentUser,
               action: 'AI_TERMINAL_DIAGNOSTIC_DISPATCHED',
               resource: 'TerminalExecutionJob',

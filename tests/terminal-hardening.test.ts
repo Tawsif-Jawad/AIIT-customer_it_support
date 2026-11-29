@@ -644,6 +644,40 @@ test('Phase 6 Adversarial AI Verification: blocks prompt injection in tickets & 
     });
     assert.equal(jobsT1.data.items.length, 0, 'Must never auto-execute on another employee workstation');
 
+    const poolToken = await app.inject({
+      method: 'POST', url: '/api/terminal/devices/enrollment-tokens', token: itToken,
+      body: { expectedHostname: 'shared-pool.local', platform: detectHostPlatform(), sbuId: 'sbu-tech-001' },
+    });
+    assert.equal(poolToken.status, 201);
+    const poolAgent = await DeviceAgentClient.enroll({
+      apiBaseUrl: 'http://127.0.0.1:4000',
+      enrollmentToken: poolToken.data.enrollmentToken,
+      hostname: 'shared-pool.local',
+      transport: new InProcessTransport(app),
+    });
+    const poolPlan = app.terminalService.selectApprovedRunbooksForTicket(app.store.getState(), t1.data.ticket.id);
+    assert.equal(poolPlan.matchedDevice, null);
+    const denied = await app.inject({
+      method: 'POST', url: '/api/terminal/executions', token: itToken,
+      body: {
+        idempotencyKey: 'ai-pool-denied', ticketId: t1.data.ticket.id,
+        deviceId: poolAgent.getIdentity().deviceId, commandId: 'diag.system.os_info',
+        executionMode: 'MODE_A_AI_AUTOMATIC',
+      },
+    });
+    assert.equal(denied.status, 403);
+    assert.equal(denied.data.error.code, 'CROSS_USER_DEVICE_DENIED');
+    const noTicket = await app.inject({
+      method: 'POST', url: '/api/terminal/executions', token: itToken,
+      body: {
+        idempotencyKey: 'ai-ticket-required',
+        deviceId: poolAgent.getIdentity().deviceId, commandId: 'diag.system.os_info',
+        executionMode: 'MODE_A_AI_AUTOMATIC',
+      },
+    });
+    assert.equal(noTicket.status, 400);
+    assert.equal(noTicket.data.error.code, 'AI_DIAGNOSTIC_TICKET_REQUIRED');
+
     // Now enroll Tawsif's own laptop
     const tawTok = await app.inject({
       method: 'POST',

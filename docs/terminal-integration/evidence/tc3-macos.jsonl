@@ -1,0 +1,13 @@
+{"commandId":"diag.network.ip_config","executable":"/sbin/ifconfig","adapter":"zsh","exitCode":0,"verified":true,"outputMarkers":["lo0"]}
+{"commandId":"diag.network.adapter_status","executable":"/usr/sbin/networksetup","adapter":"zsh","exitCode":0,"verified":true,"outputMarkers":["Hardware Port"]}
+{"commandId":"diag.network.gateway_connectivity","executable":"/sbin/ping","adapter":"zsh","exitCode":0,"verified":true,"outputMarkers":["packets transmitted"]}
+{"commandId":"diag.network.dns_resolution","executable":"/usr/sbin/scutil","adapter":"zsh","exitCode":0,"verified":true,"outputMarkers":["resolver"]}
+{"commandId":"diag.network.routing_table","executable":"/usr/sbin/netstat","adapter":"zsh","exitCode":0,"verified":true,"outputMarkers":["Routing tables","lo0"]}
+{"commandId":"diag.network.approved_destination_check","executable":"node","adapter":"direct","exitCode":0,"verified":true,"outputMarkers":["TCP_CONNECTED"]}
+{"commandId":"diag.system.os_info","executable":"/usr/bin/sw_vers","adapter":"zsh","exitCode":0,"verified":true,"outputMarkers":["ProductName","macOS","ProductVersion"]}
+{"commandId":"diag.system.hostname_uptime","executable":"/usr/bin/uptime","adapter":"zsh","exitCode":0,"verified":true,"outputMarkers":["load averages"]}
+{"commandId":"diag.system.cpu_memory","executable":"/usr/bin/vm_stat","adapter":"zsh","exitCode":0,"verified":true,"outputMarkers":["Mach Virtual Memory Statistics","Pages free"]}
+{"commandId":"diag.system.disk_storage","executable":"/bin/df","adapter":"zsh","exitCode":0,"verified":true,"outputMarkers":["Filesystem"]}
+{"commandId":"diag.services.status","executable":"/bin/launchctl","adapter":"zsh","exitCode":0,"verified":true,"outputMarkers":["com.apple.syslogd"]}
+{"commandId":"diag.enterprise.identity_enrollment","executable":"/usr/bin/id","adapter":"zsh","exitCode":0,"verified":true,"outputMarkers":[]}
+{"commandId":"diag.enterprise.directory_mail_check","executable":"enterprise_mock_adapter","adapter":"enterprise_mock_adapter","exitCode":0,"verified":true,"outputMarkers":["ISOLATED_MOCK_LDAPS"]}

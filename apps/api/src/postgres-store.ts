@@ -75,7 +75,7 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
       }) : [],
     scopedRead ? [] : tx.sBU.findMany({ orderBy: [...oldest] }),
     pathname === '/api/auth/me' ? tx.role.findMany() : [],
-    creating || creatingTerminalJob || detail || ['/api/catalog','/api/sla/policies','/api/sla/status','/api/sla/review'].includes(pathname) ? tx.serviceCategory.findMany({ orderBy: [...oldest] }) : [],
+    creating || creatingTerminalJob || detail || ['/api/catalog','/api/sla/policies','/api/sla/status','/api/sla/review','/api/terminal/ai/troubleshoot'].includes(pathname) ? tx.serviceCategory.findMany({ orderBy: [...oldest] }) : [],
     ticketWhere || approvalId || pathname.startsWith('/api/terminal') || ['/api/sla/status', '/api/sla/review', '/api/reports/summary'].includes(pathname) ? tx.ticket.findMany({
       where: ticketWhere ?? (approvalId ? { approvals: { some: { id: approvalId } } } : undefined), orderBy: [...newest],
     }) : [],

@@ -549,9 +549,9 @@ export class TerminalExecutionService {
           { httpStatus: 403, errorCode: 'CROSS_SBU_EXECUTION_DENIED' }
         );
       }
-      if (device.assignedUserId && device.assignedUserId !== linkedTicket.requesterId && input.executionMode === 'MODE_A_AI_AUTOMATIC') {
+      if (device.assignedUserId !== linkedTicket.requesterId && input.executionMode === 'MODE_A_AI_AUTOMATIC') {
         throw Object.assign(
-          new ValidationError(['AI automatic execution cannot target a device assigned to a different employee than the ticket requester.']),
+          new ValidationError(['AI automatic execution requires a device assigned to the ticket requester.']),
           { httpStatus: 403, errorCode: 'CROSS_USER_DEVICE_DENIED' }
         );
       }
@@ -580,6 +580,12 @@ export class TerminalExecutionService {
 
     // 8. AI Mode Restrictions
     if (input.executionMode === 'MODE_A_AI_AUTOMATIC') {
+      if (entry.kind === 'DIAGNOSTIC' && !linkedTicket) {
+        throw Object.assign(new ValidationError(['Automatic diagnostics require an associated support ticket.']), {
+          httpStatus: 400,
+          errorCode: 'AI_DIAGNOSTIC_TICKET_REQUIRED',
+        });
+      }
       if (!entry.allowAiAutoSelection) {
         throw Object.assign(
           new ValidationError([`Command "${entry.id}" is prohibited from AI automatic selection (network disruption or high-risk safeguard).`]),
@@ -1374,16 +1380,9 @@ export class TerminalExecutionService {
     const category = state.serviceCategories.find(c => c.id === ticket.serviceCategoryId);
     const sbu = state.sbus.find(s => s.id === ticket.sbuId);
 
-    // Match device belonging STRICTLY to ticket requester first, or an unassigned pool device in the same SBU.
-    // Never select another employee's personal workstation!
-    const candidateDevice =
-      devices
-        .map(d => this.computeEffectiveDeviceStatus(d, policy))
-        .find(d => d.assignedUserId === ticket.requesterId && d.sbuId === ticket.sbuId && d.status === 'ONLINE') ||
-      devices
-        .map(d => this.computeEffectiveDeviceStatus(d, policy))
-        .find(d => d.assignedUserId === null && d.sbuId === ticket.sbuId && d.status === 'ONLINE') ||
-      null;
+    const candidateDevice = devices
+      .map(device => this.computeEffectiveDeviceStatus(device, policy))
+      .find(device => device.assignedUserId === ticket.requesterId && device.sbuId === ticket.sbuId && device.status === 'ONLINE') ?? null;
 
     const safeView = candidateDevice ? this.sanitizeDeviceForViewer(candidateDevice, policy) : null;
     const text = redactSensitiveData(`${ticket.title} ${ticket.description}`).toLowerCase();

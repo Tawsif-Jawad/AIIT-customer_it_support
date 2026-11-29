@@ -39,3 +39,7 @@ node --permission --allow-net --allow-fs-read='*' --allow-fs-write=/approved/pri
 Each model's first request doubles as its smoke test. Both smokes precede continuation. Invalid smoke results stop that model. Authentication, billing, transport, unverified usage and version errors stop the affected model. The journal records UTC timestamps, latency, model version if supplied, input usage and billed output including reasoning, and an indicative uncached-rate gross estimate where usage is available. The collector bounds the response envelope to 64 KiB and proposals to 8 KiB. The actual provider protocol has only stub-based test evidence so far.
 
 Import each private recording with the existing `pnpm ai:evaluate --sanitized --dataset FILE --split SPLIT --recording-input MODE --recording RECORDING --out NEW_DIR`. Use the matching fixture, split and mode. `--sanitized` applies the same privacy transform to replay and the deterministic comparison. Keep partial runs and raw candidate recordings under approved retention. The offline scorer performs intake preview only and has no tool or data-store access.
+
+## TC-3 status
+
+The [TC-3 evaluation and terminal report](../terminal-integration/12_TC3_PROVIDER_EVALUATION.md) records the offline and mocked validation, native deterministic terminal evidence, and the exact digest and budget of the proposed Free Tier compatibility run. The existing live runner requires fresh pack-bound owner authorization. Terminal dispatch continues through application-owned policy.

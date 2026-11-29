@@ -1,0 +1,4 @@
+{"case":"approved deterministic DNS diagnostic","device":"tc2r-ubuntu24","platform":"linux","outcome":"SUCCEEDED","jobId":"exec-1aad07e9-bbd8-4bfb-946f-26d8c3e07eea","exitCode":0,"duplicateSameJob":true,"outputMarker":"localhost"}
+{"case":"IT-selected private fixture cleanup","jobId":"exec-b99a97a0-34ad-4a81-886b-7c327cbca39a","approvalHeld":true,"exitCode":0,"result":"SUCCEEDED","verified":true}
+{"case":"requester confirmation","before":"RESOLVED_PENDING_CONFIRMATION","after":"CLOSED"}
+{"case":"PostgreSQL ticket notifications","source":"disposable PostgreSQL worker with mock mail","queued_device_check":"SENT","diagnostic_result":"SENT","approval_decision":"SENT","repair_result":"SENT","intake_solution_ready":false,"disposable_file_removed":true}
