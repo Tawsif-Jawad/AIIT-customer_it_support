@@ -234,7 +234,7 @@
         cmdPre.style.whiteSpace = 'pre-wrap';
         cmdPre.style.wordBreak = 'break-all';
         cmdPre.textContent =
-          'AIIT_API_URL=http://127.0.0.1:4000 AIIT_AGENT_HOSTNAME=' +
+          'AIIT_API_URL=' + window.location.origin + ' AIIT_AGENT_HOSTNAME=' +
           res.tokenRecord.expectedHostname +
           ' AIIT_ENROLLMENT_TOKEN=' +
           res.enrollmentToken +

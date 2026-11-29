@@ -370,8 +370,8 @@ export const TERMINAL_COMMAND_REGISTRY: readonly CommandRegistryEntry[] = [
   {
     id: 'diag.system.hostname_uptime',
     version: '1.0.0',
-    name: 'Computer Hostname & System Uptime',
-    description: 'Reports workstation hostname, boot uptime, and 1/5/15-minute load averages.',
+    name: 'System Uptime',
+    description: 'Reports uptime, with hostname on Windows and load averages on macOS and Linux.',
     category: 'SYSTEM',
     kind: 'DIAGNOSTIC',
     supportedPlatforms: ['windows', 'linux', 'macos'],
@@ -413,8 +413,8 @@ export const TERMINAL_COMMAND_REGISTRY: readonly CommandRegistryEntry[] = [
   {
     id: 'diag.system.cpu_memory',
     version: '1.0.0',
-    name: 'CPU & Memory Resource Inspection',
-    description: 'Inspects CPU core utilization and physical/virtual memory pressure.',
+    name: 'Memory Resource Inspection',
+    description: 'Reports physical or virtual memory statistics, depending on the device platform.',
     category: 'SYSTEM',
     kind: 'DIAGNOSTIC',
     supportedPlatforms: ['windows', 'linux', 'macos'],

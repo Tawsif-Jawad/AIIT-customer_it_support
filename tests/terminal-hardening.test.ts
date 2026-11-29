@@ -369,6 +369,20 @@ test('Phase 3 Live macOS Verification: executes every supported macOS diagnostic
       assert.equal(detail.data.job.exitCode, 0);
       assert.equal(detail.data.job.verification.verified, true);
       assert.match(detail.data.job.stdoutPreview, item.expectPattern, `Unexpected output for ${item.id}`);
+      const entry = getRegistryCommand(item.id)!;
+      const params = validateCommandParameters(entry, 'macos', item.params ?? {});
+      const execution = resolvePlatformExecutionArgs(entry, 'macos', params);
+      // Record only approved output markers. Raw output can contain workstation identifiers.
+      const markers = /ProductName|ProductVersion|macOS|lo0|Hardware Port|packets transmitted|resolver|Routing tables|TCP_CONNECTED|load averages|Mach Virtual Memory Statistics|Pages free|Filesystem|com\.apple\.syslogd|ISOLATED_MOCK_LDAPS/g;
+      const outputMarkers = [...new Set(detail.data.job.stdoutPreview.match(markers) ?? [])];
+      t.diagnostic(JSON.stringify({
+        commandId: item.id,
+        executable: execution.executable === process.execPath ? path.basename(process.execPath) : execution.executable,
+        adapter: execution.shellFamily,
+        exitCode: detail.data.job.exitCode,
+        verified: detail.data.job.verification.verified,
+        outputMarkers,
+      }));
     }
 
     // Safe disposable repair verification (precondition: 2 files -> approval -> repair -> postcondition: 0 files)

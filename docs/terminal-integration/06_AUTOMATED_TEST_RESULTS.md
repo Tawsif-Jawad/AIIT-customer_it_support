@@ -1,5 +1,23 @@
 # Automated Test Results & Evidence (`docs/terminal-integration`)
 
+## TC-1 rerun on 29 November 2026
+
+| Gate | Result |
+|---|---|
+| Build and TypeScript check | Passed |
+| ESLint | Passed |
+| Full serial Node suite, including unit, integration and staging suites | 330 passed |
+| Security suite | 55 passed |
+| Terminal suite, including local mTLS and PostgreSQL recovery | 11 passed |
+| Serial PostgreSQL suite | 59 passed |
+| JSON-mode Playwright suite | 33 passed, 7 skipped |
+| PostgreSQL Playwright suite | 23 passed |
+| Terminal tests on disposable 8c AIIT copy with TC-1 changes | 11 Node tests and 1 browser test passed |
+
+Run PostgreSQL fixtures with `LC_ALL=C`. Earlier concurrent runs failed to start some disposable clusters because the Mac ran out of shared-memory slots. The serial Node and PostgreSQL suites passed with tests intact. See [TC-1 local validation](07_TC1_LOCAL_VALIDATION.md) for startup commands, runtime evidence and coverage limits.
+
+## Historical results
+
 **Test Date:** 25 November 2026  
 **Host OS:** macOS (Darwin arm64, Node.js v26.8.1)  
 **Branch:** `feature/secure-terminal-integration`

@@ -32,44 +32,21 @@ The AIIT Device Agent (`apps/worker/src/agent-cli.ts`) runs on Node.js 26.8.1 us
 
 ---
 
-## 2. Step-by-Step Manual Testing Guide (14 Verified Steps)
+## 2. Owner Manual Testing Guide
 
-All startup commands below are derived directly from `package.json` in `/Users/tawsifjawad/Documents/Work/Cutomer_IT_Support_System`.
+Use the isolated startup instructions in [TC-1 verification](07_TC1_LOCAL_VALIDATION.md). Run commands from the TC-1 worktree and use fixture accounts and a dedicated agent state file.
 
-### Step 1: Start the AIIT Backend API
-Open **Terminal 1**:
-```bash
-cd /Users/tawsifjawad/Documents/Work/Cutomer_IT_Support_System
-NODE_ENV=development AUTH_MODE=dev_oidc MAIL_PROVIDER=mock npm run start:api
-```
-Wait for `"event":"SERVER_LISTENING","port":4000`.
+### Steps 1–3: Start the disposable PostgreSQL application
 
-### Step 2: Start the AIIT Frontend Portal
-Open **Terminal 2**:
-```bash
-cd /Users/tawsifjawad/Documents/Work/Cutomer_IT_Support_System
-npm run start:web
-```
-Wait for `"event":"WEB_SERVER_LISTENING","url":"http://localhost:3000"`.
-
-### Step 3: Start Required Workers
-- **JSON Mode (Default above):** Do **not** start `npm run start:worker` in JSON mode; notifications run transactionally inside the API process.
-- **PostgreSQL Mode (Optional):** If running with `STORAGE_MODE=postgres DATABASE_URL=postgresql://aiit_test@127.0.0.1:<port>/aiit_test`, start the durable notification/SLA worker in a separate terminal:
-  ```bash
-  NODE_ENV=development STORAGE_MODE=postgres MAIL_PROVIDER=mock DATABASE_URL="postgresql://aiit_test@127.0.0.1:<port>/aiit_test" npm run start:worker
-  ```
+Follow the TC-1 verification guide to start the API, frontend and worker. Use the URLs and ports assigned to that run.
 
 ### Step 4 & Step 5: Log In as IT Admin & Register Local Test Device Agent
-1. Open `http://localhost:3000/app` in your browser.
+1. Open the isolated portal at `http://127.0.0.1:43000/app` in your browser.
 2. Select **`Synthetic IT Administrator (Lead IT Administrator) (IT_ADMIN - SBU-CORP)`** (`it@example.test`) and click **Sign in (Test Mode)**.
 3. Click the **Terminal & Automation** tab in the navigation bar.
 4. Expand **Enroll New Managed Device Agent** under `1. Managed Target Device`.
 5. Enter `local-mac-test.local` as **Expected Device Hostname**, choose **macOS (Zsh / Darwin)**, and click **Generate One-Time Enrollment Token**.
-6. Copy the generated command and run it in **Terminal 3**:
-   ```bash
-   cd /Users/tawsifjawad/Documents/Work/Cutomer_IT_Support_System
-   AIIT_API_URL=http://127.0.0.1:4000 AIIT_AGENT_HOSTNAME=local-mac-test.local AIIT_ENROLLMENT_TOKEN=enr_... npm run start:agent
-   ```
+6. Launch the agent with the one-time token using the private state and temporary fixture directory in the TC-1 guide.
 7. Wait for `"event":"DEVICE_AGENT_RUNNING"`.
 
 ### Step 6 & Step 7: Verify Device Online in Terminal & Automation
@@ -84,7 +61,7 @@ Wait for `"event":"WEB_SERVER_LISTENING","url":"http://localhost:3000"`.
 
 ### Step 10: Test Approval-Based Repair Execution
 1. Change **Catalogue Filter** to `Automated Repair Runbooks (Medium Risk)`.
-2. Select `[REPAIR · MEDIUM] Flush Local DNS Resolver Cache (Approval Required)` or `Approved Temporary Cache Directory Cleanup (Approval Required)`.
+2. Select **Approved Temporary Cache Directory Cleanup (Approval Required)** only after starting the agent with `TMPDIR` pointed at a unique disposable fixture directory containing an `aiit-agent-cache` subdirectory. Use the private fixture described in the TC-1 verification guide.
 3. Click **Execute Approved Command**.
 4. Notice the job status enters `AWAITING_APPROVAL` and does **not** run on the agent yet.
 5. Open the **Waiting for Approval** tab, enter a decision reason (e.g., `Approved local cache cleanup on test Mac`), and click **Approve**.
@@ -103,4 +80,4 @@ Wait for `"event":"WEB_SERVER_LISTENING","url":"http://localhost:3000"`.
 2. Verify recorded events: `DEVICE_ENROLLMENT_TOKEN_ISSUED`, `DEVICE_ENROLLED`, `TERMINAL_JOB_DISPATCHED_TO_AGENT`, `TERMINAL_EXECUTION_SUCCEEDED`, `APPROVAL_APPROVED`, and `TERMINAL_EMERGENCY_STOP_ACTIVATED`.
 
 ### Step 14: Stop All Test Processes Safely
-Press `Ctrl+C` (`SIGINT`) in **Terminal 3** (Device Agent), **Terminal 2** (Web Server), and **Terminal 1** (API Server). Each process closes its HTTP/poll handles cleanly without corrupting `.data/enterprise-db.json`.
+Stop the fixture agent, frontend, API and worker with Ctrl+C, then stop the disposable PostgreSQL cluster with `pg_ctl -D "$TC1_DIR/pg" -m fast -w stop`.

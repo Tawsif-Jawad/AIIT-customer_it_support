@@ -1,0 +1,28 @@
+{
+  "date": "2026-11-29",
+  "storage": "postgres",
+  "intake": "Ask AIIT browser",
+  "selection": "deterministic",
+  "target": "tc1-assigned-flow.local",
+  "diagnostic": {
+    "id": "diag.network.dns_resolution",
+    "executable": "/usr/sbin/scutil",
+    "requesterDeviceMatched": true,
+    "status": "SUCCEEDED",
+    "verified": true
+  },
+  "repair": {
+    "id": "repair.system.cleanup_approved_temp",
+    "requestedBy": "IT fixture account",
+    "statusBeforeApproval": "AWAITING_APPROVAL",
+    "filesBeforeApproval": 1,
+    "filesAfterApproval": 0,
+    "status": "SUCCEEDED",
+    "verified": true
+  },
+  "ticket": {
+    "statusAfterRepair": "RESOLVED_PENDING_CONFIRMATION",
+    "action": "synthetic requester confirmation through ticket API",
+    "finalStatus": "CLOSED"
+  }
+}
