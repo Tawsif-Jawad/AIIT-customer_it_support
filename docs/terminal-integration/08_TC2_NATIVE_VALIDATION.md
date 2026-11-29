@@ -76,3 +76,5 @@ The serial suite included PostgreSQL, local TLS/mTLS, parameter validation, cros
 ## TC-2R update
 
 An isolated Ubuntu 24.04.5 LTS ARM64 guest ran on QEMU/HVF and connected to host PostgreSQL staging through a loopback-only TLS relay. See the [VM and network guide](10_TC2R_VIRTUAL_MACHINES.md), [native Linux evidence](evidence/tc2r-ubuntu-results.jsonl) and [dashboard capture](evidence/tc2r-ubuntu-terminal.png). Windows remains blocked by compliant VM availability. Ubuntu system-service recovery still lacks a scoped approval-to-privilege mechanism and remains pending TC-4. Native Linux results now appear in the command matrix.
+
+The [TC-2R.1 closure guide](11_TC2R1_NATIVE_CLOSURE.md) records the subsequent Linux process-tree and signed replay checks, PostgreSQL browser results, and two Windows handoff paths with reusable acceptance fixtures.

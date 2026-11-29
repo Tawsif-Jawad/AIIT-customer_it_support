@@ -775,3 +775,53 @@ test('Reliability: Timeouts, Process-Tree Termination, Emergency Stop, Server Re
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('agent monitors emergency stop while an approved command is active', { timeout: 8000 }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aiit-active-heartbeat-'));
+  const app = createApiServer(path.join(dir, 'db.json'));
+  const platform = detectHostPlatform();
+  const itToken = await loginRole(app, 'it@example.test');
+  const { data } = await app.inject({
+    method: 'POST', url: '/api/terminal/devices/enrollment-tokens', token: itToken,
+    body: { expectedHostname: 'active-monitor.local', platform },
+  });
+  let claims = 0;
+  let activeHeartbeats = 0;
+  let finish!: (result: { cancelled: boolean }) => void;
+  const completed = new Promise<{ cancelled: boolean }>(resolve => { finish = resolve; });
+  const normalTransport = new InProcessAppTransport(app);
+  const agent = await DeviceAgentClient.enroll({
+    apiBaseUrl: 'http://127.0.0.1:4000',
+    enrollmentToken: data.enrollmentToken, hostname: 'active-monitor.local', platform,
+    transport: {
+      async request(method, endpoint, body, headers) {
+        if (endpoint.endsWith('/claim')) claims++;
+        if (endpoint.endsWith('/heartbeat') && claims) {
+          activeHeartbeats++;
+          return { status: 200, data: { emergencyStop: true, pendingJobCount: 1 } };
+        }
+        if (endpoint.endsWith('/complete')) finish(body as { cancelled: boolean });
+        return normalTransport.request(method, endpoint, body, headers);
+      },
+    },
+  });
+  try {
+    const job = await app.inject({
+      method: 'POST', url: '/api/terminal/executions', token: itToken,
+      body: {
+        idempotencyKey: 'active-monitor-order', deviceId: agent.getIdentity().deviceId,
+        commandId: 'diag.network.gateway_connectivity', parameters: { destination: '127.0.0.1' },
+        executionMode: 'MODE_B_IT_CONTROLLED',
+      },
+    });
+    assert.equal(job.status, 201);
+    agent.startLoop(60);
+    const result = await completed;
+    assert.equal(result.cancelled, true);
+    assert.equal(claims, 1);
+    assert.ok(activeHeartbeats > 0);
+  } finally {
+    agent.stopLoop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

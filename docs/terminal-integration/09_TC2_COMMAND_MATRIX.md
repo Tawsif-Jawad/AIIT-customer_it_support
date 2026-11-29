@@ -64,3 +64,5 @@ This source-derived matrix records declarations and resolved default executables
 | `highrisk.system.firewall_policy_change@1.0.0` | windows | — | — | — | Dispatch denied | HIGH | Disabled |
 | `highrisk.system.firewall_policy_change@1.0.0` | linux | — | — | — | Dispatch denied | HIGH | Disabled |
 | `highrisk.system.firewall_policy_change@1.0.0` | macos | — | — | — | Dispatch denied | HIGH | Disabled |
+
+TC-2R.1 verified Linux process-group cancellation and timeout with a parent-and-descendant fixture, along with a dropped-output and durable-replay case using an approved Linux job. These are execution lifecycle checks and do not change the catalogue. [TC-2R.1 evidence and Windows acceptance](11_TC2R1_NATIVE_CLOSURE.md)

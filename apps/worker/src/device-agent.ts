@@ -108,6 +108,20 @@ export function verifyTrustedExecutablePath(executable: string, platform: Suppor
   return { ok: true };
 }
 
+/** Terminate the process group created for an approved command. */
+export function terminateAgentProcessTree(child: ChildProcess): void {
+  if (!child.pid) return;
+  try {
+    if (process.platform === 'win32') {
+      child.kill('SIGKILL');
+    } else {
+      process.kill(-child.pid, 'SIGKILL');
+    }
+  } catch {
+    try { child.kill('SIGKILL'); } catch { /* already exited */ }
+  }
+}
+
 /**
  * Executes a single registry-verified command using structured process spawning (`shell: false`)
  * or isolated built-in adapters where required.
@@ -343,30 +357,17 @@ export async function executeStructuredRegistryCommand(
       return;
     }
 
-    const terminateProcessTree = () => {
-      if (!child.pid) return;
-      try {
-        if (process.platform !== 'win32') {
-          process.kill(-child.pid, 'SIGKILL');
-        } else {
-          child.kill('SIGKILL');
-        }
-      } catch {
-        try { child.kill('SIGKILL'); } catch { /* already exited */ }
-      }
-    };
-
     const timer = setTimeout(() => {
       if (!settled) {
         timedOut = true;
-        terminateProcessTree();
+        terminateAgentProcessTree(child);
       }
     }, options.timeoutMs);
 
     const onAbort = () => {
       if (!settled) {
         cancelled = true;
-        terminateProcessTree();
+        terminateAgentProcessTree(child);
       }
     };
 
@@ -594,6 +595,7 @@ export class DeviceAgentClient {
   private readonly stateFilePath?: string;
   private timer: NodeJS.Timeout | null = null;
   private runningLoop = false;
+  private monitoringHeartbeat = false;
 
   constructor(
     credentials: AgentCredentials,
@@ -710,7 +712,7 @@ export class DeviceAgentClient {
     this.persistStateIfConfigured();
   }
 
-  public async pollOnce(): Promise<{ heartbeatOk: boolean; executedJobId: string | null; rejectedReason?: string }> {
+  public async pollOnce(heartbeatOnly = false): Promise<{ heartbeatOk: boolean; executedJobId: string | null; rejectedReason?: string }> {
     const capabilities = detectHostCapabilities(this.credentials.platform);
     const hb = await this.transport.request(
       'POST',
@@ -720,6 +722,9 @@ export class DeviceAgentClient {
     );
 
     if (hb.status !== 200) {
+      if (hb.status === 401 || hb.status === 403) {
+        for (const controller of this.activeAbortControllers.values()) controller.abort();
+      }
       return { heartbeatOk: false, executedJobId: null };
     }
 
@@ -732,7 +737,7 @@ export class DeviceAgentClient {
       this.activeAbortControllers.get(cancelId)?.abort();
     }
 
-    if (!hb.data.pendingJobCount) {
+    if (heartbeatOnly || !hb.data.pendingJobCount) {
       return { heartbeatOk: true, executedJobId: null };
     }
 
@@ -824,7 +829,7 @@ export class DeviceAgentClient {
               this.authHeaders()
             )
             .then(r => {
-              if (r.data && r.data.continueExecution === false) {
+              if (r.status === 401 || r.status === 403 || r.data?.continueExecution === false) {
                 abortController.abort();
               }
             })
@@ -884,7 +889,18 @@ export class DeviceAgentClient {
   public startLoop(intervalMs = 1500) {
     if (this.timer) return;
     const tick = async () => {
-      if (this.runningLoop) return;
+      if (this.runningLoop) {
+        if (this.monitoringHeartbeat || !this.activeAbortControllers.size) return;
+        this.monitoringHeartbeat = true;
+        try {
+          await this.pollOnce(true);
+        } catch {
+          // Preserve the approved deadline during a transient transport failure.
+        } finally {
+          this.monitoringHeartbeat = false;
+        }
+        return;
+      }
       this.runningLoop = true;
       try {
         await this.pollOnce();

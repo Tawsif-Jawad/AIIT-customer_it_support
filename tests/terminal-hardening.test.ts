@@ -850,7 +850,22 @@ test(
     const approvalId = repairRes.data.approval.id;
     const anchor = await client.ticket.findUniqueOrThrow({ where: { id: repairRes.data.approval.ticketId } });
     assert.equal(anchor.sbuId, 'sbu-corp-003');
+    assert.equal(anchor.requesterId, repairRes.data.job.requestedById);
     assert.match(anchor.ticketNumber, new RegExp(`-${counterBeforeRepair.value + 1}$`));
+    const duplicateRepair = await pgApp.inject({
+      method: 'POST', url: '/api/terminal/executions', token: itToken,
+      body: {
+        idempotencyKey: 'pg-repair-conc-approval', deviceId, commandId: 'repair.services.restart_approved',
+        parameters: { serviceName: 'aiit.local.test-worker' }, executionMode: 'MODE_B_IT_CONTROLLED',
+      },
+    });
+    assert.equal(duplicateRepair.status, 200);
+    assert.equal(duplicateRepair.data.job.id, repairRes.data.job.id);
+    assert.equal(duplicateRepair.data.job.approvalId, approvalId);
+    assert.equal(await client.ticket.count({ where: { sbuId: 'sbu-corp-003' } }), 1);
+    assert.equal(await client.auditLog.count({
+      where: { action: 'TERMINAL_EXECUTION_APPROVAL_REQUESTED', resourceId: repairRes.data.job.id },
+    }), 1);
     const ctoToken = await login(pgApp, 'cto@example.test');
 
     const [dec1, dec2] = await Promise.all([
@@ -901,5 +916,20 @@ test(
     });
     assert.equal(jobAfterRestart.data.job.status, 'INTERRUPTED_NEEDS_REVIEW');
     assert.equal(jobAfterRestart.data.job.rollbackStatus, 'NOT_REVERSIBLE');
+
+    await restartedPgApp.inject({
+      method: 'POST', url: '/api/terminal/emergency-stop', token: itTokenAfter,
+      body: { active: false, reason: 'Test existing standalone repair anchor' },
+    });
+    const existing = await restartedPgApp.inject({
+      method: 'POST', url: '/api/terminal/executions', token: itTokenAfter,
+      body: {
+        idempotencyKey: 'pg-repair-existing-anchor', deviceId, commandId: 'repair.system.cleanup_approved_temp',
+        parameters: { tempScope: 'aiit-agent-cache' }, executionMode: 'MODE_B_IT_CONTROLLED',
+      },
+    });
+    assert.equal(existing.status, 201);
+    assert.equal(existing.data.approval.ticketId, anchor.id);
+    assert.equal(await client.ticket.count({ where: { sbuId: 'sbu-corp-003' } }), 1);
   }
 );

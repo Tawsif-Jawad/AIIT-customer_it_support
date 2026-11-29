@@ -1,0 +1,13 @@
+{"trigger":"cancel","exitCode":null,"signal":"SIGKILL","parentStopped":true,"descendantStopped":true}
+{"trigger":"timeout","exitCode":null,"signal":"SIGKILL","parentStopped":true,"descendantStopped":true}
+{"case":"interrupted output and durable replay","droppedChunks":1,"jobId":"exec-baa48529-ff68-499e-94ab-19ae3e7431ac","replayed":false}
+{"scenario":"restart","jobId":"exec-3b995a87-d1ab-4bf0-8d92-818e9774459c","stateBefore":"RUNNING","stateAfter":"CANCELLED","signal":null}
+{"scenario":"emergency stop","jobId":"exec-e972040b-d6e8-47a9-a5b1-c9d0d3ce0dd7","stateBefore":"RUNNING","stateAfter":"CANCELLED","signal":null}
+{"scenario":"revocation","jobId":"exec-7c95c3ca-b269-460e-8373-b8470e183098","stateBefore":"RUNNING","stateAfter":"CANCELLED","signal":null}
+{"case":"competing dispatch","result":"PERSISTENCE_FAILURE","retry":"unchanged idempotency key"}
+{"case":"simultaneous dispatch","device":"tc2r-ubuntu24","jobId":"exec-faaaf61a-3805-4f7e-bcde-5531f6ba8ff4","status":"SUCCEEDED","outputMarker":"Linux"}
+{"case":"simultaneous dispatch","device":"tc1-disposable-mac.local","jobId":"exec-163b6392-be8e-4c35-868a-5f49fc8ec617","status":"SUCCEEDED","outputMarker":"macOS"}
+{"case":"disconnected Ubuntu agent","result":"DEVICE_OFFLINE","backendExecuted":false}
+{"case":"agent restart","sameDevice":true,"status":"ONLINE"}
+{"case":"device revocation","status":"REVOKED","newJob":"DEVICE_REVOKED"}
+{"case":"duplicate submission","httpStatuses":[201,200],"sameJob":true,"jobId":"exec-baa48529-ff68-499e-94ab-19ae3e7431ac"}

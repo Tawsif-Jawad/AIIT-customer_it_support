@@ -83,11 +83,13 @@ async function main() {
 
   const shutdown = () => {
     agent.stopLoop();
-    console.log(JSON.stringify({ event: 'DEVICE_AGENT_STOPPED', timestamp: new Date().toISOString() }));
-    process.exit(0);
+    process.exitCode = 0;
   };
   process.once('SIGINT', shutdown);
   process.once('SIGTERM', shutdown);
+  process.once('beforeExit', () => {
+    console.log(JSON.stringify({ event: 'DEVICE_AGENT_STOPPED', timestamp: new Date().toISOString() }));
+  });
 }
 
 main().catch(err => {
