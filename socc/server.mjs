@@ -74,7 +74,7 @@ void v3Engine.reconcileOnStartup().catch(()=>{});
 const server=http.createServer(async(req,res)=>{res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Content-Security-Policy',"default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");const json=(code,x)=>{res.writeHead(code,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(x));};try{
  if(![`127.0.0.1:${port}`,`localhost:${port}`].includes(req.headers.host))fail(403,'Loopback host required');
  const u=new URL(req.url,'http://localhost');const p=u.pathname;const m=req.method;
- if(m==='GET'&&['/','/workstation','/app.js','/style.css','/i18n.js','/workspace.js','/live-lab.js','/v3-office.js','/workstation.js'].includes(p)){const file=p==='/'?'index.html':p==='/workstation'?'workstation.html':p.slice(1);const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css'}[path.extname(file)];res.writeHead(200,{'Content-Type':mime+'; charset=utf-8'});return res.end(readFileSync(path.join(root,'public',file)));}
+ if(m==='GET'&&['/','/workstation','/app.js','/style.css','/i18n.js','/workspace.js','/live-lab.js','/v3-office.js','/workstation.js','/simple.js','/simple-text.js','/simple-model.js'].includes(p)){const file=p==='/'?'index.html':p==='/workstation'?'workstation.html':p.slice(1);const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css'}[path.extname(file)];res.writeHead(200,{'Content-Type':mime+'; charset=utf-8'});return res.end(readFileSync(path.join(root,'public',file)));}
  if(m==='GET'&&p==='/health'){const relTok=path.relative(root,operatorFile);const operatorTokenFile=process.env.SOCC_OPERATOR_TOKEN_FILE_HINT||(process.env.SOCC_OPERATOR_TOKEN?'SOCC_OPERATOR_TOKEN (environment)':relTok.startsWith('..')?operatorFile:relTok);return json(200,{ok:true,port,simulationOnly:!liveLab,v3Enabled:vzAdapter.configured,v3Release:'3.0.0',operatorTokenFile,version:'1.0.0-rc.1'});}
  if(m==='GET'&&p==='/api/employee-workstation/config'){
   return json(200,{employeeId:'employee-001',aiitEmail:'employee1@example.test',deviceId:'workstation-001',sbu:'Business unit 1 (OFFICE-ALDER)',aiitPortalUrl:process.env.SOCC_AIIT_PUBLIC_URL||'http://127.0.0.1:3120/app'});
@@ -82,7 +82,8 @@ const server=http.createServer(async(req,res)=>{res.setHeader('Cache-Control','n
  if(m==='POST'&&p==='/api/employee-workstation'){
   if(req.headers.origin!==`http://${req.headers.host}`)fail(403,'Same-origin workstation request required');
   const b=await body(req);
-  if(!['status','mail-sync','mail-send','web-browse'].includes(b.action))fail(403,'Operation not permitted on employee workstation');
+  if(!['status','mail-sync','mail-send','web-browse','files-probe','files-list','files-read'].includes(b.action))fail(403,'Operation not permitted on employee workstation');
+  if(b.action==='files-read'&&(!['dept-1-1','dept-2-1'].includes(b.share)||typeof b.name!=='string'||!/^[a-z0-9][a-z0-9._-]{0,63}\.(txt|csv)$/.test(b.name)))fail(400,'File not allowed');
   if(!vzAdapter.configured)return json(503,{ok:false,error:'Virtual office VM runner is offline'});
   const r=await vzAdapter.workstationAction(b);
   if(b.action==='status'&&r.data&&typeof r.data==='object'){

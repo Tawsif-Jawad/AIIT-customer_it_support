@@ -13,6 +13,21 @@ const volume=readVolume(directory);
 if (volume && process.env.SOCC_LAB_VMM==='qemu') throw Error('Persistent storage requires native virtualization');
 if (volume) claimVolume(directory);
 const port = Number(process.argv[3] ?? 17481);
+
+// Bounded, private record of guest console lines that are NOT protocol replies
+// (kernel messages, Python tracebacks, exit notices). Previously these were
+// discarded, which left no evidence when a VM stopped unexpectedly.
+const consoleLogs = { infra: join(directory, 'guest-console-infra.log'), employee: join(directory, 'guest-console-employee.log') };
+function recordConsole(which, text) {
+  try {
+    const file = consoleLogs[which];
+    const clean = String(text).replace(/[\u0000-\u0008\u000b-\u001f]/g, '').slice(0, 2000);
+    if (!clean.trim()) return;
+    appendFileSync(file, `${new Date().toISOString()} ${clean}\n`, { mode: 0o600 });
+    const size = readFileSync(file).length;
+    if (size > 512 * 1024) writeFileSync(file, readFileSync(file, 'utf8').slice(-256 * 1024), { mode: 0o600 });
+  } catch { /* never let diagnostics affect the lab */ }
+}
 if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid runner port');
 function credential(filename) {
   const file = join(directory,filename);
@@ -135,7 +150,8 @@ function startEmployeeVm() {
   const output = createInterface({ input: empGuest.stdout });
   output.on('line', line => {
     const offset = line.indexOf('SOCC30_EMP ');
-    if (offset < 0 || line.length > 65536) return;
+    if (offset < 0) { recordConsole('employee', line); return; }
+    if (line.length > 65536) return;
     let result;
     try { result = JSON.parse(line.slice(offset + 11)); } catch { return; }
     if (typeof result.ready === 'boolean') {
@@ -167,7 +183,7 @@ function startEmployeeVm() {
   }
   empGuest.on('error', empFailed);
   empGuest.stdin.on('error', empFailed);
-  empGuest.on('exit', empFailed);
+  empGuest.on('exit', (code, signal) => { recordConsole('employee', `[runner] employee VM process exited code=${code} signal=${signal}`); empFailed(); });
 }
 
 function startGuest() {
@@ -184,7 +200,8 @@ function startGuest() {
   const output = createInterface({input: guest.stdout});
   output.on('line', line => {
     const offset = line.indexOf('SOCC20 ');
-    if (offset < 0 || line.length > 32768) return;
+    if (offset < 0) { recordConsole('infra', line); return; }
+    if (line.length > 32768) return;
     let result;
     try { result = JSON.parse(line.slice(offset+7)); } catch { return; }
     if (typeof result.ready === 'boolean') {
@@ -215,7 +232,7 @@ function startGuest() {
   }
   guest.on('error', guestFailed);
   guest.stdin.on('error', guestFailed);
-  guest.on('exit', guestFailed);
+  guest.on('exit', (code, signal) => { recordConsole('infra', `[runner] infrastructure VM process exited code=${code} signal=${signal}`); guestFailed(); });
   if (enableEmployeeVm) startEmployeeVm();
 }
 
@@ -474,6 +491,17 @@ const server = createServer(async (req,res) => {
         const deliv = body.deliveryId && uuidRegex.test(body.deliveryId) ? ' ' + body.deliveryId : '';
         const r = await executeEmpSerialized('mail-probe' + deliv);
         return send(r.status, { ...r.value, epoch });
+      }
+      if (body.action === 'files-list') {
+        const r = await executeEmpSerialized('files-list');
+        return send(r.status, r.value);
+      }
+      if (body.action === 'files-read') {
+        if (!['dept-1-1', 'dept-2-1'].includes(body.share) || typeof body.name !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,63}\.(txt|csv)$/.test(body.name)) {
+          return send(400, { ok: false, error: 'File not allowed' });
+        }
+        const r = await executeEmpSerialized(`files-read ${body.share} ${body.name}`);
+        return send(r.status, r.value);
       }
       if (body.action === 'files-probe') {
         const r = await executeEmpSerialized('files-probe');

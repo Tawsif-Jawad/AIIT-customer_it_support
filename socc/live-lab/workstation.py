@@ -509,6 +509,60 @@ class EmployeeWorkstation:
             return 'unavailable'
         return {'ownAccess': check_share(DEPARTMENT), 'otherAccess': check_share('dept-2-1')}
 
+    # --- My Files: real Samba access as this employee (read-only shares) ---------
+    FILE_SHARES = {'dept-1-1': 'My team folder', 'dept-2-1': "Another team's folder"}
+    FILE_NAME = re.compile(r'^[a-z0-9][a-z0-9._-]{0,63}\.(txt|csv)$')
+
+    def _smb(self, share, action, timeout=4):
+        return run('smbclient', f'//{AD_IP}/{share}', '-p', '445', '-A', str(SMB_CREDS), '--use-kerberos=off',
+                   '-c', action, timeout=timeout, check=False)
+
+    @staticmethod
+    def _smb_state(res):
+        text = (res.stdout or '') + (res.stderr or '')
+        if any(tok in text for tok in ('NT_STATUS_ACCESS_DENIED', 'NT_STATUS_ACCOUNT_DISABLED',
+                                       'NT_STATUS_ACCOUNT_LOCKED_OUT', 'NT_STATUS_LOGON_FAILURE', 'NT_STATUS_BAD_NETWORK_NAME')):
+            return 'denied'
+        return 'unavailable'
+
+    def files_list(self):
+        if not SMB_CREDS.is_file():
+            return {'ok': False, 'errorCode': 'NOT_PROVISIONED'}
+        folders = []
+        for share in self.FILE_SHARES:
+            try:
+                res = self._smb(share, 'ls')
+            except subprocess.TimeoutExpired:
+                folders.append({'share': share, 'access': 'unavailable', 'errorCode': 'TIMEOUT', 'files': []})
+                continue
+            if res.returncode != 0:
+                folders.append({'share': share, 'access': self._smb_state(res), 'errorCode': (res.stderr or res.stdout or '').strip()[-160:], 'files': []})
+                continue
+            files = []
+            for line in res.stdout.splitlines():
+                m = re.match(r'^\s{2}(\S.*?)\s+([A-Z]*)\s+(\d+)\s+(\w{3} \w{3}\s+\d+ \d\d:\d\d:\d\d \d{4})$', line)
+                if not m or 'D' in m.group(2) or not self.FILE_NAME.match(m.group(1)):
+                    continue
+                files.append({'name': m.group(1), 'size': int(m.group(3)), 'modified': m.group(4)})
+            folders.append({'share': share, 'access': 'readable', 'files': sorted(files, key=lambda f: f['name'])})
+        return {'ok': True, 'folders': folders}
+
+    def files_read(self, share, name):
+        if share not in self.FILE_SHARES or not self.FILE_NAME.match(name or ''):
+            return {'ok': False, 'errorCode': 'NOT_ALLOWED'}
+        if not SMB_CREDS.is_file():
+            return {'ok': False, 'errorCode': 'NOT_PROVISIONED'}
+        try:
+            res = self._smb(share, f'get {name} -')
+        except subprocess.TimeoutExpired:
+            return {'ok': False, 'access': 'unavailable', 'errorCode': 'TIMEOUT'}
+        if res.returncode != 0:
+            return {'ok': False, 'access': self._smb_state(res), 'errorCode': (res.stderr or '').strip()[-160:]}
+        content = res.stdout
+        # smbclient appends a transfer summary line to stdout after the file body
+        content = re.sub(r'\n?getting file .*$', '', content, flags=re.S)
+        return {'ok': True, 'share': share, 'name': name, 'content': content[:65536], 'truncated': len(content) > 65536}
+
     def apply_fault(self, kind, fault_id, ttl_sec):
         ttl = max(10, min(600, int(ttl_sec)))
         if fault_id in self.faults or any(f['kind'] == kind for f in self.faults.values()):
@@ -648,6 +702,10 @@ def main():
                     })
                 elif cmd == 'web-browse':
                     respond(ws.web_browse())
+                elif cmd == 'files-list':
+                    respond(ws.files_list())
+                elif cmd == 'files-read' and len(parts) == 3:
+                    respond(ws.files_read(parts[1], parts[2]))
                 elif cmd == 'ping':
                     cnt = int(parts[1]) if len(parts) >= 2 and parts[1].isdigit() else 8
                     target = parts[2] if len(parts) >= 3 and re.fullmatch(r'10\.220\.\d+\.\d+', parts[2]) else DNS_IP

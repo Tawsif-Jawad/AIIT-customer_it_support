@@ -412,6 +412,7 @@ async function startDummyServer(port) {
       await soccPage.locator('#access-code').fill(opTok);
       await soccPage.locator('#login-submit').click();
       await soccPage.locator('#login').waitFor({ state: 'hidden' });
+      await soccPage.locator('#advanced-nav').evaluate(d => { d.open = true; }); // legacy pages now live under Advanced Tools
       await soccPage.locator('[data-page=help]').click();
       await soccPage.locator('#bridge-monitor', { hasText: dnsRecord.ticketNumber }).waitFor({ timeout: 10000 });
       await soccPage.locator('#bridge-monitor', { hasText: 'Recovery verified' }).waitFor({ timeout: 5000 });

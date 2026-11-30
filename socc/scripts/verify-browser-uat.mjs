@@ -86,6 +86,8 @@ try {
   await snap(soccPage, '02-socc-overview-en');
   checks.push({ id: 'UI-01', app: 'SOCC', check: 'Operator login and Overview dashboard', verdict: 'PASS' });
 
+  // Legacy tools now live under the collapsed "Advanced Tools" menu (SOCC UI simplification)
+  await soccPage.locator('#advanced-nav').evaluate(d => { d.open = true; });
   // Office Builder: create virtual office & save profile
   await soccPage.locator('[data-page=office]').click();
   await soccPage.locator('#office-name').fill('Dhaka Synthetic Office');

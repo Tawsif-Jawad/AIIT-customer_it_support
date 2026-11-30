@@ -99,6 +99,29 @@ def workstation_ad_bootstrap(identity='employee-001'):
     return {'adUsername': lines.get('username', identity), 'adPassword': lines.get('password', '')}
 
 
+SAMPLE_FILES = {
+    'team-notes.txt': lambda d: (f'Team notes - {d} (synthetic practice office)\n\n'
+                                 '- Weekly meeting: Monday 10:00\n- Share files in this folder only\n'
+                                 '- Ask IT Support through Ask AIIT if something does not work\n'),
+    'office-contacts.csv': lambda d: ('name,role,extension\nEmployee 01,Team member,1001\nEmployee 03,Team member,1003\n'
+                                      'IT Support,Help desk,1999\n'),
+    'monthly-budget.csv': lambda d: ('item,amount\nStationery,1200\nPrinter paper,800\nTea and coffee,950\n'),
+}
+
+
+def ensure_sample_files(departments):
+    """Synthetic, clearly fictional documents in each department share (idempotent)."""
+    for department in dict.fromkeys(departments.values()):
+        folder = SHARES / department
+        if not folder.is_dir():
+            continue
+        for name, body in SAMPLE_FILES.items():
+            target = folder / name
+            if not target.exists():
+                target.write_text(body(department))
+                target.chmod(0o644)
+
+
 def start(departments, probe_namespace):
     all_departments = {**departments, 'employee-001': 'dept-1-1', 'employee-002': 'dept-2-1'}
     if not ROOT.exists():
@@ -106,6 +129,10 @@ def start(departments, probe_namespace):
     if not (ROOT/'provisioned-v1').is_file() or not CONFIG.is_file():
         raise RuntimeError('Directory provisioning requires IT reconciliation')
     ensure_extra_identities({'employee-001': 'dept-1-1', 'employee-002': 'dept-2-1'})
+    try:
+        ensure_sample_files(all_departments)
+    except OSError:
+        pass
     shares = SHARES
     employees = list(departments)
     share_readers = {identity:str(ROOT/(identity+'.credentials')) for identity in employees}

@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import net from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createSoccClient } from '../scripts/integration-client.mjs';
@@ -19,12 +19,19 @@ const reviewed = new Set([
   '7da3321e13567f564f14b8e823baed3863cae58f',
   '5f8e16aac733f69ac15d493580841a35ab5adc5f',
   '187ee3d02b1d6294241f12caad0503f772fd87b3',
+  // 2026-11-30: AIIT feature/secure-terminal-integration HEAD; compatibility checked with
+  // scripts/verify-launcher-remediation.mjs and the live SOCC 3.0 email journey before adding.
+  'e5db81481c26754ee165bc0dbb32397258ebf4c7',
 ]);
 if (process.env.SOCC_BRIDGE_CLEAN_ENV !== '1') {
   throw Error('Use bridge/start-connected.sh to isolate environment');
 }
 const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-if (!reviewed.has(head)) {
+// SOCC changes in this monorepo do not change the AIIT contract.
+const atReviewedAiitTree = (commit) => spawnSync('git', [
+  'diff', '--quiet', commit, head, '--', '.', ':(top,exclude)socc',
+], { cwd: aiitRoot }).status === 0;
+if (!reviewed.has(head) && !Array.from(reviewed).some(atReviewedAiitTree)) {
   throw Error(`AIIT commit ${head} is not in the reviewed list (bridge/run.mjs). Verify compatibility, then add it. See docs/AIIT-CONNECTION.md.`);
 }
 if (execFileSync('git', ['status', '--porcelain', '--untracked-files=no'], { encoding: 'utf8' }).trim()) {

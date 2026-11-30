@@ -644,6 +644,10 @@ try:
                 respond({'ok': False, 'error': 'Operation denied'})
         except (RuntimeError, subprocess.SubprocessError):
             respond({'ok': False, 'error': 'Operation unavailable or resource conflict', **lab.snapshot()})
+        except OSError as error:
+            # A single failed command (for example a temporary EAGAIN while starting a helper
+            # process) must not stop the office agent; report it and keep serving.
+            respond({'ok': False, 'error': 'Operation temporarily unavailable', 'errno': getattr(error, 'errno', None)})
 
 except subprocess.CalledProcessError as error:
     respond({'ready': False, 'error': str(error), 'diagnostic': (error.stderr or '')[:400]})

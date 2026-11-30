@@ -516,6 +516,69 @@ export function createBridge({ socc, aiit, report, runId, enableAutonomousRepair
   }
 
   const processedLive = new Set();
+  // --- Early IT request association (read-only) --------------------------------
+  // SOCC learns which AIIT request belongs to an active employee problem as soon as
+  // AIIT admits it, not only after IT approval. A link is accepted only when:
+  //   * the request was found through the affected employee's own AIIT session,
+  //   * its title carries exactly one "[SOCC:<incident id>] " marker match, and
+  //   * AIIT recorded a *_ADMITTED event whose metadata.incidentId is that incident.
+  // Only identifiers, status and event timestamps are published; no request text,
+  // no other employee's data, and nothing is sent to AIIT.
+  const requestLinks = new Map();
+  const conflictedLinks = new Set();
+  const FINAL_REQUEST_STATUSES = new Set(['CLOSED', 'CANCELLED']);
+  function requestStages(events = []) {
+    const at = pred => events.find(pred)?.createdAt ?? null;
+    const reconciled = events.find(e => /^SOCC_LIVE_.*_RECONCILED$/.test(e.eventType));
+    return {
+      reportedAt: at(e => e.eventType === 'TICKET_CREATED'),
+      investigatingAt: at(e => e.eventType === 'AI_HANDLING_STARTED'),
+      admittedAt: at(e => /^SOCC_LIVE_.*_ADMITTED$/.test(e.eventType)),
+      approvedAt: at(e => e.eventType === 'SOCC_ENTERPRISE_APPROVED'),
+      assignedToItAt: at(e => e.eventType === 'ASSIGNED_TO_IT_QUEUE'),
+      escalatedToCtoAt: at(e => e.eventType === 'ESCALATED_TO_CTO'),
+      repairCheckedAt: reconciled?.createdAt ?? null,
+      repairVerified: reconciled ? reconciled.metadata?.verified === true : null,
+      closedAt: at(e => e.eventType === 'STATUS_CHANGED_TO_CLOSED'),
+    };
+  }
+  function noteRequestLink(member, ticket, detail) {
+    if (conflictedLinks.has(member.id)) return;
+    const admitted = (detail?.events || []).some(e => /^SOCC_LIVE_.*_ADMITTED$/.test(e.eventType) && e.metadata?.incidentId === member.id);
+    if (!admitted) return;
+    const prior = requestLinks.get(member.id);
+    const otherIncidentForTicket = [...requestLinks.values()].some(l => l.ticketId === ticket.id && l.incidentId !== member.id);
+    if ((prior && prior.ticketId !== ticket.id) || otherIncidentForTicket) {
+      // Never guess between two requests: drop the link and stop linking this incident.
+      requestLinks.delete(member.id); conflictedLinks.add(member.id); return;
+    }
+    requestLinks.set(member.id, {
+      incidentId: member.id, employeeId: member.employeeId, ticketId: ticket.id,
+      ticketNumber: detail.ticket?.ticketNumber ?? ticket.ticketNumber ?? null,
+      status: detail.ticket?.status ?? ticket.status ?? null,
+      stages: requestStages(detail.events), checkedAt: new Date().toISOString(),
+    });
+  }
+  async function refreshRequestLinks(alreadyChecked, observation) {
+    // After a bridge restart, re-learn links for requests SOCC already bound at approval time.
+    for (const r of observation?.receipts || []) {
+      if (!uuid.test(r.id) || requestLinks.has(r.id) || conflictedLinks.has(r.id) || alreadyChecked.has(r.id)) continue;
+      try {
+        const detail = await aiit.detail(r.ticketId, emailFor(r.employeeId));
+        noteRequestLink({ id: r.id, employeeId: r.employeeId }, { id: r.ticketId }, detail);
+        alreadyChecked.add(r.id);
+      } catch { /* not linkable now */ }
+    }
+    for (const link of requestLinks.values()) {
+      if (alreadyChecked.has(link.incidentId) || FINAL_REQUEST_STATUSES.has(link.status)) continue;
+      if (Date.now() - Date.parse(link.checkedAt) < 3000) continue;
+      try {
+        const detail = await aiit.detail(link.ticketId, emailFor(link.employeeId));
+        noteRequestLink({ id: link.incidentId, employeeId: link.employeeId }, { id: link.ticketId }, detail);
+      } catch { /* keep last verified link; it carries its checkedAt time */ }
+    }
+    liveLab = { ...liveLab, requests: [...requestLinks.values()].slice(-200) };
+  }
   const liveDescriptions = {
     'live-account':['SOCC_LIVE_ACCOUNT','Office account is locked','The employee identity was located. The directory reported a lockout and rejected sign-in.','cat-socc-directory'],
     'live-share':['SOCC_LIVE_SHARE','Cannot open the department folder','The department witness file could not be read with the employee account.','cat-socc-files'],
@@ -535,6 +598,14 @@ export function createBridge({ socc, aiit, report, runId, enableAutonomousRepair
   async function processLiveRecovery(observation) {
     if (!liveRepairToken) return;
     const work = new Map();
+    const checkedLinks = new Set();
+    try {
+      await processLiveCandidates(observation, work, checkedLinks);
+    } finally {
+      await refreshRequestLinks(checkedLinks, observation).catch(() => {});
+    }
+  }
+  async function processLiveCandidates(observation, work, checkedLinks) {
     for (const candidate of observation.candidates || []) {
       const {kind: rawKind} = await evaluateLiveEvidence(candidate.evidence,candidate.baselineMs,localLiveEvaluator);
       const kind = candidate.employeeInitiated && candidate.members?.length === 1 && rawKind === 'live-imap'
@@ -550,7 +621,7 @@ export function createBridge({ socc, aiit, report, runId, enableAutonomousRepair
           const employee = emailFor(member.employeeId);
           const marker = '[SOCC:' + member.id + ']';
           const found = await aiit.find(marker, employee);
-          if (found.length > 1) throw Error('Conflicting live request association');
+          if (found.length > 1) { conflictedLinks.add(member.id); requestLinks.delete(member.id); throw Error('Conflicting live request association'); }
           const segment = candidate.evidence.find(row => row.employeeId === member.employeeId)?.segment;
           if((requireEmployeeIntake || candidate.employeeInitiated)&&!found.length)continue;
           const ticket = found[0] || await aiit.admitDns(member.id,{
@@ -558,6 +629,7 @@ export function createBridge({ socc, aiit, report, runId, enableAutonomousRepair
             customFormPayload:details[3]?{}:{connectionType:'Wired Ethernet',floorLocation:'Virtual office, '+segment},
           },employee,kind);
           const detail = await aiit.detail(ticket.id,employee);
+          noteRequestLink(member, ticket, detail); checkedLinks.add(member.id);
           const allowed = detail.events.some(event => event.eventType === details[0]+'_ADMITTED' &&
             event.metadata.incidentId === member.id && event.createdAt === detail.ticket.updatedAt);
           if (allowed && detail.ticket.status === 'AI_HANDLING') {
