@@ -9,8 +9,7 @@ const workstation=process.env.SOCC_DIAGNOSTIC_WORKSTATION==='1';
 const browser=await chromium.launch();
 const login=async email=>{
   const page=await browser.newPage();
-  await page.goto(base+'/app');
-  await page.locator('#enterprise-login-btn').click();
+  await page.goto(base+'/api/auth/oidc/login',{waitUntil:'domcontentloaded'});
   await page.fill('input[name="email"]',email);
   await page.fill('input[name="password"]','fictional-office-demo');
   await Promise.all([page.waitForURL(base+'/app'),page.click('button:has-text("Sign in")')]);
