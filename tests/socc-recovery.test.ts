@@ -41,7 +41,7 @@ test('recovery readback rejects stale, unrelated-device and inconsistent evidenc
   const valid = { stage: 'executed', incidentId, target: 'dns-server', action: 'restart-dns', employeeId: 'employee-001',
     attemptId: '20000000-0000-0000-0000-000000000000', ticketId: 'ticket-1', at: new Date().toISOString(),
     evidence: 'loopback-protocol', incidentCleared: true, serviceReachable: true, verified: true };
-  let response = valid;
+  let response: Record<string, unknown> = valid;
   const server = createServer((request, res) => {
     request.resume();
     res.writeHead(200, { 'content-type': 'application/json' });
@@ -68,6 +68,44 @@ test('recovery readback rejects stale, unrelated-device and inconsistent evidenc
       response = { ...valid, ...invalid };
       assert.equal(await recovery.inspect(incidentId), null);
     }
+
+    const latency = {
+      ...valid, target: 'employee-003-network', action: 'restore-latency',
+      employeeId: 'employee-003', evidence: 'linux-netem-http',
+      accepted: true, baselineMs: 3, observedMs: 370, recoveredMs: 2,
+    };
+    response = latency;
+    const result = await recovery.inspect(incidentId, 'latency');
+    assert.ok(result?.stage === 'executed' && result.verified);
+    for (const invalid of [
+      { employeeId: 'employee-005' },
+      { accepted: false },
+      { recoveredMs: 300 },
+      { observedMs: 4 },
+      { recoveredMs: null },
+    ]) {
+      response = { ...latency, ...invalid };
+      assert.equal(await recovery.inspect(incidentId, 'latency'), null);
+    }
+    response = { ...latency, verified: false, serviceReachable: false, recoveredMs: 370 };
+    const failed = await recovery.inspect(incidentId, 'latency');
+    assert.ok(failed?.stage === 'executed' && !failed.verified);
+
+    const healthy = { dns: 2, directHttp: 2, application: 2 };
+    const dnsFailure = { dns: 0, directHttp: 2, application: 0 };
+    const liveDns = {
+      ...latency, target: 'office-dns', action: 'restart-live-dns', evidence: 'linux-endpoint-dns-http',
+      probes: { baseline: healthy, before: dnsFailure, after: healthy },
+    };
+    response = liveDns;
+    const service = await recovery.inspect(incidentId, 'live-dns');
+    assert.ok(service?.stage === 'executed' && service.verified);
+    response = { ...liveDns, probes: { ...liveDns.probes, after: dnsFailure } };
+    assert.equal(await recovery.inspect(incidentId, 'live-dns'), null);
+    response = { ...response, verified: false, serviceReachable: false, incidentCleared: false };
+    const unresolvedService = await recovery.inspect(incidentId, 'live-dns');
+    assert.ok(unresolvedService?.stage === 'executed' && !unresolvedService.verified);
+
   } finally {
     if (oldPort === undefined) delete process.env.AIIT_SOCC_RECOVERY_PORT;
     else process.env.AIIT_SOCC_RECOVERY_PORT = oldPort;

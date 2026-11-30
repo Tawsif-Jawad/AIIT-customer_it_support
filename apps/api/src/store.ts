@@ -81,6 +81,7 @@ export interface TicketAnalytics {
 }
 
 export interface RequestStore {
+  hasOtherActiveAsset?(assetId: string, assigneeId: string): Promise<boolean>;
   ticketPage?(user: User, filters: TicketPageFilters): Promise<{ items: unknown[]; total: number }>;
   approvedKnowledgeItems?(): Promise<KnowledgeArticle[]>;
   approvalItems?(user: User): Promise<unknown[]>;

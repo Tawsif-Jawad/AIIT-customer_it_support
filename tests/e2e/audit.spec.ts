@@ -283,6 +283,7 @@ test('a stale detail confirmation refreshes the assigned request without closing
     response.url().endsWith('/' + ticket.id + '/transition') && response.request().method() === 'POST');
   await page.locator('#btn-confirm-close').click();
   expect((await stale).status()).toBe(409);
+  await expect(page.locator('#global-feedback')).toContainText('The request now shows its latest status.');
   await expect(page.getByTestId('detail-ticket-status')).toHaveText('ASSIGNED_TO_IT');
   await expect(page.locator('#btn-confirm-close')).toHaveCount(0);
 });

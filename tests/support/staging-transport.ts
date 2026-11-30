@@ -56,6 +56,7 @@ export async function startRehearsalSink(certificate: ReturnType<typeof rehearsa
   const received: { recipient: string; data: string }[] = [];
   const sockets = new Set<net.Socket>();
   let rejected = 0;
+  let loseAcknowledgment: 'store' | 'discard' | undefined;
   let rejectNext: 451 | 550 | undefined;
   let requireAuthentication = false;
   let authGateHits = 0;
@@ -84,6 +85,12 @@ export async function startRehearsalSink(certificate: ReturnType<typeof rehearsa
           if (line !== '.') {
             data += line + '\r\n';
             continue;
+          }
+          if (loseAcknowledgment) {
+            if (loseAcknowledgment === 'store') received.push({ recipient, data });
+            loseAcknowledgment = undefined;
+            socket.destroy();
+            return;
           }
           if (rejectNext) {
             socket.write(rejectNext + ' Synthetic rejection\r\n');
@@ -132,6 +139,7 @@ export async function startRehearsalSink(certificate: ReturnType<typeof rehearsa
     port: (server.address() as net.AddressInfo).port,
     received,
     rejectNextMessage: (code: 451 | 550 = 451) => { rejectNext = code; },
+    loseNextAcknowledgment: (mode: 'store' | 'discard') => { loseAcknowledgment = mode; },
     rejectedCount: () => rejected,
     authenticationRequired: (required: boolean) => { requireAuthentication = required; },
     authGateHits: () => authGateHits,

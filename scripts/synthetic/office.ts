@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import type { EmailTransportAdapter } from '../../packages/connectors/src/index.ts';
 import { DevelopmentEmailTransport } from '../../packages/connectors/src/index.ts';
 import { mailboxRunbook } from '../../packages/shared/src/synthetic-mailbox.ts';
 import { createSyntheticMailboxFixture } from './mailbox-provision.ts';
@@ -44,7 +46,7 @@ interface FederatedIdentity {
   subjects: ReadonlyMap<string, string>;
 }
 
-export async function startOffice(preferredPort = 0, autoWorker = false, authenticatedMail = false, federated?: FederatedIdentity, enableAutomation = false, enablePrivilegedUnlock = false, retained?: { cluster: Awaited<ReturnType<typeof disposablePostgres>>; resume?: boolean; directoryWitness?: string; recoveryOnly?: boolean; expectedSystemId?: string }, enableMailbox = false) {
+export async function startOffice(preferredPort = 0, autoWorker = false, authenticatedMail = false, federated?: FederatedIdentity, enableAutomation = false, enablePrivilegedUnlock = false, retained?: { cluster: Awaited<ReturnType<typeof disposablePostgres>>; resume?: boolean; directoryWitness?: string; recoveryOnly?: boolean; expectedSystemId?: string; mailTransport?: Pick<EmailTransportAdapter,'sendEmail'|'reconcileEmail'> }, enableMailbox = false) {
   if (enableMailbox && !enablePrivilegedUnlock) throw new Error('MAILBOX_REQUIRES_PRIVILEGED_HARNESS');
   if (retained && !enablePrivilegedUnlock) throw new Error('SYNTHETIC_RECOVERY_REQUIRES_UNLOCK_FIXTURE');
   if (enablePrivilegedUnlock && !enableAutomation) throw new Error('SYNTHETIC_UNLOCK_REQUIRES_AUTOMATION');
@@ -65,11 +67,15 @@ export async function startOffice(preferredPort = 0, autoWorker = false, authent
       if (web) web.emit('request', req, res);
       else res.writeHead(503).end('Synthetic office is starting');
     };
-    const portal = federated ? createTlsServer(federated.serverTls, handle) : createServer(handle);
+    const certPath=process.env.SOCC_SYNTHETIC_HTTPS_CERT;
+    const keyPath=process.env.SOCC_SYNTHETIC_HTTPS_KEY;
+    if(!!certPath!==!!keyPath)throw new Error('Synthetic HTTPS requires both certificate and key');
+    const tls=federated?.serverTls??(certPath&&keyPath?{cert:readFileSync(certPath),key:readFileSync(keyPath)}:undefined);
+    const portal=tls?createTlsServer(tls,handle):createServer(handle);
     const closePortal = () => closeServer(portal);
     cleanup.push(closePortal);
     const port = await listen(portal, preferredPort);
-    const publicUrl = federated ? `https://${loopback}:${port}` : `http://${loopback}:${port}`;
+    const publicUrl = tls ? `https://${loopback}:${port}` : `http://${loopback}:${port}`;
     const fixture = officeDataset();
     const accounts = new Map(fixture.snapshot.users.map(user => [user.email, { subject: user.oidcSubject, active: user.isActive }]));
     const issuer = federated ?? await startTestIssuer({ redirect: publicUrl + '/api/auth/oidc/callback', clientId: 'synthetic-office', accounts, password: demoPassword });
@@ -138,7 +144,10 @@ export async function startOffice(preferredPort = 0, autoWorker = false, authent
       await client.user.updateMany({ where: { id: { in: snapshot.users.map(user => user.id) } }, data: { oidcIssuer: issuer.issuer } });
       for (const user of await client.user.findMany({ select: { email: true, isActive: true } })) {
         const identity = accounts.get(user.email);
-        if (identity) identity.active = user.isActive;
+        // In the lifecycle rehearsal the application database is the live access gate.
+        // The local issuer keeps the two reserved synthetic identities able to prove identity.
+        const lifecycleSubject=process.env.AIIT_SOCC_LIFECYCLE==='1' && ['employee9@example.test','employee10@example.test'].includes(user.email);
+        if (identity) identity.active = lifecycleSubject || user.isActive;
       }
     }
     const counts = retained?.resume ? null : await importJsonSnapshot(client, snapshot);
@@ -158,9 +167,9 @@ export async function startOffice(preferredPort = 0, autoWorker = false, authent
     // Drain the browser-facing server before shutting down API and storage.
     cleanup.splice(cleanup.indexOf(closePortal), 1);
     cleanup.push(closePortal);
-    const transport = retained?.expectedSystemId ? new DevelopmentEmailTransport({
+    const transport = retained?.mailTransport ?? (retained?.expectedSystemId ? new DevelopmentEmailTransport({
       mode: 'mock', smtpHost: '127.0.0.1', smtpPort: 1025, fromAddress: 'noreply@example.test',
-    }) : createRehearsalSmtp(settings)!;
+    }) : createRehearsalSmtp(settings)!);
     const worker = new NotificationWorker(client, transport);
     if (autoWorker) {
       const controller = new AbortController();

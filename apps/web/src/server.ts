@@ -557,7 +557,8 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
       const box = document.getElementById('global-feedback');
       if (!box) return;
       box.innerHTML = '<div class="' + (type === 'error' ? 'alert-error' : 'alert-success') + '" role="alert">' + escapeHtml(message) + '</div>';
-      setTimeout(() => { box.innerHTML = ''; }, 7000);
+      const shown = box.firstElementChild;
+      setTimeout(() => { if (shown?.parentElement === box) shown.remove(); }, 7000);
     }
 
     function escapeHtml(str) {
@@ -1028,6 +1029,7 @@ export function createWebServer(apiTargetUrl = API_URL, synthetic = false): http
       '/assets/assistant.js': ['assistant.js', 'text/javascript'],
       '/assets/terminal.js': ['terminal.js', 'text/javascript'],
       '/assets/portal.js': ['portal.js', 'text/javascript'],
+      '/assets/enrollment.js': ['enrollment.js', 'text/javascript'],
       '/assets/grain.svg': ['grain.svg', 'image/svg+xml'],
       '/assets/atmosphere.svg': ['atmosphere.svg', 'image/svg+xml'],
     };
@@ -1037,6 +1039,11 @@ export function createWebServer(apiTargetUrl = API_URL, synthetic = false): http
       const [file, type] = assets[pathname];
       res.writeHead(200, { 'Content-Type': type + '; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
       res.end(fs.readFileSync(new URL('../public/' + file, import.meta.url)));
+      return;
+    }
+    if (pathname === '/secure-enrollment' && req.method === 'GET') {
+      res.writeHead(200, {...htmlSecurityHeaders(),'Cache-Control':'no-store'});
+      res.end(fs.readFileSync(new URL('../public/enrollment.html', import.meta.url)));
       return;
     }
     if (pathname === '/') {

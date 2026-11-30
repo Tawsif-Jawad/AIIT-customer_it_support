@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Secure account enrollment</title>
+  <link rel="stylesheet" href="/assets/design.css">
+  <script src="/assets/enrollment.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>Secure account enrollment</h1>
+    <p><a href="/app">Sign in to your office account</a> before continuing.</p>
+    <form id="enrollment">
+      <p><label>Request ID <input name="ticket" required autocomplete="off"></label></p>
+      <p><label>Enrollment code <input name="capability" type="password" required autocomplete="off"></label></p>
+      <p><label>Choose a directory password <input name="password" type="password" minlength="12" maxlength="100" required autocomplete="new-password"></label></p>
+      <button type="submit">Set password</button>
+    </form>
+    <form id="issuance" hidden>
+      <h2>IT-assisted identity verification</h2>
+      <p><label>Request ID <input name="ticket" required autocomplete="off"></label></p>
+      <p><label><input name="verified" type="checkbox" required> I verified this employee in person using the approved identity check.</label></p>
+      <button type="submit">Issue enrollment code</button>
+      <output id="issued"></output>
+    </form>
+    <p id="result" role="status" aria-live="polite"></p>
+  </main>
+</body>
+</html>

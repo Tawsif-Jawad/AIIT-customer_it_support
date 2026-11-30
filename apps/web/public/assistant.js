@@ -216,7 +216,12 @@
       }
       buttons(message(prompt), replies);
     } else if (ticket.status === 'AI_HANDLING') {
-      buttons(message(say('AIIT is checking your request. You do not need to do anything yet.', 'AIIT অনুরোধটি দেখছে। এখন আপনার কিছু করার দরকার নেই।')),
+      const connection = ticket.serviceCategoryId === 'cat-internet-conn';
+      const enterprise = ticket.serviceCategoryId?.startsWith('cat-socc-');
+      buttons(message(connection
+        ? say('We are checking your connection.', 'আমরা আপনার সংযোগ পরীক্ষা করছি।')
+         : enterprise ? say('We are checking the service. IT Support will review any repair.', 'আমরা সেবা পরীক্ষা করছি। আইটি সাপোর্ট সমাধান পর্যালোচনা করবে।')
+        : say('AIIT is checking your request. You do not need to do anything yet.', 'AIIT অনুরোধটি দেখছে। এখন আপনার কিছু করার দরকার নেই।')),
         [[say('Check for an update', 'নতুন খবর দেখুন'), open]]);
     } else {
       message(L().statusInfo(ticket.status).happening);
@@ -246,7 +251,7 @@
       ticket = detail.ticket;
       const latestTransition = detail.events?.findLast(event => event.fromStatus !== event.toStatus);
       recoveryVerified = latestTransition?.toStatus === 'RESOLVED_PENDING_CONFIRMATION' &&
-        (latestTransition.eventType === 'SOCC_DNS_RECONCILED' ||
+        (['SOCC_DNS_RECONCILED', 'SOCC_LATENCY_RECONCILED', 'SOCC_LIVE_DNS_RECONCILED', 'SOCC_LIVE_HTTP_RECONCILED', 'SOCC_LIVE_PACKET_RECONCILED', 'SOCC_LIVE_LINK_RECONCILED', 'SOCC_LIVE_ACCOUNT_RECONCILED', 'SOCC_LIVE_SHARE_RECONCILED', 'SOCC_LIVE_SMTP_RECONCILED', 'SOCC_LIVE_IMAP_RECONCILED', 'SOCC_LIVE_EMP_SMTP_RECONCILED', 'SOCC_LIVE_EMP_IMAP_RECONCILED', 'SOCC_LIFECYCLE_FINISHED'].includes(latestTransition.eventType) ||
           latestTransition.eventType === 'AUTOMATION_COMPLETED' &&
             ['RECOVERED', 'PRINTER_RECOVERED'].includes(detail.automationRun?.outcome));
     }
@@ -350,11 +355,20 @@
     state.problem = text;
     const preset = shortcut || L().inferCategoryFromFreeText(text, catalogCategories);
     state.category = preset.categoryId;
-    if (currentUser.roleName === 'CUSTOMER' && state.category === 'cat-equipment-handover') state.category = support;
-    for (const key of ['connectionType', 'handoverType', 'equipmentType']) {
+    if(currentUser.roleName==='CUSTOMER'&&(['cat-equipment-handover','cat-socc-windows-support',
+        'cat-socc-printer-peripheral','cat-socc-remote-access','cat-socc-software-request',
+        'cat-socc-security-report','cat-socc-endpoint-health'].includes(state.category))) state.category=support;
+    for (const key of ['connectionType', 'handoverType', 'equipmentType', 'lifecycleAction']) {
       if (preset.fields?.[key] !== undefined && state.category === preset.categoryId) state.fields[key] = preset.fields[key];
     }
     add(text, true);
+    if(state.category==='cat-socc-windows-support'){
+      add(say('Note your Windows or Outlook version and the exact error. Leave out passwords and codes.',
+        'Windows বা Outlook-এর সংস্করণ ও ত্রুটির বার্তা লিখুন। পাসওয়ার্ড বা কোড দেবেন না।'));
+    }else if(state.category==='cat-socc-printer-peripheral'){
+      add(say('Check power and cables if safe. Include the asset tag and error without opening the device.',
+        'নিরাপদ হলে বিদ্যুৎ ও কেবল পরীক্ষা করুন। যন্ত্র না খুলে অ্যাসেট ট্যাগ ও ত্রুটি লিখুন।'));
+    }
     save();
     if (!nextField()) submitRequest();
     else render();

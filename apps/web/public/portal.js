@@ -677,7 +677,75 @@ function renderRichTicketDetail(detail) {
   const guidanceFeedback = detail.automationRun?.outcome === 'GUIDANCE_DELIVERED' && !t.resolvedAt;
   const printerFeedback = detail.automationRun?.outcome === 'PRINTER_RECOVERED' && !t.resolvedAt;
 
+  const liveEnterprise=detail.events.some(event=>/^SOCC_LIVE_(ACCOUNT|SHARE|SMTP|IMAP|EMP_SMTP|EMP_IMAP)_ADMITTED$/.test(event.eventType));
+  const lifecycle = t.serviceCategoryId==='cat-socc-lifecycle';
+  const lifecycleApproved = detail.events.some(event=>event.eventType==='SOCC_LIFECYCLE_APPROVED');
+  const lifecycleRequested = detail.events.find(event=>event.eventType==='SOCC_LIFECYCLE_REQUESTED');
+  function liveEvidence(event) {
+    if(isStaff&&['SOCC_SYSTEM_HEALTH','SOCC_VPN_HEALTH','SOCC_SOFTWARE_FINISHED'].includes(event.eventType)){
+      return '<details><summary>Measured guest evidence</summary><pre>'+
+        escapeHtml(JSON.stringify(event.metadata,null,2))+'</pre></details>';
+    }
+
+    if (isStaff && event.eventType==='SOCC_REASONING_ADVISORY') {
+      const details=event.metadata;
+      return '<details><summary>Local fixture recommendation</summary><pre>' +
+        escapeHtml(JSON.stringify(details,null,2)) + '</pre></details>';
+    }
+    if (isStaff && event.eventType==='SOCC_LIFECYCLE_FINISHED') {
+      return '<details><summary>Account and equipment checks</summary><pre>' +
+        escapeHtml(JSON.stringify(event.metadata,null,2)) + '</pre></details>';
+    }
+    const service=event.metadata?.enterpriseProbes;
+    if (isStaff && service) {
+      return '<details><summary>Measured service evidence</summary><p>' +
+        escapeHtml([event.metadata.target,event.metadata.action,event.metadata.executionOutcome].join(' · ')) +
+        '</p><pre>' + escapeHtml(JSON.stringify(service,null,2)) + '</pre></details>';
+    }
+    const evidence = event.metadata?.scopedProbes;
+    if (!isStaff || !Array.isArray(evidence?.before)) return '';
+    const meta = event.metadata;
+    const show = rows => rows ? rows.map(row => {
+      const state = [row.linkUp, row.gatewayReachable, row.dns, row.http, row.application]
+        .map(value => value ? '✓' : '×').join(' / ');
+      return row.employeeId + ' · ' + row.segment + ' · ' + row.address + ' · ' + state +
+        (row.httpMs === null ? '' : ' · ' + row.httpMs + ' ms');
+    }).join('\n') : 'No independent readback available';
+    return '<details><summary>Infrastructure evidence</summary><p>' +
+      escapeHtml([meta.target, meta.action, meta.executionOutcome].join(' · ')) +
+      '</p><p>' + escapeHtml(meta.authorization === 'staff-review-required' ? 'A staff decision is required before a write.' :
+        meta.executionAccepted ? 'The runner acknowledged the authorized operation.' : 'The authorized operation has no runner acknowledgement.') +
+      '</p><p>' + escapeHtml('Incident ' + meta.incidentId + ' · Group ' + meta.groupId) +
+      '</p><p>Probe order is link, gateway, DNS, HTTP and application.</p><pre>' +
+      escapeHtml('Baseline\n' + show(evidence.baseline) + '\n\nBefore\n' + show(evidence.before) +
+        '\n\nAfter\n' + show(evidence.after)) +
+      '</pre>' + (meta.nextStep ? '<p>' + escapeHtml(meta.nextStep) + '</p>' : '') + '</details>';
+  }
+
   let actionsHtml = '';
+  if (currentUser.roleName==='IT_ADMIN' && lifecycle && t.status==='AI_HANDLING' && lifecycleRequested) {
+    if (!lifecycleApproved && lifecycleRequested.actorId!==currentUser.id) {
+      actionsHtml += '<button class="btn-primary" id="btn-lifecycle-approve" type="button">' +
+        escapeHtml(isBn?'পরিবর্তন অনুমোদন করুন':'Approve account change')+'</button>';
+    } else if (lifecycleApproved) {
+      actionsHtml += '<button class="btn-primary" id="btn-lifecycle-run" type="button">' +
+        escapeHtml(isBn?'অনুমোদিত পরিবর্তন শুরু করুন':'Run approved change')+'</button> '+
+        '<button class="btn-secondary" id="btn-lifecycle-read" type="button">'+
+        escapeHtml(isBn?'যাচাইয়ের ফল দেখুন':'Check verified result')+'</button>';
+    }
+  }
+  if(currentUser.roleName==='IT_ADMIN'&&t.serviceCategoryId==='cat-socc-software-request'&&t.status==='ASSIGNED_TO_IT'&&
+      t.customFormPayload?.software==='SOCC Office Diagnostic'&&['Install','Remove'].includes(t.customFormPayload?.problemType)&&
+      detail.approvals?.some(approval=>approval.status==='APPROVED')&&
+      !detail.events.some(event=>event.eventType==='SOCC_SOFTWARE_FINISHED')){
+    actionsHtml+='<button class="btn-primary" id="btn-software-run" type="button">Run approved software change</button> '+
+      '<button class="btn-secondary" id="btn-software-check" type="button">Check software result</button>';
+  }
+  if (currentUser.roleName==='IT_ADMIN' && liveEnterprise && t.status==='AI_HANDLING' &&
+      !detail.events.some(event=>event.eventType==='SOCC_ENTERPRISE_APPROVED')) {
+    actionsHtml += '<button class="btn-primary" id="btn-approve-live" type="button">' +
+      escapeHtml(isBn?'সমাধান অনুমোদন করুন':'Approve measured repair')+'</button>';
+  }
   if (t.status === 'RESOLVED_PENDING_CONFIRMATION' && (t.requesterId === currentUser.id || isStaff)) {
     if ((!guidanceFeedback && !printerFeedback) || t.requesterId === currentUser.id) {
       const confirmLabel = guidanceFeedback
@@ -700,7 +768,7 @@ function renderRichTicketDetail(detail) {
     if (t.status === 'ASSIGNED_TO_IT') {
       actionsHtml += '<button class="btn-primary" id="btn-start-progress" type="button">' + escapeHtml(mod.t('btnStartWork')) + '</button> ';
     }
-    actionsHtml += '<button class="btn-success" id="btn-it-resolve" type="button">' + escapeHtml(mod.t('btnMarkSolved')) + '</button> ';
+    if (!liveEnterprise && !lifecycle) actionsHtml += '<button class="btn-success" id="btn-it-resolve" type="button">' + escapeHtml(mod.t('btnMarkSolved')) + '</button> ';
   }
   if (isStaff && t.status !== 'ESCALATED_TO_CTO' && t.status !== 'CLOSED') {
     actionsHtml += '<button class="btn-danger" id="btn-escalate-cto" type="button">' + escapeHtml(mod.t('btnSendToCto')) + '</button>';
@@ -860,6 +928,7 @@ function renderRichTicketDetail(detail) {
           '<div class="timeline-item">' +
             '<strong>' + escapeHtml(mod.eventLabel(ev.eventType)) + '</strong>' +
             (isStaff ? ' <span style="font-size:11px;color:var(--muted);">(' + escapeHtml(ev.eventType) + ')</span>' : '<span class="sr-only"> ' + escapeHtml(ev.eventType) + '</span>') +
+            liveEvidence(ev) +
             (ev.eventType === 'TICKET_REASSIGNED' && ev.metadata?.reason ? '<div>' + escapeHtml(ev.metadata.reason) + '</div>' : '') +
             '<div style="color:var(--text-muted);font-size:0.78rem;">' +
               escapeHtml(ev.actorName || 'AIIT Support') +
@@ -916,7 +985,15 @@ function renderRichTicketDetail(detail) {
   });
   const transitionFailure = async error => {
     if (error.status === 409 && selectedTicketId === t.id) {
-      await inspectTicket(t.id).catch(() => {});
+      try {
+        await inspectTicket(t.id);
+        if (selectedTicketId === t.id) {
+          showFeedback(isBn ? 'অনুরোধের সর্বশেষ অবস্থা দেখানো হচ্ছে।' : 'The request now shows its latest status.');
+        }
+        return;
+      } catch {
+        // Keep the original action error when authoritative details could not be loaded.
+      }
     }
     showFeedback(error.message, 'error');
   };
@@ -938,6 +1015,50 @@ function renderRichTicketDetail(detail) {
         el.disabled = false;
       }
     };
+  };
+
+  for (const [id,operation] of [['btn-lifecycle-approve','approve'],['btn-lifecycle-run','run'],['btn-lifecycle-read','reconcile']]) {
+    const button=document.getElementById(id);
+    if (!button) continue;
+    button.onclick=async()=>{
+      button.disabled=true;
+      try {
+        const response=await apiFetch('/api/tickets/'+encodeURIComponent(t.id)+'/lifecycle',{
+          method:'POST',body:JSON.stringify({operation}),
+        });
+        await inspectTicket(t.id);
+        showFeedback(response.state==='running'?'The change is running. Check again for independent verification.':
+          response.state==='approved'?'Approval recorded. The scoped change is ready to run.':'The request now shows its latest account checks.');
+      } catch(error) {await transitionFailure(error);}
+      finally {button.disabled=false;}
+    };
+  }
+
+  for(const [id,operation] of [['btn-software-run','run'],['btn-software-check','reconcile']]){
+    const button=document.getElementById(id);
+    if(!button)continue;
+    button.onclick=async()=>{
+      button.disabled=true;
+      try{
+        const response=await apiFetch('/api/tickets/'+encodeURIComponent(t.id)+'/socc-software',
+          {method:'POST',body:JSON.stringify({operation})});
+        await inspectTicket(t.id);
+        showFeedback(response.verified?'The software change was verified.':
+          response.state?'Waiting for independent package verification.':'IT Support will investigate the software change.');
+      }catch(error){await transitionFailure(error);}
+      finally{button.disabled=false;}
+    };
+  }
+
+  const approveLive=document.getElementById('btn-approve-live');
+  if (approveLive) approveLive.onclick=async ()=>{
+    approveLive.disabled=true;
+    try {
+      await apiFetch('/api/tickets/'+encodeURIComponent(t.id)+'/socc-approve',{method:'POST',body:'{}'});
+      await inspectTicket(t.id);
+      showFeedback(isBn?'অনুমোদন নথিভুক্ত হয়েছে।':'Approval recorded. The repair will be checked independently.');
+    } catch(error) {await transitionFailure(error);}
+    finally {approveLive.disabled=false;}
   };
 
   bindTransition(
@@ -1089,6 +1210,11 @@ async function loadNotifications() {
               '<div>' +
                 '<strong>' + escapeHtml(n.subject) + '</strong>' +
                 '<p style="white-space:pre-wrap;font-size:13.5px;margin:8px 0;color:var(--ink);">' + escapeHtml(n.body) + '</p>' +
+                (n.errorDetails === 'SMTP_OUTCOME_UNKNOWN'
+                  ? '<small style="display:block;color:var(--muted);">' +
+                    escapeHtml(isBn ? 'ইমেইল পৌঁছেছে কি না নিশ্চিত নয়। আপডেটটি এখানে আছে।'
+                      : 'Email delivery could not be confirmed. This update is available here.') + '</small>'
+                  : '') +
                 '<small style="color:var(--muted);">' + escapeHtml(new Date(n.createdAt).toLocaleString()) + '</small>' +
                 (ownNotif && n.ticketId
                   ? '<div><button type="button" class="btn-secondary btn-open-notice" data-ticket-id="' + escapeHtml(n.ticketId) + '">' +
@@ -1446,7 +1572,11 @@ async function renderRichCtoDashboard() {
 
   if (execSummary && report && summary) {
     const sbuEntries = Object.entries(summary.bySbu || {});
-    const aiHelped = summary.aiResolvedPendingConfirmation + (summary.byStatus?.CLOSED || 0);
+    const closedOrAwaitingConfirmation = summary.aiResolvedPendingConfirmation + (summary.byStatus?.CLOSED || 0);
+    const attribution = report.resolutionAttribution;
+    const attributionLabels = isBn
+      ? ['AIIT-এর সহায়তায়', 'আইটি কর্মীদের সমাধান', 'সিটিওর সমাধান', 'সমাধানকারী অজানা']
+      : ['AIIT-assisted resolutions', 'IT resolutions', 'CTO resolutions', 'Unattributed resolutions'];
     execSummary.innerHTML =
       '<div class="grid-metrics">' +
         '<div class="metric-card"><div class="metric-label">' + (isBn ? 'মোট অনুরোধ' : 'Total Support Requests') + '</div><div class="metric-value">' + report.ticketTotal + '</div></div>' +
@@ -1454,7 +1584,10 @@ async function renderRichCtoDashboard() {
         '<div class="metric-card"><div class="metric-label">' + (isBn ? 'অনুমোদনের অপেক্ষায়' : 'Waiting for Approval') + '</div><div class="metric-value">' + report.pendingApprovals + '</div></div>' +
         '<div class="metric-card"><div class="metric-label">' + (isBn ? 'বিলম্বিত অনুরোধ' : 'Delayed Requests') + '</div><div class="metric-value">' + report.slaBreaches + '</div></div>' +
         '<div class="metric-card"><div class="metric-label">' + (isBn ? 'ব্যবহৃত অফিস সরঞ্জাম' : 'Equipment Assigned') + '</div><div class="metric-value">' + report.assignedAssets + ' / ' + report.assetTotal + '</div></div>' +
-        '<div class="metric-card"><div class="metric-label">' + (isBn ? 'সমাধান ও AI সহায়তা' : 'Solved / Guided by AIIT') + '</div><div class="metric-value">' + aiHelped + '</div></div>' +
+        '<div class="metric-card"><div class="metric-label">' + (isBn ? 'বন্ধ বা নিশ্চিতকরণের অপেক্ষায়' : 'Closed or Awaiting Confirmation') + '</div><div class="metric-value">' + closedOrAwaitingConfirmation + '</div></div>' +
+        (attribution ? ['aiit','it','cto','unattributed'].map((key,index) =>
+          '<div class="metric-card"><div class="metric-label">' + attributionLabels[index] +
+          '</div><div class="metric-value">' + attribution[key] + '</div></div>').join('') : '') +
       '</div>' +
       (sbuEntries.length
         ? '<div class="card" style="background:#faf9fc;"><h3>' + (isBn ? 'বিভাগভিত্তিক (SBU) অনুরোধের সংখ্যা' : 'Requests by Office Division (SBU)') + '</h3>' +

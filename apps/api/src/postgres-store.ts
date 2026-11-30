@@ -78,7 +78,8 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
     ticketWhere || approvalId || pathname.startsWith('/api/terminal') || ['/api/sla/status', '/api/sla/review', '/api/reports/summary'].includes(pathname) ? tx.ticket.findMany({
       where: ticketWhere ?? (approvalId ? { approvals: { some: { id: approvalId } } } : undefined), orderBy: [...newest],
     }) : [],
-    detail || assigning || pathname.startsWith('/api/terminal') || (method === 'POST' && ticketDetail?.[2] === 'socc-recovery') ? tx.ticketEvent.findMany({ where: ticketFilter, orderBy: [...oldest] }) : [],
+    detail || assigning || pathname.startsWith('/api/terminal') || (method === 'POST' && ticketDetail?.[2] === 'socc-recovery') ? tx.ticketEvent.findMany({ where: ticketFilter, orderBy: [...oldest] })
+      : pathname === '/api/reports/summary' ? tx.ticketEvent.findMany({ where: { toStatus: { in: ['RESOLVED_PENDING_CONFIRMATION','REOPENED'] } }, orderBy: [...oldest] }) : [],
     detail ? tx.ticketComment.findMany({ where: ticketFilter, orderBy: [...oldest] }) : [],
     ticketKey ? tx.ticketAttachment.findMany({ where: { ticketId: ticketKey }, orderBy: [...oldest] }) : pathname === '/api/reports/summary' ? tx.ticketAttachment.findMany({ orderBy: [...oldest] }) : [],
     assetId ? tx.asset.findMany({ where: { id: assetId } }) : ['/api/assets','/api/reports/summary'].includes(pathname) || pathname.startsWith('/api/terminal') ? tx.asset.findMany({ orderBy: [...oldest] }) : [],
@@ -88,7 +89,8 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
     }) : [],
     notificationId ? tx.notification.findMany({ where: { id: notificationId } }) : [],
     detail ? tx.aIActionLog.findMany({ where: ticketFilter, orderBy: [...newest] }) : [],
-    pathname === '/api/audit-logs' || pathname.startsWith('/api/terminal') ? tx.auditLog.findMany({ orderBy: [...newest], take: 100 }) : [],
+    pathname === '/api/audit-logs' || pathname.startsWith('/api/terminal') ? tx.auditLog.findMany({ orderBy: [...newest], take: 100 })
+      : pathname === '/api/reports/summary' ? tx.auditLog.findMany({ where: { action:'TICKET_STATUS_TRANSITION',details:{path:['toStatus'],equals:'RESOLVED_PENDING_CONFIRMATION'} } }) : [],
     creating ? tx.knowledgeArticle.findMany({ where: { isApproved: true }, orderBy: [...oldest] }) : [],
     developmentSessionDigest
       ? tx.authSession.findMany({ where: { id: developmentSessionDigest, kind: null } }) : [],
@@ -375,6 +377,12 @@ export class PostgresRequestStore implements RequestStore {
   constructor(client: PrismaClient, automation?: AutomationRepository) {
     this.client = client;
     this.automation = automation;
+  }
+
+  async hasOtherActiveAsset(assetId: string, assigneeId: string) {
+    const row=await this.transactionClient.asset.findFirst({where:{id:{not:assetId},assignedUserId:assigneeId,
+      status:{in:['ASSIGNED','HANDOVER_PENDING_ACK','TAKEOVER_PENDING_ACK']}},select:{id:true}});
+    return !!row;
   }
 
   queueAutomationAdmission(admission: AutomationAdmission) {

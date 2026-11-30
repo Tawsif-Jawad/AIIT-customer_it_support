@@ -158,7 +158,10 @@ export interface EmailMessagePayload {
   ticketNumber?: string;
 }
 
+export type EmailDeliveryOutcome = 'accepted' | 'verified' | 'temporary_rejection' | 'permanent_rejection' | 'unknown';
+
 export interface EmailTransportAdapter {
+  reconcileEmail?(message: EmailMessagePayload): Promise<boolean>;
   readonly providerName: string;
   getHealth(): Promise<{ status: 'MOCK_READY' | 'MAILPIT_READY' | 'UNAVAILABLE'; details: string }>;
   sendEmail(message: EmailMessagePayload): Promise<{
@@ -166,6 +169,7 @@ export interface EmailTransportAdapter {
     messageId: string;
     transport: string;
     error?: string;
+    outcome?: EmailDeliveryOutcome;
   }>;
   getDeliveredMessages(): Array<EmailMessagePayload & { messageId: string; sentAt: string }>;
 }
@@ -212,10 +216,11 @@ export class DevelopmentEmailTransport implements EmailTransportAdapter {
   }
 
   async sendEmail(message: EmailMessagePayload) {
-    if (this.config.mode === 'mailpit') return {delivered: false, messageId: '', transport: this.providerName, error: 'Mailpit SMTP delivery is not implemented. No message was sent.'};
+    if (this.config.mode === 'mailpit') return {outcome: 'permanent_rejection' as const, delivered: false, messageId: '', transport: this.providerName, error: 'Mailpit SMTP delivery is not implemented. No message was sent.'};
     if (this.simulateFailure) {
       return {
         delivered: false,
+        outcome: 'temporary_rejection' as const,
         messageId: '',
         transport: this.providerName,
         error: 'SMTP transport temporarily unavailable. Notification safely retained for retry.',

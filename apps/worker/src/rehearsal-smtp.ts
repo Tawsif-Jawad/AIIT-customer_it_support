@@ -48,7 +48,7 @@ export function createRehearsalSmtp(env = process.env): RehearsalTransport | und
     async sendEmail(message: EmailMessagePayload) {
       const failed = { delivered: false, messageId: '', transport: providerName };
       if (!syntheticAddress.test(message.to) || !message.deliveryId || !/^[\w-]{1,128}$/.test(message.deliveryId)) {
-        return { ...failed, error: 'REHEARSAL_RECIPIENT_OR_DELIVERY_ID_REJECTED' };
+        return { ...failed, outcome: 'permanent_rejection', error: 'REHEARSAL_RECIPIENT_OR_DELIVERY_ID_REJECTED' };
       }
       const messageId = '<' + message.deliveryId + '@example.test>';
       try {
@@ -57,12 +57,18 @@ export function createRehearsalSmtp(env = process.env): RehearsalTransport | und
           subject: message.subject, text: message.textBody, messageId,
         });
         if (info.accepted.length === 1 && info.accepted[0] === message.to && info.rejected.length === 0) {
-          return { delivered: true, messageId, transport: providerName };
+          return { outcome: 'accepted', delivered: true, messageId, transport: providerName };
         }
-      } catch {
-        // Do not surface SMTP responses, body, envelope, or certificate paths.
+      } catch (error) {
+        // A parsed negative SMTP protocol reply establishes nonacceptance.
+        // Socket, timeout and other ambiguous errors supply no such evidence.
+        const { responseCode, code } = error as { responseCode?: number; code?: string };
+        if (typeof responseCode === 'number' && /^E(?:ENVELOPE|MESSAGE|AUTH|PROTOCOL)$/.test(code ?? '')) {
+          if (responseCode >= 400 && responseCode < 500) return { ...failed, outcome: 'temporary_rejection' };
+          if (responseCode >= 500 && responseCode < 600) return { ...failed, outcome: 'permanent_rejection' };
+        }
       }
-      return { ...failed, error: 'REHEARSAL_SMTP_DELIVERY_FAILED' };
+      return { ...failed, outcome: 'unknown', messageId, error: 'SMTP_OUTCOME_UNKNOWN' };
     },
   };
 }

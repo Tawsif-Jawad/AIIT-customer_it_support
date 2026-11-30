@@ -1,7 +1,8 @@
-/** Durable claims only; no network transport. At-least-once intent processing. */
+/** Durable claims, dispatch fencing and settlement. No network transport. */
 import crypto from "node:crypto";
-import type { PrismaClient, NotificationJob } from "@prisma/client";
+import type { Prisma, PrismaClient, NotificationJob } from "@prisma/client";
 import { RepositoryError } from "./postgres-repository.ts";
+import type { EmailDeliveryOutcome } from '../../../packages/connectors/src/index.ts';
 export interface NotificationOutbox {
   claim(leaseMilliseconds?: number): Promise<NotificationJob | null>;
   complete(id: string, token: string): Promise<void>;
@@ -21,6 +22,17 @@ export class PostgresOutbox implements NotificationOutbox {
       throw new RepositoryError("VALIDATION_ERROR");
     const token = crypto.randomUUID();
     return this.client.$transaction(async (tx) => {
+      const uncertain = await tx.$queryRaw<NotificationJob[]>`WITH expired AS (
+        SELECT id FROM "NotificationJob" WHERE state IN ('DISPATCHING','RECONCILING')
+        AND "leaseUntil"<=statement_timestamp() ORDER BY "leaseUntil", id LIMIT 32 FOR UPDATE SKIP LOCKED
+      ) UPDATE "NotificationJob" j
+      SET state=CASE WHEN j.state='RECONCILING' THEN 'REFERRED_TO_IT' ELSE 'DELIVERY_UNKNOWN' END,
+        "leaseToken"=NULL, "leaseUntil"=NULL, "lastError"='SMTP_OUTCOME_UNKNOWN'
+      FROM expired e WHERE j.id=e.id RETURNING j.*`;
+      for (const job of uncertain) {
+        await tx.notification.update({where:{id:job.notificationId},data:{status:'PROCESSING',errorDetails:'SMTP_OUTCOME_UNKNOWN'}});
+        await this.audit(tx,job,job.state);
+      }
       // Expired final attempts are retained as FAILED, never reclaimed forever.
       const exhausted = await tx.$queryRaw<
         { id: string; notificationId: string; attempts: number }[]
@@ -53,6 +65,62 @@ export class PostgresOutbox implements NotificationOutbox {
       "leaseToken"=${token}, "leaseUntil"=clock_timestamp()+${leaseMilliseconds}*interval '1 millisecond'
       FROM candidate c WHERE j.id=c.id RETURNING j.*`;
       return jobs[0] || null;
+    });
+  }
+  private async audit(tx: Prisma.TransactionClient, job: NotificationJob, outcome: string) {
+    const notice = await tx.notification.findUniqueOrThrow({
+      where: { id: job.notificationId }, select: { recipient: { select: { sbuId: true } } },
+    });
+    await tx.auditLog.create({data:{
+      action:'NOTIFICATION_EMAIL_'+outcome.toUpperCase(), resource:'NotificationJob', resourceId:job.id,
+      sbuId:notice.recipient.sbuId, details:{notificationId:job.notificationId,attempt:job.attempts},
+    }});
+  }
+
+  async beginDispatch(id: string, token: string) {
+    await this.client.$transaction(async tx => {
+      const [job] = await tx.$queryRaw<NotificationJob[]>`UPDATE "NotificationJob"
+        SET state='DISPATCHING' WHERE id=${id} AND state='PROCESSING' AND "leaseToken"=${token}
+        AND "leaseUntil">clock_timestamp() RETURNING *`;
+      if (!job) throw new RepositoryError('LEASE_LOST');
+      await this.audit(tx,job,'dispatching');
+    });
+  }
+
+  async claimReconciliation() {
+    return this.client.$transaction(async tx => {
+      const token=crypto.randomUUID();
+      const [job]=await tx.$queryRaw<NotificationJob[]>`WITH candidate AS (
+        SELECT id FROM "NotificationJob" WHERE state='DELIVERY_UNKNOWN'
+        ORDER BY "availableAt",id LIMIT 1 FOR UPDATE SKIP LOCKED
+      ) UPDATE "NotificationJob" j SET state='RECONCILING', "leaseToken"=${token},
+        "leaseUntil"=clock_timestamp()+interval '30 seconds'
+      FROM candidate c WHERE j.id=c.id RETURNING j.*`;
+      if (job) await this.audit(tx,job,'reconciling');
+      return job;
+    });
+  }
+
+  async settleEmail(id: string, token: string, outcome: EmailDeliveryOutcome | 'referred_to_it') {
+    await this.client.$transaction(async tx => {
+      const [job]=await tx.$queryRaw<NotificationJob[]>`SELECT * FROM "NotificationJob"
+        WHERE id=${id} AND state IN ('DISPATCHING','RECONCILING') AND "leaseToken"=${token} FOR UPDATE`;
+      if (!job) throw new RepositoryError('LEASE_LOST');
+      const [lease]=await tx.$queryRaw<{ valid: boolean }[]>`SELECT "leaseUntil">clock_timestamp() AS valid FROM "NotificationJob" WHERE id=${id}`;
+      if (!lease?.valid) throw new RepositoryError('LEASE_LOST');
+      const accepted=outcome==='accepted'||outcome==='verified';
+      const queued=outcome==='temporary_rejection'&&job.attempts<job.maxAttempts;
+      const uncertain=outcome==='unknown'||outcome==='referred_to_it';
+      const state=accepted?'SENT':queued?'QUEUED':uncertain?(outcome==='unknown'?'DELIVERY_UNKNOWN':'REFERRED_TO_IT'):'FAILED';
+      const code=accepted?null:uncertain?'SMTP_OUTCOME_UNKNOWN':outcome.toUpperCase();
+      await tx.notificationJob.update({where:{id},data:{state,lastError:code,leaseToken:null,leaseUntil:null,
+        availableAt:new Date(Date.now()+Math.min(3600000,1000*2**job.attempts)),
+      }});
+      await tx.notification.update({where:{id:job.notificationId},data:{
+        status:accepted?'SENT':queued?'QUEUED':uncertain?'PROCESSING':'FAILED',
+        sentAt:accepted?new Date():null,errorDetails:code,
+      }});
+      await this.audit(tx,job,outcome);
     });
   }
   async complete(id: string, token: string) {

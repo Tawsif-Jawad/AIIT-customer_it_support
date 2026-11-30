@@ -1,4 +1,11 @@
-import { configuredSoccRecovery, soccIncident, soccRecoveryNotice } from './socc-recovery.ts';
+import { resolutionAttribution } from './resolution-attribution.ts';
+import { approvalParamsForAction } from './functional-extension.ts';
+import { humanReviewCategories, readSystemHealth, readVpnHealth } from './socc-system-health.ts';
+import { enrollmentApply, issueEnrollment, matchesEnrollment } from './socc-enrollment.ts';
+import { fixtureAdvice, reasoningMode } from './socc-reasoning.ts';
+import { configuredLifecycle, lifecycleCategory, lifecycleFailurePhase, lifecycleScope, profiles, validReadback, type LifecycleScope } from './socc-lifecycle.ts';
+import { enterpriseRepair, livingEmployee, soccCategory } from './socc-enterprise.ts';
+import { configuredSoccRecovery, isSoccRepairKind, soccIncident, soccRecoveryNotice, soccRunbooks, type SoccRepairKind } from './socc-recovery.ts';
 import { isPrivilegedAction, mailboxRunbook, privilegedDefinition, privilegedRunbookIds } from '../../../packages/shared/src/synthetic-mailbox.ts';
 import { unlockRunbook } from '../../../packages/shared/src/synthetic-unlock.ts';
 import { unlockDigest } from './synthetic-unlock-execution.ts';
@@ -92,6 +99,7 @@ export function createServer<Store extends RequestStore>(
   const store = createStore();
   const postgres = !!durableAuth;
   const soccRecovery = postgres && automation ? configuredSoccRecovery() : undefined;
+  const lifecycle = postgres && automation ? configuredLifecycle() : undefined;
   const authRepository = durableAuth ?? new JsonAuthenticationRepository(store);
   // Configuration is captured per server; a failure never enables dev fallback.
   let enterpriseAuth: EnterpriseAuthAdapter | undefined;
@@ -245,6 +253,8 @@ export function createServer<Store extends RequestStore>(
     const user = state.users.find((u) => u.id === claims.sub && u.isActive && u.roleName !== 'SYSTEM_SERVICE');
     return user || null;
   }
+
+  const enrollmentRequests=new Map<string,{count:number;until:number}>();
 
   async function escalateTicket(res: http.ServerResponse, actor: User, ticket: Ticket, reasonValue: unknown, clientIp: string) {
     const state = store.getState();
@@ -1076,30 +1086,108 @@ export function createServer<Store extends RequestStore>(
           return;
         }
 
-        const externalIncident = req.headers['x-aiit-socc-incident'];
-        let waitForSocc = false;
+        const manualOfficeSupport=humanReviewCategories.has(category.id);
+        if(manualOfficeSupport&&currentUser.roleName==='CUSTOMER'){
+          sendError(res,403,'OFFICE_SUPPORT_FORBIDDEN','This service is available to internal office users.');return;
+        }
+        if(category.id==='cat-socc-security-report'&&validInput.severity!=='CRITICAL')validInput.severity='HIGH';
+        const lifecycleRequest = category.id===lifecycleCategory && lifecycle && process.env.AUTH_MODE==='oidc'
+          ? lifecycleScope(currentUser,validInput.customFormPayload) : null;
+        if (category.id===lifecycleCategory) {
+          if (!lifecycleRequest) {
+            sendError(res,403,'LIFECYCLE_SCOPE_DENIED','This account or operation is outside the approved laboratory scope.');
+            return;
+          }
+          const scope=lifecycleRequest;
+          const tx=automation!.transaction();
+          const target=await tx.user.findUnique({where:{id:scope.targetId},select:{isActive:true,role:true,sbuId:true}});
+          const profile=profiles[scope.targetId as keyof typeof profiles];
+          if (!target || target.role.name!=='EMPLOYEE'||profile && profile.sbu!==target.sbuId ||
+            (scope.action==='onboard' ? target.isActive : !target.isActive)) {
+            sendError(res,409,'LIFECYCLE_TARGET_STATE','The employee is outside the current lifecycle state.');
+            return;
+          }
+          const prior=await tx.ticketEvent.findMany({where:{eventType:'SOCC_LIFECYCLE_REQUESTED',
+            metadata:{path:['targetId'],equals:scope.targetId}},select:{ticketId:true,metadata:true}});
+          if (prior.length) {
+            const completed=await tx.ticketEvent.findMany({where:{ticketId:{in:prior.map(item=>item.ticketId)},
+              eventType:'SOCC_LIFECYCLE_FINISHED'},select:{ticketId:true,metadata:true}});
+            const conflict=prior.some(item=>{
+              const details=item.metadata as Record<string,unknown>;
+              if (details.action===scope.action && scope.action!=='password-reset')return true;
+              const end=completed.find(row=>row.ticketId===item.ticketId)?.metadata as Record<string,unknown>|undefined;
+              return end?.verified!==true || details.action==='password-reset';
+            });
+            if(conflict) {
+              sendError(res,409,'LIFECYCLE_CONFLICT','A matching request is complete or still requires IT follow-up.');
+              return;
+            }
+          }
+        }
+
+        const suppliedIncident = req.headers['x-aiit-socc-incident'];
+        const service=/^cat-socc-(directory|mail|files)$/.exec(category.id)?.[1];
+        const employee=service && currentUser.roleName==='EMPLOYEE' && livingEmployee(currentUser.id,currentUser.email);
+        const liveMatch=suppliedIncident===undefined && service && employee && soccRecovery ?
+          await soccRecovery.match(service,employee).catch(()=>null) : null;
+        const mode=reasoningMode();
+        const nativeEmployee=currentUser.roleName==='EMPLOYEE'&&livingEmployee(currentUser.id,currentUser.email);
+        const advice=mode==='local-fixture'&&nativeEmployee&&!lifecycleRequest&&!manualOfficeSupport&&process.env.AUTH_MODE==='oidc'
+          ? await fixtureAdvice({employeeId:nativeEmployee,title:validInput.title,description:validInput.description,category:category.id})
+          : undefined;
+        const recommendation=advice&&'runbook' in advice&&advice.state==='validated'&&advice.recommendation==='REVIEW'?advice:null;
+        const proposed=recommendation?.runbook&&recommendation.evidence;
+        const detectedKind=proposed ? advice?.operation==='directory-probe'&&proposed.locked===true?'live-account':
+          advice?.operation==='network-probe'?(proposed.dns===false?'live-dns':proposed.http===false?'live-http':
+            (proposed.httpMs??0)>=120?'latency':null):null : null;
+        const fixtureMatch=advice&&detectedKind&&nativeEmployee
+          ? await soccRecovery?.match(advice.operation==='network-probe'?'network':'directory',nativeEmployee,detectedKind).catch(()=>null)
+          : null;
+        const matched=advice?fixtureMatch:liveMatch;
+        const externalIncident = suppliedIncident ?? matched?.incidentId;
+        if (matched) validInput.title=('[SOCC:'+matched.incidentId+'] '+validInput.title).slice(0,200);
+        let waitForSocc = !!lifecycleRequest;
+        let soccScope: { target: string; groupId: string } | undefined;
+        let soccRepair: SoccRepairKind = 'dns';
         if (externalIncident !== undefined) {
-          if (!soccRecovery || !soccRecovery.authorized(req.headers['x-aiit-socc-token']) ||
+          const requested = matched?.kind ?? req.headers['x-aiit-socc-repair-kind'];
+          if (requested !== undefined && !isSoccRepairKind(requested)) {
+            sendError(res, 400, 'SOCC_REPAIR_UNSUPPORTED', 'The requested synthetic operation is unavailable.');
+            return;
+          }
+          soccRepair = requested ?? 'dns';
+          if (!soccRecovery || (!matched && !soccRecovery.authorized(req.headers['x-aiit-socc-token'])) ||
               typeof externalIncident !== 'string' || !soccIncident.test(externalIncident) ||
-              currentUser.roleName !== 'EMPLOYEE' || category.id !== 'cat-internet-conn' ||
+              currentUser.roleName !== 'EMPLOYEE' || category.id !== soccCategory(soccRepair) ||
               !category.aiEligible || category.requiresApprovalRole ||
               !validInput.title.startsWith(`[SOCC:${externalIncident}] `)) {
             sendError(res, 403, 'SOCC_ADMISSION_DENIED', 'The synthetic repair request could not be authorized.');
             return;
           }
-          const admission = await soccRecovery.inspect(externalIncident);
+          const existing = await automation!.transaction().ticketEvent.findFirst({
+            where: { eventType: soccRunbooks[soccRepair].event + '_ADMITTED', metadata: { path: ['incidentId'], equals: externalIncident } },
+            select: { ticketId: true },
+          });
+          if (existing) {
+            const ticket=state.tickets.find(item=>item.id===existing.ticketId && item.requesterId===currentUser.id);
+            if (matched && ticket) {
+              const complaint=redactSensitiveData(validInput.description);
+              if (ticket.description!==complaint && !state.ticketComments.some(note=>note.ticketId===ticket.id &&
+                  note.authorId===currentUser.id && note.body===complaint)) {
+                state.ticketComments.push({id:crypto.randomUUID(),ticketId:ticket.id,authorId:currentUser.id,
+                  authorName:currentUser.displayName,authorRole:currentUser.roleName,body:complaint,
+                  isInternal:false,attachments:[],createdAt:new Date().toISOString()});
+              }
+              sendJson(res,200,{ticket});
+            } else sendError(res,409,'SOCC_ALREADY_ADMITTED','This synthetic fault already has a support request.');
+            return;
+          }
+          const admission = await soccRecovery.inspect(externalIncident, soccRepair);
           if (admission?.stage !== 'ready' || admission.requesterEmail !== currentUser.email) {
             sendError(res, 409, 'SOCC_ADMISSION_MISMATCH', 'The synthetic fault is unavailable or does not match the requester.');
             return;
           }
-          const existing = await automation!.transaction().ticketEvent.findFirst({
-            where: { eventType: 'SOCC_DNS_ADMITTED', metadata: { path: ['incidentId'], equals: externalIncident } },
-            select: { ticketId: true },
-          });
-          if (existing) {
-            sendError(res, 409, 'SOCC_ALREADY_ADMITTED', 'This synthetic fault already has a support request.');
-            return;
-          }
+          soccScope = admission;
           waitForSocc = true;
         }
 
@@ -1120,8 +1208,11 @@ export function createServer<Store extends RequestStore>(
           sendError(res, 409, 'TICKET_NUMBER_EXHAUSTED', 'A ticket number could not be allocated.');
           return;
         }
+        const reportSystemHealth=category.id==='cat-socc-endpoint-health'&&!!nativeEmployee;
+        const systemMeasurement=reportSystemHealth?await readSystemHealth():null;
+        if(systemMeasurement?.applicationProcessRunning===false&&validInput.severity!=='CRITICAL')validInput.severity='HIGH';
         const workflow = planTicketCreation(
-          validInput, category, currentUser, state.users.filter(u => u.roleName === 'IT_ADMIN' && u.isActive)
+          validInput, service && !waitForSocc ? {...category, aiEligible:false} : category, currentUser, state.users.filter(u => u.roleName === 'IT_ADMIN' && u.isActive)
             .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))[0],
           automation ? [] : state.knowledgeArticles, aiOrchestrator, ticketNumberFor(category.slug, sequence, now), now,
           !waitForSocc && currentUser.roleName === 'EMPLOYEE' && !!automation,
@@ -1132,11 +1223,31 @@ export function createServer<Store extends RequestStore>(
           waitForSocc,
         );
         const { ticket, events, approvals, aiLog, aiDecision, auditDetails, notification } = workflow;
-        if (waitForSocc && ticket.status === 'AI_HANDLING') {
+        if(reportSystemHealth) {
+          events.push({id:crypto.randomUUID(),ticketId:ticket.id,actorId:null,actorName:'Synthetic Automation',
+            eventType:'SOCC_SYSTEM_HEALTH',fromStatus:ticket.status,toStatus:ticket.status,
+            metadata:systemMeasurement?{status:'measured',measurement:systemMeasurement}:{status:'unavailable'},createdAt:new Date().toISOString()});
+        }
+        if(category.id==='cat-socc-remote-access'&&nativeEmployee==='employee-003') {
+          const vpn=await readVpnHealth();
+          events.push({id:crypto.randomUUID(),ticketId:ticket.id,actorId:null,actorName:'Synthetic Automation',
+            eventType:'SOCC_VPN_HEALTH',fromStatus:ticket.status,toStatus:ticket.status,
+            metadata:vpn?{status:'measured',measurement:vpn}:{status:'unavailable'},createdAt:new Date().toISOString()});
+        }
+        if(advice) {
+          events.push({id:crypto.randomUUID(),ticketId:ticket.id,actorId:null,actorName:'Synthetic Automation',
+            eventType:'SOCC_REASONING_ADVISORY',fromStatus:ticket.status,toStatus:ticket.status,
+            metadata:{...advice,admittedIncident:fixtureMatch?.incidentId??null,repairKind:fixtureMatch?.kind??null},createdAt:new Date().toISOString()});
+        }
+        if (lifecycleRequest && ticket.status==='AI_HANDLING') {
+          events.push({id:crypto.randomUUID(),ticketId:ticket.id,actorId:currentUser.id,actorName:currentUser.displayName,
+            eventType:'SOCC_LIFECYCLE_REQUESTED',fromStatus:'AI_HANDLING',toStatus:'AI_HANDLING',
+            metadata:{...lifecycleRequest,attemptId:crypto.randomUUID()},createdAt:now.toISOString()});
+        } else if (waitForSocc && ticket.status === 'AI_HANDLING') {
           events.push({
             id: crypto.randomUUID(), ticketId: ticket.id, actorId: null, actorName: 'Synthetic Automation',
-            eventType: 'SOCC_DNS_ADMITTED', fromStatus: 'AI_HANDLING', toStatus: 'AI_HANDLING',
-            metadata: { incidentId: externalIncident, target: 'dns-server', action: 'restart-dns', ticketVersion: 0 },
+            eventType: soccRunbooks[soccRepair].event + '_ADMITTED', fromStatus: 'AI_HANDLING', toStatus: 'AI_HANDLING',
+            metadata: { incidentId: externalIncident, ...(fixtureMatch ? { recommendationVersion:recommendation?.runbook?.version, recommendationId:recommendation?.runbook?.id } : {}), target: soccScope?.target ?? soccRunbooks[soccRepair].target, groupId: soccScope?.groupId, action: soccRunbooks[soccRepair].action, ticketVersion: 0 },
             createdAt: now.toISOString(),
           });
         }
@@ -1214,6 +1325,7 @@ export function createServer<Store extends RequestStore>(
         sendJson(res, 201, {
           ticket,
           aiDecision,
+          diagnosticMode:mode,
         });
         return;
       }
@@ -1278,6 +1390,82 @@ export function createServer<Store extends RequestStore>(
       }
 
       // Match /api/tickets/:id and sub-resources
+      const enrollmentPath=/^\/api\/tickets\/(ticket-[a-f0-9-]{36})\/secure-enrollment$/.exec(pathname);
+      if(enrollmentPath&&method==='POST') {
+        if(!lifecycle||process.env.AUTH_MODE!=='oidc'||!enterpriseAuth?.publicUrl.startsWith('https://')) {
+          sendError(res,403,'ENROLLMENT_TRANSPORT_REQUIRED','Secure enrollment requires the authenticated HTTPS portal.');return;
+        }
+        res.setHeader('Cache-Control','no-store');
+        const state=store.getState();
+        const ticketId=enrollmentPath[1];
+        const tx=automation!.transaction();
+        const ticket=state.tickets.find(item=>item.id===ticketId&&item.serviceCategoryId===lifecycleCategory);
+        const records=ticket&&await tx.ticketEvent.findMany({where:{ticketId,eventType:{in:[
+          'SOCC_LIFECYCLE_FINISHED','SOCC_ENROLLMENT_ISSUED','SOCC_ENROLLMENT_CONSUMED','SOCC_ENROLLMENT_REVOKED',
+        ]}},orderBy:{createdAt:'desc'}});
+        const finished=records?.find(event=>event.eventType==='SOCC_LIFECYCLE_FINISHED')?.metadata as
+          {targetId?:string;operation?:string;verified?:boolean}|undefined;
+        const recipient=finished?.targetId;
+        const employee=recipient&&/^FIC-00[3-9]$|^FIC-010$/.test(recipient)?'employee-'+recipient.slice(4):null;
+        if(!ticket||ticket.status!=='ASSIGNED_TO_IT'||!employee||!recipient||!finished?.verified||
+            !['password-reset','onboard'].includes(finished.operation??'')||
+            !await tx.user.findFirst({where:{id:recipient,isActive:true},select:{id:true}})) {
+          sendError(res,404,'ENROLLMENT_UNAVAILABLE','This enrollment is unavailable.');return;
+        }
+        const timestamp=Date.now();
+        for(const [id,entry] of enrollmentRequests)if(entry.until<=timestamp)enrollmentRequests.delete(id);
+        const rate=enrollmentRequests.get(currentUser.id)??{count:0,until:timestamp+60000};
+        if(rate.count>=10){sendError(res,429,'ENROLLMENT_RATE_LIMIT','Try again later.');return;}
+        rate.count++;
+        enrollmentRequests.set(currentUser.id,rate);
+        const body=await readBody(req);
+        const append=(eventType:string,metadata:Record<string,unknown>)=>{
+          state.ticketEvents.push({id:crypto.randomUUID(),ticketId,actorId:currentUser.id,actorName:currentUser.displayName,
+            eventType,fromStatus:'ASSIGNED_TO_IT',toStatus:ticket.status,metadata,createdAt:new Date().toISOString()});
+        };
+        const issued=records?.find(event=>event.eventType==='SOCC_ENROLLMENT_ISSUED');
+        const consumed=records?.some(event=>event.eventType==='SOCC_ENROLLMENT_CONSUMED');
+        const previous=issued?.metadata as ReturnType<typeof issueEnrollment>['record']|undefined;
+        const revoked=!!previous&&records?.some(event=>event.eventType==='SOCC_ENROLLMENT_REVOKED'&&
+          (event.metadata as {attempt?:string}|null)?.attempt===previous.attempt);
+        if(body.operation==='issue'||body.operation==='revoke'){
+          if(currentUser.roleName!=='IT_ADMIN'||!canAccessTicket(currentUser,ticket)||
+              (body.operation==='issue'&&body.verifiedInPerson!==true)) {
+            sendError(res,403,'ENROLLMENT_VERIFICATION_REQUIRED','An authorized IT administrator must verify the employee in person.');return;
+          }
+          if(consumed||body.operation==='issue'&&previous&&Date.now()<previous.expiresAt&&
+              !revoked) {
+            sendError(res,409,'ENROLLMENT_CONFLICT','An enrollment is already active or consumed.');return;
+          }
+          if(body.operation==='revoke') {
+            append('SOCC_ENROLLMENT_REVOKED',{recipient,attempt:previous?.attempt??null});
+            sendJson(res,200,{revoked:true});return;
+          }
+          const {capability,record}=issueEnrollment(recipient,crypto.randomUUID());
+          append('SOCC_ENROLLMENT_ISSUED',{...record,identityVerification:'it-in-person'});
+          sendJson(res,201,{capability,expiresAt:record.expiresAt});return;
+        }
+        if(body.operation!=='apply'||currentUser.roleName!=='EMPLOYEE'||currentUser.id!==recipient||
+           consumed||!previous||revoked||
+           !matchesEnrollment(previous,recipient,previous.attempt,body.capability)||
+           typeof body.password!=='string'||!/^[-a-zA-Z0-9!@#$%^&*_=+.?]{12,100}$/.test(body.password)) {
+          sendError(res,403,'ENROLLMENT_DENIED','The enrollment is invalid or expired.');return;
+        }
+        const [lock]=await tx.$queryRaw<Array<{ acquired:boolean }>>`
+          SELECT pg_try_advisory_xact_lock(hashtextextended(${'socc-enrollment:'+recipient},0)) AS acquired
+        `;
+        if(!lock?.acquired){sendError(res,409,'ENROLLMENT_IN_PROGRESS','This enrollment is already being checked.');return;}
+        const verified=await enrollmentApply(employee,previous.attempt,body.password);
+        if(verified){
+          ticket.status='RESOLVED_PENDING_CONFIRMATION';
+          ticket.updatedAt=new Date().toISOString();
+          ticket.resolvedAt=ticket.updatedAt;
+        }
+        append('SOCC_ENROLLMENT_CONSUMED',{recipient,attempt:previous.attempt,verified,followUp:verified?null:'it-reconciliation'});
+        sendJson(res,verified?200:202,{verified,status:ticket.status});
+        return;
+      }
+
       const ticketMatch = pathname.match(/^\/api\/tickets\/([^/]+)(?:\/([^/]+))?$/);
       if (ticketMatch) {
         const ticketId = decodeURIComponent(ticketMatch[1]);
@@ -1343,6 +1531,223 @@ export function createServer<Store extends RequestStore>(
           return;
         }
 
+        if(method==='POST'&&subAction==='socc-software') {
+          const body=await readBody(req);
+          if(!lifecycle||process.env.AUTH_MODE!=='oidc'||currentUser.roleName!=='IT_ADMIN'||
+              ticket.serviceCategoryId!=='cat-socc-software-request'||Object.keys(body).length!==1||
+              typeof body.operation!=='string'||!['run','reconcile'].includes(body.operation)) {
+            sendError(res,403,'SOFTWARE_SCOPE_DENIED','Only scoped IT staff may request this software operation.');return;
+          }
+          const tx=automation!.transaction();
+          const approval=await tx.approval.findFirst({where:{ticketId:ticket.id,actionType:'SOCC_LIVE_SOFTWARE_REQUEST',status:'APPROVED'}});
+          const requester=await tx.user.findUnique({where:{id:ticket.requesterId},select:{id:true,email:true,isActive:true}});
+          const employee=requester?.isActive?livingEmployee(requester.id,requester.email):null;
+          const fields=ticket.customFormPayload;
+          const action=fields?.problemType==='Install'?'software-install':fields?.problemType==='Remove'?'software-remove':null;
+          if(!action||!employee||fields?.software!=='SOCC Office Diagnostic'||!approval?.approverId||
+              approval.requestedById===approval.approverId||!approval.expiresAt||
+              sha256Params(approvalParamsForAction(approval.actionType,ticket))!==approval.actionParamsHash) {
+            sendError(res,403,'SOFTWARE_APPROVAL_REQUIRED','A matching approved catalog request is required.');return;
+          }
+          const attempt=approval.id.replace(/^approval-/,'');
+          if(!soccIncident.test(attempt)){
+            sendError(res,409,'SOFTWARE_APPROVAL_INVALID','The software request needs IT review.');return;
+          }
+          const previous=await tx.ticketEvent.findFirst({where:{ticketId:ticket.id,eventType:'SOCC_SOFTWARE_FINISHED'}});
+          if(previous||ticket.status!=='ASSIGNED_TO_IT'){
+            sendError(res,409,'SOFTWARE_ALREADY_SETTLED','The software operation is already settled.');return;
+          }
+          const expires=approval.expiresAt.getTime();
+          if(body.operation==='run'&&Date.now()>=expires){
+            sendError(res,409,'SOFTWARE_APPROVAL_EXPIRED','The software approval expired.');return;
+          }
+          const scope={action,employee,targetId:requester!.id} as LifecycleScope;
+          const result=await lifecycle(body.operation==='run'?'run':'read',scope,ticket.id,attempt,Math.min(expires,Date.now()+35000));
+          if(!result||result.state==='running'||result.state==='not-started'){
+            sendJson(res,202,{state:result?.state??'unavailable'});return;
+          }
+          const receipt='receipt' in result?result.receipt:undefined;
+          const verified=!!receipt&&validReadback(receipt,scope);
+          const at=new Date().toISOString();
+          if(verified){ticket.status='RESOLVED_PENDING_CONFIRMATION';ticket.resolvedAt=at;}
+          ticket.updatedAt=at;
+          const metadata={action,attempt,approvalId:approval.id,state:result.state,verified,evidence:receipt?.evidence??null};
+          state.ticketEvents.push({id:crypto.randomUUID(),ticketId:ticket.id,actorId:currentUser.id,actorName:currentUser.displayName,
+            eventType:'SOCC_SOFTWARE_FINISHED',fromStatus:'ASSIGNED_TO_IT',toStatus:ticket.status,metadata,createdAt:at});
+          await queueProcessor.enqueueNotification({ticketId:ticket.id,recipientId:requester!.id,recipientEmail:requester!.email,
+            subject:`[${ticket.ticketNumber}] Software request update`,
+            body:verified?'The software change was independently verified. Please confirm the result.':'IT will investigate the software operation.'});
+          sendJson(res,200,{verified,status:ticket.status});return;
+        }
+
+        if (method==='POST' && subAction==='lifecycle') {
+          const input=await readBody(req);
+          const operation=input.operation;
+          if (!lifecycle||process.env.AUTH_MODE!=='oidc'||ticket.serviceCategoryId!==lifecycleCategory||
+              currentUser.roleName!=='IT_ADMIN'||Object.keys(input).length!==1||
+              !['approve','run','reconcile'].includes(String(operation))) {
+            sendError(res,403,'LIFECYCLE_DENIED','This lifecycle action requires authorized IT staff.');
+            return;
+          }
+          const tx=automation!.transaction();
+          const events=await tx.ticketEvent.findMany({where:{ticketId:ticket.id,eventType:{in:[
+            'SOCC_LIFECYCLE_REQUESTED','SOCC_LIFECYCLE_APPROVED','SOCC_LIFECYCLE_FINISHED',
+          ]}}});
+          const request=events.find(event=>event.eventType==='SOCC_LIFECYCLE_REQUESTED');
+          const approved=events.find(event=>event.eventType==='SOCC_LIFECYCLE_APPROVED');
+          const finished=events.find(event=>event.eventType==='SOCC_LIFECYCLE_FINISHED');
+          if (finished) {
+            if(operation==='approve')sendError(res,409,'LIFECYCLE_REPLAY','This approval has already been used.');
+            else sendJson(res,200,{changed:false,result:finished.metadata});
+            return;
+          }
+          if (!request||ticket.status!=='AI_HANDLING') {
+            sendError(res,409,'LIFECYCLE_STALE','This request can no longer run.');return;
+          }
+          const scope=request.metadata as unknown as LifecycleScope & {attemptId:string};
+          const at=new Date().toISOString();
+          const append=(eventType:string,metadata:Record<string,unknown>)=>{
+            state.ticketEvents.push({id:crypto.randomUUID(),ticketId:ticket.id,actorId:currentUser.id,actorName:currentUser.displayName,
+              eventType,fromStatus:'AI_HANDLING',toStatus:ticket.status,metadata,createdAt:at});
+            recordAudit({actor:currentUser,action:eventType,resource:'Ticket',resourceId:ticket.id,sbuId:ticket.sbuId,
+              ipAddress:clientIp,details:metadata});
+          };
+          if(operation==='approve') {
+            if (approved||request.actorId===currentUser.id) {
+              sendError(res,409,'LIFECYCLE_APPROVAL_CONFLICT','An independent staff decision is required.');return;
+            }
+            const target=await tx.user.findUnique({where:{id:scope.targetId},select:{isActive:true}});
+            if(!target || (scope.action==='onboard'?target.isActive:!target.isActive)){
+              sendError(res,409,'LIFECYCLE_TARGET_STATE','The employee state has changed.');return;
+            }
+            let sessionsRevoked=0;
+            if(scope.action==='offboard') {
+              await tx.user.update({where:{id:scope.targetId},data:{isActive:false}});
+              sessionsRevoked=(await tx.authSession.deleteMany({where:{userId:scope.targetId}})).count;
+            }
+            append('SOCC_LIFECYCLE_APPROVED',{attemptId:scope.attemptId,expiresAt:Date.now()+45000,sessionsRevoked,
+              targetId:scope.targetId,operation:scope.action});
+            sendJson(res,200,{state:'approved'});return;
+          }
+          const expiresAt=(approved?.metadata as Record<string,unknown>|null)?.expiresAt;
+          if(typeof expiresAt!=='number') {
+            sendError(res,409,'LIFECYCLE_APPROVAL_REQUIRED','An independent approval is required.');return;
+          }
+          if(operation==='run'&&Date.now()>=expiresAt) {
+            sendError(res,409,'LIFECYCLE_EXPIRED','The approval expired. Check the result or refer it to IT.');return;
+          }
+          const remoteResult=await lifecycle(operation==='run'?'run':'read',scope,ticket.id,scope.attemptId,expiresAt);
+          if (remoteResult?.state==='running'||!remoteResult&&Date.now()<expiresAt+30000 ||
+              remoteResult?.state==='not-started'&&Date.now()<expiresAt) {
+            sendJson(res,202,{state:remoteResult?.state??'unavailable'});return;
+          }
+          const result=remoteResult??{state:'unknown' as const};
+          const receipt='receipt' in result?result.receipt:undefined;
+          let verified=!!receipt && result.state==='verified' && validReadback(receipt,scope);
+          const assetProgress:string[]=[];
+          if(verified && scope.action==='onboard') {
+            const profile=profiles[scope.targetId as keyof typeof profiles];
+            const asset=profile && await tx.asset.findUnique({where:{id:profile.asset}});
+            if(!asset||asset.sbuId!==profile.sbu||asset.status!=='AVAILABLE'||asset.assignedUserId) verified=false;
+            else {
+              await tx.user.update({where:{id:scope.targetId},data:{isActive:true}});
+              const history=Array.isArray(asset.history)?asset.history:[];
+              await tx.asset.update({where:{id:asset.id},data:{assignedUserId:scope.targetId,status:'HANDOVER_PENDING_ACK',
+                handoverAckStatus:'PENDING_EMPLOYEE_ACK',handoverNotes:'Verified onboarding equipment handover',
+                history:[...history,{date:at,action:'ASSIGNED',actorEmail:currentUser.email,notes:'Verified onboarding equipment handover'}],
+                version:{increment:1}}});
+              assetProgress.push(asset.assetTag+' handover pending');
+            }
+          } else if(scope.action==='offboard') {
+            const assets=await tx.asset.findMany({where:{assignedUserId:scope.targetId}});
+            for(const asset of assets) {
+              const history=Array.isArray(asset.history)?asset.history:[];
+              await tx.asset.update({where:{id:asset.id},data:{handoverNotes:'Equipment return required after offboarding',
+                history:[...history,{date:at,action:'RETURN_REQUESTED',actorEmail:currentUser.email,notes:'Offboarding retained asset custody'}],
+                version:{increment:1}}});
+              assetProgress.push(asset.assetTag+' return required');
+            }
+          }
+          const handoffRequired=verified&&scope.action!=='offboard';
+          ticket.status=verified&&!handoffRequired?'RESOLVED_PENDING_CONFIRMATION':'ASSIGNED_TO_IT';
+          ticket.updatedAt=at;
+          ticket.resolvedAt=ticket.status==='RESOLVED_PENDING_CONFIRMATION'?at:null;
+          ticket.assigneeId=currentUser.id;
+          const notice=handoffRequired?'The directory change was verified. IT will arrange secure credential enrollment.':
+            verified?'The account and access checks are complete.':'IT Support will review the unfinished account and access checks.';
+          ticket.aiSuggestedFix=notice;
+          if(!verified)ticket.escalationReason=notice;
+          const metadata={attemptId:scope.attemptId,operation:scope.action,targetId:scope.targetId,verified,
+            executionState:result.state,steps:receipt?.steps??[],evidence:receipt?.evidence??null,assetProgress,handoffRequired,
+            failurePhase:verified?null:lifecycleFailurePhase(receipt?.reason)??(result.state==='unknown'?'verification unavailable':
+              result.state==='not-started'?'approval expired without execution':receipt?.state==='verified'?'portal or equipment verification':null)};
+          append('SOCC_LIFECYCLE_FINISHED',metadata);
+          const requester=await tx.user.findUnique({where:{id:ticket.requesterId},select:{id:true,email:true}});
+          if(requester)await queueProcessor.enqueueNotification({ticketId:ticket.id,recipientId:requester.id,recipientEmail:requester.email,
+            subject:`[${ticket.ticketNumber}] Account support update`,body:notice});
+          if(!verified&&scope.action==='offboard') {
+            const reason='Offboarding access revocation needs immediate manual verification.';
+            ticket.severity='CRITICAL';
+            ticket.escalationReason=reason;
+            if(selectEscalationRecipient(state.users)) {
+              await escalateTicket(res,currentUser,ticket,reason,clientIp);return;
+            }
+          }
+          sendJson(res,200,{changed:true,result:metadata,status:ticket.status});
+          return;
+        }
+
+        if (method === 'POST' && subAction === 'socc-approve') {
+          const request = await readBody(req);
+          if (!soccRecovery || currentUser.roleName!=='IT_ADMIN' || Object.keys(request).length) {
+            sendError(res,403,'SOCC_MANUAL_APPROVAL_DENIED','This repair is unavailable for approval.');
+            return;
+          }
+          const tx=automation!.transaction();
+          const admission=await tx.ticketEvent.findFirst({where:{ticketId:ticket.id,eventType:{in:[
+            'SOCC_LIVE_ACCOUNT_ADMITTED','SOCC_LIVE_SHARE_ADMITTED','SOCC_LIVE_SMTP_ADMITTED','SOCC_LIVE_IMAP_ADMITTED',
+            'SOCC_LIVE_EMP_SMTP_ADMITTED','SOCC_LIVE_EMP_IMAP_ADMITTED',
+          ]}}});
+          const scopeData=admission?.metadata as Record<string,unknown>|null;
+          const groupId=scopeData?.groupId;
+          if (!admission || typeof groupId!=='string' || !soccIncident.test(groupId)) {
+            sendError(res,409,'SOCC_MANUAL_SCOPE_MISMATCH','The repair scope is unavailable.');
+            return;
+          }
+          const already=await tx.ticketEvent.findFirst({where:{eventType:'SOCC_ENTERPRISE_APPROVED',
+            metadata:{path:['groupId'],equals:groupId}}});
+          if (already) {
+            sendError(res,409,'SOCC_MANUAL_APPROVAL_REPLAY','This repair has already been approved.');
+            return;
+          }
+          if (ticket.status!=='AI_HANDLING') {
+            sendError(res,409,'SOCC_MANUAL_SCOPE_MISMATCH','The request has already moved to another stage.');
+            return;
+          }
+          const requester=await tx.user.findUnique({where:{id:ticket.requesterId},select:{id:true,email:true,isActive:true}});
+          const kind=(Object.keys(soccRunbooks) as SoccRepairKind[]).find(key=>soccRunbooks[key].event+'_ADMITTED'===admission.eventType);
+          if (!kind || !enterpriseRepair(kind) || !requester?.isActive || !livingEmployee(requester.id,requester.email) ||
+              typeof scopeData?.incidentId!=='string') {
+            sendError(res,409,'SOCC_MANUAL_SCOPE_MISMATCH','The employee or repair scope is unavailable.');
+            return;
+          }
+          const scope=await soccRecovery.inspect(scopeData?.incidentId,kind);
+          if (scope?.stage!=='ready' || scope.requesterEmail!==requester.email || scope.groupId!==groupId ||
+              scope.target!==scopeData?.target || scope.lifecycle!=='active' || !scope.expiresAt || Date.now()>=Date.parse(scope.expiresAt)) {
+            sendError(res,409,'SOCC_MANUAL_SCOPE_MISMATCH','The repair no longer matches the request.');
+            return;
+          }
+          const createdAt=new Date().toISOString();
+          const metadata={groupId,kind,target:scope.target,incidentId:scopeData?.incidentId,
+            verifiedSyntheticIdentity:true,expiresAt:Date.now()+45_000};
+          state.ticketEvents.push({id:crypto.randomUUID(),ticketId:ticket.id,actorId:currentUser.id,actorName:currentUser.displayName,
+            eventType:'SOCC_ENTERPRISE_APPROVED',fromStatus:ticket.status,toStatus:ticket.status,createdAt,metadata});
+          recordAudit({actor:currentUser,action:'SOCC_ENTERPRISE_APPROVED',resource:'Ticket',resourceId:ticket.id,
+            sbuId:ticket.sbuId,ipAddress:clientIp,details:metadata});
+          sendJson(res,200,{approved:true});
+          return;
+        }
+
         if (method === 'POST' && subAction === 'socc-recovery') {
           if (!soccRecovery || !soccRecovery.authorized(req.headers['x-aiit-socc-token']) ||
               currentUser.roleName !== 'EMPLOYEE' || ticket.requesterId !== currentUser.id) {
@@ -1352,15 +1757,22 @@ export function createServer<Store extends RequestStore>(
           const input = await readBody(req);
           const incidentId = input.incidentId;
           const events = state.ticketEvents.filter(event => event.ticketId === ticket.id);
-          const admission = events.find(event => event.eventType === 'SOCC_DNS_ADMITTED');
-          if (Object.keys(input).length !== 1 || typeof incidentId !== 'string' || !soccIncident.test(incidentId) ||
-              admission?.metadata.incidentId !== incidentId || ticket.serviceCategoryId !== 'cat-internet-conn') {
+          const kind = (Object.keys(soccRunbooks) as SoccRepairKind[]).find(candidate =>
+            events.some(event => event.eventType === soccRunbooks[candidate].event + '_ADMITTED')) ?? 'dns';
+          const admission = events.find(event => event.eventType === soccRunbooks[kind].event + '_ADMITTED');
+          const runbook = soccRunbooks[kind];
+          const outcomeEvent = runbook.event + '_RECONCILED';
+          const authorizing = input.operation === 'authorize' && Object.keys(input).length === 2;
+          const referring=input.operation==='refer' && Object.keys(input).length===2 && enterpriseRepair(kind);
+          if ((!authorizing && !referring && Object.keys(input).length !== 1) || typeof incidentId !== 'string' || !soccIncident.test(incidentId) ||
+              admission?.metadata.incidentId !== incidentId || ticket.serviceCategoryId !== soccCategory(kind)) {
             sendError(res, 409, 'SOCC_CORRELATION_MISMATCH', 'The synthetic repair does not match this request.');
             return;
           }
-          const reconciled = events.find(event => event.eventType === 'SOCC_DNS_RECONCILED');
+          const reconciled = events.find(event => event.eventType === outcomeEvent);
           if (reconciled) {
-            sendJson(res, 200, { changed: false, status: ticket.status, verified: reconciled.metadata.verified === true });
+            if (authorizing) sendError(res, 409, 'SOCC_REQUEST_CHANGED', 'The request has already moved to another stage.');
+            else sendJson(res, 200, { changed: false, status: ticket.status, verified: reconciled.metadata.verified === true });
             return;
           }
           const currentVersion = await automation!.transaction().ticket.findUnique({
@@ -1370,15 +1782,73 @@ export function createServer<Store extends RequestStore>(
             sendError(res, 409, 'SOCC_REQUEST_CHANGED', 'The request has already moved to another stage.');
             return;
           }
-          const proof = await soccRecovery.inspect(incidentId);
-          if (proof?.stage !== 'executed' || proof.ticketId !== ticket.id || proof.requesterEmail !== currentUser.email) {
+          if (authorizing) {
+            if (typeof admission.metadata.recommendationId==='string') {
+              const advice=events.find(event=>event.eventType==='SOCC_REASONING_ADVISORY')?.metadata;
+              const proposal=advice?.runbook as {id?:string;version?:string}|undefined;
+              if(advice?.state!=='validated'||advice.admittedIncident!==incidentId||advice.repairKind!==kind||
+                  proposal?.id!==admission.metadata.recommendationId||proposal?.version!==admission.metadata.recommendationVersion) {
+                sendError(res,403,'SOCC_RECOMMENDATION_SCOPE','The recommendation no longer matches this repair.');return;
+              }
+            }
+            const target = admission.metadata.target;
+            const enterprise = enterpriseRepair(kind);
+            const stored=enterprise && typeof admission.metadata.groupId==='string'
+              ? await automation!.transaction().ticketEvent.findFirst({where:{eventType:'SOCC_ENTERPRISE_APPROVED',AND:[
+                {metadata:{path:['groupId'],equals:admission.metadata.groupId}},
+                {metadata:{path:['kind'],equals:kind}},
+                {metadata:{path:['target'],equals:typeof target==='string'?target:''}},
+              ]},select:{metadata:true}})
+              : null;
+            let authorization = events.find(event=>event.eventType==='SOCC_REPAIR_AUTHORIZED');
+            if (!enterprise && !authorization && typeof target==='string') {
+              authorization={id:crypto.randomUUID(),ticketId:ticket.id,actorId:null,actorName:'Synthetic Automation',
+                eventType:'SOCC_REPAIR_AUTHORIZED',fromStatus:ticket.status,toStatus:ticket.status,createdAt:new Date().toISOString(),
+                metadata:{incidentId,target,kind,expiresAt:Date.now()+45_000}};
+              state.ticketEvents.push(authorization);
+            }
+            const expiresAt=enterprise ? (stored?.metadata as Record<string,unknown>|null)?.expiresAt : authorization?.metadata.expiresAt;
+            const grant = typeof target === 'string' && typeof expiresAt==='number' && soccRecovery.grant(incidentId,ticket.id,target,kind,expiresAt);
+            if (!grant) sendError(res, 403, 'SOCC_REPAIR_AUTHORIZATION_UNAVAILABLE', 'Repair authorization is unavailable.');
+            else sendJson(res, 200, { grant });
+            return;
+          }
+          const proof = await soccRecovery.inspect(incidentId, kind);
+          if (referring) {
+            const safelyClosed=proof?.stage==='ready' && proof.requesterEmail===currentUser.email &&
+              proof.groupId===admission.metadata.groupId && proof.target===admission.metadata.target &&
+              (['ended','expired','interrupted'].includes(proof.lifecycle||'') ||
+                proof.expiresAt!==null && Date.now()>=Date.parse(proof.expiresAt));
+            if (!safelyClosed) {
+              sendError(res,409,'SOCC_REFERRAL_UNAVAILABLE','The service check is still pending.');
+              return;
+            }
+            const at=new Date().toISOString();
+            const notice=soccRecoveryNotice(false,currentUser.preferredLanguage==='bn',true);
+            ticket.status='ASSIGNED_TO_IT';
+            ticket.updatedAt=at;
+            ticket.assigneeId=state.users.find(user=>user.roleName==='IT_ADMIN'&&user.isActive)?.id??null;
+            ticket.escalationReason=notice.body;
+            const metadata={incidentId,groupId:proof.groupId,target:proof.target,verified:false,
+              executionOutcome:'no-verified-repair',authorization:'no-current-scope'};
+            state.ticketEvents.push({id:crypto.randomUUID(),ticketId:ticket.id,actorId:null,actorName:'Synthetic Automation',
+              eventType:outcomeEvent,fromStatus:'AI_HANDLING',toStatus:ticket.status,metadata,createdAt:at});
+            recordAudit({actor:null,action:outcomeEvent,resource:'Ticket',resourceId:ticket.id,sbuId:ticket.sbuId,ipAddress:clientIp,details:metadata});
+            await queueProcessor.enqueueNotification({ticketId:ticket.id,recipientId:currentUser.id,recipientEmail:currentUser.email,
+              subject:`[${ticket.ticketNumber}] ${notice.subject}`,body:notice.body});
+            sendJson(res,200,{changed:true,status:ticket.status,verified:false});
+            return;
+          }
+          if (proof?.stage !== 'executed' || proof.ticketId !== ticket.id || proof.requesterEmail !== currentUser.email ||
+              (admission.metadata.groupId !== undefined && proof.groupId !== admission.metadata.groupId) ||
+              (admission.metadata.target !== undefined && proof.target !== admission.metadata.target)) {
             sendError(res, 409, 'SOCC_PROOF_UNAVAILABLE', 'A matching synthetic repair result is unavailable.');
             return;
           }
 
           const at = new Date().toISOString();
           const status = proof.verified ? 'RESOLVED_PENDING_CONFIRMATION' : 'ASSIGNED_TO_IT';
-          const notice = soccRecoveryNotice(proof.verified, currentUser.preferredLanguage === 'bn');
+          const notice = soccRecoveryNotice(proof.verified, currentUser.preferredLanguage === 'bn', enterpriseRepair(kind));
           ticket.status = status;
           ticket.updatedAt = at;
           ticket.resolvedAt = proof.verified ? at : null;
@@ -1387,18 +1857,35 @@ export function createServer<Store extends RequestStore>(
             ticket.assigneeId = state.users.find(user => user.roleName === 'IT_ADMIN' && user.isActive)?.id ?? null;
             ticket.escalationReason = notice.body;
           }
-          const metadata = { incidentId, attemptId: proof.attemptId, target: 'dns-server', action: 'restart-dns',
-            evidence: 'loopback-protocol', attemptedAt: proof.attemptedAt, verified: proof.verified };
+          const metadata = { incidentId, groupId: proof.groupId, attemptId: proof.attemptId, target: proof.target, action: runbook.action,
+            evidence: runbook.evidence, attemptedAt: proof.attemptedAt, verified: proof.verified,
+            ...(proof.measurements ? { measurements: proof.measurements, runbookVersion: '1.0.0' } : {}),
+            ...(proof.probes ? { probes: proof.probes, runbookVersion: '1.0.0' } : {}),
+            ...(proof.enterpriseProbes ? { enterpriseProbes:proof.enterpriseProbes, executionOutcome:proof.executionOutcome,
+              authorization:'it-approved', executionAccepted:proof.executionAccepted } : {}),
+            ...(proof.scopedProbes ? { scopedProbes: proof.scopedProbes, executionOutcome: proof.executionOutcome,
+              authorization: proof.authorization, executionAccepted: proof.executionAccepted,
+              nextStep: proof.verified ? null : 'Recheck the device link, local gateway and application reachability before requesting a repair.' } : {}) };
           state.ticketEvents.push({
             id: crypto.randomUUID(), ticketId: ticket.id, actorId: null, actorName: 'Synthetic Automation',
-            eventType: 'SOCC_DNS_RECONCILED', fromStatus: 'AI_HANDLING', toStatus: status, metadata, createdAt: at,
+            eventType: outcomeEvent, fromStatus: 'AI_HANDLING', toStatus: status, metadata, createdAt: at,
           });
-          recordAudit({ actor: null, action: 'SOCC_DNS_RECONCILED', resource: 'Ticket', resourceId: ticket.id,
+          recordAudit({ actor: null, action: outcomeEvent, resource: 'Ticket', resourceId: ticket.id,
             sbuId: ticket.sbuId, ipAddress: clientIp, details: metadata });
           await queueProcessor.enqueueNotification({
             ticketId: ticket.id, recipientId: currentUser.id, recipientEmail: currentUser.email,
             subject: `[${ticket.ticketNumber}] ${notice.subject}`, body: notice.body,
+            eventKey: JSON.stringify([ticket.id,incidentId,outcomeEvent,'employee']),
           });
+          if (!proof.verified && (proof.probes || proof.scopedProbes || proof.enterpriseProbes)) {
+            const assignee = state.users.find(user => user.id === ticket.assigneeId);
+            if (assignee) await queueProcessor.enqueueNotification({
+              ticketId: ticket.id, recipientId: assignee.id, recipientEmail: assignee.email,
+              subject: `[${ticket.ticketNumber}] Infrastructure repair needs IT Support`,
+              body: 'Open the request activity to review the operation and independent endpoint evidence.',
+              eventKey: JSON.stringify([ticket.id,incidentId,outcomeEvent,'staff']),
+            });
+          }
           sendJson(res, 200, { changed: true, status, verified: proof.verified });
           return;
         }
@@ -1431,8 +1918,9 @@ export function createServer<Store extends RequestStore>(
               sbuCode: sbu?.code || '',
               categoryName: category?.name || '',
             },
-            events: canSeeInternal ? events : events.map(event =>
-              event.eventType === 'TICKET_REASSIGNED' || (event.eventType.startsWith('SOCC_DNS_') && !trustedRecoveryReader)
+            events: events.map(event => event.eventType==='SOCC_ENROLLMENT_ISSUED'
+              ? {...event,metadata:{identityVerification:event.metadata.identityVerification}} : canSeeInternal ? event :
+              event.eventType === 'TICKET_REASSIGNED' || (/^SOCC_/.test(event.eventType) && !trustedRecoveryReader)
                 ? { ...event, metadata: {} } : event),
             ...(canSeeInternal ? {
               assigneeName: assignee?.displayName ?? null,
@@ -1529,6 +2017,17 @@ export function createServer<Store extends RequestStore>(
             await escalateTicket(res, currentUser, ticket, body.reason ?? body.notes, clientIp);
             return;
           }
+          if (targetStatus==='RESOLVED_PENDING_CONFIRMATION' && automation && ticket.serviceCategoryId.startsWith('cat-socc-') &&
+              await automation.transaction().ticketEvent.findFirst({where:{ticketId:ticket.id,eventType:{in:[
+                'SOCC_LIVE_ACCOUNT_ADMITTED','SOCC_LIVE_SHARE_ADMITTED','SOCC_LIVE_SMTP_ADMITTED','SOCC_LIVE_IMAP_ADMITTED',
+            'SOCC_LIVE_EMP_SMTP_ADMITTED','SOCC_LIVE_EMP_IMAP_ADMITTED',
+              ]}},select:{id:true}})) {
+            sendError(res,409,'SOCC_INDEPENDENT_READBACK_REQUIRED','An independent service check must verify the repair before employee confirmation.');
+            return;
+          }
+          if (ticket.serviceCategoryId===lifecycleCategory && targetStatus==='RESOLVED_PENDING_CONFIRMATION') {
+            sendError(res,409,'LIFECYCLE_READBACK_REQUIRED','Independent lifecycle verification is required.');return;
+          }
           const notes = typeof body.notes === 'string' ? redactSensitiveData(body.notes.trim()) : '';
 
           if (!targetStatus) {
@@ -1583,7 +2082,7 @@ export function createServer<Store extends RequestStore>(
             eventType: `STATUS_CHANGED_TO_${targetStatus}`,
             fromStatus: previousStatus,
             toStatus: targetStatus,
-            metadata: { notes, ...(feedbackRun ? { runId: feedbackRun.id } : {}) },
+            metadata: { notes, ...(targetStatus === 'RESOLVED_PENDING_CONFIRMATION' ? { resolverRole: currentUser.roleName } : {}), ...(feedbackRun ? { runId: feedbackRun.id } : {}) },
             createdAt: ticket.updatedAt,
           });
 
@@ -2054,8 +2553,12 @@ export function createServer<Store extends RequestStore>(
             sendError(res, 409, 'ASSET_ALREADY_ASSIGNED', 'Asset is already assigned.');
             return;
           }
-          if (action === 'assign' && state.assets.some((item) => item.id !== asset.id && item.assignedUserId === assigneeId &&
-            ['ASSIGNED', 'HANDOVER_PENDING_ACK', 'TAKEOVER_PENDING_ACK'].includes(item.status))) {
+          const activeAssignmentStates=['ASSIGNED','HANDOVER_PENDING_ACK','TAKEOVER_PENDING_ACK'] as const;
+          const duplicateAssignment=store.hasOtherActiveAsset
+            ? await store.hasOtherActiveAsset(asset.id,assigneeId)
+            : state.assets.some(item=>item.id!==asset.id&&item.assignedUserId===assigneeId&&
+              activeAssignmentStates.some(status=>status===item.status));
+          if (duplicateAssignment) {
             sendError(res, 409, 'EMPLOYEE_ASSET_CONFLICT', 'Employee already has an active asset assignment.');
             return;
           }
@@ -2260,6 +2763,7 @@ export function createServer<Store extends RequestStore>(
           assignedAssets: assets.filter((asset) => asset.assignedUserId).length,
           maintenanceAssets: assets.filter((asset) => asset.status === 'MAINTENANCE').length,
           retiredAssets: assets.filter((asset) => asset.status === 'RETIRED').length,
+          resolutionAttribution: resolutionAttribution(tickets,state.ticketEvents,state.auditLogs),
           attachmentCount: (state.ticketAttachments || []).filter((attachment) => ticketIds.has(attachment.ticketId)).length,
           generatedAt: new Date().toISOString(),
         });
@@ -2279,6 +2783,19 @@ export function createServer<Store extends RequestStore>(
       // ======================================================================
       // 8. ACTIVE DIRECTORY READ-ONLY LOOKUP & CONNECTOR STATUS
       // ======================================================================
+      if (method==='GET' && /^\/api\/live-enterprise\/(directory|mail|files)$/.test(pathname)) {
+        const service=pathname.split('/').at(-1) as 'directory'|'mail'|'files';
+        const employee=livingEmployee(currentUser.id,currentUser.email);
+        if (!soccRecovery || !employee || currentUser.roleName!=='EMPLOYEE') {
+          sendError(res,403,'SOCC_PROBE_DENIED','The live check is unavailable for this account.');
+          return;
+        }
+        const evidence=await soccRecovery.enterprise(service,employee).catch(()=>null);
+        if (!evidence) sendError(res,503,'SOCC_PROBE_UNAVAILABLE','The service check is temporarily unavailable.');
+        else sendJson(res,200,evidence);
+        return;
+      }
+
       if (method === 'GET' && pathname === '/api/connectors/ad/lookup') {
         if (!['IT_ADMIN', 'CTO'].includes(currentUser.roleName)) {
           sendError(res, 403, 'FORBIDDEN', 'Only IT Administrators and the CTO may query directory records.');

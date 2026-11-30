@@ -774,6 +774,8 @@
   };
 
   const EVENT_LABELS = {
+    SOCC_LATENCY_ADMITTED: { en: 'AIIT is checking connection speed', bn: 'AIIT সংযোগের গতি যাচাই করছে' },
+    SOCC_LATENCY_RECONCILED: { en: 'AIIT checked the repair result', bn: 'AIIT সমাধানের ফল যাচাই করেছে' },
     SOCC_DNS_ADMITTED: { en: 'AIIT is checking the internet connection', bn: 'AIIT ইন্টারনেট সংযোগ যাচাই করছে' },
     SOCC_DNS_RECONCILED: { en: 'AIIT checked the repair result', bn: 'AIIT সমাধানের ফল যাচাই করেছে' },
     TICKET_CREATED: { en: 'Support request submitted', bn: 'সাপোর্ট অনুরোধ জমা দেওয়া হয়েছে' },
@@ -840,8 +842,20 @@
   }
 
   function eventLabel(eventType) {
+    const lifecycle = {
+      SOCC_LIFECYCLE_REQUESTED:['Account support requested','অ্যাকাউন্ট সহায়তার অনুরোধ করা হয়েছে'],
+      SOCC_LIFECYCLE_APPROVED:['IT approved the account change','আইটি অ্যাকাউন্ট পরিবর্তন অনুমোদন করেছে'],
+      SOCC_LIFECYCLE_FINISHED:['IT checked the account result','আইটি অ্যাকাউন্টের ফল যাচাই করেছে'],
+    }[eventType];
+    if (lifecycle) return lifecycle[currentLang==='bn'?1:0];
     const entry = EVENT_LABELS[eventType];
     if (entry) return entry[currentLang] || entry.en;
+    if (/^SOCC_LIVE_[A-Z]+_ADMITTED$/.test(eventType)) {
+      return currentLang === 'bn' ? 'AIIT সংযোগ পরীক্ষা করছে' : 'AIIT started checking the connection';
+    }
+    if (/^SOCC_LIVE_[A-Z]+_RECONCILED$/.test(eventType)) {
+      return currentLang === 'bn' ? 'AIIT সংযোগ পরীক্ষার ফল নথিভুক্ত করেছে' : 'AIIT recorded the connection check';
+    }
     return String(eventType || '').replaceAll('_', ' ');
   }
 
@@ -974,6 +988,24 @@
   function inferCategoryFromFreeText(text, categories) {
     const s = String(text || '').toLowerCase();
     const has = id => categories.some(c => c.id === id);
+    if (has('cat-socc-lifecycle') && /forgot.*password|password.*expired|পাসওয়ার্ড.*ভুলে/.test(s)) {
+      return {categoryId:'cat-socc-lifecycle',title:s.slice(0,80),fields:{lifecycleAction:'password-reset'}};
+    }
+    const officeReview = [
+      ['cat-socc-security-report', /phish|suspicious (email|message)|unrecognized sign.in|unauthorized access|possible malware|stolen (laptop|device)|credential disclosure/],
+      ['cat-socc-windows-support', /\bwindows\b|\boutlook\b/],
+      ['cat-socc-remote-access', /\bvpn\b|remote access/],
+      ['cat-socc-software-request', /install (a |an )?(software|app|application)|remove (software|app)|software (installation|removal|version|configuration)/],
+      ['cat-socc-printer-peripheral', /scanner|peripheral|usb device|external monitor|display black|keyboard|mouse|print (job )?(stalled|queue stuck)|paper jam/],
+      ['cat-socc-endpoint-health', /\bcpu\b|disk (space|full)|out of (disk|storage)|system memory|application (not responding|stopped)|background service/],
+    ].find(([id,pattern])=>has(id)&&pattern.test(s));
+    if(officeReview)return {categoryId:officeReview[0],title:s.slice(0,80),fields:{}};
+    const enterprise = [
+      ['cat-socc-files', /shared folder|department folder|folder access|শেয়ার|ফোল্ডার/],
+      ['cat-socc-mail', /office email|send (an? )?(email|mail)|receiv(e|ing) (email|mail)|ইমেইল|মেইল/],
+      ['cat-socc-directory', /password|locked|unlock|log ?in|sign ?in|পাসওয়ার্ড|লক/],
+    ].find(([id,pattern])=>has(id)&&pattern.test(s));
+    if(enterprise) return {categoryId:enterprise[0],title:s.slice(0,80),fields:{}};
     if (/প্রিন্ট|printer|\bprint\b|toner|paper jam/.test(s)) {
       return inferShortcutPreset('printer', categories);
     }
