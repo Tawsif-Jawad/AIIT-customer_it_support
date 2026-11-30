@@ -10,7 +10,7 @@ Start the office with `sh scripts/socc-v3-ctl.sh start`.
 
 | Portal / View | URL | Credential / Sign-In Method | Role & Scope |
 |---|---|---|---|
-| **SOCC 3.0 Operator Workspace** | `http://127.0.0.1:17651/#v3-office` | Paste contents of `data/v3-runtime/preview/operator-token` into Operator Access Code box | Infrastructure overview, live topology, real fault injection, verification timelines, emergency restore |
+| **SOCC 3.0 Operator Workspace** | `http://127.0.0.1:17651/#v3-office` | Run `sh scripts/socc-v3-ctl.sh copy-token` (reads `data/v3-runtime/operator-token`) and paste into Operator Access Code | Infrastructure overview, live topology, real fault injection, verification timelines, emergency restore |
 | **Employee 01 Linux Computer (`workstation-001`)** | `http://127.0.0.1:17651/workstation` | No operator token exposed (employee plane) | Executes live TLS IMAPS sync, TLS SMTPS send, and intranet HTTP browse inside `employee-001-vm` (`10.220.17.2`) |
 | **Ask AIIT — Employee 01** | `http://127.0.0.1:13651/app` | Click **Enterprise Sign-In (SSO)** → `employee1@example.test` / `fictional-office-demo` | SBU 1 (`OFFICE-ALDER`), paired with `employee-001` (`workstation-001`) |
 | **Ask AIIT — Colleague (Employee 03 / 05)** | `http://127.0.0.1:13651/app` | `employee3@example.test` or `employee5@example.test` / `fictional-office-demo` | Verify unaffected peer isolation during per-employee faults |

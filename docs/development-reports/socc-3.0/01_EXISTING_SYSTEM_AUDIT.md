@@ -2,8 +2,8 @@
 
 **Date:** 29 November 2026  
 **Audited Repositories:**
-- [Cutomer_IT_Support_System](file:///Users/tawsifjawad/Documents/Work/Cutomer_IT_Support_System) (AIIT Support Platform)
-- [synthetic-office-control-center](file:///Users/tawsifjawad/Documents/Work/synthetic-office-control-center) (SOCC Control Center & Live Lab)
+- [Cutomer_IT_Support_System](../../..) (AIIT Support Platform)
+- [synthetic-office-control-center](../../../socc) (SOCC Control Center & Live Lab)
 
 ---
 

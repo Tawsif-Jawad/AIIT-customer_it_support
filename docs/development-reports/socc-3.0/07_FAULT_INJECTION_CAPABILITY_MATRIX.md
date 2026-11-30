@@ -1,7 +1,7 @@
 # 07 — Fault Injection Capability Matrix
 
 **System:** SOCC 3.0 — Real Virtual Office & Fault Injection Environment  
-**Source of Truth:** [fault-catalog.mjs](file:///Users/tawsifjawad/Documents/Work/synthetic-office-control-center/v3/fault-catalog.mjs) & [fault-engine.mjs](file:///Users/tawsifjawad/Documents/Work/synthetic-office-control-center/v3/fault-engine.mjs)
+**Source of Truth:** [fault-catalog.mjs](../../../socc/v3/fault-catalog.mjs) & [fault-engine.mjs](../../../socc/v3/fault-engine.mjs)
 
 ---
 

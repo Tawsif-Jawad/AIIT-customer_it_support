@@ -29,6 +29,7 @@ See [implementation status](docs/IMPLEMENTATION_STATUS.md) for evidence and rele
 │   ├── shared/       # Shared Domain Types, State Machine, RBAC Policies, Input Validation, Redaction
 │   └── connectors/   # AD Adapter, Email Transport, Mailbox Provisioning Interface, AI Orchestrator
 ├── infra/            # Docker Compose (PostgreSQL, Redis, Keycloak, Mailpit) & Keycloak Realm JSON
+├── socc/             # Synthetic Office Control Center, workstation UI & VM guest source
 ├── docs/             # SRS, Architecture, AD/Email Integration, Security, Roadmap, Test Report, ADRs
 ├── tests/            # Unit, Full-Stack Integration, and Playwright E2E Browser Tests
 ├── .env.example      # Environment variable template (no hardcoded secrets)
@@ -36,6 +37,10 @@ See [implementation status](docs/IMPLEMENTATION_STATUS.md) for evidence and rele
 ```
 
 ---
+
+## SOCC and workstation
+
+See the [SOCC 3.0 setup guide](docs/development-reports/socc-3.0/09_INSTALLATION_AND_STARTUP_GUIDE.md) for the native virtual office and workstation, and the [SOCC README](socc/README.md) for the standalone simulator.
 
 ## Quick Start Commands
 

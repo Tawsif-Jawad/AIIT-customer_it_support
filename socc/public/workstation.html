@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Employee 01 Workstation (workstation-001) | SOCC 3.0 Virtual Computer</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/workstation.js" defer></script>
+</head>
+<body class="ws-shell">
+  <header>
+    <div>
+      <div class="eyebrow">DEDICATED APPLE VIRTUALIZATION.FRAMEWORK LINUX GUEST · SBU 1 (OFFICE-ALDER)</div>
+      <h1>Employee 01 Virtual Computer (workstation-001)</h1>
+      <p id="ws-subtitle">Synthetic identity: employee-001 / employee1@example.test · Isolated routed VLAN 10.220.17.0/24</p>
+    </div>
+    <div class="toolbar">
+      <button id="ws-refresh" class="secondary">Refresh VM Status</button>
+      <a id="ws-open-aiit" class="btn-link" href="http://127.0.0.1:3120/app" target="_blank" rel="noopener noreferrer">Open Ask AIIT Support</a>
+    </div>
+  </header>
+
+  <div class="notice">
+    <strong>Employee Plane Isolation:</strong>
+    <span>Every Inbox Sync, Send Email, and Intranet Browse action executes inside the live Linux VM (workstation-001) over eth0 (10.220.17.2) through the virtual router &amp; firewall (10.220.17.1). SOCC operator fault definitions and credentials are inaccessible here.</span>
+  </div>
+
+  <div class="ws-cols">
+    <div>
+      <div class="panel">
+        <div class="section-head">
+          <div>
+            <h3>Office Mail Client — employee-001@office.test</h3>
+            <p class="muted" id="ws-mail-meta">IMAPS (mail.office.test:1993) · SMTPS (mail.office.test:1465)</p>
+          </div>
+          <button id="ws-sync-mail">Check / Sync Inbox (IMAPS)</button>
+        </div>
+        <div id="ws-mail-status" role="status" class="preview">Click "Check / Sync Inbox (IMAPS)" to connect from workstation-001 to mail.office.test:1993.</div>
+        <div id="ws-inbox-list"></div>
+      </div>
+
+      <div class="panel spaced">
+        <h3>Compose Outgoing Office Email (SMTPS)</h3>
+        <div class="v3-form-grid">
+          <label>To (Synthetic @office.test)
+            <select id="ws-send-to">
+              <option value="employee-003@office.test">employee-003@office.test (Colleague · SBU 2)</option>
+              <option value="employee-005@office.test">employee-005@office.test (Colleague · SBU 3)</option>
+              <option value="employee-001@office.test">employee-001@office.test (Self Test)</option>
+            </select>
+          </label>
+          <label>Subject
+            <input id="ws-send-subject" type="text" value="Status update from workstation-001">
+          </label>
+        </div>
+        <label>Message
+          <textarea id="ws-send-body">Testing outgoing TLS SMTPS submission through the virtual office router.</textarea>
+        </label>
+        <div class="toolbar spaced">
+          <button id="ws-send-btn" class="secondary">Send Email (SMTPS)</button>
+        </div>
+        <div id="ws-send-result" class="muted spaced"></div>
+      </div>
+    </div>
+
+    <div>
+      <div class="panel">
+        <h3>Workstation Network &amp; Endpoint Telemetry</h3>
+        <div id="ws-telemetry" class="v3-mono spaced">Loading live VM telemetry…</div>
+      </div>
+
+      <div class="panel spaced">
+        <div class="section-head">
+          <h3>Intranet Web Browser Test</h3>
+          <button id="ws-browse-btn" class="secondary">Open intranet.office.test</button>
+        </div>
+        <div id="ws-browse-result" class="v3-mono">Click "Open intranet.office.test" to test DNS + HTTP over eth0.</div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
