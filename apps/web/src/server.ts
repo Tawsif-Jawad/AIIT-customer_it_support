@@ -15,10 +15,11 @@ import { getLandingHtml } from './landing.ts';
 const WEB_PORT = Number(process.env.WEB_PORT || 3000);
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:4000';
 
-export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false): string {
+export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false, embedParent?: string): string {
   const nonceAttribute = nonce ? ` nonce="${nonce}"` : '';
+  const embedAttributes = embedParent ? ` data-embed="workstation" data-embed-parent="${embedParent}"` : '';
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="en"${embedAttributes}>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -203,7 +204,7 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
     th, td { text-align: left; padding: 0.7rem; border-bottom: 1px solid var(--border); }
     th { color: var(--text-muted); font-weight: 600; }
   </style>
-  <link rel="stylesheet" href="/assets/design.css" />
+  <link rel="stylesheet" href="/assets/design.css" />${embedParent ? '\n  <link rel="stylesheet" href="/assets/workstation-embed.css" />' : ''}
 </head>
 <body class="app-page">
   <a class="skip-link" id="skip-link-el" href="#workspace-section">Skip to main content</a>
@@ -986,17 +987,30 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
   </script>
   <script src="/assets/portal.js"></script>
   <script src="/assets/assistant.js"></script>
-  <script src="/assets/terminal.js"></script>
+  <script src="/assets/terminal.js"></script>${embedParent ? '\n  <script src="/assets/workstation-embed.js"></script>' : ''}
 </body>
 </html>`;
 }
 
-function htmlSecurityHeaders(nonce?: string) {
+// Optional, explicitly configured embedding of the EMPLOYEE support view inside the SOCC
+// virtual workstation. Only an exact loopback http(s) origin is accepted; anything else
+// disables the embed route. All other pages keep frame-ancestors 'none' and X-Frame-Options DENY.
+export function workstationEmbedOrigin(value = process.env.AIIT_WORKSTATION_EMBED_ORIGIN): string | undefined {
+  if (!value) return undefined;
+  try {
+    const url = new URL(value);
+    const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+    if (!loopback || !['http:', 'https:'].includes(url.protocol) || url.origin !== value || url.username || url.password) return undefined;
+    return url.origin;
+  } catch { return undefined; }
+}
+
+function htmlSecurityHeaders(nonce?: string, frameAncestor?: string) {
   const nonceSource = nonce ? ` 'nonce-${nonce}'` : '';
-  return {
+  const headers: Record<string, string> = {
     'Content-Type': 'text/html; charset=utf-8',
     'Content-Security-Policy': [
-      "default-src 'none'", "base-uri 'none'", "frame-ancestors 'none'", "object-src 'none'",
+      "default-src 'none'", "base-uri 'none'", `frame-ancestors ${frameAncestor ?? "'none'"}`, "object-src 'none'",
       "form-action 'self'", "connect-src 'self'", "img-src 'self' data:",
       "script-src 'self'" + nonceSource, "style-src 'self'" + nonceSource, "style-src-attr 'unsafe-inline'",
     ].join('; '),
@@ -1004,6 +1018,9 @@ function htmlSecurityHeaders(nonce?: string) {
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
   };
+  // X-Frame-Options cannot name an allowed origin; CSP frame-ancestors is authoritative when embedding.
+  if (frameAncestor) delete headers['X-Frame-Options'];
+  return headers;
 }
 
 export function createWebServer(apiTargetUrl = API_URL, synthetic = false): http.Server {
@@ -1030,6 +1047,8 @@ export function createWebServer(apiTargetUrl = API_URL, synthetic = false): http
       '/assets/terminal.js': ['terminal.js', 'text/javascript'],
       '/assets/portal.js': ['portal.js', 'text/javascript'],
       '/assets/enrollment.js': ['enrollment.js', 'text/javascript'],
+      '/assets/workstation-embed.js': ['workstation-embed.js', 'text/javascript'],
+      '/assets/workstation-embed.css': ['workstation-embed.css', 'text/css'],
       '/assets/grain.svg': ['grain.svg', 'image/svg+xml'],
       '/assets/atmosphere.svg': ['atmosphere.svg', 'image/svg+xml'],
     };
@@ -1049,6 +1068,18 @@ export function createWebServer(apiTargetUrl = API_URL, synthetic = false): http
     if (pathname === '/') {
       res.writeHead(200, htmlSecurityHeaders());
       res.end(getLandingHtml(requestUrl.searchParams.get('lang') === 'bn' ? 'bn' : 'en'));
+      return;
+    }
+    const embedParent = workstationEmbedOrigin();
+    if (pathname === '/app/workstation' && req.method === 'GET') {
+      if (!embedParent) {
+        res.writeHead(404, htmlSecurityHeaders());
+        res.end('<h1>Page not found</h1><a href="/">Return to AIIT</a>');
+        return;
+      }
+      const embedNonce = randomBytes(18).toString('base64');
+      res.writeHead(200, { ...htmlSecurityHeaders(embedNonce, embedParent), 'Cache-Control': 'no-store' });
+      res.end(getPortalHtml('', embedNonce, synthetic && process.env.NODE_ENV === 'test', embedParent));
       return;
     }
     if (!pathname.startsWith('/api/') && pathname !== '/app') {
