@@ -3,21 +3,26 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Employee 01's computer | Practice office</title>
+  <meta name="theme-color" content="#1D304D">
+  <title>Employee 01 — My Computer | Practice office</title>
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/workstation.js"></script>
 </head>
 <body class="wsx">
   <a class="skip" href="#ws-main" data-t="Skip to content">Skip to content</a>
   <header class="wsx-bar">
-    <a class="wsx-home" href="#desktop" aria-label="Home"><span class="wsx-avatar" aria-hidden="true">01</span><span><strong data-t="Employee 01's computer">Employee 01's computer</strong><small data-t="Practice office · Business Unit 1">Practice office · Business Unit 1</small></span></a>
+    <a class="wsx-home" href="#desktop">
+      <svg class="wsx-ico" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></svg>
+      <span data-t="Employee 01 — My Computer">Employee 01 — My Computer</span>
+    </a>
     <div class="wsx-bar-actions">
-      <label class="language"><span class="sr-only" data-t="Language">Language</span><select id="ws-lang" aria-label="Language"><option value="en">English</option><option value="bn">বাংলা</option></select></label>
-      <a class="btn-link primary" href="#support" id="ws-get-support" data-t="Get IT Support">Get IT Support</a>
+      <span id="ws-net-slot"></span>
+      <label class="wsx-lang"><span class="sr-only" data-t="Language">Language</span><select id="ws-lang" aria-label="Language"><option value="en">EN</option><option value="bn">বাংলা</option></select></label>
     </div>
   </header>
   <main id="ws-main" tabindex="-1" class="wsx-main"></main>
-  <footer class="wsx-foot" data-t="This is a practice office computer (Linux) running in a virtual machine and shown in your browser. It is not a Windows desktop or a remote desktop session.">This is a practice office computer (Linux) running in a virtual machine and shown in your browser. It is not a Windows desktop or a remote desktop session.</footer>
+  <div id="ws-dock-slot" class="wsx-dock-slot"></div>
+  <p class="wsx-foot" data-t="Practice virtual workstation (Linux) shown in your browser — not a Windows desktop.">Practice virtual workstation (Linux) shown in your browser — not a Windows desktop.</p>
   <div id="toast" role="status" aria-live="polite"></div>
 </body>
 </html>

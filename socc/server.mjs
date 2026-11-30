@@ -198,16 +198,34 @@ const server=http.createServer(async(req,res)=>{res.setHeader('Cache-Control','n
   }
   if(m==='POST'&&p==='/api/integration/live-lab/model-evidence'){
    const {operation,employeeId,correlationId}=await body(req);
+   const workstation=operation==='workstation-status';
    const services={'directory-probe':'directory','mail-probe':'mail','share-probe':'files'};
    if(!enterpriseEmployeeIds.has(employeeId)||typeof correlationId!=='string'||!incidentIdPattern.test(correlationId)||
-      (operation!=='network-probe'&&!Object.hasOwn(services,operation)))fail(400,'Unregistered evidence scope');
+      (workstation ? employeeId!=='employee-001' : operation!=='network-probe'&&!Object.hasOwn(services,operation)))fail(400,'Unregistered evidence scope');
+   if(workstation&&!diagnosticKey)fail(401,'Scoped workstation diagnostics are required');
    if(diagnosticKey){
     const expected=Buffer.from('Bearer '+createHmac('sha256',diagnosticKey)
       .update('office-diagnostics:v1:'+employeeId+':'+operation).digest('hex'));
     const supplied=Buffer.from(req.headers.authorization||'');
-    if(supplied.length!==expected.length||!timingSafeEqual(supplied,expected))auth(req);
+    if(supplied.length!==expected.length||!timingSafeEqual(supplied,expected)){
+     if(workstation)fail(401,'Invalid workstation diagnostic scope');
+     auth(req);
+    }
    }else auth(req);
    if(!liveLab||state.paused)return json(503,{status:'unavailable'});
+   if(workstation){
+    const result=await vzAdapter.workstationAction({action:'status'});
+    const row=result.data;
+    if(!result.ok||!row?.ok||row.employeeId!==employeeId||row.deviceId!=='workstation-001'||
+       row.vmRole!=='employee-linux-vm'||row.aiitUserId!=='FIC-001')return json(503,{status:'unavailable'});
+    const age=Date.now()-Date.parse(row.measuredAt);
+    if(!Number.isFinite(age)||age < -2000||age > 30000)return json(503,{status:'unavailable'});
+    const pick=(value,keys)=>Object.fromEntries(keys.map(key=>[key,value?.[key]]));
+    return json(200,{operation,correlationId,ok:true,employeeId,deviceId:row.deviceId,
+      vmRole:row.vmRole,aiitUserId:row.aiitUserId,measuredAt:row.measuredAt,
+      network:pick(row.network,['linkUp','gatewayReachable','dnsResolvedWeb','intranetHttpReachable','intranetHttpMs','packetLossPercent']),
+      metrics:pick(row.metrics,['cpuBusyPercent','memoryTotalKiB','memoryAvailableKiB','testDiskTotalBytes','testDiskFreeBytes','companionAppRunning'])});
+   }
    let reading;
    if(operation==='network-probe'){
     const r=await liveLab(undefined,undefined,true);

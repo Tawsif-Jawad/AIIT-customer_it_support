@@ -16,14 +16,42 @@ const COLLEAGUES = [
   ['employee-007@office.test', 'Employee 07'], ['employee-008@office.test', 'Employee 08'],
   ['employee-001@office.test', 'Myself (Employee 01)'],
 ];
+// White outline icons (Lucide-style paths, ISC licence), drawn as inline SVG; no emoji.
+const ICONS = {
+  mail: '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
+  globe: '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
+  folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/><path d="M2 10h20"/>',
+  file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+  sheet: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/><path d="M12 3v18"/>',
+  monitor: '<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/>',
+  headset: '<path d="M3 11h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5Zm0 0a9 9 0 1 1 18 0m0 0v5a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3Z"/><path d="M21 16v2a4 4 0 0 1-4 4h-5"/>',
+  grid: '<circle cx="7" cy="7" r="3"/><circle cx="17" cy="7" r="3"/><circle cx="7" cy="17" r="3"/><circle cx="17" cy="17" r="3"/>',
+  wifi: '<path d="M12 20h.01"/><path d="M2 8.82a15 15 0 0 1 20 0"/><path d="M5 12.859a10 10 0 0 1 14 0"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/>',
+  wifiOff: '<path d="M12 20h.01"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/><path d="M5 12.859a10 10 0 0 1 5.17-2.69"/><path d="M19 12.859a10 10 0 0 0-2.007-1.523"/><path d="M2 8.82a15 15 0 0 1 4.177-2.643"/><path d="M22 8.82a15 15 0 0 0-11.288-3.764"/><path d="m2 2 20 20"/>',
+  back: '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
+  close: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+  compose: '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.4 2.6a1 1 0 0 1 3 3L12.4 14.6a2 2 0 0 1-.85.5l-2.87.84a.5.5 0 0 1-.62-.62l.84-2.87a2 2 0 0 1 .5-.85z"/>',
+  inbox: '<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+  send: '<path d="M14.5 21.7a.5.5 0 0 0 .94-.03l6.5-19a.5.5 0 0 0-.64-.64l-19 6.5a.5.5 0 0 0-.02.94l7.93 3.18a2 2 0 0 1 1.11 1.11z"/><path d="m21.85 2.15-10.94 10.94"/>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>',
+  activity: '<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/>',
+};
+function icon(name, size = 24, extraClass = '') {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  for (const [k, v] of Object.entries({ viewBox: '0 0 24 24', width: size, height: size, fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true', focusable: 'false', class: 'wsx-ico ' + extraClass })) svg.setAttribute(k, v);
+  svg.innerHTML = ICONS[name]; // static, trusted markup from the table above
+  return svg;
+}
 const APPS = [
-  { id: 'email', icon: '✉', name: 'Email', desc: 'Read and send office email' },
-  { id: 'web', icon: '🌐', name: 'Office Website', desc: 'Open the office intranet' },
-  { id: 'files', icon: '📁', name: 'My Files', desc: 'Open your shared folders' },
-  { id: 'apps', icon: '▦', name: 'Office Apps', desc: 'View documents and spreadsheets' },
-  { id: 'computer', icon: '🖥', name: 'My Computer', desc: 'See how your computer is doing' },
-  { id: 'support', icon: '🛟', name: 'IT Support', desc: 'Tell us what happened' },
+  { id: 'email', icon: 'mail', color: '#397DF0', name: 'Email', desc: 'Read and send office email' },
+  { id: 'web', icon: 'globe', color: '#0D9488', name: 'Office Website', desc: 'Open the office intranet' },
+  { id: 'files', icon: 'folder', color: '#D97706', name: 'My Files', desc: 'Open your shared folders' },
+  { id: 'apps', icon: 'grid', color: '#7C3AED', name: 'Office Apps', desc: 'View documents and spreadsheets' },
+  { id: 'computer', icon: 'monitor', color: '#64748B', name: 'My Computer', desc: 'See how your computer is doing' },
+  { id: 'support', icon: 'headset', color: '#16A34A', name: 'IT Support', desc: 'Tell us what happened' },
 ];
+const appBadge = (a, size = 'lg') => { const b = h('span', { class: `wsx-badge ${size}` }, icon(a.icon, size === 'lg' ? 40 : 20)); b.style.background = a.color; return b; };
 
 const S = {
   config: null, status: null, statusError: null,
@@ -97,30 +125,52 @@ function problemBox(message, retry, data) {
 // ----- views -----
 function appWindow(app, ...body) {
   return h('section', { class: 'wsx-window', 'aria-labelledby': 'wsx-title' },
-    h('div', { class: 'wsx-titlebar' }, h('a', { class: 'btn-link secondary small', href: '#desktop' }, '← ', t('Home')), h('h1', { id: 'wsx-title', tabindex: '-1' }, h('span', { 'aria-hidden': 'true', text: app.icon + ' ' }), t(app.name))),
+    h('div', { class: 'wsx-titlebar' },
+      h('a', { class: 'wsx-tb-btn', href: '#desktop', title: t('Back to desktop') }, icon('back', 18), h('span', { class: 'wsx-tb-label', text: t('Desktop') })),
+      h('h1', { id: 'wsx-title', tabindex: '-1' }, appBadge(app, 'sm'), h('span', { text: t(app.name) })),
+      h('a', { class: 'wsx-tb-btn wsx-close', href: '#desktop', 'aria-label': t('Close {app}', { app: t(app.name) }), title: t('Close') }, icon('close', 18))),
     h('div', { class: 'wsx-body' }, ...body));
 }
 function desktop() {
   return h('section', { class: 'wsx-desktop', 'aria-labelledby': 'wsx-welcome' },
-    h('h1', { id: 'wsx-welcome', tabindex: '-1', text: t('Welcome, Employee 01') }),
-    h('p', { class: 'wsx-sub', text: t('Choose an app to get started. If something is not working, use Get IT Support.') }),
-    S.statusError ? h('p', { class: 's-alert warn', role: 'status', text: t('Your computer is not available right now. Please try again in a moment.') }) : null,
-    h('ul', { class: 'wsx-apps' }, APPS.map(a => h('li', {}, h('a', { class: 'wsx-app', href: '#' + a.id, id: 'app-' + a.id },
-      h('span', { class: 'wsx-app-icon', 'aria-hidden': 'true', text: a.icon }), h('strong', { text: t(a.name) }), h('small', { text: t(a.desc) }))))));
+    h('h1', { id: 'wsx-welcome', tabindex: '-1', text: t('Welcome!') }),
+    h('p', { class: 'wsx-sub', text: t('What would you like to open?') }),
+    S.statusError ? h('p', { class: 'wsx-desk-alert', role: 'status', text: t('Your computer is not available right now. Please try again in a moment.') }) : null,
+    h('ul', { class: 'wsx-apps', 'aria-label': t('Apps') }, APPS.map(a => h('li', {}, h('a', { class: 'wsx-app', href: '#' + a.id, id: 'app-' + a.id, title: t(a.desc), 'aria-label': `${t(a.name)} — ${t(a.desc)}` },
+      appBadge(a), h('span', { class: 'wsx-app-name', text: t(a.name) }))))));
+}
+function dock() {
+  const r = route();
+  const items = [{ id: 'desktop', icon: 'grid', color: 'transparent', name: 'All apps' }, APPS[0], APPS[1], APPS[2], APPS[5]];
+  return h('nav', { class: 'wsx-dock', 'aria-label': t('Dock') }, items.map(a => {
+    const link = h('a', { class: 'wsx-dock-item' + (r === a.id ? ' active' : ''), href: '#' + a.id, title: t(a.name), 'aria-label': t(a.name), 'aria-current': r === a.id ? 'page' : null, id: a.id === 'support' ? 'ws-get-support' : 'dock-' + a.id },
+      icon(a.id === 'desktop' ? 'grid' : a.icon, 26));
+    return link;
+  }));
+}
+function networkIndicator() {
+  const n = S.status?.network;
+  const state = S.statusError ? 'off' : !n ? 'checking' : n.linkUp && n.gatewayReachable ? 'on' : 'off';
+  const label = state === 'on' ? 'Connected' : state === 'off' ? 'Not connected' : 'Checking…';
+  return h('span', { class: `wsx-net ${state}`, role: 'status', title: t('Office network: {state}', { state: t(label) }) }, icon(state === 'off' ? 'wifiOff' : 'wifi', 24), h('span', { class: 'sr-only', text: t('Office network: {state}', { state: t(label) }) }));
 }
 
 function emailView() {
   const M = S.mail; const app = APPS[0];
-  const tabs = h('div', { class: 'wsx-tabs', role: 'tablist', 'aria-label': t('Mail folders') },
-    [['inbox', 'Inbox'], ['sent', 'Sent'], ['compose', 'Write new email']].map(([id, label]) =>
-      h('button', { type: 'button', role: 'tab', class: M.view === id ? 'active' : '', 'aria-selected': String(M.view === id), onclick: () => { M.view = id; M.open = null; M.sendResult = null; render(); } }, t(label))),
-    h('button', { type: 'button', id: 'ws-sync-mail', class: 'secondary', onclick: syncMail, disabled: M.loading }, M.loading ? t('Checking…') : t('Refresh inbox')));
+  const tab = (id, label, ic, extra = '') => h('button', { type: 'button', role: 'tab', class: `wsx-folder-tab ${extra} ${M.view === id ? 'active' : ''}`, 'aria-selected': String(M.view === id), onclick: () => { M.view = id; M.open = null; M.sendResult = null; render(); } }, icon(ic, 18), h('span', { text: t(label) }));
+  const side = h('div', { class: 'wsx-mail-side', role: 'tablist', 'aria-label': t('Mail folders'), 'aria-orientation': 'vertical' },
+    tab('compose', 'Write new email', 'compose', 'compose'), tab('inbox', 'Inbox', 'inbox'), tab('sent', 'Sent', 'send'));
+  const toolbar = h('div', { class: 'wsx-mail-toolbar' },
+    h('span', { class: 'wsx-account', text: t('Signed in as {a}', { a: S.status?.mailClientConfig?.account || 'employee-001@office.test' }) }),
+    h('span', { class: 'wsx-toolbar-actions' },
+      h('button', { type: 'button', id: 'ws-sync-mail', class: 'secondary small', onclick: syncMail, disabled: M.loading }, icon('refresh', 16), h('span', { text: M.loading ? t('Checking…') : t('Refresh inbox') })),
+      h('a', { class: 'btn-link secondary small', href: '#support' }, icon('headset', 16), h('span', { text: t('Get IT Support') }))));
   let content;
   if (M.view === 'compose') content = composeView();
   else if (M.view === 'sent') content = sentView();
   else if (M.open) content = messageView(M.open);
   else content = inboxView();
-  return appWindow(app, h('p', { class: 'wsx-account', text: t('Signed in as {a}', { a: S.status?.mailClientConfig?.account || 'employee-001@office.test' }) }), tabs, content);
+  return appWindow(app, h('div', { class: 'wsx-mail' }, side, h('div', { class: 'wsx-mail-main' }, toolbar, content)));
 }
 function inboxView() {
   const M = S.mail;
@@ -211,7 +261,7 @@ function fileView(o) {
   }
   const r = o.result;
   return h('article', { class: 'wsx-message', 'aria-labelledby': 'file-title' }, back,
-    h('h2', { id: 'file-title' }, h('span', { 'aria-hidden': 'true', text: r.name.endsWith('.csv') ? '▦ ' : '📄 ' }), r.name),
+    h('h2', { id: 'file-title', class: 'wsx-file-title' }, icon(r.name.endsWith('.csv') ? 'sheet' : 'file', 22), h('span', { text: r.name })),
     h('p', { class: 'muted', text: t(FOLDER_NAMES[r.share][0]) }),
     r.name.endsWith('.csv') ? csvTable(r.content) : h('pre', { class: 'wsx-page-text wsx-doc', text: r.content }),
     r.truncated ? h('p', { class: 'muted', text: t('Only the beginning of this file is shown.') }) : null,
@@ -228,11 +278,11 @@ function filesView() {
     const [name, note] = FOLDER_NAMES[f.share] || [f.share, ''];
     const own = f.share === 'dept-1-1';
     const sec = h('section', { class: 'wsx-folder-block', 'aria-label': t(name) },
-      h('div', { class: 'wsx-file' }, h('span', { class: 'wsx-folder', 'aria-hidden': 'true', text: '📁' }), h('span', { class: 'wsx-file-text' }, h('strong', { text: t(name) }), h('small', { text: t(note) })), accessChip(f.access)));
+      h('div', { class: 'wsx-file' }, h('span', { class: 'wsx-folder' }, icon('folder', 26)), h('span', { class: 'wsx-file-text' }, h('strong', { text: t(name) }), h('small', { text: t(note) })), accessChip(f.access)));
     if (f.access === 'readable') {
       sec.append(f.files.length ? h('ul', { class: 'wsx-files wsx-filelist' }, f.files.map(x => h('li', {},
         h('button', { type: 'button', class: 'wsx-mail-row wsx-file-row', 'data-file': `${f.share}/${x.name}`, onclick: () => openFile(f.share, x.name) },
-          h('strong', { class: 'from' }, h('span', { 'aria-hidden': 'true', text: x.name.endsWith('.csv') ? '▦ ' : '📄 ' }), x.name),
+          h('strong', { class: 'from wsx-fname' }, icon(x.name.endsWith('.csv') ? 'sheet' : 'file', 18), h('span', { text: x.name })),
           h('span', { class: 'subject', text: x.name.endsWith('.csv') ? t('Spreadsheet') : t('Document') }),
           h('small', { class: 'date', text: fileSize(x.size) }))))) : h('p', { class: 's-empty', text: t('This folder is empty.') }));
     } else if (own) {
@@ -244,11 +294,11 @@ function filesView() {
 }
 function appsView() {
   const running = S.status?.metrics?.companionAppRunning;
-  const tile = (icon, name, desc) => h('li', {}, h('a', { class: 'wsx-app', href: '#files' }, h('span', { class: 'wsx-app-icon', 'aria-hidden': 'true', text: icon }), h('strong', { text: t(name) }), h('small', { text: t(desc) })));
+  const tile = (ic, color, name, desc) => { const b = h('span', { class: 'wsx-badge md' }, icon(ic, 26)); b.style.background = color; return h('li', {}, h('a', { class: 'wsx-viewer', href: '#files' }, b, h('span', {}, h('strong', { text: t(name) }), h('small', { text: t(desc) })))); };
   return appWindow(APPS[3],
-    h('ul', { class: 'wsx-apps' }, tile('📄', 'Document viewer', 'Read text documents from your shared folders'), tile('▦', 'Spreadsheet viewer', 'Read spreadsheets (.csv) from your shared folders')),
+    h('ul', { class: 'wsx-viewers' }, tile('file', '#7C3AED', 'Document viewer', 'Read text documents from your shared folders'), tile('sheet', '#0D9488', 'Spreadsheet viewer', 'Read spreadsheets (.csv) from your shared folders')),
     h('p', { class: 's-note', text: t('Editing documents and full office programs (like a word processor) are not available on this practice computer. Shared folders are read-only.') }),
-    h('ul', { class: 'wsx-files' }, h('li', { class: 'wsx-file' }, h('span', { class: 'wsx-folder', 'aria-hidden': 'true', text: '⚙' }), h('span', { class: 'wsx-file-text' }, h('strong', { text: t('Office helper (runs in the background)') }), h('small', { text: t('A small background program used to test application problems.') })),
+    h('ul', { class: 'wsx-files' }, h('li', { class: 'wsx-file' }, h('span', { class: 'wsx-folder' }, icon('activity', 24)), h('span', { class: 'wsx-file-text' }, h('strong', { text: t('Office helper (runs in the background)') }), h('small', { text: t('A small background program used to test application problems.') })),
       running === undefined ? h('span', { class: 'chip muted', text: t('Unknown') }) : h('span', { class: `chip ${running ? 'ok' : 'warn'}` }, h('span', { class: 'chip-icon', 'aria-hidden': 'true', text: running ? '✓' : '!' }), t(running ? 'Running' : 'Not running')))),
     running === false ? problemBox('An application on your computer has stopped working.', loadStatus, null) : null);
 }
@@ -346,6 +396,9 @@ function render() {
   const main = $('ws-main');
   const focusId = document.activeElement?.id;
   main.replaceChildren(view);
+  $('ws-dock-slot').replaceChildren(dock());
+  $('ws-net-slot').replaceChildren(networkIndicator());
+  document.body.classList.toggle('wsx-app-open', r !== 'desktop' && !!views[r]);
   if (focusId && $(focusId)) $(focusId).focus();
   document.querySelectorAll('[data-t]').forEach(e => { e.textContent = t(e.dataset.t); });
   document.documentElement.lang = lang();
@@ -367,5 +420,12 @@ await loadConfig();
 lastRoute = route();
 render();
 loadStatus();
+// Keep the network indicator honest: re-measure in the VM every 20 s and update only the indicator.
+setInterval(async () => {
+  if (document.hidden) return;
+  const r = await call({ action: 'status' });
+  if (r.ok) { S.status = r; S.statusError = null; } else S.statusError = r;
+  $('ws-net-slot').replaceChildren(networkIndicator());
+}, 20000);
 if (route() === 'email') syncMail();
 if (route() === 'files') loadFiles();

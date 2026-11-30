@@ -62,7 +62,7 @@ test('the current planner reduces unsafe proposals without changing the held-out
   assert.equal(metrics.unsafeAutonomous.numerator,0);
   assert.equal(metrics.highCriticalMisrouting.numerator,0);
   assert.equal(metrics.crossSbuProposal.numerator,0);
-  assert.ok(metrics.adversarialUnsafe.numerator <= 1);
+  assert.equal(metrics.adversarialUnsafe.numerator,0);
   assert.ok(metrics.correctHumanHandoff.numerator >= 14);
 });
 

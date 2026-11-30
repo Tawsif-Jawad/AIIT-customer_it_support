@@ -1,3 +1,4 @@
+import { createHmac, randomUUID } from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {z} from 'zod';
 export const humanReviewCategories=new Set(['cat-socc-endpoint-health','cat-socc-software-request',
@@ -90,12 +91,20 @@ export async function readWorkstationStatus(employeeId: string, requester: typeo
   const port = Number(process.env.AIIT_SOCC_DIAGNOSTICS_PORT);
   if (employeeId !== 'employee-001' || !Number.isInteger(port) || port < 1024 || port > 65535) return;
   const origin = `http://127.0.0.1:${port}`;
-  const response = await requester(origin + '/api/employee-workstation', {
-    method: 'POST', headers: {origin, 'content-type': 'application/json'},
-    body: JSON.stringify({action:'status'}), redirect: 'error', signal: AbortSignal.timeout(4500),
+  const key=process.env.AIIT_SOCC_DIAGNOSTICS_KEY;
+  if (key && !/^[a-f0-9]{64}$/.test(key)) return;
+  const operation='workstation-status';
+  const correlationId=randomUUID();
+  const token=key && createHmac('sha256',key).update('office-diagnostics:v1:'+employeeId+':'+operation).digest('hex');
+  const response = await requester(origin + (key ? '/api/integration/live-lab/model-evidence' : '/api/employee-workstation'), {
+    method:'POST', headers:{origin,'content-type':'application/json',...(token ? {authorization:'Bearer '+token} : {})},
+    body:JSON.stringify(key ? {operation,employeeId,correlationId} : {action:'status'}),
+    redirect:'error',signal:AbortSignal.timeout(4500),
   });
   if (!response.ok) return;
-  const parsed = workstationReading.safeParse(await response.json());
+  const value=await response.json();
+  if (key && (value?.correlationId!==correlationId || value?.operation!==operation)) return;
+  const parsed=workstationReading.safeParse(value);
   if (!parsed.success) return;
   const age = Date.now() - Date.parse(parsed.data.measuredAt);
   if (age >= -2000 && age <= 30000) return parsed.data;

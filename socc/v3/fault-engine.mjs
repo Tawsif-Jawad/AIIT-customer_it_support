@@ -757,14 +757,14 @@ export function createFaultEngine({ vzAdapter, routerAdapter, dockerAdapter, dat
           address: '10.220.22.2',
           hostname: 'mail.office.test',
           protocols: ['SMTPS/1465', 'IMAPS/1993'],
-          running: infraSnap?.mailProcessRunning ?? false,
+          running: infraSnap?.mailProcessRunning ?? null,
           startupChecks: infraSnap?.mailStartupChecks ?? null,
         },
         directory: {
           address: '10.220.21.2',
           hostname: 'directory.office.test',
           realm: 'DIRECTORY.OFFICE.TEST',
-          running: infraSnap?.directoryProcessRunning ?? false,
+          running: infraSnap?.directoryProcessRunning ?? null,
           startupChecks: infraSnap?.directoryStartupChecks ?? null,
         },
         dns: {

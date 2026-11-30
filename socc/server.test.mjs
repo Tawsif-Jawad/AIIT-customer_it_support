@@ -72,6 +72,12 @@ test('diagnostic bearer is restricted to one employee, operation and read route'
   const post=(route,input,alternate=headers)=>fetch(base+route,{method:'POST',headers:alternate,body:JSON.stringify(input)});
   const route='/api/integration/live-lab/model-evidence';
   const request={employeeId,operation,correlationId:randomUUID()};
+  const workstation={...request,employeeId:'employee-001',operation:'workstation-status'};
+  const scoped=createHmac('sha256',diagnosticKey).update('office-diagnostics:v1:employee-001:workstation-status').digest('hex');
+  assert.equal((await post(route,workstation)).status,401);
+  assert.equal((await post(route,workstation,{...headers,Authorization:'Bearer '+token})).status,401);
+  assert.equal((await post(route,{...workstation,employeeId}, {...headers,Authorization:'Bearer '+scoped})).status,400);
+  assert.equal((await post(route,workstation,{...headers,Authorization:'Bearer '+scoped})).status,503);
   assert.equal((await post(route,request)).status,503); // Authorized, native runner deliberately absent.
   assert.equal((await post(route,{...request,employeeId:'employee-005'})).status,401);
   assert.equal((await post(route,{...request,operation:'network-probe'})).status,401);

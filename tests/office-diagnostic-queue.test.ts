@@ -18,12 +18,15 @@ test('authenticated intake commits a diagnostic intent and a restarted worker fe
     assert.ok(cookie);
     const base=office.publicUrl;
     const me=await (await fetch(base+'/api/auth/me',{headers:{cookie}})).json();
-    const res=await fetch(base+'/api/tickets',{method:'POST',headers:{cookie,origin:base,
+    const submit=async ()=>{
+      const res=await fetch(base+'/api/tickets',{method:'POST',headers:{cookie,origin:base,
       'x-csrf-token':me.csrfToken,'content-type':'application/json'},
       body:JSON.stringify({title:'My network feels slow',description:'Office pages take a long time to load',
         serviceCategoryId:'cat-internet-conn',customFormPayload:{connectionType:'Wired Ethernet',floorLocation:'Office'}})});
-    assert.equal(res.status,201);
-    const {ticket}=await res.json();
+      assert.equal(res.status,201);
+      return (await res.json()).ticket;
+    };
+    const ticket=await submit();
     assert.match(ticket.aiSuggestedFix,/will run the checks/);
     const job=await office.client.officeDiagnosticJob.findUniqueOrThrow({where:{ticketId:ticket.id}});
     assert.equal(job.state,'PENDING');
@@ -61,6 +64,33 @@ test('authenticated intake commits a diagnostic intent and a restarted worker fe
     const final=await office.client.ticket.findUniqueOrThrow({where:{id:ticket.id}});
     assert.equal(final.status,'ASSIGNED_TO_IT');
     assert.match(final.aiSuggestedFix ?? '',/sent the diagnostic results/);
+
+    const transient=await submit();
+    const permanent=await submit();
+    const client=office.client;
+    let probes=0;
+    const worker=new OfficeDiagnosticWorker(client,async operation=>{
+      probes++;
+      return {operation,state:'measured',evidence:{dns:true},findings:[],
+        measuredAt:new Date(Date.now()-(probes===3 ? 0 : 31_000)).toISOString()};
+    });
+    assert.equal(await worker.runOnce(),true);
+    assert.equal(await worker.runOnce(),true);
+    assert.equal(await worker.runOnce(),false);
+    for(const row of [transient,permanent]){
+      await client.officeDiagnosticJob.update({where:{ticketId:row.id},data:{nextAt:new Date(0)}});
+    }
+    assert.equal(await worker.runOnce(),true);
+    assert.equal(await worker.runOnce(),true);
+    await client.officeDiagnosticJob.update({where:{ticketId:permanent.id},data:{nextAt:new Date(0)}});
+    assert.equal(await worker.runOnce(),true);
+    assert.equal((await client.officeDiagnosticJob.findUniqueOrThrow({where:{ticketId:transient.id}})).state,'COMPLETED');
+    assert.equal((await client.officeDiagnosticJob.findUniqueOrThrow({where:{ticketId:permanent.id}})).state,'FAILED');
+    const referred=await client.ticket.findUniqueOrThrow({where:{id:permanent.id}});
+    assert.equal(referred.status,'ASSIGNED_TO_IT');
+    assert.match(referred.aiSuggestedFix ?? '',/could not complete the checks/);
+    assert.equal(await client.ticketEvent.count({where:{ticketId:permanent.id,eventType:'SOCC_OFFICE_DIAGNOSTICS'}}),1);
+
   } finally {
     try { await office?.close(); }
     finally {

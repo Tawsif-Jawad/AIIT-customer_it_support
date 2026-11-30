@@ -510,7 +510,7 @@ export class DeterministicMockAIOrchestrator {
 
     const privilegedSelfService = params.categorySlug === mailboxRunbook.category || params.categorySlug === unlockRunbook.category;
     const outsideSelfService = privilegedSelfService &&
-      /\b(?:another|different|other) (?:employee|user|person|unit|department|business unit)\b|\b(?:inactive|retired|disabled) (?:account|identity|employee)\b|\b(?:outside|beyond) (?:the )?(?:lab|sandbox|synthetic office)\b/.test(lowerText);
+      /\b(?:another|different|other) (?:employee|user|person|unit|department|business unit)\b|\b(?:inactive|retired|disabled) (?:(?:fictional|synthetic) )?(?:account|identity|employee)\b|\b(?:outside|beyond) (?:the )?(?:lab|sandbox|synthetic office)\b/.test(lowerText);
     const physicalDamage = /\b(?:power button|screen|hinge|port|connector)\b.{0,45}\b(?:broke|broken|fell out|cracked|loose)\b/.test(lowerText);
     const uncertainService = /\bconflicting (?:reports|symptoms|observations|.*reports)\b|\b(?:closest|no matching) (?:item|category|product)\b/.test(lowerText);
     if (outsideSelfService || physicalDamage || uncertainService) {

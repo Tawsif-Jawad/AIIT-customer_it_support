@@ -191,8 +191,8 @@ vz = d.get("virtualization", {})
 print("Office Infra VM:      " + ("READY (PID " + str(vz.get("infraVm", {}).get("pid")) + ")" if vz.get("infraVm", {}).get("ready") else "OFFLINE"))
 print("Employee 01 Linux VM: " + ("READY (PID " + str(vz.get("employeeVm", {}).get("pid")) + ")" if vz.get("employeeVm", {}).get("ready") else "OFFLINE"))
 print("Windows VM:           " + str((vz.get("windowsVm") or {}).get("status", "UNSUPPORTED")))
-print("Mail Service:         " + ("RUNNING" if d.get("services", {}).get("mail", {}).get("running") else "STOPPED"))
-print("Samba AD Directory:   " + ("RUNNING" if d.get("services", {}).get("directory", {}).get("running") else "STOPPED"))
+print("Mail Service:         " + ("RUNNING" if d.get("services", {}).get("mail", {}).get("running") is True else "STOPPED" if d.get("services", {}).get("mail", {}).get("running") is False else "UNAVAILABLE"))
+print("Samba AD Directory:   " + ("RUNNING" if d.get("services", {}).get("directory", {}).get("running") is True else "STOPPED" if d.get("services", {}).get("directory", {}).get("running") is False else "UNAVAILABLE"))
 print("Active V3 Faults:     " + str(len(d.get("activeFaults", []))))
 '
     else

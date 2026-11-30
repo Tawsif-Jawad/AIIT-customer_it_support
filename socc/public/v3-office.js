@@ -169,12 +169,14 @@
       ],
       [
         'Mail Stack (SMTPS / IMAPS)',
-        d.services?.mail?.running ? badge('mail.office.test Healthy', 'ok') : badge('Stopped', 'err'),
+        d.services?.mail?.running === true ? badge('mail.office.test Healthy', 'ok') :
+          d.services?.mail?.running === false ? badge('Stopped', 'err') : badge('Unavailable', 'muted'),
         `10.220.22.2 · TLS 1.2+ · SMTPS 1465 & IMAPS 1993`,
       ],
       [
         'Directory & File Server',
-        d.services?.directory?.running ? badge('Samba AD DC Active', 'ok') : badge('Stopped', 'err'),
+        d.services?.directory?.running === true ? badge('Samba AD DC Active', 'ok') :
+          d.services?.directory?.running === false ? badge('Stopped', 'err') : badge('Unavailable', 'muted'),
         `10.220.21.2 · Realm ${d.services?.directory?.realm || 'DIRECTORY.OFFICE.TEST'} · Encrypted SMB 445`,
       ],
       [

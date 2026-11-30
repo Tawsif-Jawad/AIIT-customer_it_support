@@ -1,6 +1,18 @@
 // Bangla text for the simplified SOCC screens and the employee workstation.
 // Written as everyday office Bangla rather than literal engineering terms.
 export const simpleBn = {
+  'Welcome!': 'স্বাগতম!',
+  'What would you like to open?': 'আপনি কী খুলতে চান?',
+  'Back to desktop': 'ডেস্কটপে ফিরুন',
+  'Desktop': 'ডেস্কটপ',
+  'Close {app}': '{app} বন্ধ করুন',
+  'Close': 'বন্ধ করুন',
+  'Apps': 'অ্যাপ',
+  'Dock': 'ডক',
+  'All apps': 'সব অ্যাপ',
+  'Office network: {state}': 'অফিস নেটওয়ার্ক: {state}',
+  'Employee 01 — My Computer': 'কর্মী ০১ — আমার কম্পিউটার',
+  'Practice virtual workstation (Linux) shown in your browser — not a Windows desktop.': 'ব্রাউজারে দেখানো অনুশীলনের ভার্চুয়াল কম্পিউটার (লিনাক্স) — এটি উইন্ডোজ ডেস্কটপ নয়।',
   'This copy of SOCC runs the practice simulator only and has no virtual office.': 'SOCC-এর এই কপিতে শুধু অনুশীলন সিমুলেটর চলে, কোনো ভার্চুয়াল অফিস নেই।',
   'No problems have been created right now.': 'এই মুহূর্তে কোনো সমস্যা তৈরি করা নেই।',
   '{n} bytes': '{n} বাইট',
