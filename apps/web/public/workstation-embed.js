@@ -67,40 +67,24 @@
     document.querySelectorAll('#workspace-navigation .tab-btn').forEach(b => { b.hidden = !SECTIONS.includes(b.dataset.tab); });
     const nav = byId('workspace-navigation');
     for (const tab of SECTIONS) { const b = byId('tab-btn-' + tab); if (b) nav.append(b); }
-    const heading = byId('assistant-heading'); const sub = byId('assistant-subtitle');
-    if (heading) heading.textContent = say('How can I help you?', 'আমি কীভাবে সাহায্য করতে পারি?');
-    if (sub) sub.textContent = say("Tell me what's not working on your computer.", 'আপনার কম্পিউটারে কী কাজ করছে না, আমাকে জানান।');
-    addShortcuts();
     switchTab(pendingTab || 'assistant');
     pendingTab = null;
+    retitle();
     if (pendingDraft !== null) { applyDraft(pendingDraft); pendingDraft = null; }
   }
 
-  const SHORTCUTS = [
-    ['Email problem', 'ইমেইলের সমস্যা', 'I have a problem with my email.', 'আমার ইমেইলে সমস্যা হচ্ছে।'],
-    ['Network problem', 'নেটওয়ার্কের সমস্যা', 'I have a problem with the office network.', 'অফিস নেটওয়ার্কে আমার সমস্যা হচ্ছে।'],
-    ['Computer problem', 'কম্পিউটারের সমস্যা', 'I have a problem with my computer.', 'আমার কম্পিউটারে সমস্যা হচ্ছে।'],
-    ['File access problem', 'ফাইল খোলার সমস্যা', 'I cannot access my shared office files.', 'আমি অফিসের শেয়ার করা ফাইল খুলতে পারছি না।'],
-    ['Account or login problem', 'অ্যাকাউন্ট বা লগইনের সমস্যা', 'I cannot sign in to my account.', 'আমি আমার অ্যাকাউন্টে সাইন ইন করতে পারছি না।'],
-  ];
-  function addShortcuts() {
-    let bar = byId('embed-shortcuts');
-    if (!bar) {
-      bar = document.createElement('div');
-      bar.id = 'embed-shortcuts';
-      bar.className = 'embed-shortcuts';
-      bar.setAttribute('role', 'group');
-      byId('assistant-form')?.before(bar);
-    }
-    bar.setAttribute('aria-label', say('Common problems', 'সাধারণ সমস্যা'));
-    bar.replaceChildren(...SHORTCUTS.map(([en, bn, textEn, textBn]) => {
-      const b = document.createElement('button');
-      b.type = 'button'; b.className = 'btn-secondary';
-      b.textContent = say(en, bn);
-      b.onclick = () => applyDraft(say(textEn, textBn)); // prepares text only; never sends
-      return b;
-    }));
+  // The existing Ask AIIT engine already offers its own common-problem choices; only the
+  // heading wording is adjusted for the workstation.
+  function retitle() {
+    const heading = byId('assistant-heading'); const sub = byId('assistant-subtitle');
+    if (heading) heading.textContent = say('How can I help you?', 'আমি কীভাবে সাহায্য করতে পারি?');
+    if (sub) sub.textContent = say("Tell me what's not working on your computer.", 'আপনার কম্পিউটারে কী কাজ করছে না, আমাকে জানান।');
   }
+  const headingEl = byId('assistant-heading');
+  if (headingEl) new MutationObserver(() => {
+    const want = say('How can I help you?', 'আমি কীভাবে সাহায্য করতে পারি?');
+    if (state === 'ready' && headingEl.textContent !== want) retitle();
+  }).observe(headingEl, { childList: true, characterData: true, subtree: true });
 
   function applyDraft(text) {
     const input = byId('assistant-input');
