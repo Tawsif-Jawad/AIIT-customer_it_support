@@ -11,8 +11,10 @@ test('runtime reasoning checks provenance, isolation, schema, failure and live a
   const input={employeeId:'employee-003',category:'cat-internet-conn',title:'Slow internet',description:'employee-003 at name@example.test'};
   let fields:Record<string,unknown>={};
   let calls=0;
+  let observedCorrelationId: string;
   const request:typeof fetch=async (_url,options)=> {
     const {employeeId,correlationId,operation}=JSON.parse(String(options?.body));
+    observedCorrelationId=correlationId;
     return Response.json({employeeId,correlationId,operation,status:'measured',source:'native-guest',
       measuredAt:new Date().toISOString(),measurements:{httpMs:200},...fields});
   };
@@ -22,6 +24,7 @@ test('runtime reasoning checks provenance, isolation, schema, failure and live a
     identity:{source:'test-double',provider:'local',model:'fixture',version:'1',configuration:'test'},
     async evaluate(value){
       calls++;
+      assert.equal(value.requestId,observedCorrelationId);
       assert.doesNotMatch(value.description,/employee-003|name@example.test/);
       assert.deepEqual(JSON.parse(value.context[0].text),{httpMs:200});
       return {raw:{category:'internet-connectivity',runbook:{id:'arbitrary-command',version:'1'},recommendation:'REVIEW'}};

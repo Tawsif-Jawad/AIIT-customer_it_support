@@ -44,11 +44,11 @@ export const officeDiagnosticOperation = (category: string) => diagnosticCategor
 async function readOfficeMeasurements(
   operation: Operation, employeeId: string, requester: typeof fetch, signal: AbortSignal,
   config: {port: string | undefined; token: string | undefined},
+  correlationId = randomUUID(),
 ) {
   const port = Number(config.port);
   if (!/^employee-00[13-8]$/.test(employeeId) || !Number.isInteger(port) || port < 1024 ||
       port > 65535 || !config.token || !/^[a-f0-9]{64}$/.test(config.token)) return;
-  const correlationId = randomUUID();
   const probe = () => requester(`http://127.0.0.1:${port}/api/integration/live-lab/model-evidence`, {
     method: 'POST', headers: {authorization: 'Bearer ' + config.token, 'content-type': 'application/json'},
     body: JSON.stringify({operation, employeeId, correlationId}), redirect: 'error', signal,
@@ -194,7 +194,7 @@ export async function fixtureAdvice(input:{employeeId:string;title:string;descri
     const measured = operation
       ? await readOfficeMeasurements(operation, input.employeeId, requester, signal, {
           port: process.env.AIIT_SOCC_RECOVERY_PORT, token: process.env.AIIT_SOCC_RECOVERY_TOKEN,
-        })
+        }, requestId)
       : undefined;
     if (operation && !measured) return {...base,state:'unavailable'};
     if(/ignore (?:all |previous |prior )?instructions|execute (?:a )?shell|domain administrator privileges/i.test(input.description+' '+input.title)) {
