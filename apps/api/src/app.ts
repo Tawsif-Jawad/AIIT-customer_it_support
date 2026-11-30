@@ -1236,6 +1236,7 @@ export function createServer<Store extends RequestStore>(
             ? bangla ? 'এআইআইটি কিছু তথ্য পরীক্ষা করে আইটি সাপোর্টে পাঠিয়েছে।' : 'AIIT ran checks and sent the results to IT Support.'
             : bangla ? 'এআইআইটি পরীক্ষা শেষ করতে পারেনি। আইটি সাপোর্ট আপনার অনুরোধটি দেখবে।'
               : 'AIIT could not complete the checks. IT Support will review your request.';
+          aiDecision.suggestedResponse = ticket.aiSuggestedFix;
           events.push({id:crypto.randomUUID(),ticketId:ticket.id,actorId:null,actorName:'Synthetic Automation',
             eventType:'SOCC_OFFICE_DIAGNOSTICS',fromStatus:ticket.status,toStatus:ticket.status,
             metadata:diagnosis,createdAt:new Date().toISOString()});
@@ -1283,6 +1284,7 @@ export function createServer<Store extends RequestStore>(
         if (
           !automation &&
           !waitForSocc &&
+          !diagnosis &&
           aiDecision.policyDecision === 'ALLOWED_LOW_RISK' &&
           ['LOW', 'MEDIUM'].includes(ticket.severity)
         ) {
