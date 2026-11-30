@@ -195,6 +195,28 @@ export class TerminalExecutionService {
   // 1. DEVICE ENROLLMENT, AUTHENTICATION, ROTATION & REVOCATION
   // ==========================================================================
 
+  private verifyEnrollmentScope(
+    state: DatabaseState,
+    hostname: string,
+    scope: {sbuId: string; assignedUserId?: string | null; assetId?: string | null},
+  ): void {
+    if (!state.sbus.some(sbu => sbu.id === scope.sbuId)) {
+      throw new ValidationError(['Target SBU does not exist.']);
+    }
+    if (scope.assignedUserId && !state.users.some(user =>
+      user.id === scope.assignedUserId && user.isActive && user.sbuId === scope.sbuId)) {
+      throw new ValidationError(['Assigned user must be active in the target SBU.']);
+    }
+    if (scope.assetId && !state.assets.some(asset => asset.id === scope.assetId && asset.sbuId === scope.sbuId)) {
+      throw new ValidationError(['Assigned asset must belong to the target SBU.']);
+    }
+    if (this.ensureCollections(state).devices.some(device =>
+      device.sbuId === scope.sbuId && device.hostname.toLowerCase() === hostname.toLowerCase() &&
+      device.status !== 'REVOKED' && !device.revokedAt)) {
+      throw new ValidationError(['An active enrollment already exists for this hostname in the target SBU. Revoke it before replacing the agent.']);
+    }
+  }
+
   public issueEnrollmentToken(
     state: DatabaseState,
     actor: User,
@@ -218,12 +240,7 @@ export class TerminalExecutionService {
       throw new ValidationError(['platform must be windows, linux, or macos.']);
     }
     const targetSbuId = input.sbuId || actor.sbuId;
-    if (!state.sbus.some(s => s.id === targetSbuId)) {
-      throw new ValidationError(['Target SBU does not exist.']);
-    }
-    if (input.assignedUserId && !state.users.some(u => u.id === input.assignedUserId && u.isActive)) {
-      throw new ValidationError(['Assigned user does not exist or is inactive.']);
-    }
+    this.verifyEnrollmentScope(state,hostname,{...input,sbuId:targetSbuId});
 
     const { tokens } = this.ensureCollections(state);
     const rawToken = `enr_${crypto.randomBytes(24).toString('hex')}`;
@@ -291,6 +308,8 @@ export class TerminalExecutionService {
     if (input.platform !== tokenRecord.platform) {
       throw new ValidationError(['Device platform does not match enrollment authorization.']);
     }
+
+    this.verifyEnrollmentScope(state,hostname,tokenRecord);
 
     const nowMs = Date.now();
     const now = new Date(nowMs).toISOString();

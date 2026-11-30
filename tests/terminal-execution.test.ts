@@ -775,3 +775,41 @@ test('Reliability: Timeouts, Process-Tree Termination, Emergency Stop, Server Re
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('enrollment rechecks business-unit scope and fences duplicate tokens for one hostname', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aiit-enrollment-scope-'));
+  try {
+    const app = createApiServer(path.join(dir, 'db.json'));
+    const admin = await loginRole(app, 'it@example.test');
+    const issue = (overrides: Record<string, unknown> = {}) => app.inject({
+      method:'POST', url:'/api/terminal/devices/enrollment-tokens', token:admin,
+      body:{expectedHostname:'scope-test.local',platform:'linux',sbuId:'sbu-tech-001',
+        assignedUserId:'user-emp-tawsif',...overrides},
+    });
+    const crossUnit = await issue({assignedUserId:'user-emp-nadia'});
+    assert.equal(crossUnit.status,400);
+    assert.match(crossUnit.data.error.message,/active in the target SBU/);
+    const crossAsset = await issue({assetId:'unknown-asset'});
+    assert.equal(crossAsset.status,400);
+    assert.match(crossAsset.data.error.message,/asset must belong to the target SBU/);
+
+    const first=await issue();
+    const second=await issue({expectedHostname:'SCOPE-TEST.local'});
+    assert.equal(first.status,201);
+    assert.equal(second.status,201);
+    const consume=(enrollmentToken:string)=>app.inject({
+      method:'POST',url:'/api/terminal/devices/enroll',
+      body:{enrollmentToken,hostname:'scope-test.local',platform:'linux',arch:'arm64',
+        osVersion:'Fixture Linux',agentVersion:'1.0.0'},
+    });
+    assert.equal((await consume(first.data.enrollmentToken)).status,201);
+    const duplicate=await consume(second.data.enrollmentToken);
+    assert.equal(duplicate.status,400);
+    assert.match(duplicate.data.error.message,/active enrollment already exists/);
+    assert.equal((await issue()).status,400);
+    const state=app.store.getState();
+    assert.equal(state.managedDevices?.filter(device=>device.hostname==='scope-test.local').length,1);
+    const rejected=state.deviceEnrollmentTokens?.find(token=>token.expectedHostname==='SCOPE-TEST.local');
+    assert.equal(rejected?.consumedAt,null);
+  } finally { fs.rmSync(dir,{recursive:true,force:true}); }
+});

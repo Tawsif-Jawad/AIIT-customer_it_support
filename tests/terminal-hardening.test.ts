@@ -736,6 +736,13 @@ test(
     });
     assert.equal(tokRes.status, 201);
 
+    const duplicateToken = await pgApp.inject({
+      method: 'POST', url: '/api/terminal/devices/enrollment-tokens', token: itToken,
+      body: { expectedHostname: 'PG-MANAGED-NODE.local', platform: detectHostPlatform(),
+        sbuId: 'sbu-tech-001', assignedUserId: 'user-emp-tawsif' },
+    });
+    assert.equal(duplicateToken.status, 201);
+
     const agent = await DeviceAgentClient.enroll({
       apiBaseUrl: 'http://127.0.0.1:4000',
       enrollmentToken: tokRes.data.enrollmentToken,
@@ -744,6 +751,15 @@ test(
     });
     const deviceId = agent.getIdentity().deviceId;
     assert.equal(await client.managedDevice.count(), 1);
+    const duplicateDevice = await pgApp.inject({
+      method:'POST',url:'/api/terminal/devices/enroll',
+      body:{enrollmentToken:duplicateToken.data.enrollmentToken,hostname:'PG-MANAGED-NODE.local',
+        platform:detectHostPlatform(),osVersion:'Test',arch:process.arch,agentVersion:'1.0.0'},
+    });
+    assert.equal(duplicateDevice.status,400);
+    assert.match(duplicateDevice.data.error.message,/active enrollment already exists/);
+    assert.equal(await client.managedDevice.count(),1);
+
 
     // 2. Duplicate execution requests (same idempotencyKey) yield exactly 1 database row
     const [dupA, dupB] = await Promise.all([
