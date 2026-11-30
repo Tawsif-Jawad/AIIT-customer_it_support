@@ -8,7 +8,7 @@
   const say = (en, bn) => L()?.lang === 'bn' ? bn : en;
   const fresh = () => ({ messages: [], draft: '', fields: {}, category: null, problem: null, id: null, stage: 0, submitting: false });
   let state = fresh();
-  let owner, ticket, recoveryVerified = false, busy = false, question;
+  let owner, ticket, recoveryVerified = false, officeReview = false, busy = false, question;
   const route = id => '/api/tickets/' + encodeURIComponent(id);
   const support = 'cat-hardware-incident';
   const credential = /\b(?:password|otp|passcode)\s*(?:is\b|[=:])\s*\S|পাসওয়ার্ড\s*[:=]\s*\S/i;
@@ -26,6 +26,7 @@
     state = fresh();
     ticket = null;
     recoveryVerified = false;
+    officeReview = false;
     try {
       const saved = JSON.parse(sessionStorage.getItem('aiit-ask:' + owner));
       if (saved && Array.isArray(saved.messages)) state = { ...state, ...saved };
@@ -224,7 +225,8 @@
         : say('AIIT is checking your request. You do not need to do anything yet.', 'AIIT অনুরোধটি দেখছে। এখন আপনার কিছু করার দরকার নেই।')),
         [[say('Check for an update', 'নতুন খবর দেখুন'), open]]);
     } else {
-      message(L().statusInfo(ticket.status).happening);
+      message(officeReview && ticket.status === 'ASSIGNED_TO_IT' && ticket.aiSuggestedFix
+        ? ticket.aiSuggestedFix : L().statusInfo(ticket.status).happening);
     }
   }
 
@@ -249,6 +251,7 @@
     const detail = await apiFetch(route(state.id));
     if (detail.ticket.id === state.id && detail.ticket.requesterId === owner) {
       ticket = detail.ticket;
+      officeReview = detail.events?.some(event => event.eventType === 'SOCC_OFFICE_DIAGNOSTICS') ?? false;
       const latestTransition = detail.events?.findLast(event => event.fromStatus !== event.toStatus);
       recoveryVerified = latestTransition?.toStatus === 'RESOLVED_PENDING_CONFIRMATION' &&
         (['SOCC_DNS_RECONCILED', 'SOCC_LATENCY_RECONCILED', 'SOCC_LIVE_DNS_RECONCILED', 'SOCC_LIVE_HTTP_RECONCILED', 'SOCC_LIVE_PACKET_RECONCILED', 'SOCC_LIVE_LINK_RECONCILED', 'SOCC_LIVE_ACCOUNT_RECONCILED', 'SOCC_LIVE_SHARE_RECONCILED', 'SOCC_LIVE_SMTP_RECONCILED', 'SOCC_LIVE_IMAP_RECONCILED', 'SOCC_LIVE_EMP_SMTP_RECONCILED', 'SOCC_LIVE_EMP_IMAP_RECONCILED', 'SOCC_LIFECYCLE_FINISHED'].includes(latestTransition.eventType) ||
@@ -323,6 +326,7 @@
         }) });
         state.id = result.ticket.id;
         ticket = result.ticket;
+        officeReview = result.diagnosticMode === 'office-diagnostics';
         state.submitting = false;
       } catch (error) {
         if ([400, 403, 404, 422, 429].includes(error.status)) state.submitting = false;
@@ -418,6 +422,7 @@
     state = fresh();
     ticket = null;
     recoveryVerified = false;
+    officeReview = false;
     input.value = feedback.textContent = '';
     save(); render(); input.focus();
   };
@@ -437,6 +442,7 @@
       }
       ticket = actual;
       recoveryVerified = false;
+      officeReview = false;
       save();
       switchTab('assistant');
     },
@@ -446,6 +452,7 @@
       }
       owner = ticket = null;
       recoveryVerified = false;
+      officeReview = false;
       busy = false;
       state = fresh();
       input.value = feedback.textContent = '';

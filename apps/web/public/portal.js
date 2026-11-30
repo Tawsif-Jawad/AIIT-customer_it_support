@@ -682,7 +682,7 @@ function renderRichTicketDetail(detail) {
   const lifecycleApproved = detail.events.some(event=>event.eventType==='SOCC_LIFECYCLE_APPROVED');
   const lifecycleRequested = detail.events.find(event=>event.eventType==='SOCC_LIFECYCLE_REQUESTED');
   function liveEvidence(event) {
-    if(isStaff&&['SOCC_SYSTEM_HEALTH','SOCC_VPN_HEALTH','SOCC_SOFTWARE_FINISHED'].includes(event.eventType)){
+    if(isStaff&&['SOCC_OFFICE_DIAGNOSTICS','SOCC_SYSTEM_HEALTH','SOCC_VPN_HEALTH','SOCC_SOFTWARE_FINISHED'].includes(event.eventType)){
       return '<details><summary>Measured guest evidence</summary><pre>'+
         escapeHtml(JSON.stringify(event.metadata,null,2))+'</pre></details>';
     }

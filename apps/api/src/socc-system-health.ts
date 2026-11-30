@@ -60,3 +60,63 @@ export async function readVpnHealth() {
   } catch {return null;}
   return null;
 }
+
+const workstationReading = z.object({
+  ok: z.literal(true),
+  vmRole: z.literal('employee-linux-vm'),
+  employeeId: z.literal('employee-001'),
+  aiitUserId: z.literal('FIC-001'),
+  deviceId: z.literal('workstation-001'),
+  measuredAt: z.iso.datetime({offset:true}),
+  network: z.object({
+    linkUp: z.boolean(),
+    gatewayReachable: z.boolean(),
+    dnsResolvedWeb: z.boolean(),
+    intranetHttpReachable: z.boolean(),
+    intranetHttpMs: z.number().min(0).max(60000).nullable(),
+    packetLossPercent: z.number().min(0).max(100).nullable(),
+  }),
+  metrics: z.object({
+    cpuBusyPercent: z.number().min(0).max(100),
+    memoryTotalKiB: z.number().int().positive(),
+    memoryAvailableKiB: z.number().int().nonnegative(),
+    testDiskTotalBytes: z.literal(2097152),
+    testDiskFreeBytes: z.number().int().min(0).max(2097152),
+    companionAppRunning: z.boolean(),
+  }).refine(value => value.memoryAvailableKiB <= value.memoryTotalKiB),
+});
+
+export async function readWorkstationStatus(employeeId: string, requester: typeof fetch) {
+  const port = Number(process.env.AIIT_SOCC_DIAGNOSTICS_PORT);
+  if (employeeId !== 'employee-001' || !Number.isInteger(port) || port < 1024 || port > 65535) return;
+  const origin = `http://127.0.0.1:${port}`;
+  const response = await requester(origin + '/api/employee-workstation', {
+    method: 'POST', headers: {origin, 'content-type': 'application/json'},
+    body: JSON.stringify({action:'status'}), redirect: 'error', signal: AbortSignal.timeout(4500),
+  });
+  if (!response.ok) return;
+  const parsed = workstationReading.safeParse(await response.json());
+  if (!parsed.success) return;
+  const age = Date.now() - Date.parse(parsed.data.measuredAt);
+  if (age >= -2000 && age <= 30000) return parsed.data;
+}
+
+export async function diagnoseWorkstation(employeeId: string, requester: typeof fetch = fetch) {
+  const operation = 'workstation-status';
+  try {
+    const sample = await readWorkstationStatus(employeeId, requester);
+    if (sample) {
+      const {metrics, measuredAt, deviceId} = sample;
+      const findings = [
+        metrics.cpuBusyPercent >= 75 && 'HIGH_CPU_SAMPLE',
+        metrics.memoryAvailableKiB / metrics.memoryTotalKiB <= 0.1 && 'LOW_AVAILABLE_MEMORY',
+        metrics.testDiskFreeBytes === 0 && 'TEST_VOLUME_FULL',
+        !metrics.companionAppRunning && 'COMPANION_APPLICATION_UNAVAILABLE',
+      ].filter((finding): finding is string => typeof finding === 'string');
+      return {operation, state:'measured' as const, measuredAt, deviceId, evidence:metrics, findings};
+    }
+  } catch {
+    // A failed endpoint sample leaves the request with IT for follow-up.
+  }
+  return {operation, state:'unavailable' as const};
+}

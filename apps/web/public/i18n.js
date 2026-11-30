@@ -997,12 +997,12 @@
       ['cat-socc-remote-access', /\bvpn\b|remote access/],
       ['cat-socc-software-request', /install (a |an )?(software|app|application)|remove (software|app)|software (installation|removal|version|configuration)/],
       ['cat-socc-printer-peripheral', /scanner|peripheral|usb device|external monitor|display black|keyboard|mouse|print (job )?(stalled|queue stuck)|paper jam/],
-      ['cat-socc-endpoint-health', /\bcpu\b|disk (space|full)|out of (disk|storage)|system memory|application (not responding|stopped)|background service/],
+      ['cat-socc-endpoint-health', /\bcpu\b|কম্পিউটার.*স্লো|ডিস্ক|মেমোরি|disk (space|full)|out of (disk|storage)|system memory|application (not responding|stopped)|background service/],
     ].find(([id,pattern])=>has(id)&&pattern.test(s));
     if(officeReview)return {categoryId:officeReview[0],title:s.slice(0,80),fields:{}};
     const enterprise = [
       ['cat-socc-files', /shared folder|department folder|folder access|শেয়ার|ফোল্ডার/],
-      ['cat-socc-mail', /office email|send (an? )?(email|mail)|receiv(e|ing) (email|mail)|ইমেইল|মেইল/],
+      ['cat-socc-mail', /\b(?:email|inbox)\b|send (an? )?mail|receiv(e|ing) mail|ইমেইল|মেইল|ইনবক্স/],
       ['cat-socc-directory', /password|locked|unlock|log ?in|sign ?in|পাসওয়ার্ড|লক/],
     ].find(([id,pattern])=>has(id)&&pattern.test(s));
     if(enterprise) return {categoryId:enterprise[0],title:s.slice(0,80),fields:{}};

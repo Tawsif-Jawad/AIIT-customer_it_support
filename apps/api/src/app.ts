@@ -1,8 +1,8 @@
 import { resolutionAttribution } from './resolution-attribution.ts';
 import { approvalParamsForAction } from './functional-extension.ts';
-import { humanReviewCategories, readSystemHealth, readVpnHealth } from './socc-system-health.ts';
+import { diagnoseWorkstation, humanReviewCategories, readSystemHealth, readVpnHealth } from './socc-system-health.ts';
 import { enrollmentApply, issueEnrollment, matchesEnrollment } from './socc-enrollment.ts';
-import { fixtureAdvice, reasoningMode } from './socc-reasoning.ts';
+import { diagnoseOffice, fixtureAdvice, officeDiagnosticOperation, reasoningMode } from './socc-reasoning.ts';
 import { configuredLifecycle, lifecycleCategory, lifecycleFailurePhase, lifecycleScope, profiles, validReadback, type LifecycleScope } from './socc-lifecycle.ts';
 import { enterpriseRepair, livingEmployee, soccCategory } from './socc-enterprise.ts';
 import { configuredSoccRecovery, isSoccRepairKind, soccIncident, soccRecoveryNotice, soccRunbooks, type SoccRepairKind } from './socc-recovery.ts';
@@ -1127,12 +1127,18 @@ export function createServer<Store extends RequestStore>(
 
         const suppliedIncident = req.headers['x-aiit-socc-incident'];
         const service=/^cat-socc-(directory|mail|files)$/.exec(category.id)?.[1];
-        const employee=service && currentUser.roleName==='EMPLOYEE' && livingEmployee(currentUser.id,currentUser.email);
-        const liveMatch=suppliedIncident===undefined && service && employee && soccRecovery ?
-          await soccRecovery.match(service,employee).catch(()=>null) : null;
-        const mode=reasoningMode();
         const nativeEmployee=currentUser.roleName==='EMPLOYEE'&&livingEmployee(currentUser.id,currentUser.email);
-        const advice=mode==='local-fixture'&&nativeEmployee&&!lifecycleRequest&&!manualOfficeSupport&&process.env.AUTH_MODE==='oidc'
+        const officeOperation=officeDiagnosticOperation(category.id);
+        const diagnosticIntake=process.env.AIIT_SOCC_DIAGNOSTICS==='1' && process.env.AUTH_MODE==='oidc' &&
+          suppliedIncident===undefined && nativeEmployee;
+        const endpointIntake=category.id==='cat-socc-endpoint-health';
+        const diagnosis=diagnosticIntake && officeOperation
+          ? await diagnoseOffice(officeOperation, diagnosticIntake)
+          : diagnosticIntake && endpointIntake ? await diagnoseWorkstation(diagnosticIntake) : null;
+        const liveMatch=!diagnosis && suppliedIncident===undefined && service && nativeEmployee && soccRecovery ?
+          await soccRecovery.match(service,nativeEmployee).catch(()=>null) : null;
+        const mode=reasoningMode();
+        const advice=!diagnosis&&mode==='local-fixture'&&nativeEmployee&&!lifecycleRequest&&!manualOfficeSupport&&process.env.AUTH_MODE==='oidc'
           ? await fixtureAdvice({employeeId:nativeEmployee,title:validInput.title,description:validInput.description,category:category.id})
           : undefined;
         const recommendation=advice&&'runbook' in advice&&advice.state==='validated'&&advice.recommendation==='REVIEW'?advice:null;
@@ -1208,7 +1214,7 @@ export function createServer<Store extends RequestStore>(
           sendError(res, 409, 'TICKET_NUMBER_EXHAUSTED', 'A ticket number could not be allocated.');
           return;
         }
-        const reportSystemHealth=category.id==='cat-socc-endpoint-health'&&!!nativeEmployee;
+        const reportSystemHealth=endpointIntake&&!!nativeEmployee&&!diagnosis;
         const systemMeasurement=reportSystemHealth?await readSystemHealth():null;
         if(systemMeasurement?.applicationProcessRunning===false&&validInput.severity!=='CRITICAL')validInput.severity='HIGH';
         const workflow = planTicketCreation(
@@ -1221,8 +1227,19 @@ export function createServer<Store extends RequestStore>(
           waitForSocc ? currentUser.preferredLanguage ?? 'en'
             : req.headers['accept-language'] === 'bn' ? 'bn' : 'en',
           waitForSocc,
+          !!diagnosis,
         );
         const { ticket, events, approvals, aiLog, aiDecision, auditDetails, notification } = workflow;
+        if (diagnosis) {
+          const bangla = req.headers['accept-language'] === 'bn';
+          ticket.aiSuggestedFix = diagnosis.state === 'measured'
+            ? bangla ? 'এআইআইটি কিছু তথ্য পরীক্ষা করে আইটি সাপোর্টে পাঠিয়েছে।' : 'AIIT ran checks and sent the results to IT Support.'
+            : bangla ? 'এআইআইটি পরীক্ষা শেষ করতে পারেনি। আইটি সাপোর্ট আপনার অনুরোধটি দেখবে।'
+              : 'AIIT could not complete the checks. IT Support will review your request.';
+          events.push({id:crypto.randomUUID(),ticketId:ticket.id,actorId:null,actorName:'Synthetic Automation',
+            eventType:'SOCC_OFFICE_DIAGNOSTICS',fromStatus:ticket.status,toStatus:ticket.status,
+            metadata:diagnosis,createdAt:new Date().toISOString()});
+        }
         if(reportSystemHealth) {
           events.push({id:crypto.randomUUID(),ticketId:ticket.id,actorId:null,actorName:'Synthetic Automation',
             eventType:'SOCC_SYSTEM_HEALTH',fromStatus:ticket.status,toStatus:ticket.status,
@@ -1325,7 +1342,7 @@ export function createServer<Store extends RequestStore>(
         sendJson(res, 201, {
           ticket,
           aiDecision,
-          diagnosticMode:mode,
+          diagnosticMode:diagnosis ? 'office-diagnostics' : mode,
         });
         return;
       }
@@ -1920,7 +1937,7 @@ export function createServer<Store extends RequestStore>(
             },
             events: events.map(event => event.eventType==='SOCC_ENROLLMENT_ISSUED'
               ? {...event,metadata:{identityVerification:event.metadata.identityVerification}} : canSeeInternal ? event :
-              event.eventType === 'TICKET_REASSIGNED' || (/^SOCC_/.test(event.eventType) && !trustedRecoveryReader)
+              ['TICKET_REASSIGNED', 'SOCC_OFFICE_DIAGNOSTICS'].includes(event.eventType) || (/^SOCC_/.test(event.eventType) && !trustedRecoveryReader)
                 ? { ...event, metadata: {} } : event),
             ...(canSeeInternal ? {
               assigneeName: assignee?.displayName ?? null,
