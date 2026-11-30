@@ -6,8 +6,10 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
 import {once} from 'node:events';
+import {createHmac,randomUUID} from 'node:crypto';
 const dir=mkdtempSync(path.join(tmpdir(),'socc-test-'));const token='test-only-token-'.repeat(4),operatorToken='operator-only-token-'.repeat(4);let port,base,child,id,manual;
-async function start(){child=spawn(process.execPath,['server.mjs'],{env:{...process.env,PORT:String(port),SOCC_DATA_DIR:dir,SOCC_TOKEN:token,SOCC_OPERATOR_TOKEN:operatorToken},stdio:['ignore','pipe','pipe']});await new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(Error('startup timeout')),5000);child.stdout.on('data',()=>{clearTimeout(timeout);resolve();});child.on('exit',()=>{clearTimeout(timeout);reject(Error('server exited'));});});}
+const diagnosticKey='a'.repeat(64);
+async function start(){child=spawn(process.execPath,['server.mjs'],{env:{...process.env,PORT:String(port),SOCC_DATA_DIR:dir,SOCC_TOKEN:token,SOCC_OPERATOR_TOKEN:operatorToken,SOCC_DIAGNOSTIC_KEY:diagnosticKey,SOCC_LIVE_LAB_PORT:''},stdio:['ignore','pipe','pipe']});await new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(Error('startup timeout')),5000);child.stdout.on('data',()=>{clearTimeout(timeout);resolve();});child.on('exit',()=>{clearTimeout(timeout);reject(Error('server exited'));});});}
 async function stop(){if(child&&child.exitCode===null){child.kill();await once(child,'exit');}}
 before(async()=>{const s=net.createServer();s.listen(0,'127.0.0.1');await once(s,'listening');port=s.address().port;await new Promise(r=>s.close(r));base=`http://127.0.0.1:${port}`;await start();});
 after(async()=>{await stop();rmSync(dir,{recursive:true,force:true});});
@@ -60,4 +62,24 @@ test('operator authentication distinguishes missing vs invalid access codes and 
   const healthBody = await (await fetch(base + '/health')).json();
   assert.equal(typeof healthBody.operatorTokenFile, 'string');
   assert.equal(JSON.stringify(healthBody).includes(operatorToken), false);
+});
+
+
+test('diagnostic bearer is restricted to one employee, operation and read route',async()=>{
+  const employeeId='employee-003',operation='mail-probe';
+  const bearer=createHmac('sha256',diagnosticKey).update('office-diagnostics:v1:'+employeeId+':'+operation).digest('hex');
+  const headers={Authorization:'Bearer '+bearer,'Content-Type':'application/json',Origin:base,'X-SOCC-Operator':'1'};
+  const post=(route,input,alternate=headers)=>fetch(base+route,{method:'POST',headers:alternate,body:JSON.stringify(input)});
+  const route='/api/integration/live-lab/model-evidence';
+  const request={employeeId,operation,correlationId:randomUUID()};
+  assert.equal((await post(route,request)).status,503); // Authorized, native runner deliberately absent.
+  assert.equal((await post(route,{...request,employeeId:'employee-005'})).status,401);
+  assert.equal((await post(route,{...request,operation:'network-probe'})).status,401);
+  for(const candidate of ['/api/integration/live-lab/recovery','/api/integration/actions',
+    '/api/v3/faults','/api/v3/faults/rollback','/api/v3/emergency-restore']){
+    assert.equal((await post(candidate,{})).status,401);
+  }
+  for(const candidate of ['/api/v3/overview','/api/catalog','/api/integration/live-lab/enterprise/mail/employee-005']){
+    assert.equal((await fetch(base+candidate,{headers})).status,401);
+  }
 });

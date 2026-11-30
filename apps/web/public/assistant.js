@@ -251,7 +251,7 @@
     const detail = await apiFetch(route(state.id));
     if (detail.ticket.id === state.id && detail.ticket.requesterId === owner) {
       ticket = detail.ticket;
-      officeReview = detail.events?.some(event => event.eventType === 'SOCC_OFFICE_DIAGNOSTICS') ?? false;
+      officeReview = detail.events?.some(event => ['SOCC_OFFICE_DIAGNOSTICS','SOCC_OFFICE_DIAGNOSTIC_JOB'].includes(event.eventType)) ?? false;
       const latestTransition = detail.events?.findLast(event => event.fromStatus !== event.toStatus);
       recoveryVerified = latestTransition?.toStatus === 'RESOLVED_PENDING_CONFIRMATION' &&
         (['SOCC_DNS_RECONCILED', 'SOCC_LATENCY_RECONCILED', 'SOCC_LIVE_DNS_RECONCILED', 'SOCC_LIVE_HTTP_RECONCILED', 'SOCC_LIVE_PACKET_RECONCILED', 'SOCC_LIVE_LINK_RECONCILED', 'SOCC_LIVE_ACCOUNT_RECONCILED', 'SOCC_LIVE_SHARE_RECONCILED', 'SOCC_LIVE_SMTP_RECONCILED', 'SOCC_LIVE_IMAP_RECONCILED', 'SOCC_LIVE_EMP_SMTP_RECONCILED', 'SOCC_LIVE_EMP_IMAP_RECONCILED', 'SOCC_LIFECYCLE_FINISHED'].includes(latestTransition.eventType) ||

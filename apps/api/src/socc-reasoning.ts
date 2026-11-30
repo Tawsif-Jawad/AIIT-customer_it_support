@@ -1,5 +1,5 @@
 import {setTimeout as delay} from 'node:timers/promises';
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { enterpriseProbe } from './socc-enterprise.ts';
 import { readWorkstationStatus } from './socc-system-health.ts';
@@ -77,14 +77,19 @@ const enterpriseServices = {
 } as const;
 
 async function readScopedOfficeSample(operation: Operation, employeeId: string, requester: typeof fetch) {
-  const config = {port: process.env.AIIT_SOCC_DIAGNOSTICS_PORT, token: process.env.AIIT_SOCC_DIAGNOSTICS_TOKEN};
+  const key = process.env.AIIT_SOCC_DIAGNOSTICS_KEY;
+  if (key && !/^[a-f0-9]{64}$/.test(key)) return;
+  const config = {port: process.env.AIIT_SOCC_DIAGNOSTICS_PORT, token: key
+    ? createHmac('sha256',key).update('office-diagnostics:v1:'+employeeId+':'+operation).digest('hex')
+    : process.env.AIIT_SOCC_DIAGNOSTICS_TOKEN};
   const port = Number(config.port);
   if (!/^employee-00[13-8]$/.test(employeeId) || !Number.isInteger(port) || port < 1024 ||
       port > 65535 || !config.token || !/^[a-f0-9]{64}$/.test(config.token)) return;
+  if (key && (operation !== 'network-probe' || employeeId !== 'employee-001') ||
+      operation === 'network-probe' && employeeId !== 'employee-001') {
+    return readOfficeMeasurements(operation, employeeId, requester, AbortSignal.timeout(4500), config);
+  }
   if (operation === 'network-probe') {
-    if (employeeId !== 'employee-001') {
-      return readOfficeMeasurements(operation, employeeId, requester, AbortSignal.timeout(4500), config);
-    }
     const sample = await readWorkstationStatus(employeeId, requester);
     if (!sample) return;
     const n = sample.network;

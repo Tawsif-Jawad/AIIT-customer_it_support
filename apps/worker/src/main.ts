@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { DevelopmentEmailTransport } from '../../../packages/connectors/src/index.ts';
 import { createRehearsalSmtp } from './rehearsal-smtp.ts';
+import { OfficeDiagnosticWorker } from './office-diagnostic-worker.ts';
 import { connectPostgres } from '../../api/src/postgres-runtime.ts';
 
 async function run() {
@@ -13,6 +14,7 @@ async function run() {
       fromAddress: 'noreply@local.dev.invalid', retainMockMessages: false,
     });
     const worker = new NotificationWorker(client, transport);
+    const officeDiagnostics = new OfficeDiagnosticWorker(client);
     let stopping = false;
     const stop = () => { stopping = true; };
     process.once('SIGINT', stop);
@@ -20,6 +22,7 @@ async function run() {
     let ready: boolean | undefined;
     while (!stopping) {
       try {
+        const diagnosed = await officeDiagnostics.runOnce();
         const worked = await worker.runOnce();
         if (!ready) {
           const states = await client.notificationJob.groupBy({ by: ['state'], _count: { _all: true } });
@@ -30,7 +33,7 @@ async function run() {
           }));
           ready = true;
         }
-        if (!worked) await delay(500);
+        if (!worked && !diagnosed) await delay(500);
       } catch {
         if (ready !== false) console.error(JSON.stringify({ event: 'WORKER_UNAVAILABLE', code: 'OUTBOX_OPERATION_FAILED' }));
         ready = false;

@@ -1,3 +1,4 @@
+import { OfficeDiagnosticWorker } from '../../apps/worker/src/office-diagnostic-worker.ts';
 import { readFileSync } from 'node:fs';
 import type { EmailTransportAdapter } from '../../packages/connectors/src/index.ts';
 import { DevelopmentEmailTransport } from '../../packages/connectors/src/index.ts';
@@ -172,10 +173,12 @@ export async function startOffice(preferredPort = 0, autoWorker = false, authent
     }) : createRehearsalSmtp(settings)!);
     const worker = new NotificationWorker(client, transport);
     if (autoWorker) {
+      const officeDiagnostics = new OfficeDiagnosticWorker(client);
       const controller = new AbortController();
       const automationWorker = createAutomationWorker();
       const run = (async () => {
         while (!controller.signal.aborted) {
+          try { await officeDiagnostics.runOnce(); } catch { console.error('Office diagnostic worker retrying after an operational error'); }
           try { await automationWorker?.runOnce(controller.signal); } catch { console.error('Synthetic automation worker retrying after an operational error'); }
           try { if (await worker.runOnce()) continue; } catch { console.error('Synthetic worker retrying after an operational error'); }
           await delay(250, undefined, { signal: controller.signal }).catch(() => {});

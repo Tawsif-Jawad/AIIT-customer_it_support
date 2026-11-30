@@ -15,6 +15,8 @@ import {configuredLiveLab,endpointIds,enterpriseEmployeeIds,incidentIdPattern} f
 import {createDockerServiceAdapter,createLinuxRouterAdapter,createNativeVirtualizationAdapter} from './v3/adapters.mjs';
 import {createFaultEngine} from './v3/fault-engine.mjs';
 const liveLab=configuredLiveLab();
+const diagnosticKey=process.env.SOCC_DIAGNOSTIC_KEY;
+if(diagnosticKey&&!/^[a-f0-9]{64}$/.test(diagnosticKey))throw Error('Invalid diagnostic signing key');
 const liveRepairToken=process.env.SOCC_LIVE_REPAIR_TOKEN;
 const liveGrantKey=process.env.SOCC_LIVE_REPAIR_GRANT_TOKEN;
 if(liveRepairToken&&(!/^[a-f0-9]{64}$/.test(liveRepairToken)||!/^[a-f0-9]{64}$/.test(liveGrantKey)||liveGrantKey===liveRepairToken))throw Error('Distinct Live Lab repair credentials are required');
@@ -26,11 +28,12 @@ mkdirSync(dataDir,{recursive:true,mode:0o700});
 const stateFile=path.join(dataDir,'state.json');
 const tokenFile=path.join(dataDir,'integration-token');
 const token=process.env.SOCC_TOKEN||(existsSync(tokenFile)?readFileSync(tokenFile,'utf8').trim():randomBytes(32).toString('hex'));
+if(diagnosticKey&&[token,liveRepairToken,liveGrantKey,process.env.SOCC_LIVE_MAIL_TOKEN].includes(diagnosticKey))throw Error('Diagnostic signing key must be separate');
 if(token.length<32) throw Error('SOCC_TOKEN must be at least 32 characters');
 if(!process.env.SOCC_TOKEN&&!existsSync(tokenFile))writeFileSync(tokenFile,token,{mode:0o600,flag:'wx'});
 const operatorFile=path.join(dataDir,'operator-token');
 const operatorToken=process.env.SOCC_OPERATOR_TOKEN||(existsSync(operatorFile)?readFileSync(operatorFile,'utf8').trim():randomBytes(32).toString('hex'));
-if(operatorToken.length<32||operatorToken===token)throw Error('Operator token must be distinct and at least 32 characters');
+if(operatorToken.length<32||operatorToken===token||operatorToken===diagnosticKey)throw Error('Operator token must be distinct and at least 32 characters');
 if(!process.env.SOCC_OPERATOR_TOKEN&&!existsSync(operatorFile))writeFileSync(operatorFile,operatorToken,{mode:0o600,flag:'wx'});
 function isActiveSoccLockHolder(pid){if(!Number.isInteger(pid)||pid<=1||pid===process.pid)return false;try{process.kill(pid,0);}catch(e){return e.code==='EPERM';}try{const args=execFileSync('ps',['-p',String(pid),'-o','args='],{encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim();return args.length>0&&args.includes('server.mjs');}catch{return true;}}
 const lockFile=path.join(dataDir,'writer.lock');try{writeFileSync(lockFile,String(process.pid),{mode:0o600,flag:'wx'});}catch(e){if(e.code==='EEXIST'){const raw=existsSync(lockFile)?readFileSync(lockFile,'utf8').trim():'';const holder=Number(raw);if(isActiveSoccLockHolder(holder))throw Error(`Data directory already locked by active SOCC process (PID ${holder}). Stop the other SOCC instance; see README for stale-lock recovery.`);try{unlinkSync(lockFile);}catch{}writeFileSync(lockFile,String(process.pid),{mode:0o600,flag:'wx'});console.warn(`Recovered stale writer.lock from inactive PID ${raw||'unknown'}`);}else throw e;}
@@ -180,7 +183,9 @@ const server=http.createServer(async(req,res)=>{res.setHeader('Cache-Control','n
   if(!evidence)return json(result?.status===409?409:503,{status:'unavailable'});
   return json(200,evidence);
  }
- if(p.startsWith('/api/integration/')){auth(req);
+ if(p.startsWith('/api/integration/')){
+  const scopedEvidenceRoute=m==='POST'&&p==='/api/integration/live-lab/model-evidence';
+  if(!scopedEvidenceRoute)auth(req);
   if(m==='GET'&&p==='/api/integration/live-lab/vpn'){
    const result=liveLab&&await liveLab.vpn();
    if(result?.status!==200||!result.value.vpn)return json(503,{status:'unavailable'});
@@ -196,6 +201,12 @@ const server=http.createServer(async(req,res)=>{res.setHeader('Cache-Control','n
    const services={'directory-probe':'directory','mail-probe':'mail','share-probe':'files'};
    if(!enterpriseEmployeeIds.has(employeeId)||typeof correlationId!=='string'||!incidentIdPattern.test(correlationId)||
       (operation!=='network-probe'&&!Object.hasOwn(services,operation)))fail(400,'Unregistered evidence scope');
+   if(diagnosticKey){
+    const expected=Buffer.from('Bearer '+createHmac('sha256',diagnosticKey)
+      .update('office-diagnostics:v1:'+employeeId+':'+operation).digest('hex'));
+    const supplied=Buffer.from(req.headers.authorization||'');
+    if(supplied.length!==expected.length||!timingSafeEqual(supplied,expected))auth(req);
+   }else auth(req);
    if(!liveLab||state.paused)return json(503,{status:'unavailable'});
    let reading;
    if(operation==='network-probe'){

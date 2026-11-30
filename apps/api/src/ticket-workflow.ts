@@ -185,6 +185,7 @@ export function planTicketCreation(
   ) {
     aiDecision.canAutoResolve = false;
     aiDecision.escalateToIT = true;
+    aiDecision.proposedTool = null;
     aiDecision.escalationReason ||=
       "HIGH/CRITICAL severity requires human IT review.";
     if (aiDecision.policyDecision === "ALLOWED_LOW_RISK")

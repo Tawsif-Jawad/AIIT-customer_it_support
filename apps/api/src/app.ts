@@ -1132,20 +1132,22 @@ export function createServer<Store extends RequestStore>(
         const diagnosticIntake=process.env.AIIT_SOCC_DIAGNOSTICS==='1' && process.env.AUTH_MODE==='oidc' &&
           suppliedIncident===undefined && nativeEmployee;
         const endpointIntake=category.id==='cat-socc-endpoint-health';
-        const diagnosis=diagnosticIntake && officeOperation
-          ? await diagnoseOffice(officeOperation, diagnosticIntake)
-          : diagnosticIntake && endpointIntake ? await diagnoseWorkstation(diagnosticIntake) : null;
         const mailRepairEnabled=process.env.AIIT_SOCC_SCOPED_MAIL_REPAIR==='1';
+        const deferredDiagnostics=!!(postgres && automation && diagnosticIntake && (officeOperation || endpointIntake) &&
+          process.env.AIIT_SOCC_ASYNC_DIAGNOSTICS==='1' && !(mailRepairEnabled && service==='mail'));
+        const diagnosis=!deferredDiagnostics && diagnosticIntake && officeOperation
+          ? await diagnoseOffice(officeOperation, diagnosticIntake)
+          : !deferredDiagnostics && diagnosticIntake && endpointIntake ? await diagnoseWorkstation(diagnosticIntake) : null;
         const incomingMailEvidence=mailRepairEnabled && nativeEmployee===incomingMailRepair.employee &&
           diagnosis?.operation==='mail-probe' && diagnosis.state==='measured' &&
           supportsIncomingMailRepair(diagnosis.evidence,diagnosis.measuredAt) ? diagnosis : null;
         const evidenceMatch=incomingMailEvidence && soccRecovery
           ? await soccRecovery.match('mail',incomingMailRepair.employee,incomingMailRepair.kind).catch(()=>null)
           : null;
-        const liveMatch=!diagnosis && !(mailRepairEnabled && service==='mail') && suppliedIncident===undefined && service && nativeEmployee && soccRecovery ?
+        const liveMatch=!deferredDiagnostics && !diagnosis && !(mailRepairEnabled && service==='mail') && suppliedIncident===undefined && service && nativeEmployee && soccRecovery ?
           await soccRecovery.match(service,nativeEmployee).catch(()=>null) : null;
         const mode=reasoningMode();
-        const advice=!diagnosis&&mode==='local-fixture'&&nativeEmployee&&!lifecycleRequest&&!manualOfficeSupport&&process.env.AUTH_MODE==='oidc'
+        const advice=!deferredDiagnostics&&!diagnosis&&mode==='local-fixture'&&nativeEmployee&&!lifecycleRequest&&!manualOfficeSupport&&process.env.AUTH_MODE==='oidc'
           ? await fixtureAdvice({employeeId:nativeEmployee,title:validInput.title,description:validInput.description,category:category.id})
           : undefined;
         const recommendation=advice&&'runbook' in advice&&advice.state==='validated'&&advice.recommendation==='REVIEW'?advice:null;
@@ -1225,7 +1227,7 @@ export function createServer<Store extends RequestStore>(
           sendError(res, 409, 'TICKET_NUMBER_EXHAUSTED', 'A ticket number could not be allocated.');
           return;
         }
-        const reportSystemHealth=endpointIntake&&!!nativeEmployee&&!diagnosis;
+        const reportSystemHealth=endpointIntake&&!!nativeEmployee&&!diagnosis&&!deferredDiagnostics;
         const systemMeasurement=reportSystemHealth?await readSystemHealth():null;
         if(systemMeasurement?.applicationProcessRunning===false&&validInput.severity!=='CRITICAL')validInput.severity='HIGH';
         const workflow = planTicketCreation(
@@ -1238,9 +1240,20 @@ export function createServer<Store extends RequestStore>(
           waitForSocc ? currentUser.preferredLanguage ?? 'en'
             : req.headers['accept-language'] === 'bn' ? 'bn' : 'en',
           waitForSocc,
-          !!diagnosis,
+          !!diagnosis || deferredDiagnostics,
         );
         const { ticket, events, approvals, aiLog, aiDecision, auditDetails, notification } = workflow;
+        if (deferredDiagnostics) {
+          ticket.aiSuggestedFix = req.headers['accept-language'] === 'bn'
+            ? 'অনুরোধটি পেয়েছি। এআইআইটি পরীক্ষা শুরু করবে।'
+            : 'Request received. AIIT will run the checks and share the result with IT Support.';
+          aiDecision.suggestedResponse = ticket.aiSuggestedFix;
+          const jobId=crypto.randomUUID();
+          await automation!.transaction().officeDiagnosticJob.create({data:{id:jobId,ticketId:ticket.id}});
+          events.push({id:crypto.randomUUID(),ticketId:ticket.id,actorId:null,actorName:'Office Diagnostic Worker',
+            eventType:'SOCC_OFFICE_DIAGNOSTIC_JOB',fromStatus:ticket.status,toStatus:ticket.status,createdAt:now.toISOString(),
+            metadata:{state:'PENDING',jobId}});
+        }
         if (diagnosis) {
           const bangla = req.headers['accept-language'] === 'bn';
           ticket.aiSuggestedFix = evidenceMatch && ticket.status==='AI_HANDLING'
@@ -1302,6 +1315,7 @@ export function createServer<Store extends RequestStore>(
           !automation &&
           !waitForSocc &&
           !diagnosis &&
+          !deferredDiagnostics &&
           aiDecision.policyDecision === 'ALLOWED_LOW_RISK' &&
           ['LOW', 'MEDIUM'].includes(ticket.severity)
         ) {
@@ -1361,7 +1375,7 @@ export function createServer<Store extends RequestStore>(
         sendJson(res, 201, {
           ticket,
           aiDecision,
-          diagnosticMode:diagnosis ? 'office-diagnostics' : mode,
+          diagnosticMode:diagnosis || deferredDiagnostics ? 'office-diagnostics' : mode,
         });
         return;
       }
@@ -1981,7 +1995,7 @@ export function createServer<Store extends RequestStore>(
             },
             events: events.map(event => event.eventType==='SOCC_ENROLLMENT_ISSUED'
               ? {...event,metadata:{identityVerification:event.metadata.identityVerification}} : canSeeInternal ? event :
-              ['TICKET_REASSIGNED', 'SOCC_OFFICE_DIAGNOSTICS'].includes(event.eventType) || (/^SOCC_/.test(event.eventType) && !trustedRecoveryReader)
+              ['TICKET_REASSIGNED', 'SOCC_OFFICE_DIAGNOSTICS', 'SOCC_OFFICE_DIAGNOSTIC_JOB'].includes(event.eventType) || (/^SOCC_/.test(event.eventType) && !trustedRecoveryReader)
                 ? { ...event, metadata: {} } : event),
             ...(canSeeInternal ? {
               assigneeName: assignee?.displayName ?? null,

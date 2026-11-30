@@ -68,11 +68,18 @@ const runnerPort = Number(process.env.SOCC_LAB_PORT);
 assert.ok(Number.isInteger(runnerPort) && runnerPort >= 1024 && runnerPort <= 65535);
 const receiptToken = readFileSync(join(process.env.SOCC_LAB_DIR,'runner-repair-token'),'utf8').trim();
 const receipt = async id => {
-  const r=await fetch('http://127.0.0.1:'+runnerPort+'/deliver/'+target+'/'+id,{
-    headers:{authorization:'Bearer '+receiptToken},signal:AbortSignal.timeout(10000),redirect:'error',
-  });
-  assert.equal(r.status,200);
-  return (await r.json()).data;
+  for (let attempt=1;attempt<=5;attempt++) {
+    const r=await fetch('http://127.0.0.1:'+runnerPort+'/deliver/'+target+'/'+id,{
+      headers:{authorization:'Bearer '+receiptToken},signal:AbortSignal.timeout(10000),redirect:'error',
+    });
+    const payload=await r.json();
+    if (attempt<5 && r.status===409 && /busy/.test(payload.status ?? '')) {
+      await delay(250 * attempt);
+      continue;
+    }
+    assert.equal(r.status,200);
+    return payload.data;
+  }
 };
 const targetMail=async () => (await soccGet('/api/live-lab/enterprise/mail/'+target)).data.data;
 const peer = async () => (await soccGet('/api/live-lab/enterprise/mail/employee-005')).data.data;
@@ -99,6 +106,9 @@ try {
   const it = await browser.newPage();
   await oidcLoginBrowser(emp,'employee3@example.test');
   await oidcLoginBrowser(it,'it1@example.test');
+  const mailbox = (await soccPost('/api/v3/server-mailbox',{recipient:target})).data;
+  assert.ok(Number.isInteger(mailbox.storedCount) && mailbox.storedCount <= 90,
+    'Insufficient synthetic mailbox headroom. Preserve the mailbox and use an approved disposable fixture.');
   const baseline = await message('baseline');
   assert.equal((await receipt(baseline)).received,true);
   assert.equal((await peer()).imapAuth,true);

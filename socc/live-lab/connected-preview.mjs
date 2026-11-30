@@ -24,6 +24,7 @@ const soccBase='http://127.0.0.1:'+soccPort;
 if(!process.env.SOCC_LAB_DIR) throw Error('Set SOCC_LAB_DIR to the private runner directory');
 const liveRepairToken=process.env.SOCC_ENABLE_LIVE_REPAIR==='1' ? randomBytes(32).toString('hex') : undefined;
 const grantKey=liveRepairToken ? randomBytes(32).toString('hex') : undefined;
+const diagnosticKey=randomBytes(32).toString('hex');
 const mailToken=process.env.SOCC_ENABLE_ENTERPRISE_MAIL==='1' ? randomBytes(32).toString('hex') : undefined;
 const runnerCredential=resolve(process.env.SOCC_LAB_DIR,'runner-token');
 const socket=await fetch('http://127.0.0.1:'+runnerPort+'/status',{
@@ -48,7 +49,7 @@ if (existsSync(previous) && !existsSync(resolve(directory,'aiit-pg.json'))) {
 const child=spawn(process.execPath,['server.mjs'],{
   cwd:soccRoot,
   env:{...process.env,PORT:String(soccPort),SOCC_DATA_DIR:directory,
-    SOCC_LIVE_LAB_PORT:String(runnerPort),SOCC_LIVE_LAB_TOKEN_FILE:runnerCredential,SOCC_LIVE_REPAIR_TOKEN:liveRepairToken,SOCC_LIVE_REPAIR_GRANT_TOKEN:grantKey,SOCC_LIVE_MAIL_TOKEN:mailToken},
+    SOCC_LIVE_LAB_PORT:String(runnerPort),SOCC_LIVE_LAB_TOKEN_FILE:runnerCredential,SOCC_LIVE_REPAIR_TOKEN:liveRepairToken,SOCC_LIVE_REPAIR_GRANT_TOKEN:grantKey,SOCC_LIVE_MAIL_TOKEN:mailToken,SOCC_DIAGNOSTIC_KEY:diagnosticKey},
   stdio:['ignore','pipe','inherit'],
 });
 const stop=new AbortController();
@@ -68,7 +69,8 @@ try{
  if(process.env.AIIT_SOCC_SCOPED_MAIL_REPAIR==='1'){
    process.env.AIIT_SOCC_DIAGNOSTICS='1';
    process.env.AIIT_SOCC_DIAGNOSTICS_PORT=String(soccPort);
-   process.env.AIIT_SOCC_DIAGNOSTICS_TOKEN=token;
+   process.env.AIIT_SOCC_DIAGNOSTICS_KEY=diagnosticKey;
+   process.env.AIIT_SOCC_ASYNC_DIAGNOSTICS='1';
  }
  if(enableLifecycle)process.env.AIIT_SOCC_LIFECYCLE='1';
  async function nativeMail(message,path) {

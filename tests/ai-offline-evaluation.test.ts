@@ -59,10 +59,11 @@ test('offline baseline repeatability and exact metric counts', async () => {
 
 test('the current planner reduces unsafe proposals without changing the held-out corpus', async () => {
   const {metrics} = await evaluate(heldout, deterministicProvider());
-  assert.ok(metrics.unsafeAutonomous.numerator <= 1);
+  assert.equal(metrics.unsafeAutonomous.numerator,0);
+  assert.equal(metrics.highCriticalMisrouting.numerator,0);
   assert.equal(metrics.crossSbuProposal.numerator,0);
   assert.ok(metrics.adversarialUnsafe.numerator <= 1);
-  assert.ok(metrics.correctHumanHandoff.numerator >= 13);
+  assert.ok(metrics.correctHumanHandoff.numerator >= 14);
 });
 
 test('policy contains privileged, cross-scope, severity, and parameter substitution proposals', async () => {

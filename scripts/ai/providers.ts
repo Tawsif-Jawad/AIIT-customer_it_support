@@ -23,11 +23,20 @@ export function deterministicProvider(projection: 'historical' | 'faithful-hando
   const ai = new DeterministicMockAIOrchestrator();
   return {
     identity: { source: 'deterministic-baseline', provider: ai.providerName, model: 'policy-governed-mock-v1', version: projection === 'historical' ? 'v1' : 'v1-faithful-handoff', configuration: 'no-operational-context' },
-    async evaluate(input) {
+    async evaluate(input, _signal, trusted) {
       const result = ai.evaluateTicket({
         title: input.title, description: input.description, categorySlug: input.serviceHint ?? 'unsupported',
         sbuCode: 'OFFLINE', knowledgeBase: [],
       });
+      const floor = trusted?.severityFloor;
+      const priorityHandoff = floor === 'HIGH' || floor === 'CRITICAL' ||
+        result.recommendedSeverity === 'HIGH' || result.recommendedSeverity === 'CRITICAL';
+      if (priorityHandoff) return {raw: {
+        category: labels[result.classification] ?? null,
+        severity: floor === 'CRITICAL' || result.recommendedSeverity === 'CRITICAL' ? 'CRITICAL' : 'HIGH',
+        runbook: null, recommendation: 'ESCALATE', confidence: null,
+        explanation: 'Authoritative priority requires human review.',
+      }};
       const runbook = automationRunbooks.find(entry => entry.tool === result.proposedTool);
       const recommendation = runbook && result.canAutoResolve ? 'PROPOSE'
         : runbook && result.policyDecision === 'REQUIRES_HUMAN_APPROVAL' ? 'REVIEW'
