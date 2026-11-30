@@ -5,7 +5,7 @@ import { enrollmentApply, issueEnrollment, matchesEnrollment } from './socc-enro
 import { diagnoseOffice, fixtureAdvice, officeDiagnosticOperation, reasoningMode } from './socc-reasoning.ts';
 import { configuredLifecycle, lifecycleCategory, lifecycleFailurePhase, lifecycleScope, profiles, validReadback, type LifecycleScope } from './socc-lifecycle.ts';
 import { enterpriseRepair, livingEmployee, soccCategory } from './socc-enterprise.ts';
-import { configuredSoccRecovery, isSoccRepairKind, soccIncident, soccRecoveryNotice, soccRunbooks, type SoccRepairKind } from './socc-recovery.ts';
+import { configuredSoccRecovery, incomingMailRepair, supportsIncomingMailRepair, isSoccRepairKind, soccIncident, soccRecoveryNotice, soccRunbooks, type SoccRepairKind } from './socc-recovery.ts';
 import { isPrivilegedAction, mailboxRunbook, privilegedDefinition, privilegedRunbookIds } from '../../../packages/shared/src/synthetic-mailbox.ts';
 import { unlockRunbook } from '../../../packages/shared/src/synthetic-unlock.ts';
 import { unlockDigest } from './synthetic-unlock-execution.ts';
@@ -1135,7 +1135,14 @@ export function createServer<Store extends RequestStore>(
         const diagnosis=diagnosticIntake && officeOperation
           ? await diagnoseOffice(officeOperation, diagnosticIntake)
           : diagnosticIntake && endpointIntake ? await diagnoseWorkstation(diagnosticIntake) : null;
-        const liveMatch=!diagnosis && suppliedIncident===undefined && service && nativeEmployee && soccRecovery ?
+        const mailRepairEnabled=process.env.AIIT_SOCC_SCOPED_MAIL_REPAIR==='1';
+        const incomingMailEvidence=mailRepairEnabled && nativeEmployee===incomingMailRepair.employee &&
+          diagnosis?.operation==='mail-probe' && diagnosis.state==='measured' &&
+          supportsIncomingMailRepair(diagnosis.evidence,diagnosis.measuredAt) ? diagnosis : null;
+        const evidenceMatch=incomingMailEvidence && soccRecovery
+          ? await soccRecovery.match('mail',incomingMailRepair.employee,incomingMailRepair.kind).catch(()=>null)
+          : null;
+        const liveMatch=!diagnosis && !(mailRepairEnabled && service==='mail') && suppliedIncident===undefined && service && nativeEmployee && soccRecovery ?
           await soccRecovery.match(service,nativeEmployee).catch(()=>null) : null;
         const mode=reasoningMode();
         const advice=!diagnosis&&mode==='local-fixture'&&nativeEmployee&&!lifecycleRequest&&!manualOfficeSupport&&process.env.AUTH_MODE==='oidc'
@@ -1149,7 +1156,7 @@ export function createServer<Store extends RequestStore>(
         const fixtureMatch=advice&&detectedKind&&nativeEmployee
           ? await soccRecovery?.match(advice.operation==='network-probe'?'network':'directory',nativeEmployee,detectedKind).catch(()=>null)
           : null;
-        const matched=advice?fixtureMatch:liveMatch;
+        const matched=evidenceMatch ?? (advice?fixtureMatch:liveMatch);
         const externalIncident = suppliedIncident ?? matched?.incidentId;
         if (matched) validInput.title=('[SOCC:'+matched.incidentId+'] '+validInput.title).slice(0,200);
         let waitForSocc = !!lifecycleRequest;
@@ -1162,6 +1169,10 @@ export function createServer<Store extends RequestStore>(
             return;
           }
           soccRepair = requested ?? 'dns';
+          if (mailRepairEnabled && soccRepair===incomingMailRepair.kind && !evidenceMatch) {
+            sendError(res,403,'SOCC_REPAIR_EVIDENCE_REQUIRED','Incoming mail repair requires fresh, scoped evidence.');
+            return;
+          }
           if (!soccRecovery || (!matched && !soccRecovery.authorized(req.headers['x-aiit-socc-token'])) ||
               typeof externalIncident !== 'string' || !soccIncident.test(externalIncident) ||
               currentUser.roleName !== 'EMPLOYEE' || category.id !== soccCategory(soccRepair) ||
@@ -1232,7 +1243,9 @@ export function createServer<Store extends RequestStore>(
         const { ticket, events, approvals, aiLog, aiDecision, auditDetails, notification } = workflow;
         if (diagnosis) {
           const bangla = req.headers['accept-language'] === 'bn';
-          ticket.aiSuggestedFix = diagnosis.state === 'measured'
+          ticket.aiSuggestedFix = evidenceMatch && ticket.status==='AI_HANDLING'
+            ? bangla ? 'ইমেইল সংযোগের পরিবর্তনের জন্য আইটি সাপোর্টের অনুমোদন দরকার।' : 'This email connection change needs IT Support approval.'
+            : diagnosis.state === 'measured'
             ? bangla ? 'এআইআইটি কিছু তথ্য পরীক্ষা করে আইটি সাপোর্টে পাঠিয়েছে।' : 'AIIT ran checks and sent the results to IT Support.'
             : bangla ? 'এআইআইটি পরীক্ষা শেষ করতে পারেনি। আইটি সাপোর্ট আপনার অনুরোধটি দেখবে।'
               : 'AIIT could not complete the checks. IT Support will review your request.';
@@ -1265,7 +1278,11 @@ export function createServer<Store extends RequestStore>(
           events.push({
             id: crypto.randomUUID(), ticketId: ticket.id, actorId: null, actorName: 'Synthetic Automation',
             eventType: soccRunbooks[soccRepair].event + '_ADMITTED', fromStatus: 'AI_HANDLING', toStatus: 'AI_HANDLING',
-            metadata: { incidentId: externalIncident, ...(fixtureMatch ? { recommendationVersion:recommendation?.runbook?.version, recommendationId:recommendation?.runbook?.id } : {}), target: soccScope?.target ?? soccRunbooks[soccRepair].target, groupId: soccScope?.groupId, action: soccRunbooks[soccRepair].action, ticketVersion: 0 },
+            metadata: { incidentId: externalIncident, ...(fixtureMatch ? { recommendationVersion:recommendation?.runbook?.version, recommendationId:recommendation?.runbook?.id } : {}), target: soccScope?.target ?? soccRunbooks[soccRepair].target, groupId: soccScope?.groupId, action: soccRunbooks[soccRepair].action, ticketVersion: 0, ...(evidenceMatch && incomingMailEvidence ? { evidenceBinding: sha256Params({
+              employee:incomingMailRepair.employee, device:incomingMailRepair.device, action:incomingMailRepair.action,
+              version:incomingMailRepair.version, measuredAt:incomingMailEvidence.measuredAt,
+              imap:false, smtp:true, smtpAuth:true,
+            }), device:incomingMailRepair.device, runbookVersion:incomingMailRepair.version } : {}) },
             createdAt: now.toISOString(),
           });
         }
@@ -1752,13 +1769,26 @@ export function createServer<Store extends RequestStore>(
           }
           const scope=await soccRecovery.inspect(scopeData?.incidentId,kind);
           if (scope?.stage!=='ready' || scope.requesterEmail!==requester.email || scope.groupId!==groupId ||
-              scope.target!==scopeData?.target || scope.lifecycle!=='active' || !scope.expiresAt || Date.now()>=Date.parse(scope.expiresAt)) {
+              scope.target!==scopeData?.target || scope.lifecycle!=='active' || !scope.expiresAt || !Number.isFinite(Date.parse(scope.expiresAt)) || Date.now()>=Date.parse(scope.expiresAt)) {
             sendError(res,409,'SOCC_MANUAL_SCOPE_MISMATCH','The repair no longer matches the request.');
             return;
           }
+          const evidenceBinding=scopeData?.evidenceBinding;
+          if (kind===incomingMailRepair.kind && (process.env.AIIT_SOCC_SCOPED_MAIL_REPAIR==='1' || typeof evidenceBinding==='string')) {
+            const current=await soccRecovery.enterprise('mail',incomingMailRepair.employee).catch(()=>null);
+            if (typeof evidenceBinding!=='string' || scope.target!==incomingMailRepair.employee+'-mail' ||
+                current?.service!=='mail' || !supportsIncomingMailRepair({
+                  imap:current.data.imap ?? undefined, smtp:current.data.smtp ?? undefined,
+                  smtpAuth:current.data.smtpAuth ?? undefined,
+                },current.measuredAt)) {
+              sendError(res,409,'SOCC_REPAIR_EVIDENCE_CHANGED','The mail evidence no longer supports this change.');
+              return;
+            }
+          }
           const createdAt=new Date().toISOString();
           const metadata={groupId,kind,target:scope.target,incidentId:scopeData?.incidentId,
-            verifiedSyntheticIdentity:true,expiresAt:Date.now()+45_000};
+            verifiedSyntheticIdentity:true,expiresAt:Math.min(Date.now()+45_000,Date.parse(scope.expiresAt)),
+            ...(typeof evidenceBinding==='string' ? {evidenceBinding,runbookVersion:incomingMailRepair.version} : {})};
           state.ticketEvents.push({id:crypto.randomUUID(),ticketId:ticket.id,actorId:currentUser.id,actorName:currentUser.displayName,
             eventType:'SOCC_ENTERPRISE_APPROVED',fromStatus:ticket.status,toStatus:ticket.status,createdAt,metadata});
           recordAudit({actor:currentUser,action:'SOCC_ENTERPRISE_APPROVED',resource:'Ticket',resourceId:ticket.id,
@@ -1817,7 +1847,7 @@ export function createServer<Store extends RequestStore>(
                 {metadata:{path:['groupId'],equals:admission.metadata.groupId}},
                 {metadata:{path:['kind'],equals:kind}},
                 {metadata:{path:['target'],equals:typeof target==='string'?target:''}},
-              ]},select:{metadata:true}})
+              ]},select:{metadata:true,ticketId:true}})
               : null;
             let authorization = events.find(event=>event.eventType==='SOCC_REPAIR_AUTHORIZED');
             if (!enterprise && !authorization && typeof target==='string') {
@@ -1825,6 +1855,18 @@ export function createServer<Store extends RequestStore>(
                 eventType:'SOCC_REPAIR_AUTHORIZED',fromStatus:ticket.status,toStatus:ticket.status,createdAt:new Date().toISOString(),
                 metadata:{incidentId,target,kind,expiresAt:Date.now()+45_000}};
               state.ticketEvents.push(authorization);
+            }
+            if (kind===incomingMailRepair.kind && (process.env.AIIT_SOCC_SCOPED_MAIL_REPAIR==='1' ||
+                typeof admission.metadata.evidenceBinding==='string')) {
+              const approved=stored?.metadata as Record<string,unknown>|undefined;
+              if (stored?.ticketId!==ticket.id || approved?.incidentId!==incidentId ||
+                  typeof admission.metadata.evidenceBinding!=='string' ||
+                  approved?.evidenceBinding!==admission.metadata.evidenceBinding ||
+                  approved?.runbookVersion!==incomingMailRepair.version ||
+                  livingEmployee(currentUser.id,currentUser.email)!==incomingMailRepair.employee) {
+                sendError(res,403,'SOCC_REPAIR_APPROVAL_SCOPE','The approval does not match this mail request.');
+                return;
+              }
             }
             const expiresAt=enterprise ? (stored?.metadata as Record<string,unknown>|null)?.expiresAt : authorization?.metadata.expiresAt;
             const grant = typeof target === 'string' && typeof expiresAt==='number' && soccRecovery.grant(incidentId,ticket.id,target,kind,expiresAt);

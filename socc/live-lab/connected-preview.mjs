@@ -65,6 +65,11 @@ try{
  process.env.AIIT_SOCC_RECOVERY_PORT=String(soccPort);
  process.env.AIIT_SOCC_RECOVERY_TOKEN=token;
  if(grantKey)process.env.AIIT_SOCC_REPAIR_GRANT_TOKEN=grantKey;
+ if(process.env.AIIT_SOCC_SCOPED_MAIL_REPAIR==='1'){
+   process.env.AIIT_SOCC_DIAGNOSTICS='1';
+   process.env.AIIT_SOCC_DIAGNOSTICS_PORT=String(soccPort);
+   process.env.AIIT_SOCC_DIAGNOSTICS_TOKEN=token;
+ }
  if(enableLifecycle)process.env.AIIT_SOCC_LIFECYCLE='1';
  async function nativeMail(message,path) {
    const scope=/^employee([13-8])@example\.test$/.exec(message.to);
@@ -88,7 +93,7 @@ try{
  office=await startCleanManualOffice({aiitRoot,aiitPort,retainedRoot:directory,liveMailTransport,enableLifecycle});
  if(process.env.SOCC_ENABLE_SYNTHETIC_CUSTOMER==='1') await seedFullSyntheticRoles(office);
  const aiit=await createAiitSession(office,officeLogin,token,'employee3@example.test');
- const newBridge=()=>createBridge({socc,aiit,runId:randomBytes(8).toString('hex'),enableAutonomousRepair:false,observeLiveLab:true,requireEmployeeIntake:process.env.AIIT_SOCC_REASONING_MODE==='fixture',liveRepairToken,report(record){
+ const newBridge=()=>createBridge({socc,aiit,runId:randomBytes(8).toString('hex'),enableAutonomousRepair:false,observeLiveLab:true,requireEmployeeIntake:process.env.AIIT_SOCC_REASONING_MODE==='fixture'||process.env.AIIT_SOCC_SCOPED_MAIL_REPAIR==='1',liveRepairToken,report(record){
    const target=resolve(directory,'aiit-bridge-report.json');
    writeFileSync(target+'.tmp',JSON.stringify({pid:process.pid,...record}),{mode:0o600});
    renameSync(target+'.tmp',target);

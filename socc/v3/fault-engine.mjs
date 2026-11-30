@@ -111,7 +111,11 @@ export function createFaultEngine({ vzAdapter, routerAdapter, dockerAdapter, dat
       packetLossPercent: d.packetLossPercent,
       dnsResolvedMail: d.dnsMailResolved,
       httpReachable: d.httpReachable,
-      mail: d.mail,
+      mail: d.mail ? {
+        ...d.mail,
+        dns: typeof d.dnsMailResolved === 'boolean' ? d.dnsMailResolved : null,
+        network: typeof d.pingReachable === 'boolean' ? d.pingReachable : null,
+      } : null,
       mailSync: null,
       files: d.files,
       directory: d.directory,

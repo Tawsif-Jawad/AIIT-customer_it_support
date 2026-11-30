@@ -26,6 +26,24 @@ export function isSoccRepairKind(value: unknown): value is SoccRepairKind {
   return typeof value === 'string' && Object.hasOwn(soccRunbooks, value);
 }
 
+export const incomingMailRepair = {
+  employee: 'employee-003',
+  device: 'workstation-003',
+  kind: 'live-emp-imap',
+  action: 'restore-emp-imap',
+  version: '1.0.0',
+} as const;
+
+export function supportsIncomingMailRepair(
+  evidence: {imap?: boolean; smtp?: boolean; smtpAuth?: boolean} | undefined,
+  measuredAt: string,
+  now = Date.now(),
+) {
+  const age = now - Date.parse(measuredAt);
+  return age >= -2000 && age <= 15_000 && evidence?.imap === false &&
+    evidence.smtp === true && evidence.smtpAuth === true;
+}
+
 export function configuredSoccRecovery() {
   const port = Number(process.env.AIIT_SOCC_RECOVERY_PORT);
   const token = process.env.AIIT_SOCC_RECOVERY_TOKEN;

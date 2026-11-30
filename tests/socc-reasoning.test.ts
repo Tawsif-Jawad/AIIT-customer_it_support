@@ -95,3 +95,16 @@ test('workstation health projects physical readings only and is restricted to it
   sample.metrics.memoryAvailableKiB=101;
   assert.equal((await diagnoseWorkstation('employee-001',request)).state,'unavailable');
 });
+
+test('incoming mail restoration requires an isolated receive-side symptom and fresh evidence', async () => {
+  const { supportsIncomingMailRepair } = await import('../apps/api/src/socc-recovery.ts');
+  const now = Date.now();
+  const sample = {imap:false,smtp:true,smtpAuth:true};
+  const timestamp = (offset: number) => new Date(now + offset).toISOString();
+  assert.equal(supportsIncomingMailRepair(sample,timestamp(144),now),true);
+  assert.equal(supportsIncomingMailRepair(sample,timestamp(2001),now),false);
+  assert.equal(supportsIncomingMailRepair(sample,timestamp(-15001),now),false);
+  assert.equal(supportsIncomingMailRepair({...sample,smtpAuth:false},timestamp(0),now),false);
+  assert.equal(supportsIncomingMailRepair({...sample,imap:true},timestamp(0),now),false);
+  assert.equal(supportsIncomingMailRepair({imap:false},timestamp(0),now),false);
+});

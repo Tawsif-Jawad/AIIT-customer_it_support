@@ -65,7 +65,7 @@ async function readOfficeMeasurements(
   const age = Date.now() - Date.parse(sample.measuredAt);
   const fields = Object.keys(sample.measurements);
   if (sample.employeeId === employeeId && sample.correlationId === correlationId && sample.operation === operation &&
-      age >= 0 && age <= 30000 && fields.length && fields.every(field => allowedFields[operation].some(key => key === field))) {
+      age >= -2000 && age <= 30000 && fields.length && fields.every(field => allowedFields[operation].some(key => key === field))) {
     return sample;
   }
 }

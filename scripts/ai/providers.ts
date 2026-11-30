@@ -16,6 +16,7 @@ const labels: Record<string, string> = {
   IDENTITY_AND_AD_ACCESS_REQUEST: 'ad-account-request',
   EMAIL_PROVISIONING_REQUEST: 'email-provisioning',
   CRITICAL_INFRASTRUCTURE_INCIDENT: 'hardware-incident',
+  PHYSICAL_DEVICE_DAMAGE: 'hardware-incident',
 };
 
 export function deterministicProvider(projection: 'historical' | 'faithful-handoff' = 'historical'): OfflineModelProvider {

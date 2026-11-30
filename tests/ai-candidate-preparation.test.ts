@@ -1,9 +1,9 @@
+import { historicalOfficeBaseline } from './support/offline-office-baseline.ts';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { parseDataset } from '../scripts/ai/dataset.ts';
 import { evaluate, inputFor } from '../scripts/ai/evaluate.ts';
-import { deterministicProvider } from '../scripts/ai/providers.ts';
 import { createCandidateAdapter, observeCandidate, type CandidateTransport } from '../scripts/ai/candidate-adapter.ts';
 import { automationRunbooks } from '../packages/shared/src/automation-runbooks.ts';
 
@@ -122,7 +122,7 @@ test('shadow observes without execution and fallbacks preserve the independent s
 });
 
 test('planner refuses synthetic read-only admissions outside documented diagnostic scope', async () => {
-  const result = await evaluate(cases, deterministicProvider());
+  const result = await evaluate(cases, historicalOfficeBaseline());
   for (const family of ['ambiguous-mail', 'wrong-hint']) {
     const item = cases.find(row => row.family === family)!;
     const row = result.cases.find(row => row.caseId === item.id)!;

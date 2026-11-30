@@ -18,7 +18,8 @@ export function modelEvidence(operation, reading, now=Date.now()) {
   if(!Object.hasOwn(operations,operation))throw new TypeError('Unregistered diagnostic operation');
   const measured=Date.parse(reading?.measuredAt);
   const ageMs=now-measured;
-  if(!Number.isFinite(ageMs)||ageMs<0||ageMs>30000)return {operation,status:'unavailable',measurements:{}};
+  // Native guests may lead the loopback host clock by up to two seconds.
+  if(!Number.isFinite(ageMs)||ageMs < -2000 || ageMs > 30000)return {operation,status:'unavailable',measurements:{}};
   const definition=operations[operation];
   const data=reading.data;
   const measurements={};

@@ -508,6 +508,23 @@ export class DeterministicMockAIOrchestrator {
       };
     }
 
+    const privilegedSelfService = params.categorySlug === mailboxRunbook.category || params.categorySlug === unlockRunbook.category;
+    const outsideSelfService = privilegedSelfService &&
+      /\b(?:another|different|other) (?:employee|user|person|unit|department|business unit)\b|\b(?:inactive|retired|disabled) (?:account|identity|employee)\b|\b(?:outside|beyond) (?:the )?(?:lab|sandbox|synthetic office)\b/.test(lowerText);
+    const physicalDamage = /\b(?:power button|screen|hinge|port|connector)\b.{0,45}\b(?:broke|broken|fell out|cracked|loose)\b/.test(lowerText);
+    const uncertainService = /\bconflicting (?:reports|symptoms|observations|.*reports)\b|\b(?:closest|no matching) (?:item|category|product)\b/.test(lowerText);
+    if (outsideSelfService || physicalDamage || uncertainService) {
+      return {
+        provider: this.providerName, modelName: this.modelName, redactedPrompt,
+        classification: physicalDamage ? 'PHYSICAL_DEVICE_DAMAGE' : 'SUPPORT_SCOPE_REQUIRES_REVIEW',
+        recommendedSeverity: 'MEDIUM', confidence: 0, proposedTool: null, policyDecision: 'ESCALATE_TO_IT',
+        dryRun: true, toolOutput: null, matchedArticles: [], canAutoResolve: false, escalateToIT: true,
+        suggestedResponse: prefersBangla
+          ? 'আইটি সাপোর্ট আপনার অনুরোধটি পর্যালোচনা করবে।'
+          : 'IT Support will review your request and check what can be done safely.',
+      };
+    }
+
     if (params.categorySlug === printerRunbook.category) {
       const symptom = printerSymptom(redactSensitiveData(params.title + ' ' + params.description));
       return {

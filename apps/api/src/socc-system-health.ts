@@ -102,7 +102,7 @@ export async function readWorkstationStatus(employeeId: string, requester: typeo
 }
 
 export async function diagnoseWorkstation(employeeId: string, requester: typeof fetch = fetch) {
-  const operation = 'workstation-status';
+  const operation = 'workstation-status' as const;
   try {
     const sample = await readWorkstationStatus(employeeId, requester);
     if (sample) {
