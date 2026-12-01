@@ -67,7 +67,7 @@ export async function startRehearsalSink(certificate: ReturnType<typeof rehearsa
     socket.once('close', () => sockets.delete(socket));
     socket.on('error', () => {});
     socket.setTimeout(5000, () => socket.destroy());
-    socket.setEncoding('utf8');
+    socket.setEncoding(options.intake ? 'latin1' : 'utf8');
     socket.write('220 localhost AIIT rehearsal\r\n');
     let pending = '';
     let data = '';
@@ -77,7 +77,7 @@ export async function startRehearsalSink(certificate: ReturnType<typeof rehearsa
     let recipient = '';
     socket.on('data', (chunk: string) => {
       pending += chunk;
-      if (pending.length + data.length > 65536) return socket.destroy();
+      if (pending.length + data.length > (options.intake ? 320 * 1024 : 65536)) return socket.destroy();
       let boundary = pending.indexOf('\r\n');
       while (boundary >= 0) {
         const line = pending.slice(0, boundary);

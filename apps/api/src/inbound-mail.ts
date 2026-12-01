@@ -14,6 +14,7 @@ const messageSchema = z.strictObject({
   subject: z.string().trim().min(5).max(100).regex(/^[^\p{Cc}]+$/u),
   text: z.string().trim().min(10).max(2000).regex(/^[^\x00-\x08\x0B\x0C\x0E-\x1F\x7F]+$/),
   automatic: z.boolean(),
+  references: z.array(z.string().max(200).regex(/^<[^<>\s@]+@[^<>\s@]+>$/)).max(16).default([]),
   attachments: z.array(z.strictObject({
     name: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}\.txt$/i),
     mimeType: z.literal('text/plain'),
@@ -24,6 +25,7 @@ const messageSchema = z.strictObject({
 export interface VerifiedMailDelivery {
   deliveryId: string;
   verifiedSender: string | null;
+  messageId?: string;
   message: unknown;
 }
 export interface InboundMailboxAdapter {
@@ -32,6 +34,7 @@ export interface InboundMailboxAdapter {
   acknowledge(deliveryId: string): Promise<void>;
 }
 type Payload = z.infer<typeof messageSchema>;
+const stagedSchema = messageSchema.extend({ source: z.string().regex(/^[a-z0-9-]{1,64}$/).optional() });
 
 export class InboundMailProcessor {
   private readonly client: PrismaClient;
@@ -54,6 +57,8 @@ export class InboundMailProcessor {
     if (!/^[a-z0-9-]{1,64}$/.test(source) || !/^[\w.@<>-]{1,200}$/.test(delivery.deliveryId))
       throw new Error('INVALID_DELIVERY_ID');
     const id = digest(source + ':' + delivery.deliveryId);
+    const threadKey = delivery.messageId && /^<[^<>\s@]+@[^<>\s@]+>$/.test(delivery.messageId) &&
+      delivery.messageId.length <= 200 ? digest(source + ':' + delivery.messageId) : null;
     const parsed = messageSchema.safeParse(delivery.message);
     const principal = email.safeParse(delivery.verifiedSender);
     let reason = !parsed.success || /<\/?[a-z!][^>]*>/i.test(parsed.data.subject + '\n' + parsed.data.text) ? 'INVALID_MESSAGE'
@@ -79,12 +84,14 @@ export class InboundMailProcessor {
       select: { id: true, sbuId: true }, take: 2,
     }) : [];
     const employee = employees.length === 1 ? employees[0] : null;
-    const fingerprint = digest(JSON.stringify(payload ?? { reason }));
+    const { references, ...legacyContent } = payload ?? { references: [], reason };
+    // Receipts staged before threading used the same canonical content without an empty reference list.
+    const fingerprint = digest(JSON.stringify(references.length ? payload : legacyContent));
     if (!reason && !employee) reason = 'UNKNOWN_SENDER';
     const state = reason ? 'QUARANTINED' : 'PENDING';
     const [receipt] = await this.client.$queryRaw<{ id: string; digest: string; state: string }[]>`
-      INSERT INTO "InboundMail" (id, digest, payload, state, reason, "senderId", "senderSbuId")
-      VALUES (${id}, ${fingerprint}, ${!reason && payload ? JSON.stringify(payload) : null}::jsonb, ${state}, ${reason}, ${employee?.id ?? null}, ${employee?.sbuId ?? null})
+      INSERT INTO "InboundMail" (id, digest, payload, state, reason, "senderId", "senderSbuId", "threadKey")
+      VALUES (${id}, ${fingerprint}, ${!reason && payload ? JSON.stringify({ ...payload, source }) : null}::jsonb, ${state}, ${reason}, ${employee?.id ?? null}, ${employee?.sbuId ?? null}, ${reason ? null : threadKey})
       ON CONFLICT (id) DO UPDATE SET id = EXCLUDED.id
       RETURNING id, digest, state`;
     if (receipt.digest !== fingerprint) throw new Error('DELIVERY_ID_CONFLICT');
@@ -100,7 +107,7 @@ export class InboundMailProcessor {
           AND "availableAt" <= statement_timestamp()
           ORDER BY "availableAt", id FOR UPDATE SKIP LOCKED LIMIT 1`;
         if (!claim) return null;
-        const payload = messageSchema.parse(claim.payload);
+        const payload = stagedSchema.parse(claim.payload);
         const employee = await tx.user.findFirst({
           where: { id: claim.senderId, sbuId: claim.senderSbuId, email: { equals: payload.from, mode: 'insensitive' },
             isActive: true, role: { name: 'EMPLOYEE' } },
@@ -108,10 +115,34 @@ export class InboundMailProcessor {
         });
         const reference = /\b(?:REQ|INC)-\d{4}-\d+\b/g;
         const refs = [...new Set(payload.subject.match(reference) ?? [])];
-        const reply = refs.length === 1 ? await tx.ticket.findUnique({ where: { ticketNumber: refs[0] } }) : null;
+        const threadIds = new Set<string>();
+        if (payload.source && payload.references.length) {
+          const keys = payload.references.map(value => digest(payload.source + ':' + value));
+          const prior = await tx.$queryRaw<{ ticketId: string }[]>`
+            SELECT "ticketId" FROM "InboundMail" WHERE (id = ANY(${keys}::text[]) OR "threadKey" = ANY(${keys}::text[]))
+            AND state = 'APPLIED' AND "ticketId" IS NOT NULL`;
+          for (const row of prior) threadIds.add(row.ticketId);
+          if (payload.source === 'synthetic-smtp') {
+            for (const value of payload.references) {
+              const jobId = /^<([\w-]{1,128})@example\.test>$/.exec(value)?.[1];
+              if (!jobId) continue;
+              const job = await tx.notificationJob.findUnique({
+                where: { id: jobId }, include: { notification: { select: { ticketId: true, recipientId: true } } },
+              });
+              if (job?.state === 'SENT' && job.notification.ticketId && job.notification.recipientId === employee?.id) {
+                threadIds.add(job.notification.ticketId);
+              }
+            }
+          }
+        }
+        const byNumber = refs.length === 1 ? await tx.ticket.findUnique({ where: { ticketNumber: refs[0] } }) : null;
+        if (byNumber) threadIds.add(byNumber.id);
+        const reply = threadIds.size === 1 ? await tx.ticket.findUnique({ where: { id: [...threadIds][0] } }) : null;
+        const invalidThread = refs.length > 1 || (refs.length === 1 && !byNumber) || threadIds.size > 1;
+        const replyExpected = refs.length || payload.references.length || /^(?:re|fw|fwd):/i.test(payload.subject);
         const reason = !employee ? 'SENDER_BINDING_CHANGED'
-          : refs.length > 1 || (refs.length === 1 && (!reply || reply.requesterId !== employee.id || reply.sbuId !== employee.sbuId || reply.status === 'CLOSED')) ? 'INVALID_REPLY'
-            : /^(?:re|fw|fwd):/i.test(payload.subject) && refs.length === 0 ? 'MISSING_REPLY_REFERENCE' : null;
+          : invalidThread || (replyExpected && (!reply || reply.requesterId !== employee.id ||
+            reply.sbuId !== employee.sbuId || reply.status === 'CLOSED')) ? 'INVALID_REPLY' : null;
         if (!employee || reason) {
           await tx.$executeRaw`UPDATE "InboundMail" SET state='QUARANTINED', reason=${reason}, payload=NULL WHERE id=${claim.id}`;
           return 'QUARANTINED';

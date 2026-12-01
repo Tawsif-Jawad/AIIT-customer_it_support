@@ -373,7 +373,9 @@ model InboundMail {
   createdAt   DateTime @default(now()) @db.Timestamptz(6)
   ticketId    String?
   reason      String?
+  threadKey   String?
   ticket      Ticket?  @relation(fields: [ticketId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  @@index([threadKey])
 }
 
 model NotificationJob {
