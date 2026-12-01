@@ -36,9 +36,15 @@ import {
   type TerminalExecutionJob,
   type TerminalSystemPolicy,
   type User,
+  AUTONOMOUS_PILOT_CEILINGS,
+  AUTONOMOUS_PILOT_COMMAND,
+  type AutonomousAuthorizationTerms,
+  type AutonomousReservation,
+  type TerminalAutonomousAuthorization,
 } from '../../../packages/shared/src/index.ts';
 import { bindApproval, sha256Params } from './functional-extension.ts';
 import { canonicalJobSignaturePayload, verifyAgentJobEnvelope } from '../../../packages/shared/src/agent-envelope.ts';
+import { cleanupPilotManifestDigest } from '../../../packages/shared/src/cleanup-pilot-manifest.ts';
 
 export { canonicalJobSignaturePayload, verifyAgentJobEnvelope };
 import { secureEqual } from './enterprise-auth.ts';
@@ -92,7 +98,9 @@ export class TerminalExecutionService {
     state.deviceEnrollmentTokens ??= [];
     state.terminalExecutionJobs ??= [];
     state.terminalPolicy ??= structuredClone(DEFAULT_TERMINAL_POLICY);
+    state.terminalAutonomousAuthorizations ??= [];
     return {
+      authorizations: state.terminalAutonomousAuthorizations,
       devices: state.managedDevices,
       tokens: state.deviceEnrollmentTokens,
       jobs: state.terminalExecutionJobs,
@@ -445,6 +453,8 @@ export class TerminalExecutionService {
       ticketId?: string | null;
       approvalId?: string | null;
       justification?: string;
+      /** Internal only: set by the autonomous engine, never accepted from HTTP input. */
+      autonomousAuthorizationId?: string;
     }
   ): { job: TerminalExecutionJob; approval?: Approval; idempotentReplay: boolean } {
     const { devices, jobs, policy } = this.ensureCollections(state);
@@ -556,8 +566,21 @@ export class TerminalExecutionService {
       );
     }
 
+    // 7b. Owner-approved autonomous authorization (engine path only)
+    let autonomous: TerminalAutonomousAuthorization | undefined;
+    if (input.autonomousAuthorizationId !== undefined) {
+      autonomous = this.ensureCollections(state).authorizations.find(a => a.id === input.autonomousAuthorizationId);
+      const gate = autonomous ? this.autonomousGate(state, autonomous) : 'Authorization not found.';
+      if (gate || input.executionMode !== 'MODE_A_AI_AUTOMATIC' || entry.id !== autonomous!.terms.commandId ||
+          entry.version !== autonomous!.terms.commandVersion || device.id !== autonomous!.terms.deviceId) {
+        throw Object.assign(new ValidationError([gate || 'Request is outside the autonomous authorization.']), {
+          httpStatus: 403, errorCode: 'AUTONOMOUS_AUTHORIZATION_DENIED',
+        });
+      }
+    }
+
     // 8. AI Mode Restrictions
-    if (input.executionMode === 'MODE_A_AI_AUTOMATIC') {
+    if (input.executionMode === 'MODE_A_AI_AUTOMATIC' && !autonomous) {
       if (!entry.allowAiAutoSelection) {
         throw Object.assign(
           new ValidationError([`Command "${entry.id}" is prohibited from AI automatic selection (network disruption or high-risk safeguard).`]),
@@ -618,7 +641,10 @@ export class TerminalExecutionService {
     const now = new Date();
     const nowIso = now.toISOString();
 
-    if (needsApproval) {
+    if (needsApproval && autonomous) {
+      policyDecision = 'ALLOWED_AUTOMATIC';
+      policyReason = `Authorized by owner-approved autonomous policy ${autonomous.id} (approval ${autonomous.approvalId}, generation ${autonomous.generation}).`;
+    } else if (needsApproval) {
       if (input.approvalId) {
         // Verify supplied pre-approved single-use Approval record
         const approval = state.approvals.find(a => a.id === input.approvalId);
@@ -784,6 +810,10 @@ export class TerminalExecutionService {
    * Releases AWAITING_APPROVAL terminal jobs to QUEUED on APPROVED, or BLOCKED on REJECTED.
    */
   public onApprovalDecided(state: DatabaseState, approval: Approval): TerminalExecutionJob | null {
+    if (approval.actionType.startsWith('TERMINAL_AUTONOMOUS_POLICY:')) {
+      this.onAutonomousApprovalDecided(state, approval);
+      return null;
+    }
     const { jobs, policy } = this.ensureCollections(state);
     const job = jobs.find(j => j.approvalId === approval.id && j.status === 'AWAITING_APPROVAL');
     if (!job) return null;
@@ -827,6 +857,26 @@ export class TerminalExecutionService {
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
 
     if (!queued) return null;
+
+    const linked = this.findAutonomousReservation(state, queued.id);
+    if (linked) {
+      const gate = this.autonomousGate(state, linked.auth) ||
+        (linked.reservation.generation !== linked.auth.generation ? 'Authorization changed after this job was reserved.' : null);
+      if (gate) {
+        const at = new Date().toISOString();
+        queued.status = 'BLOCKED';
+        queued.finishedAt = at;
+        queued.updatedAt = at;
+        queued.policyDecision = 'DENIED';
+        queued.policyReason = `Pre-dispatch authorization check failed: ${gate}`;
+        linked.reservation.state = 'RELEASED';
+        linked.reservation.settledAt = at;
+        linked.reservation.note = queued.policyReason;
+        this.releaseReservation(linked.auth, linked.reservation);
+        this.escalateAutonomous(state, linked.reservation.ticketId, `Autonomous cache cleanup halted before dispatch: ${gate}`, { authorizationId: linked.auth.id, jobId: queued.id });
+        return null;
+      }
+    }
 
     const entry = getRegistryCommand(queued.commandId, queued.commandVersion);
     if (!entry || !entry.enabled) {
@@ -1052,8 +1102,15 @@ export class TerminalExecutionService {
       `\n[AIIT Engine] Finished with status ${job.status} (exit=${String(report.exitCode)}, duration=${job.durationMs}ms) — ${job.verification.summary}\n`
     );
 
-    // Update associated Ticket & escalate if AI repair/diagnostic failed
-    this.reconcileLinkedTicketAfterExecution(state, job, entry?.kind || 'DIAGNOSTIC');
+    // Update associated Ticket & escalate if AI repair/diagnostic failed. A cleanup-pilot dry run is
+    // read-only, so it never resolves a ticket; autonomous dry runs are handled by the engine step.
+    const linked = this.findAutonomousReservation(state, job.id);
+    const pilotDryRun = job.commandId === AUTONOMOUS_PILOT_COMMAND.id && job.commandVersion === AUTONOMOUS_PILOT_COMMAND.version &&
+      job.parameters.mode === 'dry_run';
+    if (!(linked && pilotDryRun)) {
+      this.reconcileLinkedTicketAfterExecution(state, job, pilotDryRun ? 'DIAGNOSTIC' : (entry?.kind || 'DIAGNOSTIC'));
+    }
+    if (linked) this.advanceAutonomousRun(state, job, linked.auth, linked.reservation);
 
     return job;
   }
@@ -1197,6 +1254,377 @@ export class TerminalExecutionService {
         });
       }
     }
+  }
+
+  // ==========================================================================
+  // 5. OWNER-APPROVED AUTONOMOUS REPAIR (Milestone 9B cleanup pilot)
+  // ==========================================================================
+  //
+  // An IT administrator proposes exact terms for one device; the CTO approves them through the
+  // existing approval workflow. While ACTIVE and inside its window, the authorization lets the AIIT
+  // engine run repair.system.cleanup_approved_temp@1.1.0 for that device without per-job approval:
+  // a dry run first, then eviction of exactly the dry-run manifest. Budgets are reserved before
+  // dispatch and kept when an outcome is partial or unknown. Revocation, emergency stop, window
+  // expiry and generation changes are re-checked immediately before every dispatch.
+
+  public static termsHash(terms: AutonomousAuthorizationTerms): string {
+    const canonical = (value: unknown): unknown =>
+      Array.isArray(value) ? value.map(canonical)
+        : value && typeof value === 'object'
+          ? Object.fromEntries(Object.keys(value as object).sort().map(k => [k, canonical((value as Record<string, unknown>)[k])]))
+          : value;
+    return crypto.createHash('sha256').update(JSON.stringify(canonical(terms))).digest('hex');
+  }
+
+  private autonomousGate(state: DatabaseState, auth: TerminalAutonomousAuthorization, nowMs = Date.now()): string | null {
+    const { devices, policy } = this.ensureCollections(state);
+    if (auth.status !== 'ACTIVE') return `Authorization ${auth.id} is ${auth.status}.`;
+    if (TerminalExecutionService.termsHash(auth.terms) !== auth.termsHash) return 'Authorization terms failed integrity verification.';
+    const approval = state.approvals.find(a => a.id === auth.approvalId);
+    if (!approval || approval.status !== 'APPROVED' || approval.actionParams?.termsHash !== auth.termsHash) return 'Authorization approval binding is not valid.';
+    if (nowMs < Date.parse(auth.terms.windowStartsAt)) return 'Authorization window has not started.';
+    if (nowMs >= Date.parse(auth.terms.windowEndsAt)) return 'Authorization window has ended.';
+    if (policy.emergencyStopActive) return 'Emergency stop is active.';
+    const device = devices.find(d => d.id === auth.terms.deviceId);
+    if (!device || device.status === 'REVOKED' || device.revokedAt) return 'Authorized device is revoked or missing.';
+    if (device.emergencyStopped) return 'Authorized device has an emergency stop.';
+    if (device.sbuId !== auth.terms.sbuId || device.assignedUserId !== auth.terms.assignedUserId || (device.assetId ?? null) !== auth.terms.assetId) {
+      return 'Device binding changed since authorization.';
+    }
+    return null;
+  }
+
+  public findAutonomousReservation(state: DatabaseState, jobId: string) {
+    for (const auth of this.ensureCollections(state).authorizations) {
+      const reservation = auth.reservations.find(r => r.jobId === jobId);
+      if (reservation) return { auth, reservation };
+    }
+    return null;
+  }
+
+  public requestAutonomousAuthorization(
+    state: DatabaseState,
+    actor: User,
+    input: {
+      deviceId: string;
+      windowStartsAt: string;
+      windowEndsAt: string;
+      maxExecutions?: number;
+      maxDryRuns?: number;
+      maxFilesPerExecution?: number;
+      maxBytesPerExecution?: number;
+      maxFilesTotal?: number;
+      maxBytesTotal?: number;
+      minAgeSeconds: number;
+      requiredFreeBytes: number;
+      bootAttestation: { bootId: string; initramfsSha256: string; certFingerprint: string };
+      justification: string;
+    }
+  ): { authorization: TerminalAutonomousAuthorization; approval: Approval } {
+    if (!['IT_ADMIN', 'CTO'].includes(actor.roleName)) {
+      throw Object.assign(new ValidationError(['Only IT Administrators or the CTO may propose autonomous repair authorizations.']), { httpStatus: 403, errorCode: 'FORBIDDEN' });
+    }
+    const { devices, policy, authorizations } = this.ensureCollections(state);
+    const errors: string[] = [];
+    const device = devices.find(d => d.id === input.deviceId);
+    if (!device || device.status === 'REVOKED' || device.revokedAt) throw new ValidationError(['Target device must be an enrolled, non-revoked managed device.']);
+    if (device.platform !== 'linux') errors.push('The cleanup pilot is only reviewed for Linux endpoints.');
+    if (!device.assignedUserId) errors.push('The device must be bound to an authorized employee.');
+    if (policy.emergencyStopActive) errors.push('Emergency stop is active.');
+    const start = Date.parse(input.windowStartsAt);
+    const end = Date.parse(input.windowEndsAt);
+    const nowMs = Date.now();
+    const c = AUTONOMOUS_PILOT_CEILINGS;
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) errors.push('A valid authorization window is required.');
+    else {
+      if (start < nowMs - 5 * 60_000) errors.push('The window may not start in the past.');
+      if (end - start > c.maxWindowMs) errors.push('The window may not exceed 24 hours.');
+      if (end > Date.parse(c.latestWindowEnd)) errors.push('The window must end by 10 December 2026, 18:00 Asia/Dhaka.');
+    }
+    const bounded = (name: string, value: number | undefined, fallback: number, max: number, min = 1) => {
+      const v = value === undefined ? fallback : Number(value);
+      if (!Number.isSafeInteger(v) || v < min || v > max) errors.push(`${name} must be an integer between ${min} and ${max}.`);
+      return v;
+    };
+    const maxExecutions = bounded('maxExecutions', input.maxExecutions, c.maxExecutions, c.maxExecutions);
+    const maxDryRuns = bounded('maxDryRuns', input.maxDryRuns, c.maxDryRuns, c.maxDryRuns);
+    const maxFilesPerExecution = bounded('maxFilesPerExecution', input.maxFilesPerExecution, c.maxFilesPerExecution, c.maxFilesPerExecution);
+    const maxBytesPerExecution = bounded('maxBytesPerExecution', input.maxBytesPerExecution, c.maxBytesPerExecution, c.maxBytesPerExecution);
+    const maxFilesTotal = bounded('maxFilesTotal', input.maxFilesTotal, c.maxFilesTotal, c.maxFilesTotal);
+    const maxBytesTotal = bounded('maxBytesTotal', input.maxBytesTotal, c.maxBytesTotal, c.maxBytesTotal);
+    const minAgeSeconds = bounded('minAgeSeconds', input.minAgeSeconds, 0, 86_400, c.minAgeSecondsFloor);
+    const requiredFreeBytes = bounded('requiredFreeBytes', input.requiredFreeBytes, 0, 4_194_304, 0);
+    const att = input.bootAttestation || ({} as Record<string, string>);
+    if (!/^[0-9a-f]{32}$/.test(String(att.bootId)) || !/^[0-9a-f]{64}$/.test(String(att.initramfsSha256)) || !/^[0-9a-f]{64}$/.test(String(att.certFingerprint))) {
+      errors.push('A boot attestation (bootId, initramfsSha256, certFingerprint) is required.');
+    }
+    if (authorizations.some(a => a.terms.deviceId === input.deviceId && ['PENDING_APPROVAL', 'ACTIVE'].includes(a.status))) {
+      errors.push('This device already has a pending or active autonomous authorization. Revoke it first.');
+    }
+    const justification = typeof input.justification === 'string' ? redactSensitiveData(input.justification.trim()).slice(0, 1000) : '';
+    if (justification.length < 10) errors.push('A justification is required.');
+    if (errors.length) throw new ValidationError(errors);
+
+    const terms: AutonomousAuthorizationTerms = {
+      commandId: AUTONOMOUS_PILOT_COMMAND.id, commandVersion: AUTONOMOUS_PILOT_COMMAND.version,
+      deviceId: device!.id, hostname: device!.hostname, sbuId: device!.sbuId, assignedUserId: device!.assignedUserId!,
+      assetId: device!.assetId ?? null, tempScope: 'aiit-agent-cache',
+      windowStartsAt: new Date(start).toISOString(), windowEndsAt: new Date(end).toISOString(),
+      maxExecutions, maxDryRuns, maxFilesPerExecution, maxBytesPerExecution, maxFilesTotal, maxBytesTotal,
+      minAgeSeconds, requiredFreeBytes,
+      bootAttestation: { bootId: att.bootId, initramfsSha256: att.initramfsSha256, certFingerprint: att.certFingerprint },
+    };
+    const termsHash = TerminalExecutionService.termsHash(terms);
+    const now = new Date();
+    const anchor = this.findOrRequireApprovalTicket(state, device!, actor, 'Autonomous cache cleanup authorization');
+    const id = `autoauth-${crypto.randomUUID()}`;
+    const actionType = `TERMINAL_AUTONOMOUS_POLICY:${terms.commandId}@${terms.commandVersion}`;
+    const ttlMinutes = Math.max(1, Math.min(24 * 60, Math.floor((end - now.getTime()) / 60_000)));
+    const approval = bindApproval({
+      id: `approval-${crypto.randomUUID()}`, ticketId: anchor.id, actionType, requiredRole: 'CTO', status: 'PENDING',
+      requestedById: actor.id, approverId: null, decisionNotes: null, decidedAt: null, createdAt: now.toISOString(),
+      justification: `Autonomous ${terms.commandId}@${terms.commandVersion} on ${terms.hostname} (${terms.assignedUserId}) ` +
+        `${terms.windowStartsAt} to ${terms.windowEndsAt}; ≤${maxExecutions} evictions, ≤${maxFilesPerExecution} files and ≤${maxBytesPerExecution} bytes each, ` +
+        `≤${maxFilesTotal} files and ≤${maxBytesTotal} bytes total; entries older than ${minAgeSeconds}s. ${justification}`,
+    } as Approval, {
+      actionType, ticketId: anchor.id, authorizationId: id, termsHash, deviceId: terms.deviceId,
+      windowStartsAt: terms.windowStartsAt, windowEndsAt: terms.windowEndsAt, bootId: terms.bootAttestation.bootId,
+    }, now, ttlMinutes);
+    state.approvals.unshift(approval);
+    const authorization: TerminalAutonomousAuthorization = {
+      id, approvalId: approval.id, ticketId: anchor.id, status: 'PENDING_APPROVAL', terms, termsHash, generation: 1,
+      usedExecutions: 0, usedDryRuns: 0, reservedFiles: 0, reservedBytes: 0, reservations: [],
+      requestedById: actor.id, decidedById: null, decidedAt: null, revokedAt: null, revokedById: null, revokedReason: null,
+      createdAt: now.toISOString(), updatedAt: now.toISOString(),
+    };
+    authorizations.unshift(authorization);
+    return { authorization, approval };
+  }
+
+  private onAutonomousApprovalDecided(state: DatabaseState, approval: Approval): void {
+    const auth = this.ensureCollections(state).authorizations.find(a => a.approvalId === approval.id);
+    if (!auth || auth.status !== 'PENDING_APPROVAL') return;
+    const now = new Date().toISOString();
+    // Separation of duties: the proposer can never activate their own authorization.
+    const intact = approval.actionParams?.termsHash === auth.termsHash && TerminalExecutionService.termsHash(auth.terms) === auth.termsHash &&
+      approval.approverId !== auth.requestedById;
+    auth.status = approval.status === 'APPROVED' && intact ? 'ACTIVE' : 'REJECTED';
+    auth.decidedById = approval.approverId;
+    auth.decidedAt = now;
+    auth.generation += 1;
+    auth.updatedAt = now;
+  }
+
+  public revokeAutonomousAuthorization(state: DatabaseState, actor: User, id: string, reason: string): TerminalAutonomousAuthorization {
+    if (!['IT_ADMIN', 'CTO'].includes(actor.roleName)) {
+      throw Object.assign(new ValidationError(['Only IT Administrators or the CTO may revoke autonomous authorizations.']), { httpStatus: 403, errorCode: 'FORBIDDEN' });
+    }
+    const { authorizations, jobs } = this.ensureCollections(state);
+    const auth = authorizations.find(a => a.id === id);
+    if (!auth) throw Object.assign(new ValidationError(['Authorization not found.']), { httpStatus: 404, errorCode: 'NOT_FOUND' });
+    const now = new Date().toISOString();
+    auth.status = 'REVOKED';
+    auth.revokedAt = now;
+    auth.revokedById = actor.id;
+    auth.revokedReason = redactSensitiveData(String(reason || 'Revoked').trim()).slice(0, 500);
+    auth.generation += 1;
+    auth.updatedAt = now;
+    for (const r of auth.reservations) {
+      const job = jobs.find(j => j.id === r.jobId);
+      if (!job) continue;
+      if (job.status === 'QUEUED') {
+        job.status = 'CANCELLED';
+        job.finishedAt = now;
+        job.updatedAt = now;
+        job.policyReason = `Autonomous authorization ${auth.id} was revoked before dispatch.`;
+        if (r.state === 'RESERVED') { r.state = 'RELEASED'; r.settledAt = now; r.note = 'Revoked before dispatch.'; this.releaseReservation(auth, r); }
+      } else if (['DISPATCHED', 'RUNNING', 'VERIFYING'].includes(job.status)) {
+        job.cancelRequestedAt = now;
+        job.cancelRequestedById = actor.id;
+        job.updatedAt = now;
+      }
+    }
+    return auth;
+  }
+
+  private releaseReservation(auth: TerminalAutonomousAuthorization, r: AutonomousReservation) {
+    auth.reservedFiles = Math.max(0, auth.reservedFiles - r.files);
+    auth.reservedBytes = Math.max(0, auth.reservedBytes - r.bytes);
+  }
+
+  private pilotParams(auth: TerminalAutonomousAuthorization, mode: 'dry_run' | 'execute', manifestDigest: string, files: number, bytes: number) {
+    return {
+      tempScope: 'aiit-agent-cache', mode, manifestDigest,
+      maxFiles: files, maxBytes: bytes, minAgeSeconds: auth.terms.minAgeSeconds, requiredFreeBytes: auth.terms.requiredFreeBytes,
+    };
+  }
+
+  private dispatchAutonomous(
+    state: DatabaseState,
+    auth: TerminalAutonomousAuthorization,
+    ticketId: string,
+    mode: 'dry_run' | 'execute',
+    manifestDigest: string,
+    files: number,
+    bytes: number,
+  ): TerminalExecutionJob {
+    const engine = { id: auth.requestedById, roleName: 'IT_ADMIN' as RoleName, sbuId: auth.terms.sbuId, displayName: 'AIIT Autonomous Execution Engine' };
+    const { job } = this.createExecutionJob(state, engine, {
+      idempotencyKey: `auto-${auth.id.slice(9, 17)}-${mode}-${crypto.randomUUID()}`,
+      deviceId: auth.terms.deviceId,
+      commandId: auth.terms.commandId,
+      commandVersion: auth.terms.commandVersion,
+      parameters: this.pilotParams(auth, mode, manifestDigest, files, bytes),
+      executionMode: 'MODE_A_AI_AUTOMATIC',
+      ticketId,
+      autonomousAuthorizationId: auth.id,
+    });
+    const now = new Date().toISOString();
+    auth.reservations.push({
+      jobId: job.id, mode, manifestDigest: mode === 'execute' ? manifestDigest : null,
+      files: mode === 'execute' ? files : 0, bytes: mode === 'execute' ? bytes : 0,
+      state: 'RESERVED', ticketId, generation: auth.generation, createdAt: now, settledAt: null, note: null,
+    });
+    if (mode === 'execute') {
+      auth.usedExecutions += 1;
+      auth.reservedFiles += files;
+      auth.reservedBytes += bytes;
+    } else {
+      auth.usedDryRuns += 1;
+    }
+    auth.updatedAt = now;
+    return job;
+  }
+
+  private autonomousTicketEvent(state: DatabaseState, ticketId: string, eventType: string, metadata: Record<string, unknown>) {
+    const ticket = state.tickets.find(t => t.id === ticketId);
+    if (!ticket) return;
+    state.ticketEvents.push({
+      id: crypto.randomUUID(), ticketId, actorId: null, actorName: 'AIIT Autonomous Execution Engine', eventType,
+      fromStatus: ticket.status, toStatus: ticket.status, metadata, createdAt: new Date().toISOString(),
+    });
+  }
+
+  private escalateAutonomous(state: DatabaseState, ticketId: string, reason: string, metadata: Record<string, unknown>) {
+    const ticket = state.tickets.find(t => t.id === ticketId);
+    if (!ticket || ['CLOSED', 'ESCALATED_TO_CTO', 'ASSIGNED_TO_IT', 'IN_PROGRESS'].includes(ticket.status)) {
+      this.autonomousTicketEvent(state, ticketId, 'AUTONOMOUS_REPAIR_HALTED', { reason, ...metadata });
+      return;
+    }
+    const now = new Date().toISOString();
+    const prev = ticket.status;
+    const itAdmin = state.users.find(u => u.roleName === 'IT_ADMIN' && u.isActive && u.sbuId === ticket.sbuId) ||
+      state.users.find(u => u.roleName === 'IT_ADMIN' && u.isActive);
+    ticket.status = 'ASSIGNED_TO_IT';
+    ticket.assigneeId = ticket.assigneeId || itAdmin?.id || null;
+    ticket.escalationReason = reason;
+    ticket.updatedAt = now;
+    state.ticketEvents.push({
+      id: crypto.randomUUID(), ticketId, actorId: null, actorName: 'AIIT Autonomous Execution Engine',
+      eventType: 'AUTONOMOUS_REPAIR_ESCALATED_TO_IT', fromStatus: prev, toStatus: 'ASSIGNED_TO_IT',
+      metadata: { reason, ...metadata }, createdAt: now,
+    });
+  }
+
+  public startAutonomousRepair(state: DatabaseState, actor: User, input: { authorizationId: string; ticketId: string }) {
+    if (!['IT_ADMIN', 'CTO'].includes(actor.roleName)) {
+      throw Object.assign(new ValidationError(['Only the AIIT service runner may start the autonomous engine.']), { httpStatus: 403, errorCode: 'FORBIDDEN' });
+    }
+    const { authorizations, jobs, devices, policy } = this.ensureCollections(state);
+    const auth = authorizations.find(a => a.id === input.authorizationId);
+    if (!auth) throw Object.assign(new ValidationError(['Authorization not found.']), { httpStatus: 404, errorCode: 'NOT_FOUND' });
+    const gate = this.autonomousGate(state, auth);
+    if (gate) throw Object.assign(new ValidationError([gate]), { httpStatus: 403, errorCode: 'AUTONOMOUS_AUTHORIZATION_UNAVAILABLE' });
+    const ticket = state.tickets.find(t => t.id === input.ticketId || t.ticketNumber === input.ticketId);
+    if (!ticket || ['CLOSED', 'ESCALATED_TO_CTO'].includes(ticket.status)) throw new ValidationError(['An open ticket is required.']);
+    if (ticket.sbuId !== auth.terms.sbuId || ticket.requesterId !== auth.terms.assignedUserId) {
+      throw Object.assign(new ValidationError(['The ticket must be raised by the employee bound to the authorized device.']), { httpStatus: 403, errorCode: 'AUTONOMOUS_SCOPE_DENIED' });
+    }
+    const device = devices.find(d => d.id === auth.terms.deviceId)!;
+    if (this.computeEffectiveDeviceStatus(device, policy).status !== 'ONLINE') {
+      throw Object.assign(new ValidationError(['The authorized device is offline.']), { httpStatus: 409, errorCode: 'DEVICE_OFFLINE' });
+    }
+    if (auth.reservations.some(r => r.state === 'RESERVED' && jobs.some(j => j.id === r.jobId && !['SUCCEEDED', 'FAILED', 'TIMED_OUT', 'CANCELLED', 'BLOCKED', 'INTERRUPTED_NEEDS_REVIEW'].includes(j.status)))) {
+      throw Object.assign(new ValidationError(['An autonomous run is already in flight for this device.']), { httpStatus: 409, errorCode: 'AUTONOMOUS_RUN_IN_FLIGHT' });
+    }
+    if (auth.usedDryRuns >= auth.terms.maxDryRuns) throw Object.assign(new ValidationError(['Dry-run budget exhausted.']), { httpStatus: 409, errorCode: 'AUTONOMOUS_BUDGET_EXHAUSTED' });
+    if (auth.usedExecutions >= auth.terms.maxExecutions || auth.reservedFiles >= auth.terms.maxFilesTotal || auth.reservedBytes >= auth.terms.maxBytesTotal) {
+      throw Object.assign(new ValidationError(['Eviction budget exhausted.']), { httpStatus: 409, errorCode: 'AUTONOMOUS_BUDGET_EXHAUSTED' });
+    }
+    const files = Math.min(auth.terms.maxFilesPerExecution, auth.terms.maxFilesTotal - auth.reservedFiles);
+    const bytes = Math.min(auth.terms.maxBytesPerExecution, auth.terms.maxBytesTotal - auth.reservedBytes);
+    if (ticket.status !== 'AI_HANDLING' && !['ASSIGNED_TO_IT', 'IN_PROGRESS', 'RESOLVED_PENDING_CONFIRMATION'].includes(ticket.status)) {
+      const prev = ticket.status;
+      ticket.status = 'AI_HANDLING';
+      ticket.updatedAt = new Date().toISOString();
+      state.ticketEvents.push({ id: crypto.randomUUID(), ticketId: ticket.id, actorId: null, actorName: 'AIIT Autonomous Execution Engine',
+        eventType: 'AUTONOMOUS_REPAIR_STARTED', fromStatus: prev, toStatus: 'AI_HANDLING',
+        metadata: { authorizationId: auth.id, approvalId: auth.approvalId, deviceId: auth.terms.deviceId }, createdAt: ticket.updatedAt });
+    }
+    const job = this.dispatchAutonomous(state, auth, ticket.id, 'dry_run', 'none', files, bytes);
+    return { authorization: auth, job, ticketId: ticket.id };
+  }
+
+  /** Engine step after an autonomous job finishes: accept the dry-run manifest and bind it, or settle and escalate. */
+  private advanceAutonomousRun(state: DatabaseState, job: TerminalExecutionJob, auth: TerminalAutonomousAuthorization, r: AutonomousReservation) {
+    const now = new Date().toISOString();
+    const parse = (text: string) => {
+      for (const line of text.split('\n').reverse()) {
+        try { const v = JSON.parse(line); if (v && v.adapter === 'cleanup-pilot-v1') return v as Record<string, any>; } catch { /* not the report line */ }
+      }
+      return null;
+    };
+    const report = parse(job.stdoutPreview) || parse(job.stderrPreview);
+    if (r.mode === 'dry_run') {
+      r.state = 'CONSUMED';
+      r.settledAt = now;
+      const reject = (reason: string) => {
+        r.note = reason;
+        this.escalateAutonomous(state, r.ticketId, `Autonomous cache cleanup stopped safely: ${reason}`, { authorizationId: auth.id, jobId: job.id });
+      };
+      if (job.status !== 'SUCCEEDED' || !report || report.outcome !== 'MANIFEST_READY') {
+        return reject(report?.outcome === 'NOTHING_ELIGIBLE' ? 'no cache entries were old enough to evict under the approved policy.' : `dry run ended ${job.status}.`);
+      }
+      const gate = this.autonomousGate(state, auth);
+      if (gate) return reject(gate);
+      const candidates = Array.isArray(report.manifest?.candidates) ? report.manifest.candidates : [];
+      const dir = report.manifest?.directory;
+      const startedSec = Math.floor(Date.parse(job.startedAt || now) / 1000);
+      const remainingFiles = auth.terms.maxFilesTotal - auth.reservedFiles;
+      const remainingBytes = auth.terms.maxBytesTotal - auth.reservedBytes;
+      const total = candidates.reduce((sum: number, c: { bytes: number }) => sum + Number(c.bytes), 0);
+      const shapeOk = candidates.length > 0 && candidates.every((c: Record<string, unknown>) =>
+        typeof c.name === 'string' && /^entry-[0-9]{3}\.bin$/.test(c.name) && Number.isSafeInteger(c.ino) && Number.isSafeInteger(c.bytes) &&
+        Number(c.bytes) > 0 && Number.isSafeInteger(c.ctimeSec) && Number(c.ctimeSec) <= startedSec - auth.terms.minAgeSeconds + 5 &&
+        typeof c.sha256 === 'string' && /^[0-9a-f]{64}$/.test(c.sha256));
+      if (!shapeOk || !dir || !Number.isSafeInteger(dir.dev) || !Number.isSafeInteger(dir.ino)) return reject('the dry-run manifest failed engine validation.');
+      if (candidates.length > Math.min(auth.terms.maxFilesPerExecution, remainingFiles) || total > Math.min(auth.terms.maxBytesPerExecution, remainingBytes)) {
+        return reject('the manifest exceeds the approved file or byte budget.');
+      }
+      const digest = cleanupPilotManifestDigest({ dev: dir.dev, ino: dir.ino }, candidates);
+      if (digest !== report.manifestDigest) return reject('the manifest digest did not verify.');
+      if (report.wouldRecover !== true) return reject('evicting the eligible entries would not restore the required free space.');
+      if (auth.usedExecutions >= auth.terms.maxExecutions) return reject('the eviction budget is exhausted.');
+      r.note = `Manifest ${digest} accepted (${candidates.length} files, ${total} bytes).`;
+      this.autonomousTicketEvent(state, r.ticketId, 'AUTONOMOUS_DRY_RUN_ACCEPTED', { authorizationId: auth.id, jobId: job.id, manifestDigest: digest, files: candidates.length, bytes: total });
+      const execute = this.dispatchAutonomous(state, auth, r.ticketId, 'execute', digest, candidates.length, total);
+      this.emitChunk(execute.id, 'system', `[AIIT Engine] Bound manifest ${digest} from dry run ${job.id}.\n`);
+      return;
+    }
+    // execute
+    r.settledAt = now;
+    if (job.status === 'SUCCEEDED' && job.verification?.verified && report?.outcome === 'EVICTED_AND_RECOVERED') {
+      r.state = 'CONSUMED';
+      r.note = `Evicted ${Array.isArray(report.removed) ? report.removed.length : 0} entries, freed ${report.freedBytes} bytes; free space ${report.after?.freeBytes} bytes.`;
+    } else if (report?.outcome === 'REFUSED') {
+      r.state = 'RELEASED';
+      r.note = `Refused before mutation: ${report.reason}`;
+      this.releaseReservation(auth, r);
+    } else {
+      r.state = 'UNCERTAIN';
+      r.note = `Outcome ${report?.outcome ?? job.status}; reservation retained for review.`;
+    }
+    auth.updatedAt = now;
   }
 
   // ==========================================================================

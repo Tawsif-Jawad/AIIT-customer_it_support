@@ -15,6 +15,7 @@
  */
 
 import { spawn, type ChildProcess } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
@@ -32,6 +33,9 @@ import {
   type SupportedPlatform,
 } from '../../../packages/shared/src/index.ts';
 import { verifyAgentJobEnvelope } from '../../../packages/shared/src/agent-envelope.ts';
+import { cleanupPilotManifestDigest, type CleanupPilotCandidate } from '../../../packages/shared/src/cleanup-pilot-manifest.ts';
+
+export { cleanupPilotManifestDigest };
 
 export function detectHostPlatform(nodePlatform = process.platform): SupportedPlatform {
   if (nodePlatform === 'win32') return 'windows';
@@ -165,6 +169,22 @@ export async function executeStructuredRegistryCommand(
       durationMs: Date.now() - started,
       stdout: out,
       stderr: '',
+      timedOut: false,
+      cancelled: false,
+    };
+  }
+
+  // 1b. Milestone 9B bounded synthetic cache cleanup pilot (dry run or manifest-bound eviction)
+  if (resolved.executable === 'builtin:cleanup-pilot-v1') {
+    const result = runCleanupPilot(resolved.args, options.tempRootDir || os.tmpdir());
+    const out = JSON.stringify(result.report) + '\n';
+    options.onChunk?.(result.exitCode === 0 ? 'stdout' : 'stderr', out);
+    return {
+      exitCode: result.exitCode,
+      signal: null,
+      durationMs: Date.now() - started,
+      stdout: result.exitCode === 0 ? out : '',
+      stderr: result.exitCode === 0 ? '' : out,
       timedOut: false,
       cancelled: false,
     };
@@ -424,6 +444,111 @@ export async function executeStructuredRegistryCommand(
       });
     });
   });
+}
+
+const PILOT_ENTRY = /^entry-[0-9]{3}\.bin$/;
+const PILOT_LEASE = '.writer-lease';
+
+type PilotCandidate = CleanupPilotCandidate;
+
+function sha256Of(file: string): string {
+  return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+}
+
+/**
+ * Bounded cleanup of expired synthetic cache entries.
+ * - only `<TMPDIR>/aiit-agent-cache`, which must be a real directory on the same mount as TMPDIR
+ * - only `entry-NNN.bin`, regular, single-link, owned by the directory owner, older than minAgeSeconds (kernel ctime)
+ * - oldest first, capped by maxFiles and maxBytes; never more than the policy ceiling
+ * - execute mode re-derives the manifest and refuses unless its digest equals the signed manifestDigest,
+ *   holds the writer lease, and re-checks inode/size/ctime/SHA-256 of every entry immediately before unlink
+ */
+export function runCleanupPilot(args: string[], tempRootDir: string): { exitCode: number; report: Record<string, unknown> } {
+  const [scope, mode, expectedDigest, maxFilesRaw, maxBytesRaw, minAgeRaw, requiredFreeRaw] = args;
+  const maxFiles = Number(maxFilesRaw), maxBytes = Number(maxBytesRaw), minAge = Number(minAgeRaw), requiredFree = Number(requiredFreeRaw);
+  const fail = (code: number, reason: string, extra: Record<string, unknown> = {}) =>
+    ({ exitCode: code, report: { adapter: 'cleanup-pilot-v1', mode, outcome: 'REFUSED', reason, ...extra } });
+  if (scope !== 'aiit-agent-cache' || !['dry_run', 'execute'].includes(mode) ||
+      !Number.isSafeInteger(maxFiles) || maxFiles < 1 || maxFiles > 10 ||
+      !Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > 1_048_576 ||
+      !Number.isSafeInteger(minAge) || minAge < 60 || !Number.isSafeInteger(requiredFree) || requiredFree < 0 ||
+      !(expectedDigest === 'none' ? mode === 'dry_run' : /^[0-9a-f]{64}$/.test(expectedDigest) && mode === 'execute')) {
+    return fail(2, 'Parameters outside the pilot contract.');
+  }
+  const root = fs.realpathSync(path.resolve(tempRootDir));
+  const target = path.join(root, scope);
+  let dirStat: fs.Stats;
+  try { dirStat = fs.lstatSync(target); } catch { return fail(3, 'Approved cache directory is missing.'); }
+  if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) return fail(3, 'Approved cache directory is not a real directory.');
+  if (fs.realpathSync(target) !== target || dirStat.dev !== fs.lstatSync(root).dev) return fail(3, 'Approved cache directory escapes its mount.');
+  const nowSec = Date.now() / 1000;
+  const skipped = { young: 0, otherNames: 0, notRegular: 0, multiLink: 0, foreignOwner: 0, otherDevice: 0 };
+  const eligible: Omit<PilotCandidate, 'sha256'>[] = [];
+  for (const name of fs.readdirSync(target).sort()) {
+    if (name === PILOT_LEASE) continue;
+    if (!PILOT_ENTRY.test(name)) { skipped.otherNames++; continue; }
+    const st = fs.lstatSync(path.join(target, name));
+    if (!st.isFile()) { skipped.notRegular++; continue; }
+    if (st.nlink !== 1) { skipped.multiLink++; continue; }
+    if (st.uid !== dirStat.uid) { skipped.foreignOwner++; continue; }
+    if (st.dev !== dirStat.dev) { skipped.otherDevice++; continue; }
+    const ctimeSec = Math.floor(st.ctimeMs / 1000);
+    if (nowSec - st.ctimeMs / 1000 < minAge) { skipped.young++; continue; }
+    eligible.push({ name, ino: st.ino, bytes: st.size, ctimeSec });
+  }
+  eligible.sort((a, b) => a.ctimeSec - b.ctimeSec || a.name.localeCompare(b.name));
+  const selected: PilotCandidate[] = [];
+  let total = 0;
+  for (const item of eligible) {
+    if (selected.length >= maxFiles || total + item.bytes > maxBytes) break;
+    selected.push({ ...item, sha256: sha256Of(path.join(target, item.name)) });
+    total += item.bytes;
+  }
+  const directory = { dev: dirStat.dev, ino: dirStat.ino };
+  const digest = cleanupPilotManifestDigest(directory, selected);
+  const statfs = () => { const v = fs.statfsSync(root); return { freeBytes: v.bavail * v.bsize, totalBytes: v.blocks * v.bsize }; };
+  const before = statfs();
+  const manifest = { directory: { path: target, ...directory, uid: dirStat.uid }, candidates: selected, files: selected.length, bytes: total };
+  if (mode === 'dry_run') {
+    return {
+      exitCode: selected.length ? 0 : 4,
+      report: { adapter: 'cleanup-pilot-v1', mode, outcome: selected.length ? 'MANIFEST_READY' : 'NOTHING_ELIGIBLE',
+        manifestDigest: digest, manifest, skipped, eligibleTotal: eligible.length, before,
+        projectedFreeBytes: before.freeBytes + total, requiredFreeBytes: requiredFree,
+        wouldRecover: before.freeBytes + total >= requiredFree },
+    };
+  }
+  if (digest !== expectedDigest) return fail(5, 'Cache contents changed since the approved dry run; nothing was removed.', { manifestDigest: digest });
+  const leasePath = path.join(target, PILOT_LEASE);
+  let lease: number;
+  try { lease = fs.openSync(leasePath, 'wx', 0o600); } catch { return fail(6, 'A cache writer holds the lease; nothing was removed.'); }
+  const removed: string[] = [];
+  let freed = 0;
+  let stoppedReason: string | null = null;
+  try {
+    for (const c of selected) {
+      const entryPath = path.join(target, c.name);
+      const st = fs.lstatSync(entryPath);
+      if (!st.isFile() || st.nlink !== 1 || st.ino !== c.ino || st.size !== c.bytes || Math.floor(st.ctimeMs / 1000) !== c.ctimeSec ||
+          fs.realpathSync(entryPath) !== entryPath || sha256Of(entryPath) !== c.sha256) {
+        stoppedReason = `Entry ${c.name} changed after manifest approval.`;
+        break;
+      }
+      fs.unlinkSync(entryPath);
+      removed.push(c.name);
+      freed += c.bytes;
+    }
+  } finally {
+    fs.closeSync(lease);
+    fs.unlinkSync(leasePath);
+  }
+  const after = statfs();
+  const recovered = !stoppedReason && removed.length === selected.length && after.freeBytes >= requiredFree;
+  return {
+    exitCode: recovered ? 0 : 7,
+    report: { adapter: 'cleanup-pilot-v1', mode, outcome: recovered ? 'EVICTED_AND_RECOVERED' : (stoppedReason ? 'STOPPED' : 'EVICTED_NOT_RECOVERED'),
+      manifestDigest: digest, removed, freedBytes: freed, before, after, requiredFreeBytes: requiredFree, stoppedReason },
+  };
 }
 
 export interface AgentTransport {

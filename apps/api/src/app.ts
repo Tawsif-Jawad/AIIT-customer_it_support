@@ -2982,6 +2982,73 @@ export function createServer<Store extends RequestStore>(
           return;
         }
 
+        // Milestone 9B: owner-approved autonomous repair authorization (cleanup pilot)
+        if (pathname.startsWith('/api/terminal/autonomous-authorizations')) {
+          try {
+            if (method === 'GET' && pathname === '/api/terminal/autonomous-authorizations') {
+              sendJson(res, 200, { items: state.terminalAutonomousAuthorizations || [] });
+              return;
+            }
+            if (method === 'POST' && pathname === '/api/terminal/autonomous-authorizations') {
+              const body = await readBody(req);
+              const created = terminalService.requestAutonomousAuthorization(state, currentUser, {
+                deviceId: String(body.deviceId || ''),
+                windowStartsAt: String(body.windowStartsAt || ''),
+                windowEndsAt: String(body.windowEndsAt || ''),
+                maxExecutions: body.maxExecutions === undefined ? undefined : Number(body.maxExecutions),
+                maxDryRuns: body.maxDryRuns === undefined ? undefined : Number(body.maxDryRuns),
+                maxFilesPerExecution: body.maxFilesPerExecution === undefined ? undefined : Number(body.maxFilesPerExecution),
+                maxBytesPerExecution: body.maxBytesPerExecution === undefined ? undefined : Number(body.maxBytesPerExecution),
+                maxFilesTotal: body.maxFilesTotal === undefined ? undefined : Number(body.maxFilesTotal),
+                maxBytesTotal: body.maxBytesTotal === undefined ? undefined : Number(body.maxBytesTotal),
+                minAgeSeconds: Number(body.minAgeSeconds),
+                requiredFreeBytes: Number(body.requiredFreeBytes ?? 0),
+                bootAttestation: (body.bootAttestation && typeof body.bootAttestation === 'object' ? body.bootAttestation : {}) as { bootId: string; initramfsSha256: string; certFingerprint: string },
+                justification: String(body.justification || ''),
+              });
+              store.persist();
+              recordAudit({
+                actor: currentUser, action: 'AUTONOMOUS_AUTHORIZATION_REQUESTED', resource: 'TerminalAutonomousAuthorization',
+                resourceId: created.authorization.id, sbuId: created.authorization.terms.sbuId, ipAddress: clientIp,
+                details: { approvalId: created.approval.id, termsHash: created.authorization.termsHash, deviceId: created.authorization.terms.deviceId,
+                  windowStartsAt: created.authorization.terms.windowStartsAt, windowEndsAt: created.authorization.terms.windowEndsAt },
+              });
+              sendJson(res, 201, created);
+              return;
+            }
+            const autonomousMatch = pathname.match(/^\/api\/terminal\/autonomous-authorizations\/(autoauth-[0-9a-f-]{36})\/(revoke|run)$/);
+            if (method === 'POST' && autonomousMatch) {
+              const body = await readBody(req);
+              if (autonomousMatch[2] === 'revoke') {
+                const revoked = terminalService.revokeAutonomousAuthorization(state, currentUser, autonomousMatch[1], String(body.reason || ''));
+                store.persist();
+                recordAudit({ actor: currentUser, action: 'AUTONOMOUS_AUTHORIZATION_REVOKED', resource: 'TerminalAutonomousAuthorization',
+                  resourceId: revoked.id, sbuId: revoked.terms.sbuId, ipAddress: clientIp, details: { reason: revoked.revokedReason, generation: revoked.generation } });
+                sendJson(res, 200, { authorization: revoked });
+                return;
+              }
+              const started = terminalService.startAutonomousRepair(state, currentUser, { authorizationId: autonomousMatch[1], ticketId: String(body.ticketId || '') });
+              store.persist();
+              recordAudit({ actor: currentUser, action: 'AUTONOMOUS_REPAIR_STARTED', resource: 'TerminalExecutionJob',
+                resourceId: started.job.id, sbuId: started.authorization.terms.sbuId, ipAddress: clientIp,
+                details: { authorizationId: started.authorization.id, ticketId: started.ticketId, mode: 'dry_run' } });
+              const { dispatchedEnvelope: _env, ...safeJob } = started.job;
+              sendJson(res, 201, { authorization: started.authorization, job: safeJob });
+              return;
+            }
+          } catch (err) {
+            const status = (err as { httpStatus?: number }).httpStatus;
+            const code = (err as { errorCode?: string }).errorCode;
+            if (status && code && err instanceof Error) {
+              recordAudit({ actor: currentUser, action: 'AUTONOMOUS_REQUEST_REJECTED', resource: 'TerminalAutonomousAuthorization',
+                ipAddress: clientIp, details: { method, pathname, code, reason: err.message } });
+              sendError(res, status, code, err.message);
+              return;
+            }
+            throw err;
+          }
+        }
+
         if (method === 'POST' && pathname === '/api/terminal/devices/enrollment-tokens') {
           const body = await readBody(req);
           const issued = terminalService.issueEnrollmentToken(state, currentUser, {
