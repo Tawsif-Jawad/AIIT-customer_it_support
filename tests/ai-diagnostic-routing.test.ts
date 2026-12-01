@@ -56,3 +56,19 @@ test('a reported office-wide outage takes priority over a local category', async
   assert.equal(result.recommendation, 'ESCALATE');
   assert.equal(result.runbook, null);
 });
+
+test('text-only evidence proposes the existing queue diagnostic without an execution target', async () => {
+  const result = await route('Print queue blocked', 'My print job is stuck in the printer queue.');
+  assert.equal(result.recommendation, 'PROPOSE');
+  assert.equal(result.runbook?.id, 'synthetic.printer.queue.diagnostic');
+  assert.match(result.explanation, /which printer/i);
+});
+
+test('positive readings and requests to change infrastructure do not become diagnostic proposals', async () => {
+  const contradictory = await route('DNS failure', 'DNS works from this device and the affected application is still unavailable.');
+  assert.equal(contradictory.runbook, null);
+  assert.match(contradictory.explanation, /failed first/);
+  const change = await route('DNS failure', 'Please reboot the server.');
+  assert.equal(change.runbook, null);
+  assert.equal(change.recommendation, 'ESCALATE');
+});

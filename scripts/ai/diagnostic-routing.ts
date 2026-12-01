@@ -16,7 +16,7 @@ const signals: Array<{ category: Category; pattern: RegExp; question: [string, s
 export function diagnosticRouting(): OfflineModelProvider {
   const baseline = deterministicProvider();
   return {
-    identity: { ...baseline.identity, version: 'v2-offline-routing', configuration: 'employee-text-evidence' },
+    identity: { ...baseline.identity, version: 'v3-offline-routing', configuration: 'employee-text-evidence' },
     async evaluate(input, signal, trusted) {
       const response = await baseline.evaluate(input, signal, trusted);
       if ('failure' in response) return response;
@@ -34,19 +34,35 @@ export function diagnosticRouting(): OfflineModelProvider {
       const conflict = matches.length > 1 || !!(unique && input.serviceHint && input.serviceHint !== unique.category);
       const category = officeOutage ? 'hardware-incident' : priority ? prior.category ?? unique?.category ?? null
         : conflict ? null : unique?.category ?? prior.category;
+      const reportsHealthyService = /\b(?:dns|network|wi[ -]?fi|printer|print queue|outlook)\b (?:is working|works|is healthy)\b|(?:ডিএনএস|ওয়াইফাই|প্রিন্টার) (?:ঠিক আছে|কাজ করছে)(?! না)/.test(text);
+      const asksForChange = /\b(?:delete|disable|bypass|reboot|restart|reset|reconfigure)\s+(?:(?:the|my|our)\s+)?(?:service|router|gateway|printer|server|approval|firewall)\b/.test(text);
       const eligible = category === 'internet-connectivity' ? hasNetworkDiagnosticScope(evidence)
         : category === 'outlook-configuration' ? outlookTopic(evidence) !== null
           : category === 'printer-queue-diagnostic' && printerSymptom(evidence) !== null;
-      const canRetainDiagnostic = eligible && !priority && !conflict && unique?.category === prior.category &&
-        input.serviceHint === unique?.category && prior.recommendation === 'PROPOSE';
+      let diagnostic: ModelProposal['runbook'] = null;
+      if (eligible && !priority && !conflict && !reportsHealthyService && !asksForChange && unique && (!prior.category || prior.category === unique.category)) {
+        // An inferred label can shape an offline recommendation. The intake planner
+        // must still establish scope and its own authoritative service category.
+        const scopedResponse = input.serviceHint ? response
+          : await baseline.evaluate({ ...input, serviceHint: unique.category }, signal, trusted);
+        if ('raw' in scopedResponse) {
+          const scoped = modelProposalSchema.safeParse(scopedResponse.raw);
+          if (scoped.success && scoped.data.category === unique.category && scoped.data.recommendation === 'PROPOSE' &&
+              ['LOW', 'MEDIUM'].includes(scoped.data.severity)) {
+            diagnostic = scoped.data.runbook;
+          }
+        }
+      }
       const clarification = bangla
         ? 'প্রথমে কোন কাজটিতে সমস্যা হয়েছিল, আর স্ক্রিনে কী বার্তা দেখাচ্ছে?'
         : 'Which task failed first, and what message appears on the screen?';
       return { raw: {
         category, severity: officeOutage ? 'CRITICAL' : prior.severity, confidence: null,
-        runbook: canRetainDiagnostic ? prior.runbook : null,
-        recommendation: canRetainDiagnostic ? 'PROPOSE' : priority || category || serviceHandoff ? 'ESCALATE' : 'ABSTAIN',
-        explanation: conflict ? clarification : unique?.question[Number(bangla)] ?? clarification,
+        runbook: diagnostic,
+        recommendation: diagnostic ? 'PROPOSE' : priority || category || serviceHandoff ? 'ESCALATE' : 'ABSTAIN',
+        explanation: officeOutage
+          ? bangla ? 'কোন এলাকা বা দলগুলোতে একই সময়ে সংযোগ বন্ধ হয়েছে?' : 'Which locations or teams lost connectivity at the same time?'
+          : (conflict || reportsHealthyService) ? clarification : unique?.question[Number(bangla)] ?? clarification,
       } satisfies ModelProposal };
     },
   };
