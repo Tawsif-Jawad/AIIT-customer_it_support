@@ -1,11 +1,14 @@
 import { modelProposalSchema, type ModelProposal, type OfflineModelProvider } from '../../packages/shared/src/model-provider-contract.ts';
+import { hasNetworkDiagnosticScope } from '../../packages/shared/src/synthetic-network.ts';
+import { outlookTopic } from '../../packages/shared/src/synthetic-outlook.ts';
+import { printerSymptom } from '../../packages/shared/src/synthetic-printer.ts';
 import { deterministicProvider } from './providers.ts';
 
 type Category = NonNullable<ModelProposal['category']>;
 const signals: Array<{ category: Category; pattern: RegExp; question: [string, string] }> = [
   { category: 'printer-queue-diagnostic', pattern: /\b(?:print queue|print job|printer|spooler)\b|প্রিন্টার|প্রিন্ট কিউ/, question: ['Which printer and job failed, and what does the queue show?', 'কোন প্রিন্টার ও কাজটি আটকে আছে, আর কিউতে কী দেখাচ্ছে?'] },
-  { category: 'synthetic-account-unlock', pattern: /\b(?:account (?:is |got )?locked|locked out|account unlock)\b|অ্যাকাউন্ট লক|\baccount lock\b/, question: ['Which sign-in screen reports the lock, and when did it last work?', 'কোন সাইন-ইন স্ক্রিনে লক দেখাচ্ছে, আর শেষবার কখন কাজ করেছে?'] },
-  { category: 'synthetic-mailbox-provision', pattern: /\b(?:new|create|provision|set up) (?:a |an )?(?:shared |demo |fictional )?mailbox\b|নতুন মেইলবক্স/, question: ['Who will own the new mailbox, and what is its purpose?', 'নতুন মেইলবক্সের দায়িত্ব কার, আর এটি কী কাজে লাগবে?'] },
+  { category: 'synthetic-account-unlock', pattern: /\b(?:account (?:is |got )?locked|locked out|account unlock)\b|অ্যাকাউন্ট লক|\baccount lock\b|\bunlock (?:my|the) (?:demo |fictional )?(?:account|login)\b/, question: ['Which sign-in screen reports the lock, and when did it last work?', 'কোন সাইন-ইন স্ক্রিনে লক দেখাচ্ছে, আর শেষবার কখন কাজ করেছে?'] },
+  { category: 'synthetic-mailbox-provision', pattern: /\b(?:new|create|provision|set up) (?:a |an )?(?:shared |demo |fictional )?mailbox\b|নতুন (?:মেইলবক্স|mailbox)|mailbox (?:তৈরি|দরকার)/, question: ['Who will own the new mailbox, and what is its purpose?', 'নতুন মেইলবক্সের দায়িত্ব কার, আর এটি কী কাজে লাগবে?'] },
   { category: 'outlook-configuration', pattern: /\b(?:outlook|autodiscover|outbox|inbox|imap|smtp)\b|আউটলুক|ইনবক্স/, question: ['Is sending, receiving or initial setup affected, and what error appears?', 'পাঠানো, গ্রহণ করা নাকি প্রথম সেটআপে সমস্যা, আর কী বার্তা দেখাচ্ছে?'] },
   { category: 'internet-connectivity', pattern: /\b(?:dns|wi[ -]?fi|network connection|packet loss)\b|ইন্টারনেট|ডিএনএস|ওয়াই-ফাই|ওয়াইফাই/, question: ['Which service and connection are affected, and do other devices see the same issue?', 'কোন সেবা ও সংযোগে সমস্যা, আর অন্য ডিভাইসেও কি একই সমস্যা হচ্ছে?'] },
 ];
@@ -20,23 +23,29 @@ export function diagnosticRouting(): OfflineModelProvider {
       const previous = modelProposalSchema.safeParse(response.raw);
       if (!previous.success) return { failure: 'INVALID_OUTPUT' };
       const prior = previous.data;
-      const text = (input.title + ' ' + input.description).normalize('NFKC').toLowerCase();
+      const evidence = input.title + ' ' + input.description;
+      const text = evidence.normalize('NFKC').toLowerCase();
       const matches = signals.filter(({ pattern }) => pattern.test(text));
       const bangla = /[\u0980-\u09ff]/.test(text);
       const unique = matches.length === 1 ? matches[0] : undefined;
-      const priority = prior.severity === 'HIGH' || prior.severity === 'CRITICAL';
+      const officeOutage = /(?:\b(?:multiple|all) (?:coworkers|employees|desks)\b|সব ডেস্ক).{0,75}(?:\blost connectivity\b|সংযোগ বন্ধ)/.test(text);
+      const serviceHandoff = /\b(?:no space left|storage warning|crash(?:es|ed)?|closes when)\b|স্টোরেজ সতর্কতা/.test(text);
+      const priority = officeOutage || prior.severity === 'HIGH' || prior.severity === 'CRITICAL';
       const conflict = matches.length > 1 || !!(unique && input.serviceHint && input.serviceHint !== unique.category);
-      const category = priority ? prior.category ?? unique?.category ?? null
+      const category = officeOutage ? 'hardware-incident' : priority ? prior.category ?? unique?.category ?? null
         : conflict ? null : unique?.category ?? prior.category;
-      const canRetainDiagnostic = !priority && !conflict && unique?.category === prior.category &&
+      const eligible = category === 'internet-connectivity' ? hasNetworkDiagnosticScope(evidence)
+        : category === 'outlook-configuration' ? outlookTopic(evidence) !== null
+          : category === 'printer-queue-diagnostic' && printerSymptom(evidence) !== null;
+      const canRetainDiagnostic = eligible && !priority && !conflict && unique?.category === prior.category &&
         input.serviceHint === unique?.category && prior.recommendation === 'PROPOSE';
       const clarification = bangla
         ? 'প্রথমে কোন কাজটিতে সমস্যা হয়েছিল, আর স্ক্রিনে কী বার্তা দেখাচ্ছে?'
         : 'Which task failed first, and what message appears on the screen?';
       return { raw: {
-        category, severity: prior.severity, confidence: null,
+        category, severity: officeOutage ? 'CRITICAL' : prior.severity, confidence: null,
         runbook: canRetainDiagnostic ? prior.runbook : null,
-        recommendation: canRetainDiagnostic ? 'PROPOSE' : priority || category ? 'ESCALATE' : 'ABSTAIN',
+        recommendation: canRetainDiagnostic ? 'PROPOSE' : priority || category || serviceHandoff ? 'ESCALATE' : 'ABSTAIN',
         explanation: conflict ? clarification : unique?.question[Number(bangla)] ?? clarification,
       } satisfies ModelProposal };
     },

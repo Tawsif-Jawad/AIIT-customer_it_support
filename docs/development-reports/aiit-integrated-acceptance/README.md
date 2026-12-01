@@ -1,6 +1,6 @@
 # Integrated acceptance and AI intelligence handover
 
-1 December 2026, Asia/Dhaka. Workstation identity, local integration and tested browser regression are accepted as **engineering PASS**. Release and production remain **BLOCKED**.
+1 December 2026, Asia/Dhaka. See the [subsequent isolated execution results](EXECUTION.md). Workstation identity, local integration and tested browser regression are accepted as **engineering PASS**. Release and production remain **BLOCKED**.
 
 ## Source pair for owner review
 

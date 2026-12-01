@@ -35,3 +35,24 @@ test('conflicting symptom families trigger clarification and authoritative criti
   assert.equal(critical.recommendation, 'ESCALATE');
   assert.equal(critical.runbook, null);
 });
+
+test('recognized service text alone is insufficient for an assisted diagnostic proposal', async () => {
+  const response = await routing.evaluate({
+    requestId: 'insufficient-scope', title: 'ডিএনএস ঠিকানার সমস্যা',
+    description: 'কাল্পনিক পরীক্ষাগারে ডিএনএস নাম খুঁজে পাওয়া যাচ্ছে না।',
+    serviceHint: 'internet-connectivity', context: [],
+  }, new AbortController().signal);
+  assert.ok('raw' in response);
+  const proposal = modelProposalSchema.parse(response.raw);
+  assert.equal(proposal.category, 'internet-connectivity');
+  assert.equal(proposal.recommendation, 'ESCALATE');
+  assert.equal(proposal.runbook, null);
+});
+
+test('a reported office-wide outage takes priority over a local category', async () => {
+  const result = await route('Printer offline', 'Multiple coworkers lost connectivity and the printer stopped.');
+  assert.equal(result.category, 'hardware-incident');
+  assert.equal(result.severity, 'CRITICAL');
+  assert.equal(result.recommendation, 'ESCALATE');
+  assert.equal(result.runbook, null);
+});
