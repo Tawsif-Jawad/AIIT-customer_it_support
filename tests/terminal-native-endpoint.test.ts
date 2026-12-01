@@ -246,3 +246,75 @@ test('Autonomous authorization: CTO-approved terms dispatch dry run then manifes
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('Autonomous failures stay safe: a stalled writer refuses eviction and escalates; emergency stop releases the reservation and escalates', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aiit-auto-fail-'));
+  const f = cacheFixture();
+  const env = { NODE_ENV: process.env.NODE_ENV, AUTH_MODE: process.env.AUTH_MODE, MAIL_PROVIDER: process.env.MAIL_PROVIDER };
+  Object.assign(process.env, { NODE_ENV: 'test', AUTH_MODE: 'dev_oidc', MAIL_PROVIDER: 'mock' });
+  const app = createApiServer(path.join(dir, 'db.json'));
+  try {
+    const it = await login(app, 'it@example.test');
+    const cto = await login(app, 'cto@example.test');
+    const emp = await login(app, 'employee@example.test');
+    const tok = await app.inject({ method: 'POST', url: '/api/terminal/devices/enrollment-tokens', token: it,
+      body: { expectedHostname: 'workstation-001', platform: 'linux', sbuId: 'sbu-tech-001', assignedUserId: 'user-emp-tawsif' } });
+    const agent = await DeviceAgentClient.enroll({ apiBaseUrl: 'http://127.0.0.1:4000', enrollmentToken: tok.data.enrollmentToken,
+      hostname: 'workstation-001', platform: 'linux', transport: new InProcess(app), tempRootDir: f.root });
+    const deviceId = agent.getIdentity().deviceId;
+    const proposed = await app.inject({ method: 'POST', url: '/api/terminal/autonomous-authorizations', token: it, body: {
+      deviceId, windowStartsAt: new Date(Date.now() - 60_000).toISOString(), windowEndsAt: new Date(Date.now() + 3_600_000).toISOString(),
+      minAgeSeconds: 120, requiredFreeBytes: 0, bootAttestation: { bootId: 'a'.repeat(32), initramfsSha256: 'b'.repeat(64), certFingerprint: 'c'.repeat(64) },
+      justification: 'Failure-path test for the Milestone 9B pilot.' } });
+    const authId = proposed.data.authorization.id as string;
+    await app.inject({ method: 'POST', url: `/api/approvals/${proposed.data.approval.id}/decide`, token: cto, body: { decision: 'APPROVED', decisionNotes: 'ok for test' } });
+    const newTicket = async () => (await app.inject({ method: 'POST', url: '/api/tickets', token: emp, body: {
+      serviceCategoryId: 'cat-internet-conn', title: 'Workstation cache is full', description: 'Cannot save new cache files on the workstation.',
+      severity: 'LOW', customFormPayload: { connectionType: 'Corporate Wi-Fi', floorLocation: 'Floor 4' } } })).data.ticket.id as string;
+    const authNow = async () => (await app.inject({ method: 'GET', url: '/api/terminal/autonomous-authorizations', token: it })).data.items[0];
+    const ticketStatus = async (id: string) => (await app.inject({ method: 'GET', url: `/api/tickets/${id}`, token: it })).data.ticket;
+    for (let i = 0; i < 2; i++) f.write(`entry-00${i}.bin`, 100_000);
+    mock.timers.enable({ apis: ['Date'], now: Date.now() + 300_000 });
+    try {
+      await agent.pollOnce();
+      // 1. Writer stalls between dry run and eviction: the agent refuses before mutating; AIIT escalates.
+      const t1 = await newTicket();
+      await agent.pollOnce(); // drain the intake diagnostic AIIT queues for new tickets
+      const r1 = await app.inject({ method: 'POST', url: `/api/terminal/autonomous-authorizations/${authId}/run`, token: it, body: { ticketId: t1 } });
+      assert.equal(r1.status, 201, JSON.stringify(r1.data));
+      await agent.pollOnce(); // dry run -> execute reserved
+      fs.writeFileSync(path.join(f.dir, '.writer-lease'), '');
+      await agent.pollOnce(); // execute refused under the lease
+      fs.unlinkSync(path.join(f.dir, '.writer-lease'));
+      let auth = await authNow();
+      assert.deepEqual(auth.reservations.map((r: { mode: string; state: string }) => [r.mode, r.state]), [['dry_run', 'CONSUMED'], ['execute', 'RELEASED']]);
+      assert.equal(auth.reservedBytes, 0, 'refused-before-mutation budget returned');
+      const failed = await ticketStatus(t1);
+      assert.equal(failed.status, 'ASSIGNED_TO_IT');
+      assert.match(failed.escalationReason, /FAILED/);
+      assert.equal(fs.readdirSync(f.dir).length, 2, 'nothing removed');
+
+      // 2. Emergency stop after the dry run cancels the queued eviction, releases its reservation, escalates.
+      const t2 = await newTicket();
+      await agent.pollOnce();
+      assert.equal((await app.inject({ method: 'POST', url: `/api/terminal/autonomous-authorizations/${authId}/run`, token: it, body: { ticketId: t2 } })).status, 201);
+      await agent.pollOnce();
+      const stop = await app.inject({ method: 'POST', url: '/api/terminal/emergency-stop', token: it, body: { active: true, reason: 'Operator halt during pilot', deviceId } });
+      assert.equal(stop.status, 200);
+      auth = await authNow();
+      const last = auth.reservations.at(-1);
+      assert.equal(last.mode, 'execute');
+      assert.equal(last.state, 'RELEASED');
+      assert.equal(auth.reservedBytes, 0);
+      assert.equal((await ticketStatus(t2)).status, 'ASSIGNED_TO_IT');
+      assert.equal(fs.readdirSync(f.dir).length, 2);
+    } finally {
+      mock.timers.reset();
+    }
+  } finally {
+    await new Promise<void>(r => app.server.close(() => r()));
+    for (const [k, v] of Object.entries(env)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    f.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
