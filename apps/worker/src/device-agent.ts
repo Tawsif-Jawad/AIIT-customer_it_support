@@ -31,7 +31,7 @@ import {
   type SignedAgentJobEnvelope,
   type SupportedPlatform,
 } from '../../../packages/shared/src/index.ts';
-import { verifyAgentJobEnvelope } from '../../api/src/terminal-service.ts';
+import { verifyAgentJobEnvelope } from '../../../packages/shared/src/agent-envelope.ts';
 
 export function detectHostPlatform(nodePlatform = process.platform): SupportedPlatform {
   if (nodePlatform === 'win32') return 'windows';
