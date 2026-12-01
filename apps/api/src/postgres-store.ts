@@ -66,7 +66,7 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
   let notificationId: string | undefined;
   try { if (notificationRead) notificationId = decodeURIComponent(notificationRead[1]); } catch { /* HTTP validation handles malformed input */ }
   const terminalScope = pathname.startsWith('/api/terminal') || pathname.startsWith('/api/approvals') || creating || !!ticketKey;
-  const [users, sbus, roles, categories, tickets, events, comments, attachments, assets, approvals, notifications, aiLogs, audits, articles, sessions, counter, devices, enrollTokens, terminalJobs, terminalPolicyRow] = await Promise.all([
+  const [users, sbus, roles, categories, tickets, events, comments, attachments, assets, approvals, notifications, aiLogs, audits, articles, sessions, counter, devices, enrollTokens, terminalJobs, terminalPolicyRow, autonomousAuths] = await Promise.all([
     !scopedRead || developmentSessionDigest
       ? tx.user.findMany({
         where: scopedRead ? { sessions: { some: { id: developmentSessionDigest, kind: null } } } : undefined,
@@ -99,6 +99,7 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
     terminalScope ? tx.deviceEnrollmentToken.findMany({ orderBy: [...oldest] }) : [],
     terminalScope ? tx.terminalExecutionJob.findMany({ orderBy: [...newest] }) : [],
     terminalScope ? tx.terminalSystemPolicyState.findUnique({ where: { id: 'singleton' } }) : null,
+    terminalScope ? tx.terminalAutonomousAuthorization.findMany({ orderBy: [...newest] }) : [],
   ]);
   return {
     users: users.map(applicationUser), sbus: project(sbus), roles: project(roles),
@@ -112,6 +113,7 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
       managedDevices: project(devices),
       deviceEnrollmentTokens: project(enrollTokens),
       terminalExecutionJobs: project(terminalJobs),
+      terminalAutonomousAuthorizations: project(autonomousAuths),
       ...(terminalPolicyRow ? { terminalPolicy: (() => { const { id: _id, updatedAt: _u, ...rest } = project<Record<string, unknown>>(terminalPolicyRow); return rest as unknown as DatabaseState['terminalPolicy']; })() } : {}),
     } : {}),
   };
@@ -336,6 +338,42 @@ async function commitChanges(tx: Tx, before: DatabaseState, after: DatabaseState
       finishedAt: job.finishedAt ? new Date(job.finishedAt) : null,
       updatedAt: new Date(job.updatedAt),
     } });
+  }
+
+  const authDiff = splitChanges(before.terminalAutonomousAuthorizations || [], after.terminalAutonomousAuthorizations || []);
+  for (const auth of authDiff.inserted) {
+    await tx.terminalAutonomousAuthorization.create({ data: {
+      ...auth,
+      terms: json(auth.terms),
+      reservations: json(auth.reservations),
+      decidedAt: auth.decidedAt ? new Date(auth.decidedAt) : null,
+      revokedAt: auth.revokedAt ? new Date(auth.revokedAt) : null,
+      createdAt: new Date(auth.createdAt),
+      updatedAt: new Date(auth.updatedAt),
+    } });
+  }
+  for (const auth of authDiff.updated) {
+    // Fence: the row must still carry the generation this (serializable) request read.
+    const prior = (before.terminalAutonomousAuthorizations || []).find(a => a.id === auth.id);
+    const updated = await tx.terminalAutonomousAuthorization.updateMany({
+      where: { id: auth.id, generation: prior?.generation ?? auth.generation },
+      data: {
+        status: auth.status,
+        generation: auth.generation,
+        usedExecutions: auth.usedExecutions,
+        usedDryRuns: auth.usedDryRuns,
+        reservedFiles: auth.reservedFiles,
+        reservedBytes: auth.reservedBytes,
+        reservations: json(auth.reservations),
+        decidedById: auth.decidedById,
+        decidedAt: auth.decidedAt ? new Date(auth.decidedAt) : null,
+        revokedAt: auth.revokedAt ? new Date(auth.revokedAt) : null,
+        revokedById: auth.revokedById,
+        revokedReason: auth.revokedReason,
+        updatedAt: new Date(auth.updatedAt),
+      },
+    });
+    if (updated.count !== 1) throw new Error('AUTONOMOUS_AUTHORIZATION_CONFLICT');
   }
 
   if (after.terminalPolicy && !isDeepStrictEqual(before.terminalPolicy, after.terminalPolicy)) {

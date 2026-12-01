@@ -26,14 +26,19 @@ function inputs(manifest=m, evidence=snapshot) {
     manifestDigest:createHash('sha256').update(signed.payload).digest('hex')},observer.privateKey),
   manifestKey:keys.publicKey,evidenceKey:observer.publicKey,enrollment:identity.enrollment,boot:identity.boot,now};
 }
-test('legacy version still requires approval and the pilot has no executable adapter',()=>{
+// Milestone 9B superseded the 9A reservation: 1.1.0 now has a reviewed Linux adapter, but it is still
+// approval-gated, never AI-selectable, and only dispatchable without per-job approval through an
+// owner-approved autonomous authorization (tests/terminal-native-endpoint.test.ts).
+test('legacy version still requires approval and the pilot stays approval-gated and Linux-only',()=>{
   assert.equal(getRegistryCommand(cleanupPilot.commandId)?.version,'1.0.0');
   assert.equal(getRegistryCommand(cleanupPilot.commandId)?.requiresHumanApproval,true);
   const entry=getRegistryCommand(cleanupPilot.commandId,cleanupPilot.commandVersion);
-  assert.equal(entry?.enabled,false);
+  assert.equal(entry?.enabled,true);
+  assert.equal(entry?.requiresHumanApproval,true);
   assert.equal(entry?.allowAiAutoSelection,false);
-  assert.deepEqual(entry?.adapters,{});
-  assert.ok(!listRegistryCommands().some(row=>row.id===cleanupPilot.commandId&&row.version==='1.1.0'));
+  assert.deepEqual(Object.keys(entry?.adapters??{}),['linux']);
+  assert.equal(entry?.adapters.linux?.executable,'builtin:cleanup-pilot-v1');
+  assert.ok(listRegistryCommands().some(row=>row.id===cleanupPilot.commandId&&row.version==='1.1.0'));
 });
 test('a signed synthetic match produces a disabled proposal only',()=>{
   const result=reviewCleanupPilot(inputs());
@@ -68,7 +73,7 @@ test('mismatched or unsafe signed snapshots fail closed',()=>{
   assert.equal(reviewCleanupPilot(signed).status,'REJECTED');
 });
 
-test('agent refuses the exact disabled version before touching a disposable fixture',async()=>{
+test('agent refuses unknown pilot versions and a defaulted 1.1.0 call is a read-only dry run',async()=>{
   const {executeStructuredRegistryCommand}=await import('../apps/worker/src/device-agent.ts');
   const {mkdtemp,readFile,rm,writeFile}=await import('node:fs/promises');
   const {tmpdir}=await import('node:os');
@@ -77,11 +82,12 @@ test('agent refuses the exact disabled version before touching a disposable fixt
   try {
     const control=join(directory,'control');
     await writeFile(control,'protected');
-    for(const version of [cleanupPilot.commandVersion,'1.1.1']){
-      const result=await executeStructuredRegistryCommand(cleanupPilot.commandId,version,'linux',
-        {tempScope:'aiit-agent-cache'},{tempRootDir:directory,timeoutMs:12000,maxOutputBytes:4096});
-      assert.equal(result.exitCode,126);
-      assert.equal(await readFile(control,'utf8'),'protected');
-    }
+    const unknown=await executeStructuredRegistryCommand(cleanupPilot.commandId,'1.1.1','linux',
+      {tempScope:'aiit-agent-cache'},{tempRootDir:directory,timeoutMs:12000,maxOutputBytes:4096});
+    assert.equal(unknown.exitCode,126);
+    const defaulted=await executeStructuredRegistryCommand(cleanupPilot.commandId,cleanupPilot.commandVersion,'linux',
+      {tempScope:'aiit-agent-cache'},{tempRootDir:directory,timeoutMs:12000,maxOutputBytes:4096});
+    assert.equal(defaulted.exitCode,3,'no approved cache directory: refused without creating or removing anything');
+    assert.equal(await readFile(control,'utf8'),'protected');
   } finally { await rm(directory,{recursive:true,force:true}); }
 });
