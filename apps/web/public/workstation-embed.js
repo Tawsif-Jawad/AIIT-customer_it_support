@@ -135,7 +135,11 @@
   // Report sign-in state once the portal has decided.
   const loginSection = byId('login-section');
   new MutationObserver(() => {
-    if (loginSection.style.display !== 'none' && state !== 'signed-out') setState('signed-out');
+    if (loginSection.style.display === 'none' || state === 'signed-out') return;
+    // After sign-out or an expired session, start from a clean page so the office
+    // sign-in button and no previous employee data remain on screen.
+    if (state === 'ready' || state === 'blocked-role') { location.reload(); return; }
+    setState('signed-out');
   }).observe(loginSection, { attributes: true, attributeFilter: ['style'] });
   setState('loading');
   // The portal may already have rendered before this adapter loaded.
