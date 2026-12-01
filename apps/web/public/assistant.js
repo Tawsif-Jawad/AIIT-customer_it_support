@@ -12,7 +12,7 @@
   const route = id => '/api/tickets/' + encodeURIComponent(id);
   const support = 'cat-hardware-incident';
   const credential = /\b(?:password|otp|passcode)\s*(?:is\b|[=:])\s*\S|পাসওয়ার্ড\s*[:=]\s*\S/i;
-  const failed = /still|already tried|doesn['’]t work|does not work|human|real person|it support|do it for me|please help|আইটি সাপোর্ট|এখনও|কাজ করছে না/i;
+  const failed = /still (?:fails?|failing|broken|not working|need help)|doesn['’]t work|does not work|(?:ask|contact) (?:a person|it support)|real person|do it for me|আইটি সাপোর্টের সাহায্য|কাজ করছে না/i;
   const confused = /understand|where.*click|how.*do (?:it|that)|বুঝতে পারছি না/i;
 
   function save() {
@@ -272,13 +272,13 @@
     inspectTicket(state.id).catch(error => showFeedback(error.message, 'error'));
   }
 
-  function transition(status) {
+  function transition(status, note) {
     return work(say('Updating your request…', 'অনুরোধটি আপডেট হচ্ছে…'), async () => {
       if (ticket?.status !== 'RESOLVED_PENDING_CONFIRMATION') return;
       try {
         const result = await apiFetch(route(state.id) + '/transition', { method: 'POST', body: JSON.stringify({
           status, expectedStatus: ticket.status, expectedUpdatedAt: ticket.updatedAt,
-          notes: status === 'CLOSED' ? 'Requester confirmed the result in Ask AIIT.' : 'Requester still needs help after checking the result.',
+          notes: note || (status === 'CLOSED' ? 'Requester confirmed the result in Ask AIIT.' : 'Requester still needs help after checking the result.'),
         }) });
         ticket = result.ticket;
       } catch (error) {
@@ -289,8 +289,8 @@
   }
 
   function help(routeToIt, note) {
-    if (state.id && routeToIt && ticket?.status === 'RESOLVED_PENDING_CONFIRMATION') return transition('REOPENED');
-    if (state.id && routeToIt && ticket && ticket.status !== 'CLOSED') {
+    if (state.id && routeToIt && ticket?.status === 'RESOLVED_PENDING_CONFIRMATION') return transition('REOPENED', note);
+    if (state.id && (routeToIt || note) && ticket && ticket.status !== 'CLOSED') {
       return work(say('Adding your message…', 'বার্তাটি যুক্ত হচ্ছে…'), async () => {
         await apiFetch(route(state.id) + '/comments', { method: 'POST', body: JSON.stringify({
           body: note || say('I would like help from IT Support.', 'আইটি সাপোর্টের সাহায্য চাই।'),
@@ -391,8 +391,8 @@
     save();
     if (state.id) {
       add(text, true);
-      if (failed.test(text) && !confused.test(text)) return help(true, text);
-      return help(false);
+      if (confused.test(text)) return help(false);
+      return help(failed.test(text), text);
     }
     if (question) {
       const { options } = fieldPrompt(question);

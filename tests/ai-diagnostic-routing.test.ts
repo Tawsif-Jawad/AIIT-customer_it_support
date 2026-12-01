@@ -38,8 +38,8 @@ test('conflicting symptom families trigger clarification and authoritative criti
 
 test('recognized service text alone is insufficient for an assisted diagnostic proposal', async () => {
   const response = await routing.evaluate({
-    requestId: 'insufficient-scope', title: 'ডিএনএস ঠিকানার সমস্যা',
-    description: 'কাল্পনিক পরীক্ষাগারে ডিএনএস নাম খুঁজে পাওয়া যাচ্ছে না।',
+    requestId: 'insufficient-scope', title: 'ইন্টারনেটের সমস্যা',
+    description: 'কাল্পনিক পরীক্ষাগারে ইন্টারনেট ঠিকমতো কাজ করছে না।',
     serviceHint: 'internet-connectivity', context: [],
   }, new AbortController().signal);
   assert.ok('raw' in response);
@@ -71,4 +71,10 @@ test('positive readings and requests to change infrastructure do not become diag
   const change = await route('DNS failure', 'Please reboot the server.');
   assert.equal(change.runbook, null);
   assert.equal(change.recommendation, 'ESCALATE');
+});
+
+test('Bangla DNS evidence can propose scoped observation', async () => {
+  const result = await route('ডিএনএস সমস্যা', 'অফিসের ডিএনএস নাম খুঁজে পাচ্ছে না।');
+  assert.equal(result.recommendation, 'PROPOSE');
+  assert.equal(result.runbook?.id, 'synthetic.network.connectivity.diagnostic');
 });

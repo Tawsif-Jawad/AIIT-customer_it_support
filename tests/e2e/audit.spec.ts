@@ -142,6 +142,13 @@ test('assistant creates a mock request; catalog start and recoverable panel erro
  const title = 'How do I configure Outlook TLS for this synthetic audit?';
  const matches = await (await page.request.get('/api/tickets?search='+encodeURIComponent(title))).json();
  expect(matches.items).toHaveLength(1);
+ const evidence = 'The browser still works, but the configuration screen shows certificate warning 42.';
+ await page.locator('#assistant-input').fill(evidence);
+ await page.locator('#assistant-input').press('Enter');
+ await expect(page.locator('#assistant-messages')).toContainText('Your message was added to this request');
+ const continued = await (await page.request.get('/api/tickets/'+matches.items[0].id)).json();
+ expect(continued.ticket.status).toBe('RESOLVED_PENDING_CONFIRMATION');
+ expect(continued.comments.filter((comment:{body:string})=>comment.body===evidence)).toHaveLength(1);
  const change = await page.request.post('/api/tickets/'+matches.items[0].id+'/transition',{
   headers:{origin:new URL(page.url()).origin}, data:{status:'REOPENED'},
  });

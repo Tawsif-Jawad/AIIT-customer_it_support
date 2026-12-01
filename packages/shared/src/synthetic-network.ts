@@ -42,7 +42,7 @@ export const networkRunbook = {
 
 export function hasNetworkDiagnosticScope(text: string): boolean {
   // A generic connectivity report supports observation, while recovery requires one specific symptom.
-  return /\b(network|connectivity|internet|wi[ -]?fi|dns|gateway|packet loss)\b/i.test(text);
+  return /\b(network|connectivity|internet|wi[ -]?fi|dns|gateway|packet loss)\b|ডিএনএস/i.test(text.normalize('NFKC'));
 }
 
 export function networkSymptom(text: string): NetworkSymptom | null {

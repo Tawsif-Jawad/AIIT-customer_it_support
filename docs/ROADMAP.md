@@ -10,6 +10,8 @@
 
 The local source pair now enforces the assigned synthetic workstation identity on the API. The disposable PostgreSQL replay measured zero unexpected HTTP 429 responses across 28 incident links and 60 foreground reads. Native enrollment, trusted launcher, live Gemini and independent QA remain release gates. [Core acceptance and independent QA handover](development-reports/aiit-final-core-closure/README.md)
 
+[Current Stage 2 completion matrix and acceptance plan](development-reports/aiit-integrated-acceptance/STAGE_2.md)
+
 ## Revised sequence and acceptance
 
 | Stage | Status | Scope and intended deliverable | Acceptance evidence / outstanding gates |
