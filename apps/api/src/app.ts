@@ -1,3 +1,4 @@
+import { verifyWorkstationContext, workstationApi, workstationCookie, workstationKey } from '../../../packages/shared/src/workstation-context.ts';
 import { resolutionAttribution } from './resolution-attribution.ts';
 import { approvalParamsForAction } from './functional-extension.ts';
 import { diagnoseWorkstation, humanReviewCategories, readSystemHealth, readVpnHealth } from './socc-system-health.ts';
@@ -318,6 +319,13 @@ export function createServer<Store extends RequestStore>(
           sendJson(res, 200, { ticket });
   }
 
+  const workstationSessions = new Map<string, { digest: string; expires: number }>();
+  const workstationRequests = new WeakMap<http.IncomingMessage, NonNullable<ReturnType<typeof verifyWorkstationContext>>>();
+  function matchesWorkstation(user: User, req: http.IncomingMessage) {
+    const scope = workstationRequests.get(req);
+    return !scope || (user.id === scope.employee && user.sbuCode === scope.sbu && user.roleName === 'EMPLOYEE' && user.isActive);
+  }
+
   type VerifiedLogin = Awaited<ReturnType<EnterpriseAuthAdapter['exchange']>>;
   const runRequest = async (req: http.IncomingMessage, res: http.ServerResponse, clientIp: string, login?: VerifiedLogin) => {
     const method = req.method || 'GET';
@@ -334,12 +342,17 @@ export function createServer<Store extends RequestStore>(
       sendError(res, 403, 'ORIGIN_DENIED', 'A verified same-origin request is required.'); return;
     }
 
+    const workstation = workstationRequests.get(req);
+    let workstationActor: User | null | undefined;
+    const authenticateWorkstation = async () => workstationActor === undefined
+      ? workstationActor = await extractAuthenticatedUser(req) : workstationActor;
+
     if(process.env.AUTH_MODE==='oidc' && !['GET','HEAD','OPTIONS'].includes(method)) {
       if(!enterpriseAuth || origin!==enterpriseAuth.publicUrl) {
         sendError(res,403,'ORIGIN_DENIED','A verified same-origin request is required.');return;
       }
       const sessionToken=cookieValue(req.headers.cookie,'itsupport_session');
-      if(sessionToken && await enterpriseAuth.authenticate(sessionToken,authRepository)) {
+      if(sessionToken && (workstation ? await authenticateWorkstation() : await enterpriseAuth.authenticate(sessionToken,authRepository))) {
         const supplied=req.headers['x-csrf-token'];
         if(typeof supplied!=='string'||!secureEqual(supplied,csrfForSession(sessionToken))) {
           sendError(res,403,'CSRF_DENIED','Session CSRF validation failed.');return;
@@ -353,6 +366,32 @@ export function createServer<Store extends RequestStore>(
     }
 
     try {
+      if (workstation && !['/api/health', '/api/auth/config', '/api/auth/identities', '/api/auth/login'].includes(pathname)) {
+        const user = await authenticateWorkstation();
+        const token = cookieValue(req.headers.cookie, 'itsupport_session');
+        if (!user || !token) {
+          sendError(res, 401, 'UNAUTHORIZED', 'Sign in with the assigned office account.');
+          return;
+        }
+        if (pathname !== '/api/auth/logout') {
+          const digest = sessionDigest(token);
+          const bound = workstationSessions.get(workstation.nonce);
+          if (!matchesWorkstation(user, req) || (bound && bound.digest !== digest)) {
+            sendError(res, 403, 'WORKSTATION_IDENTITY_DENIED', 'This workstation is assigned to another office session.');
+            return;
+          }
+          if (!bound) {
+            for (const [nonce, session] of workstationSessions) {
+              if (session.expires <= Date.now()) workstationSessions.delete(nonce);
+            }
+            if (workstationSessions.size >= 4096) {
+              sendError(res, 503, 'WORKSTATION_CAPACITY', 'Workstation sign-in is temporarily unavailable.');
+              return;
+            }
+            workstationSessions.set(workstation.nonce, { digest, expires: workstation.expires });
+          }
+        }
+      }
       // ======================================================================
       // 1. HEALTH, READINESS & OPENAPI SPECIFICATION
       // ======================================================================
@@ -527,7 +566,7 @@ export function createServer<Store extends RequestStore>(
         sendJson(res, 200, {
           authMode: process.env.AUTH_MODE || 'dev_oidc',
           keycloakRealm: 'upstra-enterprise',
-          identities: state.users.map((u) => ({
+          identities: state.users.filter(u => matchesWorkstation(u, req)).map((u) => ({
             id: u.id,
             email: u.email,
             displayName: u.displayName,
@@ -563,6 +602,10 @@ export function createServer<Store extends RequestStore>(
           return;
         }
 
+        if (!matchesWorkstation(user, req)) {
+          sendError(res, 403, 'WORKSTATION_IDENTITY_DENIED', 'Sign in with the assigned office account.');
+          return;
+        }
         const token = issueOIDCToken(user);
         state.authSessions = (state.authSessions || []).filter(s => s.expiresAt > Date.now());
         state.authSessions.push({id: crypto.createHash('sha256').update(token).digest('hex'), userId: user.id, expiresAt: Date.now() + 28800_000});
@@ -785,7 +828,7 @@ export function createServer<Store extends RequestStore>(
       }
 
       // Require authenticated user for all subsequent routes
-      const currentUser = await extractAuthenticatedUser(req);
+      const currentUser = workstation ? await authenticateWorkstation() : await extractAuthenticatedUser(req);
       if (!currentUser) {
         sendError(res, 401, 'UNAUTHORIZED', 'Authentication required. Provide a valid Bearer OIDC token or session.');
         return;
@@ -3239,10 +3282,34 @@ export function createServer<Store extends RequestStore>(
     requestIds.set(req, requestId);
     res.setHeader('X-Request-Id', requestId);
     const method = req.method || 'GET';
-    const rawTarget = req.url || '/';
+    let rawTarget = req.url || '/';
     if (!rawTarget.startsWith('/') || rawTarget.startsWith('//') || rawTarget.includes('\\')) {
       sendError(res, 400, 'INVALID_REQUEST_TARGET', 'Invalid request target.');
       return;
+    }
+    if (rawTarget.startsWith(workstationApi + '/')) {
+      const key = workstationKey();
+      const audience = configuredOrigin(process.env.APP_PUBLIC_URL);
+      const context = key && audience && req.headers.host === new URL(audience).host && !req.headers.authorization &&
+        verifyWorkstationContext(key, 'session', audience, cookieValue(req.headers.cookie, workstationCookie));
+      if (!context) {
+        sendError(res, 403, 'WORKSTATION_CONTEXT_REQUIRED', 'Open IT Support from the assigned lab workstation.');
+        return;
+      }
+      rawTarget = rawTarget.slice(workstationApi.length);
+      const path = new URL(rawTarget, 'http://localhost').pathname;
+      const canRead = method === 'GET' &&
+        (/^\/api\/(health|auth\/(config|me|identities)|catalog|kb|assets|analytics\/summary|notifications|tickets)$/.test(path) ||
+          /^\/api\/tickets\/[\w-]+(?:\/attachments)?$/.test(path));
+      const canWrite = method === 'POST' &&
+        (/^\/api\/(auth\/(login|logout|language)|tickets)$/.test(path) ||
+          /^\/api\/(tickets\/[\w-]+\/(comments|transition|attachments)|notifications\/[\w-]+\/read)$/.test(path));
+      if ((!canRead && !canWrite) || rawTarget.split('?')[0] !== path) {
+        sendError(res, 403, 'WORKSTATION_ROUTE_DENIED', 'This operation is unavailable in the employee workstation.');
+        return;
+      }
+      workstationRequests.set(req, context);
+      req.url = rawTarget;
     }
     const pathname = new URL(rawTarget, 'http://localhost').pathname;
     if (method === 'GET' && pathname === '/api/live') {

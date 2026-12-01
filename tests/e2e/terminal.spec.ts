@@ -2,7 +2,8 @@ import { test, expect } from '@playwright/test';
 import { DeviceAgentClient, detectHostPlatform, type AgentTransport } from '../../apps/worker/src/device-agent.ts';
 
 test.describe('Terminal & Automation Dashboard End-to-End Browser Slice', () => {
-  test('Employee has no terminal tab; IT Admin enrolls local test agent, runs real diagnostic command, and views genuine output + audit record', async ({ page, request }) => {
+  test('Employee has no terminal tab; IT Admin enrolls local test agent, runs real diagnostic command, and views genuine output + audit record', async ({ page, request, baseURL }) => {
+    const origin = new URL(baseURL!).origin;
     const errors: string[] = [];
     page.on('pageerror', err => errors.push(err.message));
 
@@ -41,7 +42,7 @@ test.describe('Terminal & Automation Dashboard End-to-End Browser Slice', () => 
       async request(method, endpointPath, body, headers = {}) {
         const res = await request.fetch(endpointPath, {
           method,
-          headers: { 'Content-Type': 'application/json', Origin: 'http://127.0.0.1:4173', ...headers },
+          headers: { 'Content-Type': 'application/json', Origin: origin, ...headers },
           data: body !== undefined ? body : undefined,
         });
         return { status: res.status(), data: await res.json().catch(() => ({})) };
@@ -49,7 +50,7 @@ test.describe('Terminal & Automation Dashboard End-to-End Browser Slice', () => 
     };
 
     const agent = await DeviceAgentClient.enroll({
-      apiBaseUrl: 'http://127.0.0.1:4173',
+      apiBaseUrl: origin,
       enrollmentToken,
       hostname: 'playwright-local-agent.local',
       platform: hostPlatform,

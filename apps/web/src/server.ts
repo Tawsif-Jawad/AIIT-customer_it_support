@@ -4,21 +4,23 @@
  * and proxies /api/* to the Backend API.
  */
 
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import http from 'node:http';
 import { isLoopbackDestination } from '../../../packages/shared/src/isolation.ts';
 import https from 'node:https';
 import fs from 'node:fs';
 import { authenticatedForwarders, configuredOrigin, proxyTokenHeader, validateProxyToken } from '../../../packages/shared/src/ingress.ts';
+import { issueWorkstationContext, verifyWorkstationContext, workstationCookie, workstationKey } from '../../../packages/shared/src/workstation-context.ts';
 import { getLandingHtml } from './landing.ts';
 
 const WEB_PORT = Number(process.env.WEB_PORT || 3000);
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:4000';
 
-export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false): string {
+export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false, embedParent?: string): string {
   const nonceAttribute = nonce ? ` nonce="${nonce}"` : '';
+  const embedAttributes = embedParent ? ` data-embed="workstation" data-embed-parent="${embedParent}"` : '';
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="en"${embedAttributes}>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -203,7 +205,7 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
     th, td { text-align: left; padding: 0.7rem; border-bottom: 1px solid var(--border); }
     th { color: var(--text-muted); font-weight: 600; }
   </style>
-  <link rel="stylesheet" href="/assets/design.css" />
+  <link rel="stylesheet" href="/assets/design.css" />${embedParent ? '\n  <link rel="stylesheet" href="/assets/workstation-embed.css" />' : ''}
 </head>
 <body class="app-page">
   <a class="skip-link" id="skip-link-el" href="#workspace-section">Skip to main content</a>
@@ -657,6 +659,10 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
           : trText('signInUnavailable', 'Sign-in is temporarily unavailable. Please wait a moment and click "Retry health" to try again.');
       }
       const existing = await apiFetch('/api/auth/me', { acceptError: true }).catch(() => null);
+      if (existing?.error?.code === 'WORKSTATION_IDENTITY_DENIED' && window.blockWorkstationIdentity) {
+        window.blockWorkstationIdentity();
+        return;
+      }
       if (existing?.user) {
         csrfToken = existing.csrfToken || '';
         currentUser = existing.user;
@@ -986,24 +992,40 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
   </script>
   <script src="/assets/portal.js"></script>
   <script src="/assets/assistant.js"></script>
-  <script src="/assets/terminal.js"></script>
+  <script src="/assets/terminal.js"></script>${embedParent ? '\n  <script src="/assets/workstation-embed.js"></script>' : ''}
 </body>
 </html>`;
 }
 
-function htmlSecurityHeaders(nonce?: string) {
+// Optional, explicitly configured embedding of the EMPLOYEE support view inside the SOCC
+// virtual workstation. Only an exact loopback http(s) origin is accepted; anything else
+// disables the embed route. All other pages keep frame-ancestors 'none' and X-Frame-Options DENY.
+export function workstationEmbedOrigin(value = process.env.AIIT_WORKSTATION_EMBED_ORIGIN): string | undefined {
+  if (!value) return undefined;
+  try {
+    const url = new URL(value);
+    const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+    if (!loopback || !['http:', 'https:'].includes(url.protocol) || url.origin !== value || url.username || url.password) return undefined;
+    return url.origin;
+  } catch { return undefined; }
+}
+
+function htmlSecurityHeaders(nonce?: string, frameAncestor?: string, connectSource = "'self'") {
   const nonceSource = nonce ? ` 'nonce-${nonce}'` : '';
-  return {
+  const headers: Record<string, string> = {
     'Content-Type': 'text/html; charset=utf-8',
     'Content-Security-Policy': [
-      "default-src 'none'", "base-uri 'none'", "frame-ancestors 'none'", "object-src 'none'",
-      "form-action 'self'", "connect-src 'self'", "img-src 'self' data:",
+      "default-src 'none'", "base-uri 'none'", `frame-ancestors ${frameAncestor ?? "'none'"}`, "object-src 'none'",
+      "form-action 'self'", `connect-src ${connectSource}`, "img-src 'self' data:",
       "script-src 'self'" + nonceSource, "style-src 'self'" + nonceSource, "style-src-attr 'unsafe-inline'",
     ].join('; '),
     'X-Frame-Options': 'DENY',
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
   };
+  // X-Frame-Options cannot name an allowed origin; CSP frame-ancestors is authoritative when embedding.
+  if (frameAncestor) delete headers['X-Frame-Options'];
+  return headers;
 }
 
 export function createWebServer(apiTargetUrl = API_URL, synthetic = false): http.Server {
@@ -1019,6 +1041,8 @@ export function createWebServer(apiTargetUrl = API_URL, synthetic = false): http
     throw new Error('WEB_API_DESTINATION_DENIED');
   }
 
+  const launchEpoch = randomBytes(32);
+  const consumedLaunches = new Map<string, number>();
   return http.createServer((req, res) => {
     const url = req.url || '/';
 
@@ -1030,6 +1054,8 @@ export function createWebServer(apiTargetUrl = API_URL, synthetic = false): http
       '/assets/terminal.js': ['terminal.js', 'text/javascript'],
       '/assets/portal.js': ['portal.js', 'text/javascript'],
       '/assets/enrollment.js': ['enrollment.js', 'text/javascript'],
+      '/assets/workstation-embed.js': ['workstation-embed.js', 'text/javascript'],
+      '/assets/workstation-embed.css': ['workstation-embed.css', 'text/css'],
       '/assets/grain.svg': ['grain.svg', 'image/svg+xml'],
       '/assets/atmosphere.svg': ['atmosphere.svg', 'image/svg+xml'],
     };
@@ -1049,6 +1075,60 @@ export function createWebServer(apiTargetUrl = API_URL, synthetic = false): http
     if (pathname === '/') {
       res.writeHead(200, htmlSecurityHeaders());
       res.end(getLandingHtml(requestUrl.searchParams.get('lang') === 'bn' ? 'bn' : 'en'));
+      return;
+    }
+    if (pathname === '/app/workstation' || pathname === '/internal/workstation-launch') {
+      const embedParent = workstationEmbedOrigin();
+      const audience = workstationEmbedOrigin(process.env.APP_PUBLIC_URL);
+      const key = workstationKey();
+      if (!embedParent || !audience || !key || req.headers.host !== new URL(audience).host ||
+          new URL(embedParent).hostname !== new URL(audience).hostname ||
+          new URL(embedParent).protocol !== new URL(audience).protocol || embedParent === audience) {
+        res.writeHead(404, htmlSecurityHeaders());
+        res.end('Workstation support is unavailable.');
+        return;
+      }
+      const launchKey = createHmac('sha256', key).update(launchEpoch).digest();
+      if (pathname === '/internal/workstation-launch') {
+        const supplied = req.headers.authorization;
+        const expected = 'Bearer ' + key.toString('hex');
+        if (req.method !== 'POST' || req.headers.origin || typeof supplied !== 'string' ||
+            Buffer.byteLength(supplied) !== expected.length ||
+            !timingSafeEqual(Buffer.from(supplied), Buffer.from(expected))) {
+          res.writeHead(403, { 'Cache-Control': 'no-store' });
+          res.end();
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ launch: issueWorkstationContext(launchKey, 'launch', audience, 30) }));
+        return;
+      }
+      if (req.method !== 'GET') {
+        res.writeHead(405, { Allow: 'GET' });
+        res.end();
+        return;
+      }
+      const launch = requestUrl.searchParams.get('launch');
+      if (launch !== null) {
+        const claims = verifyWorkstationContext(launchKey, 'launch', audience, launch);
+        for (const [nonce, expires] of consumedLaunches) if (expires <= Date.now()) consumedLaunches.delete(nonce);
+        if (!claims || consumedLaunches.has(claims.nonce) || consumedLaunches.size >= 4096) {
+          res.writeHead(403, { ...htmlSecurityHeaders(), 'Cache-Control': 'no-store' });
+          res.end('Workstation launch was denied.');
+          return;
+        }
+        consumedLaunches.set(claims.nonce, claims.expires);
+        const context = issueWorkstationContext(key, 'session', audience, 3600);
+        res.writeHead(303, { ...htmlSecurityHeaders(undefined, embedParent), 'Cache-Control': 'no-store',
+          Location: '/app/workstation',
+          'Set-Cookie': `${workstationCookie}=${context}; HttpOnly; SameSite=Strict; Path=/api/workstation/; Max-Age=3600${audience.startsWith('https:') ? '; Secure' : ''}`,
+        });
+        res.end();
+        return;
+      }
+      const embedNonce = randomBytes(18).toString('base64');
+      res.writeHead(200, { ...htmlSecurityHeaders(embedNonce, embedParent, audience + '/api/workstation/'), 'Cache-Control': 'no-store' });
+      res.end(getPortalHtml('/api/workstation', embedNonce, synthetic && process.env.NODE_ENV === 'test', embedParent));
       return;
     }
     if (!pathname.startsWith('/api/') && pathname !== '/app') {
