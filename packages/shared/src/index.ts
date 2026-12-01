@@ -437,7 +437,7 @@ export function validateCreateTicketInput(payload: unknown): CreateTicketInput {
 export function redactSensitiveData(input: string): string {
   return input
     .replace(/(password|passwd|secret|token|api[_-]?key)\s*[:=]\s*\S+/gi, '$1=[REDACTED_SECRET]')
-    .replace(/\b(?:\d[ -]*?){13,16}\b/g, '[REDACTED_CARD]')
+    .replace(/\b(?:\d{13,16}|\d{4}([ -])\d{4}\1\d{4}\1\d{1,4}|\d{4}([ -])\d{6}\2\d{4,5})\b/g, '[REDACTED_CARD]')
     .replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, 'Bearer [REDACTED_TOKEN]');
 }
 

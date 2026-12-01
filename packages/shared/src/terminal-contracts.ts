@@ -302,13 +302,15 @@ export function sanitizeTerminalOutput(raw: string, maxBytes = 65_536): { text: 
     .replace(/\r/g, '\n')
     .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '');
 
-  // Secret & credential redaction
+  // Secret & credential redaction. Card numbers: 13-16 contiguous digits, or the printed groupings
+  // 4-4-4-(1..4) and 4-6-(4..5) with one consistent space or hyphen. Aligned numeric columns such
+  // as `free -m` or `df` output are no longer joined into a false card number.
   cleaned = cleaned
     .replace(/(password|passwd|secret|token|api[_-]?key|client[_-]?secret|authorization|private[_-]?key)\s*([:=])\s*\S+/gi, '$1$2[REDACTED_SECRET]')
     .replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g, '[REDACTED_PRIVATE_KEY]')
     .replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, 'Bearer [REDACTED_TOKEN]')
     .replace(/\bAKIA[0-9A-Z]{16}\b/g, '[REDACTED_AWS_KEY]')
-    .replace(/\b(?:\d[ -]*?){13,16}\b/g, '[REDACTED_CARD]');
+    .replace(/\b(?:\d{13,16}|\d{4}([ -])\d{4}\1\d{4}\1\d{1,4}|\d{4}([ -])\d{6}\2\d{4,5})\b/g, '[REDACTED_CARD]');
 
   let injectionFlagged = false;
   for (const pattern of PROMPT_INJECTION_PATTERNS) {
