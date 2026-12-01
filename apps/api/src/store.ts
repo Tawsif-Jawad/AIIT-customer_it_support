@@ -94,6 +94,8 @@ export interface RequestStore {
   persist(): void;
   isHealthy(recycleIdlePool?: () => boolean): boolean | Promise<boolean>;
   transaction(operation: () => Promise<boolean>, scope?: RequestScope): Promise<void>;
+  /** Runs an in-memory side effect only once the current request has committed. */
+  afterCommit?(effect: () => void): void;
 }
 
 /** Local JSON containment only: exclusive transaction lease + stale-snapshot rejection.

@@ -402,10 +402,15 @@ function visibleTicketSql(user: User) {
 
 class RollbackResponse extends Error {}
 
+/** PostgreSQL SQLSTATE 40001 (serialization_failure) or 40P01 (deadlock_detected), as surfaced by Prisma. */
+export function isSerializationFailure(error: Prisma.PrismaClientKnownRequestError) {
+  return error.code === 'P2034' || (error.code === 'P2010' && ['40001', '40P01'].includes(String(error.meta?.code)));
+}
+
 /** Request-scoped relational projection. Writes use targeted DML in the same
  * serializable transaction as the route, including its audit and outbox intent. */
 export class PostgresRequestStore implements RequestStore {
-  private readonly context = new AsyncLocalStorage<{ tx: Tx; state: DatabaseState; automationAdmissions: AutomationAdmission[] }>();
+  private readonly context = new AsyncLocalStorage<{ tx: Tx; state: DatabaseState; automationAdmissions: AutomationAdmission[]; afterCommit: (() => void)[] }>();
   private ticketCreationTail: Promise<void> = Promise.resolve();
 
   private readonly client: PrismaClient;
@@ -421,6 +426,14 @@ export class PostgresRequestStore implements RequestStore {
     const row=await this.transactionClient.asset.findFirst({where:{id:{not:assetId},assignedUserId:assigneeId,
       status:{in:['ASSIGNED','HANDOVER_PENDING_ACK','TAKEOVER_PENDING_ACK']}},select:{id:true}});
     return !!row;
+  }
+
+  /** Defers an in-memory side effect (for example live terminal output) until this request's
+   * transaction commits, so a rolled-back or retried attempt leaves no trace outside PostgreSQL. */
+  afterCommit(effect: () => void) {
+    const request = this.context.getStore();
+    if (request) request.afterCommit.push(effect);
+    else effect();
   }
 
   queueAutomationAdmission(admission: AutomationAdmission) {
@@ -560,27 +573,33 @@ export class PostgresRequestStore implements RequestStore {
       this.ticketCreationTail = new Promise<void>(resolve => { release = resolve; });
       await previous;
     }
+    const afterCommit: (() => void)[] = [];
+    let committed = false;
     try {
       await this.client.$transaction(async tx => {
+        afterCommit.length = 0;
         const before = await readState(tx, scope);
         const state = structuredClone(before);
         const automationAdmissions: AutomationAdmission[] = [];
-        await this.context.run({ tx, state, automationAdmissions }, async () => {
+        await this.context.run({ tx, state, automationAdmissions, afterCommit }, async () => {
           if (!await operation()) throw new RollbackResponse();
           await commitChanges(tx, before, state);
           if (this.automation) for (const admission of automationAdmissions) await this.automation.admit(tx, admission);
         });
       }, { isolationLevel: 'Serializable', timeout: 15000 });
+      committed = true;
     } catch (error) {
       if (error instanceof RollbackResponse) return;
       if (error instanceof Prisma.PrismaClientKnownRequestError) {
-        if (['P2034', 'P2002', 'P2025'].includes(error.code) ||
-          (error.code === 'P2010' && ['40001', '40P01'].includes(String(error.meta?.code)))) {
-          throw new Error('PERSISTENCE_CONFLICT');
-        }
+        // Only serialization failures and deadlocks are safe to replay: PostgreSQL aborted the
+        // whole transaction, so nothing was written. Unique violations (P2002) and missing rows
+        // (P2025) can be genuine duplicates or races and are never retried.
+        if (isSerializationFailure(error)) throw new Error('PERSISTENCE_CONFLICT_RETRYABLE');
+        if (['P2002', 'P2025'].includes(error.code)) throw new Error('PERSISTENCE_CONFLICT');
       }
       throw new Error('POSTGRES_TRANSACTION_FAILED');
     } finally {
+      if (committed) for (const effect of afterCommit) effect();
       release?.();
     }
   }

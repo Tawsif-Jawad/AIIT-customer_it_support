@@ -1934,6 +1934,13 @@ export class TerminalExecutionService {
   }
 
   public emitChunk(jobId: string, stream: 'stdout' | 'stderr' | 'system', data: string) {
+    // Live output is not transactional: publish it only for committed requests, so a rolled-back
+    // or retried attempt cannot show output (or a premature completion) for a job that never existed.
+    if (this.store.afterCommit) this.store.afterCommit(() => this.publishChunk(jobId, stream, data));
+    else this.publishChunk(jobId, stream, data);
+  }
+
+  private publishChunk(jobId: string, stream: 'stdout' | 'stderr' | 'system', data: string) {
     const list = this.liveChunks.get(jobId) || [];
     const chunk: ExecutionOutputChunk = {
       sequence: list.length + 1,

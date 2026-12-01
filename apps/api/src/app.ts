@@ -81,6 +81,9 @@ function redactValue(value: unknown): any {
   return value;
 }
 
+/** Total attempts (first try plus replays) for a terminal write aborted by PostgreSQL serialization. */
+export const PERSISTENCE_RETRY_ATTEMPTS = 3;
+
 export function createApiServer(customStorePath?: string): AppInstance {
   return createServer(() => new EnterpriseDataStore(customStorePath));
 }
@@ -3598,7 +3601,22 @@ export function createServer<Store extends RequestStore>(
       if (postgres && method === 'GET' && ['/api/health', '/api/openapi.json', '/api/auth/config', '/api/auth/oidc/login'].includes(pathname)) await operation();
       else {
         const token = postgres && isDevelopmentAuthEnabled() ? extractSessionToken(req) : null;
-        await store.transaction(operation, { pathname, method, developmentSessionDigest: token ? sessionDigest(token) : undefined });
+        const scope = { pathname, method, developmentSessionDigest: token ? sessionDigest(token) : undefined };
+        // Bounded replay of PostgreSQL serialization failures (40001/40P01) on terminal writes only.
+        // PostgreSQL aborted the whole attempt, terminal handlers keep all state in the transaction and
+        // defer live output to commit, and the buffered response is discarded, so a replay re-evaluates
+        // every gate (authorization, budget, revocation, idempotency, agent nonce) on a fresh snapshot.
+        const replayable = postgres && method === 'POST' && pathname.startsWith('/api/terminal/');
+        for (let attempt = 1; ; attempt++) {
+          try { await store.transaction(operation, scope); break; }
+          catch (err) {
+            if (!replayable || attempt >= PERSISTENCE_RETRY_ATTEMPTS || !/PERSISTENCE_CONFLICT_RETRYABLE/.test(String(err))) throw err;
+            logStructured('WARN', 'PERSISTENCE_RETRY', { requestId, attempt, pathname });
+            code = 200; output = '';
+            for (const key of Object.keys(headers)) delete headers[key];
+            await new Promise(resolve => setTimeout(resolve, 10 * attempt + Math.floor(Math.random() * 15)));
+          }
+        }
       }
       res.writeHead(code, headers); res.end(output);
     } catch (err) {
