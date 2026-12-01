@@ -347,7 +347,12 @@ export function createServer<Store extends RequestStore>(
     const authenticateWorkstation = async () => workstationActor === undefined
       ? workstationActor = await extractAuthenticatedUser(req) : workstationActor;
 
-    if(process.env.AUTH_MODE==='oidc' && !['GET','HEAD','OPTIONS'].includes(method)) {
+    // Managed-device agents are machine clients: they authenticate with a one-time enrollment
+    // token or per-device credentials and never carry a browser session or Origin. Cookie-bearing
+    // or Origin-bearing requests to these paths still take the browser checks below.
+    const machineAgentRequest = method === 'POST' && !origin && !req.headers.cookie &&
+      (pathname === '/api/terminal/devices/enroll' || /^\/api\/terminal\/agent\/[a-z0-9/_-]+$/.test(pathname));
+    if(process.env.AUTH_MODE==='oidc' && !['GET','HEAD','OPTIONS'].includes(method) && !machineAgentRequest) {
       if(!enterpriseAuth || origin!==enterpriseAuth.publicUrl) {
         sendError(res,403,'ORIGIN_DENIED','A verified same-origin request is required.');return;
       }
