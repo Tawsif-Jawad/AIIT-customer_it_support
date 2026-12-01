@@ -51,7 +51,9 @@ export function createRehearsalEdge(certificate: ReturnType<typeof rehearsalCert
 /** A local single-recipient SMTP fixture. Successful messages are retained in memory and never relayed. */
 export async function startRehearsalSink(certificate: ReturnType<typeof rehearsalCertificate>, options: {
   auth?: { user: string; pass: string }; port?: number;
+  intake?: { sender: string; recipient: string; persist: (data: string) => Promise<boolean> };
 } = {}) {
+  if (options.intake && !options.auth) throw new Error('INTAKE_AUTH_REQUIRED');
   const expectedAuth = options.auth ? Buffer.from('\0' + options.auth.user + '\0' + options.auth.pass) : undefined;
   const received: { recipient: string; data: string }[] = [];
   const sockets = new Set<net.Socket>();
@@ -86,6 +88,21 @@ export async function startRehearsalSink(certificate: ReturnType<typeof rehearsa
             data += line + '\r\n';
             continue;
           }
+          if (options.intake) {
+            const submitted = data;
+            const intake = options.intake;
+            sending = senderAccepted = false;
+            recipient = data = '';
+            socket.pause();
+            void intake.persist(submitted).then(
+              accepted => socket.write(accepted ? '250 Durably staged\r\n' : '550 Malformed message\r\n'),
+              () => socket.write('451 Intake unavailable\r\n'),
+            ).finally(() => {
+              if (pending) socket.destroy(); // SMTP pipelining is not negotiated by this fixture.
+              else socket.resume();
+            });
+            return;
+          }
           if (loseAcknowledgment) {
             if (loseAcknowledgment === 'store') received.push({ recipient, data });
             loseAcknowledgment = undefined;
@@ -112,7 +129,9 @@ export async function startRehearsalSink(certificate: ReturnType<typeof rehearsa
           const receivedAuth = Buffer.from(line.slice(11), 'base64');
           authenticated = receivedAuth.length === expectedAuth.length && timingSafeEqual(receivedAuth, expectedAuth);
           socket.write(authenticated ? '235 Authentication successful\r\n' : '535 Authentication failed\r\n');
-        } else if (/^MAIL FROM:<aiit-rehearsal@example\.test>$/i.test(line)) {
+        } else if (options.intake
+          ? line.toLowerCase() === 'mail from:<' + options.intake.sender.toLowerCase() + '>'
+          : /^MAIL FROM:<aiit-rehearsal@example\.test>$/i.test(line)) {
           if ((expectedAuth && !authenticated) || requireAuthentication) {
             authGateHits++;
             socket.write('530 Authentication required\r\n');
@@ -120,10 +139,12 @@ export async function startRehearsalSink(certificate: ReturnType<typeof rehearsa
             senderAccepted = true;
             socket.write('250 Sender accepted\r\n');
           }
-        } else if (senderAccepted && !recipient && /^RCPT TO:<[a-z0-9][a-z0-9._+-]{0,63}@example\.test>$/i.test(line)) {
+        } else if (senderAccepted && !recipient && (options.intake
+          ? line.toLowerCase() === 'rcpt to:<' + options.intake.recipient.toLowerCase() + '>'
+          : /^RCPT TO:<[a-z0-9][a-z0-9._+-]{0,63}@example\.test>$/i.test(line))) {
           recipient = line.slice(line.indexOf('<') + 1, -1);
           socket.write('250 Recipient accepted\r\n');
-        } else if (line === 'DATA' && recipient) {
+        } else if (line === 'DATA' && recipient && (!options.intake || authenticated)) {
           sending = true;
           socket.write('354 End data with <CRLF>.<CRLF>\r\n');
         } else if (line === 'QUIT') socket.end('221 Bye\r\n');
