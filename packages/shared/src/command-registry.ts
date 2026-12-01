@@ -496,6 +496,49 @@ export const TERMINAL_COMMAND_REGISTRY: readonly CommandRegistryEntry[] = [
     expectedOutputSummary: 'Filesystem size, used bytes, available storage, and mount capacity percentage.',
     enabled: true,
   },
+  {
+    id: 'diag.system.process_summary',
+    version: '1.0.0',
+    name: 'Running Process Summary',
+    description: 'Lists running processes (PID, owner, state, command name) without arguments or environment.',
+    category: 'SYSTEM',
+    kind: 'DIAGNOSTIC',
+    supportedPlatforms: ['windows', 'linux', 'macos'],
+    adapters: {
+      windows: {
+        executable: 'powershell.exe',
+        argsTemplate: ['-NoProfile', '-NonInteractive', '-Command', 'Get-Process | Select-Object -First 60 Id,ProcessName | Format-Table -AutoSize'],
+        shellFamily: 'powershell',
+        requiresElevation: false,
+        supported: true,
+      },
+      linux: {
+        executable: 'ps',
+        argsTemplate: ['-o', 'pid,user,stat,comm'],
+        shellFamily: 'bash',
+        requiresElevation: false,
+        supported: true,
+      },
+      macos: {
+        executable: '/bin/ps',
+        argsTemplate: ['-axo', 'pid,user,stat,comm'],
+        shellFamily: 'zsh',
+        requiresElevation: false,
+        supported: true,
+      },
+    },
+    allowedParameters: [],
+    requiredPrivilege: 'STANDARD_AGENT',
+    riskLevel: 'LOW',
+    requiresHumanApproval: false,
+    requiredApprovalRole: null,
+    allowAiAutoSelection: true,
+    networkDisruptionRisk: false,
+    idempotent: true,
+    maxExecutionTimeMs: 8_000,
+    expectedOutputSummary: 'Process identifiers, owners, states and command names (no arguments).',
+    enabled: true,
+  },
 
   // ==========================================================================
   // 3. SERVICE DIAGNOSTICS (LOW RISK)
@@ -766,16 +809,30 @@ export const TERMINAL_COMMAND_REGISTRY: readonly CommandRegistryEntry[] = [
   {
     id: 'repair.system.cleanup_approved_temp',
     version: '1.1.0',
-    name: 'Synthetic Cleanup Pilot (Review Only)',
-    description: 'Reserved version for a separately reviewed synthetic fixture pilot.',
+    name: 'Bounded Synthetic Cache Cleanup (Autonomous Pilot)',
+    description: 'Dry-run manifest or manifest-bound eviction of expired synthetic cache entries in the fixed aiit-agent-cache directory on a dedicated quota mount. Never touches files outside that directory.',
     category: 'REPAIR',
     kind: 'REPAIR',
     supportedPlatforms: ['linux'],
-    adapters: {},
-    allowedParameters: [{
-      name: 'tempScope', label: 'Synthetic cache', description: 'Fixed pilot directory.',
-      type: 'directory_allowlisted', required: true, allowedValues: ['aiit-agent-cache'],
-    }],
+    adapters: {
+      linux: {
+        executable: 'builtin:cleanup-pilot-v1',
+        argsTemplate: ['{{tempScope}}', '{{mode}}', '{{manifestDigest}}', '{{maxFiles}}', '{{maxBytes}}', '{{minAgeSeconds}}', '{{requiredFreeBytes}}'],
+        shellFamily: 'direct',
+        requiresElevation: false,
+        supported: true,
+        verificationNote: 'Agent built-in: descriptor-free Node adapter with lstat/realpath containment, single-link regular files owned by the cache account, writer lease, and per-entry inode/size/ctime/SHA-256 re-check before unlink.',
+      },
+    },
+    allowedParameters: [
+      { name: 'tempScope', label: 'Synthetic cache', description: 'Fixed pilot directory.', type: 'directory_allowlisted', required: true, defaultValue: 'aiit-agent-cache', allowedValues: ['aiit-agent-cache'] },
+      { name: 'mode', label: 'Mode', description: 'dry_run reports the manifest; execute evicts exactly that manifest.', type: 'enum', required: true, defaultValue: 'dry_run', allowedValues: ['dry_run', 'execute'] },
+      { name: 'manifestDigest', label: 'Approved manifest digest', description: 'SHA-256 of the dry-run manifest (none for dry runs).', type: 'enum', required: true, defaultValue: 'none', pattern: '[0-9a-f]{64}|none' },
+      { name: 'maxFiles', label: 'File ceiling', description: 'Maximum entries per operation.', type: 'integer', required: true, defaultValue: 10, min: 1, max: 10 },
+      { name: 'maxBytes', label: 'Byte ceiling', description: 'Maximum bytes per operation.', type: 'integer', required: true, defaultValue: 1_048_576, min: 1, max: 1_048_576 },
+      { name: 'minAgeSeconds', label: 'Minimum entry age', description: 'Kernel ctime age an entry must exceed to be eligible.', type: 'integer', required: true, defaultValue: 86_400, min: 60, max: 86_400 },
+      { name: 'requiredFreeBytes', label: 'Recovery threshold', description: 'Free bytes the quota mount must report after eviction.', type: 'integer', required: true, defaultValue: 0, min: 0, max: 4_194_304 },
+    ],
     requiredPrivilege: 'STANDARD_AGENT',
     riskLevel: 'MEDIUM',
     requiresHumanApproval: true,
@@ -784,8 +841,9 @@ export const TERMINAL_COMMAND_REGISTRY: readonly CommandRegistryEntry[] = [
     networkDisruptionRisk: false,
     idempotent: true,
     maxExecutionTimeMs: 12_000,
-    expectedOutputSummary: 'Non-executable policy reservation.',
-    enabled: false,
+    expectedOutputSummary: 'Canonical JSON manifest (dry run) or eviction receipt with before/after free space (execute).',
+    rollbackProcedure: 'Not reversible: evicted entries are expired synthetic cache data that the consumer regenerates on demand.',
+    enabled: true,
   },
   {
     id: 'repair.services.restart_approved',
@@ -1005,6 +1063,7 @@ const SAFE_LINUX_ABSOLUTE_MAP: Record<string, string> = {
   uptime: '/usr/bin/uptime',
   free: '/usr/bin/free',
   df: '/bin/df',
+  ps: '/bin/ps',
   systemctl: '/bin/systemctl',
   id: '/usr/bin/id',
   resolvectl: '/usr/bin/resolvectl',
@@ -1089,6 +1148,11 @@ export function validateCommandParameters(
 
     if (spec.type === 'directory_allowlisted' && PATH_TRAVERSAL_PATTERN.test(trimmed)) {
       errors.push(`Parameter "${spec.name}" contains prohibited path traversal characters.`);
+      continue;
+    }
+
+    if (spec.pattern && !new RegExp('^(?:' + spec.pattern + ')$').test(trimmed)) {
+      errors.push(`Parameter "${spec.name}" does not match its required format.`);
       continue;
     }
 

@@ -23,6 +23,7 @@ import type {
   ServiceCategory,
   TerminalExecutionJob,
   TerminalSystemPolicy,
+  TerminalAutonomousAuthorization,
   Ticket,
   TicketComment,
   TicketAttachment,
@@ -37,6 +38,7 @@ export interface DatabaseState {
   deviceEnrollmentTokens?: DeviceEnrollmentToken[];
   terminalExecutionJobs?: TerminalExecutionJob[];
   terminalPolicy?: TerminalSystemPolicy;
+  terminalAutonomousAuthorizations?: TerminalAutonomousAuthorization[];
   sbus: SBU[];
   roles: Role[];
   users: User[];

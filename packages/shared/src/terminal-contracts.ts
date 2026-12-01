@@ -347,3 +347,82 @@ export function frameUntrustedTerminalOutputForAI(jobId: string, commandId: stri
     `<<<END_UNTRUSTED_DEVICE_OUTPUT>>>`,
   ].join('\n');
 }
+
+// ============================================================================
+// Milestone 9B: owner-approved autonomous repair authorization (cleanup pilot)
+// ============================================================================
+
+/** The only command version an autonomous authorization can cover. */
+export const AUTONOMOUS_PILOT_COMMAND = { id: 'repair.system.cleanup_approved_temp', version: '1.1.0' } as const;
+
+/** Reviewed ceilings from the Milestone 9A proposal. An authorization may only narrow them. */
+export const AUTONOMOUS_PILOT_CEILINGS = {
+  maxExecutions: 3,
+  maxDryRuns: 6,
+  maxFilesPerExecution: 10,
+  maxBytesPerExecution: 1_048_576,
+  maxFilesTotal: 30,
+  maxBytesTotal: 3_145_728,
+  minAgeSecondsFloor: 60,
+  maxWindowMs: 24 * 3_600_000,
+  latestWindowEnd: '2026-12-10T12:00:00.000Z', // 10 December 2026, 18:00 Asia/Dhaka
+} as const;
+
+export interface AutonomousAuthorizationTerms {
+  commandId: string;
+  commandVersion: string;
+  deviceId: string;
+  hostname: string;
+  sbuId: string;
+  assignedUserId: string;
+  assetId: string | null;
+  tempScope: 'aiit-agent-cache';
+  windowStartsAt: string;
+  windowEndsAt: string;
+  maxExecutions: number;
+  maxDryRuns: number;
+  maxFilesPerExecution: number;
+  maxBytesPerExecution: number;
+  maxFilesTotal: number;
+  maxBytesTotal: number;
+  minAgeSeconds: number;
+  requiredFreeBytes: number;
+  bootAttestation: { bootId: string; initramfsSha256: string; certFingerprint: string };
+}
+
+export interface AutonomousReservation {
+  jobId: string;
+  mode: 'dry_run' | 'execute';
+  manifestDigest: string | null;
+  files: number;
+  bytes: number;
+  state: 'RESERVED' | 'CONSUMED' | 'RELEASED' | 'UNCERTAIN';
+  ticketId: string;
+  generation: number;
+  createdAt: string;
+  settledAt: string | null;
+  note: string | null;
+}
+
+export interface TerminalAutonomousAuthorization {
+  id: string;
+  approvalId: string;
+  ticketId: string;
+  status: 'PENDING_APPROVAL' | 'ACTIVE' | 'REJECTED' | 'REVOKED';
+  terms: AutonomousAuthorizationTerms;
+  termsHash: string;
+  generation: number;
+  usedExecutions: number;
+  usedDryRuns: number;
+  reservedFiles: number;
+  reservedBytes: number;
+  reservations: AutonomousReservation[];
+  requestedById: string;
+  decidedById: string | null;
+  decidedAt: string | null;
+  revokedAt: string | null;
+  revokedById: string | null;
+  revokedReason: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
