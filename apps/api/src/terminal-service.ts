@@ -1437,7 +1437,10 @@ export class TerminalExecutionService {
         job.finishedAt = now;
         job.updatedAt = now;
         job.policyReason = `Autonomous authorization ${auth.id} was revoked before dispatch.`;
-        if (r.state === 'RESERVED') { r.state = 'RELEASED'; r.settledAt = now; r.note = 'Revoked before dispatch.'; this.releaseReservation(auth, r); }
+        if (r.state === 'RESERVED') {
+          r.state = 'RELEASED'; r.settledAt = now; r.note = 'Revoked before dispatch.'; this.releaseReservation(auth, r);
+          this.escalateAutonomous(state, r.ticketId, `Autonomous cache cleanup stopped: authorization ${auth.id} was revoked.`, { authorizationId: auth.id, jobId: job.id });
+        }
       } else if (['DISPATCHED', 'RUNNING', 'VERIFYING'].includes(job.status)) {
         job.cancelRequestedAt = now;
         job.cancelRequestedById = actor.id;
@@ -1671,6 +1674,20 @@ export class TerminalExecutionService {
         job.rollbackNotes = 'Running non-idempotent repair was interrupted; operation cannot be automatically reversed.';
       }
       this.emitChunk(job.id, 'system', `[AIIT Engine] Cancellation signal issued by ${actor.email}; terminating agent process tree.\n`);
+    }
+    // An autonomous job that is cancelled (operator cancel, emergency stop) settles its reservation:
+    // released if it never reached the agent, retained as UNCERTAIN otherwise. The ticket goes to IT.
+    const linked = this.findAutonomousReservation(state, job.id);
+    if (linked && linked.reservation.state === 'RESERVED') {
+      const dispatched = Boolean(job.dispatchedEnvelope);
+      linked.reservation.state = dispatched ? 'UNCERTAIN' : 'RELEASED';
+      linked.reservation.settledAt = now;
+      linked.reservation.note = `Cancelled by ${actor.email} ${dispatched ? 'after dispatch; outcome unknown' : 'before dispatch'}.`;
+      if (!dispatched) this.releaseReservation(linked.auth, linked.reservation);
+      linked.auth.updatedAt = now;
+      this.escalateAutonomous(state, linked.reservation.ticketId,
+        `Autonomous cache cleanup was cancelled (${job.policyReason || 'operator action'}); IT review required.`,
+        { authorizationId: linked.auth.id, jobId: job.id, dispatched });
     }
     return job;
   }
