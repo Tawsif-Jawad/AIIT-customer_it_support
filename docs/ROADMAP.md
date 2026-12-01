@@ -6,6 +6,10 @@
 >
 > **Owner restriction.** No agent, test, diagnostic, or deployment may contact or probe office servers, corporate networks, Active Directory, company email/SMTP, corporate data or real accounts (including read-only or certificate/trust tests) until the owner explicitly authorizes the **specific** integration. Continue with synthetic users, isolated endpoints, disposable stores and test mailboxes. See the [office infrastructure isolation policy](security/OFFICE_INFRASTRUCTURE_ISOLATION_POLICY.md).
 
+## AIIT and SOCC core integration, 1 December 2026
+
+The local source pair now enforces the assigned synthetic workstation identity on the API. The disposable PostgreSQL replay measured zero unexpected HTTP 429 responses across 28 incident links and 60 foreground reads. Native enrollment, trusted launcher, live Gemini and independent QA remain release gates. [Core acceptance and independent QA handover](development-reports/aiit-final-core-closure/README.md)
+
 ## Revised sequence and acceptance
 
 | Stage | Status | Scope and intended deliverable | Acceptance evidence / outstanding gates |
