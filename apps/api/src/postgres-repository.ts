@@ -199,71 +199,79 @@ export class PostgresRepository implements TicketRepository {
   }
   async createTicket(actorId: string, input: unknown) {
     const data = validateCreateTicketInput(input);
-    return this.atomic(async (tx) => {
-      const actor = await this.actor(tx, actorId);
-      const category = await tx.serviceCategory.findFirst({
-        where: {
-          OR: [
-            { id: data.serviceCategoryId },
-            { slug: data.serviceCategoryId },
-          ],
-        },
-      });
-      if (!category) fail("INVALID_REFERENCE");
-      const now = new Date();
-      // Serialize allocation and advance past imported ticket numbers.
-      const [allocation] = await tx.$queryRaw<{ value: number }[]>`
-        UPDATE "TicketCounter" SET value = value + 1
-        WHERE id = 'tickets' AND value < ${MAX_TICKET_SEQUENCE}
-        RETURNING value
-      `;
-      if (!allocation) fail("TICKET_NUMBER_EXHAUSTED");
-      const admin = await tx.user.findFirst({
-        where: { role: { name: "IT_ADMIN" }, isActive: true },
-        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      });
-      const articles = await tx.knowledgeArticle.findMany({ orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
-      const workflow = planTicketCreation(
-        data,
-        { ...category, formSchema: category.formSchema as unknown as ServiceFormField[] },
-        actor,
-        admin,
-        articles.map(article => ({
-          ...article,
-          createdAt: article.createdAt.toISOString(),
-          updatedAt: article.updatedAt.toISOString(),
-        })),
-        this.aiOrchestrator,
-        ticketNumberFor(category.slug, allocation.value, now),
-        now,
-      );
-      const ticket = await tx.ticket.create({
-        data: {
-          ...workflow.ticket,
-          customFormPayload: workflow.ticket.customFormPayload as Prisma.InputJsonObject,
-        },
-      });
-      await tx.ticketEvent.createMany({
-        data: workflow.events.map(event => ({ ...event, metadata: event.metadata as Prisma.InputJsonObject })),
-      });
-      if (workflow.approvals.length) {
-        await tx.approval.createMany({ data: workflow.approvals.map(row => ({
-          ...row,
-          expiresAt: row.expiresAt ? new Date(row.expiresAt) : null,
-          actionParams: row.actionParams ? row.actionParams as Prisma.InputJsonValue : Prisma.JsonNull,
-          consumedAt: row.consumedAt ? new Date(row.consumedAt) : null,
-        })) });
-      }
-      await tx.aIActionLog.create({
-        data: {
-          ...workflow.aiLog,
-          toolOutput: workflow.aiLog.toolOutput === null ? Prisma.DbNull : workflow.aiLog.toolOutput as Prisma.InputJsonObject,
-        },
-      });
-      await this.audit(tx, actor, "TICKET_CREATED", "Ticket", ticket.id, workflow.auditDetails);
-      await this.intent(tx, ticket, `${ticket.id}-created`, workflow.notification);
-      return ticket;
+    return this.atomic(tx => this.createTicketInTransaction(tx, actorId, data));
+  }
+
+  async createMailboxTicket(tx: Tx, actorId: string, input: unknown) {
+    return this.createTicketInTransaction(tx, actorId, validateCreateTicketInput(input), true);
+  }
+
+  private async createTicketInTransaction(tx: Tx, actorId: string, data: ReturnType<typeof validateCreateTicketInput>, mailbox = false) {
+    const actor = await this.actor(tx, actorId);
+    if (mailbox && actor.roleName !== 'EMPLOYEE') fail("FORBIDDEN");
+    const category = await tx.serviceCategory.findFirst({
+      where: {
+        OR: [
+          { id: data.serviceCategoryId },
+          { slug: data.serviceCategoryId },
+        ],
+      },
     });
+    if (!category) fail("INVALID_REFERENCE");
+    const now = new Date();
+    // Serialize allocation and advance past imported ticket numbers.
+    const [allocation] = await tx.$queryRaw<{ value: number }[]>`
+      UPDATE "TicketCounter" SET value = value + 1
+      WHERE id = 'tickets' AND value < ${MAX_TICKET_SEQUENCE}
+      RETURNING value
+    `;
+    if (!allocation) fail("TICKET_NUMBER_EXHAUSTED");
+    const admin = await tx.user.findFirst({
+      where: { role: { name: "IT_ADMIN" }, isActive: true, ...(mailbox ? { sbuId: actor.sbuId } : {}) },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    });
+    const articles = await tx.knowledgeArticle.findMany({ orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
+    const workflow = planTicketCreation(
+      data,
+      { ...category, formSchema: category.formSchema as unknown as ServiceFormField[] },
+      actor,
+      admin,
+      articles.map(article => ({
+        ...article,
+        createdAt: article.createdAt.toISOString(),
+        updatedAt: article.updatedAt.toISOString(),
+      })),
+      this.aiOrchestrator,
+      ticketNumberFor(category.slug, allocation.value, now),
+      now, false, false, mailbox ? actor.preferredLanguage ?? "en" : "en", false, mailbox ? "mailbox" : false,
+    );
+    const ticket = await tx.ticket.create({
+      data: {
+        ...workflow.ticket,
+        customFormPayload: workflow.ticket.customFormPayload as Prisma.InputJsonObject,
+      },
+    });
+    await tx.ticketEvent.createMany({
+      data: workflow.events.map(event => ({ ...event, metadata: event.metadata as Prisma.InputJsonObject })),
+    });
+    if (workflow.approvals.length) {
+      await tx.approval.createMany({ data: workflow.approvals.map(row => ({
+        ...row,
+        expiresAt: row.expiresAt ? new Date(row.expiresAt) : null,
+        actionParams: row.actionParams ? row.actionParams as Prisma.InputJsonValue : Prisma.JsonNull,
+        consumedAt: row.consumedAt ? new Date(row.consumedAt) : null,
+      })) });
+    }
+    await tx.aIActionLog.create({
+      data: {
+        ...workflow.aiLog,
+        toolOutput: workflow.aiLog.toolOutput === null ? Prisma.DbNull : workflow.aiLog.toolOutput as Prisma.InputJsonObject,
+      },
+    });
+    await this.audit(tx, actor, "TICKET_CREATED", "Ticket", ticket.id,
+      mailbox ? { ...workflow.auditDetails, channel: "mailbox" } : workflow.auditDetails);
+    await this.intent(tx, ticket, `${ticket.id}-created`, workflow.notification);
+    return ticket;
   }
   async addComment(
     actorId: string,
@@ -283,29 +291,27 @@ export class PostgresRepository implements TicketRepository {
       const ticket = await this.ticket(tx, actor, ticketId);
       if (isInternal && !["IT_ADMIN", "CTO"].includes(actor.roleName))
         fail("FORBIDDEN");
-      const commentId = id("comment");
-      await tx.ticketComment.create({
-        data: {
-          id: commentId,
-          ticketId,
-          authorId: actor.id,
-          authorName: actor.displayName,
-          authorRole: actor.roleName,
-          body: redactSensitiveData(body.trim()),
-          isInternal,
-          attachments: [],
-        },
-      });
-      await this.history(
-        tx,
-        actor,
-        ticket,
-        isInternal ? "INTERNAL_NOTE_ADDED" : "COMMENT_ADDED",
-        { commentId },
-        ticket.status,
-      );
-      if (!isInternal) await this.intent(tx, ticket, commentId);
+      await this.persistComment(tx, actor, ticket, body, isInternal, false);
     });
+  }
+
+  async addMailboxReply(tx: Tx, actorId: string, ticketId: string, body: string) {
+    const actor = await this.actor(tx, actorId);
+    const ticket = await this.ticket(tx, actor, ticketId);
+    if (actor.roleName !== 'EMPLOYEE' || actor.id !== ticket.requesterId || actor.sbuId !== ticket.sbuId ||
+        ticket.status === 'CLOSED') fail("FORBIDDEN");
+    await this.persistComment(tx, actor, ticket, body, false, true);
+  }
+
+  private async persistComment(tx: Tx, actor: User, ticket: DbTicket, body: string, isInternal: boolean, mailbox: boolean) {
+    const commentId = id("comment");
+    await tx.ticketComment.create({ data: {
+      id: commentId, ticketId: ticket.id, authorId: actor.id, authorName: actor.displayName, authorRole: actor.roleName,
+      body: redactSensitiveData(body.trim()), isInternal, attachments: [],
+    } });
+    await this.history(tx, actor, ticket, isInternal ? "INTERNAL_NOTE_ADDED" : "COMMENT_ADDED",
+      mailbox ? { commentId, channel: "mailbox" } : { commentId }, ticket.status);
+    if (!isInternal && !mailbox) await this.intent(tx, ticket, commentId);
   }
   async transition(
     actorId: string,

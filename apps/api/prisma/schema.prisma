@@ -170,6 +170,7 @@ model Ticket {
   @@index([status, slaBreached, slaResolutionDueAt], map: "Ticket_sla_lookup_idx")
 
   @@unique([id, requesterId, sbuId])
+  inboundMail        InboundMail[]
   automationRun      AutomationRun?
   officeDiagnosticJob OfficeDiagnosticJob?
   events             TicketEvent[]
@@ -358,6 +359,21 @@ model AuthSession {
   user User @relation(fields: [userId], references: [id], onDelete: NoAction)
   @@index([userId])
   @@index([expiresAt])
+}
+
+model InboundMail {
+  id          String   @id
+  digest      String
+  payload     Json?
+  senderId    String?
+  senderSbuId String?
+  state       String   @default("PENDING")
+  attempts    Int      @default(0)
+  availableAt DateTime @default(now()) @db.Timestamptz(6)
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
+  ticketId    String?
+  reason      String?
+  ticket      Ticket?  @relation(fields: [ticketId], references: [id], onDelete: SetNull, onUpdate: NoAction)
 }
 
 model NotificationJob {

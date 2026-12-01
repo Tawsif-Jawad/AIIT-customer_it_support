@@ -57,7 +57,7 @@ export function planTicketCreation(
   privilegedEnabled = false,
   language: "en" | "bn" = "en",
   waitForSocc = false,
-  diagnosticReview = false,
+  diagnosticReview: boolean | "mailbox" = false,
 ) {
   const events: TicketEvent[] = [];
   const approvals: Approval[] = [];
@@ -173,6 +173,14 @@ export function planTicketCreation(
     if (aiDecision.policyDecision === "ALLOWED_LOW_RISK")
       aiDecision.policyDecision = "ESCALATE_TO_IT";
     aiDecision.escalationReason ||= "Measured office diagnostics require IT review.";
+  }
+
+  if (diagnosticReview === "mailbox") {
+    if (aiDecision.policyDecision !== "BLOCKED_BY_POLICY") aiDecision.policyDecision = "ESCALATE_TO_IT";
+    aiDecision.escalationReason = "Email intake requires IT review.";
+    aiDecision.suggestedResponse = language === "bn"
+      ? "আইটি সাপোর্ট আপনার ইমেইল পর্যালোচনা করবে।"
+      : "IT Support will review your email.";
   }
 
   // Final severity policy also controls the returned decision and execution
@@ -320,7 +328,7 @@ export function planTicketCreation(
     const eligiblePrivileged = privileged && privilegedEnabled && aiDecision.proposedTool === privileged.tool &&
       aiDecision.policyDecision === "REQUIRES_HUMAN_APPROVAL" && severityRank[ticket.severity] < severityRank.HIGH;
     // The fictional unlock gets an approval only when an exact action can be bound.
-    if (privileged ? eligiblePrivileged : category.requiresApprovalRole || aiDecision.policyDecision === "REQUIRES_HUMAN_APPROVAL") {
+    if (diagnosticReview !== "mailbox" && (privileged ? eligiblePrivileged : category.requiresApprovalRole || aiDecision.policyDecision === "REQUIRES_HUMAN_APPROVAL")) {
       const actionType = privileged ? privileged.action : category.slug.toUpperCase().replace(/-/g, "_");
       const approval: Approval = bindApproval({
         id: `approval-${crypto.randomUUID()}`,
