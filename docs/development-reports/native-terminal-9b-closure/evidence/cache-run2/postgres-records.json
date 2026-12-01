@@ -1,0 +1,1511 @@
+{
+ "devices": [
+  {
+   "id": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+   "hostname": "workstation-001",
+   "sbuId": "office-sbu-0",
+   "assignedUserId": "FIC-001",
+   "assetId": "office-asset-0",
+   "status": "ONLINE",
+   "agentVersion": "1.1.0",
+   "credentialId": "agcred_6ad3cdb6-b12c-41d6-ba29-eb191bdd09b9",
+   "enrolledById": "FIC-121",
+   "enrolledAt": "2026-12-01T12:50:08.108+06:00",
+   "revokedAt": null,
+   "revokedReason": null,
+   "lastHeartbeatAt": "2026-12-01T17:28:34.722+06:00"
+  }
+ ],
+ "jobs": [
+  {
+   "id": "exec-3636555e-cd00-406a-a3bf-9e664ddd51d1",
+   "commandId": "diag.system.os_info",
+   "commandVersion": "1.0.0",
+   "executionMode": "MODE_B_IT_CONTROLLED",
+   "status": "SUCCEEDED",
+   "policyDecision": "ALLOWED_IT_CONTROLLED",
+   "policyReason": "Validated against Command Registry v1.0.0 (LOW risk).",
+   "approvalId": null,
+   "exitCode": 0,
+   "durationMs": 6,
+   "ticketId": null,
+   "createdAt": "2026-12-01T12:50:18.18+06:00",
+   "finishedAt": "2026-12-01T12:50:20.301+06:00",
+   "verification": {
+    "details": {
+     "stderrTruncated": false,
+     "stdoutTruncated": false,
+     "injectionFlagged": false
+    },
+    "summary": "Executed diag.system.os_info with exit code 0.",
+    "verified": true,
+    "checkedAt": "2026-12-01T06:50:20.301Z",
+    "verificationCommandId": null
+   }
+  },
+  {
+   "id": "exec-13d7e308-c8d4-4a3d-bed4-5163dd31b4bd",
+   "commandId": "diag.system.hostname_uptime",
+   "commandVersion": "1.0.0",
+   "executionMode": "MODE_B_IT_CONTROLLED",
+   "status": "SUCCEEDED",
+   "policyDecision": "ALLOWED_IT_CONTROLLED",
+   "policyReason": "Validated against Command Registry v1.0.0 (LOW risk).",
+   "approvalId": null,
+   "exitCode": 0,
+   "durationMs": 2,
+   "ticketId": null,
+   "createdAt": "2026-12-01T12:50:21.315+06:00",
+   "finishedAt": "2026-12-01T12:50:22.261+06:00",
+   "verification": {
+    "details": {
+     "stderrTruncated": false,
+     "stdoutTruncated": false,
+     "injectionFlagged": false
+    },
+    "summary": "Executed diag.system.hostname_uptime with exit code 0.",
+    "verified": true,
+    "checkedAt": "2026-12-01T06:50:22.261Z",
+    "verificationCommandId": null
+   }
+  },
+  {
+   "id": "exec-2ca3eced-e118-4694-af16-8dc73b0f6269",
+   "commandId": "diag.system.cpu_memory",
+   "commandVersion": "1.0.0",
+   "executionMode": "MODE_B_IT_CONTROLLED",
+   "status": "SUCCEEDED",
+   "policyDecision": "ALLOWED_IT_CONTROLLED",
+   "policyReason": "Validated against Command Registry v1.0.0 (LOW risk).",
+   "approvalId": null,
+   "exitCode": 0,
+   "durationMs": 4,
+   "ticketId": null,
+   "createdAt": "2026-12-01T12:50:22.362+06:00",
+   "finishedAt": "2026-12-01T12:50:24.295+06:00",
+   "verification": {
+    "details": {
+     "stderrTruncated": false,
+     "stdoutTruncated": false,
+     "injectionFlagged": false
+    },
+    "summary": "Executed diag.system.cpu_memory with exit code 0.",
+    "verified": true,
+    "checkedAt": "2026-12-01T06:50:24.295Z",
+    "verificationCommandId": null
+   }
+  },
+  {
+   "id": "exec-433c8d63-2813-4cd2-875b-94092e8e90c1",
+   "commandId": "diag.system.disk_storage",
+   "commandVersion": "1.0.0",
+   "executionMode": "MODE_B_IT_CONTROLLED",
+   "status": "SUCCEEDED",
+   "policyDecision": "ALLOWED_IT_CONTROLLED",
+   "policyReason": "Validated against Command Registry v1.0.0 (LOW risk).",
+   "approvalId": null,
+   "exitCode": 0,
+   "durationMs": 3,
+   "ticketId": null,
+   "createdAt": "2026-12-01T12:50:24.469+06:00",
+   "finishedAt": "2026-12-01T12:50:26.301+06:00",
+   "verification": {
+    "details": {
+     "stderrTruncated": false,
+     "stdoutTruncated": false,
+     "injectionFlagged": false
+    },
+    "summary": "Executed diag.system.disk_storage with exit code 0.",
+    "verified": true,
+    "checkedAt": "2026-12-01T06:50:26.301Z",
+    "verificationCommandId": null
+   }
+  },
+  {
+   "id": "exec-feebb599-a23f-4c8e-8f0e-aa16fdd0c950",
+   "commandId": "diag.system.process_summary",
+   "commandVersion": "1.0.0",
+   "executionMode": "MODE_B_IT_CONTROLLED",
+   "status": "SUCCEEDED",
+   "policyDecision": "ALLOWED_IT_CONTROLLED",
+   "policyReason": "Validated against Command Registry v1.0.0 (LOW risk).",
+   "approvalId": null,
+   "exitCode": 0,
+   "durationMs": 12,
+   "ticketId": null,
+   "createdAt": "2026-12-01T12:50:26.565+06:00",
+   "finishedAt": "2026-12-01T12:50:28.354+06:00",
+   "verification": {
+    "details": {
+     "stderrTruncated": false,
+     "stdoutTruncated": false,
+     "injectionFlagged": false
+    },
+    "summary": "Executed diag.system.process_summary with exit code 0.",
+    "verified": true,
+    "checkedAt": "2026-12-01T06:50:28.354Z",
+    "verificationCommandId": null
+   }
+  },
+  {
+   "id": "exec-26fc71d8-fe79-4bf9-8c3d-fac40be68d72",
+   "commandId": "diag.network.ip_config",
+   "commandVersion": "1.0.0",
+   "executionMode": "MODE_B_IT_CONTROLLED",
+   "status": "SUCCEEDED",
+   "policyDecision": "ALLOWED_IT_CONTROLLED",
+   "policyReason": "Validated against Command Registry v1.0.0 (LOW risk).",
+   "approvalId": null,
+   "exitCode": 0,
+   "durationMs": 3,
+   "ticketId": null,
+   "createdAt": "2026-12-01T12:50:28.681+06:00",
+   "finishedAt": "2026-12-01T12:50:30.282+06:00",
+   "verification": {
+    "details": {
+     "stderrTruncated": false,
+     "stdoutTruncated": false,
+     "injectionFlagged": false
+    },
+    "summary": "Executed diag.network.ip_config with exit code 0.",
+    "verified": true,
+    "checkedAt": "2026-12-01T06:50:30.282Z",
+    "verificationCommandId": null
+   }
+  },
+  {
+   "id": "exec-fb4a918e-8a05-439d-843d-55d9ccdc8010",
+   "commandId": "diag.network.adapter_status",
+   "commandVersion": "1.0.0",
+   "executionMode": "MODE_B_IT_CONTROLLED",
+   "status": "SUCCEEDED",
+   "policyDecision": "ALLOWED_IT_CONTROLLED",
+   "policyReason": "Validated against Command Registry v1.0.0 (LOW risk).",
+   "approvalId": null,
+   "exitCode": 0,
+   "durationMs": 2,
+   "ticketId": null,
+   "createdAt": "2026-12-01T12:50:30.789+06:00",
+   "finishedAt": "2026-12-01T12:50:32.314+06:00",
+   "verification": {
+    "details": {
+     "stderrTruncated": false,
+     "stdoutTruncated": false,
+     "injectionFlagged": false
+    },
+    "summary": "Executed diag.network.adapter_status with exit code 0.",
+    "verified": true,
+    "checkedAt": "2026-12-01T06:50:32.314Z",
+    "verificationCommandId": null
+   }
+  },
+  {
+   "id": "exec-900182c1-f0c3-4c5e-aa95-6b305579f8ba",
+   "commandId": "diag.network.routing_table",
+   "commandVersion": "1.0.0",
+   "executionMode": "MODE_B_IT_CONTROLLED",
+   "status": "SUCCEEDED",
+   "policyDecision": "ALLOWED_IT_CONTROLLED",
+   "policyReason": "Validated against Command Registry v1.0.0 (LOW risk).",
+   "approvalId": null,
+   "exitCode": 0,
+   "durationMs": 2,
+   "ticketId": null,
+   "createdAt": "2026-12-01T12:50:32.907+06:00",
+   "finishedAt": "2026-12-01T12:50:34.292+06:00",
+   "verification": {
+    "details": {
+     "stderrTruncated": false,
+     "stdoutTruncated": false,
+     "injectionFlagged": false
+    },
+    "summary": "Executed diag.network.routing_table with exit code 0.",
+    "verified": true,
+    "checkedAt": "2026-12-01T06:50:34.292Z",
+    "verificationCommandId": null
+   }
+  },
+  {
+   "id": "exec-4482ffea-23ea-4cd5-9fc8-aef519b8efe0",
+   "commandId": "diag.network.dns_resolution",
+   "commandVersion": "1.0.0",
+   "executionMode": "MODE_B_IT_CONTROLLED",
+   "status": "SUCCEEDED",
+   "policyDecision": "ALLOWED_IT_CONTROLLED",
+   "policyReason": "Validated against Command Registry v1.0.0 (LOW risk).",
+   "approvalId": null,
+   "exitCode": 0,
+   "durationMs": 5,
+   "ticketId": null,
+   "createdAt": "2026-12-01T12:50:35.031+06:00",
+   "finishedAt": "2026-12-01T12:50:36.317+06:00",
+   "verification": {
+    "details": {
+     "stderrTruncated": false,
+     "stdoutTruncated": false,
+     "injectionFlagged": false
+    },
+    "summary": "Executed diag.network.dns_resolution with exit code 0.",
+    "verified": true,
+    "checkedAt": "2026-12-01T06:50:36.317Z",
+    "verificationCommandId": null
+   }
+  },
+  {
+   "id": "exec-e21c5668-c287-4427-af21-b285e8e3f445",
+   "commandId": "diag.network.gateway_connectivity",
+   "commandVersion": "1.0.0",
+   "executionMode": "MODE_B_IT_CONTROLLED",
+   "status": "SUCCEEDED",
+   "policyDecision": "ALLOWED_IT_CONTROLLED",
+   "policyReason": "Validated against Command Registry v1.0.0 (LOW risk).",
+   "approvalId": null,
+   "exitCode": 0,
+   "durationMs": 1058,
+   "ticketId": null,
+   "createdAt": "2026-12-01T12:50:37.15+06:00",
+   "finishedAt": "2026-12-01T12:50:39.368+06:00",
+   "verification": {
+    "details": {
+     "stderrTruncated": false,
+     "stdoutTruncated": false,
+     "injectionFlagged": false
+    },
+    "summary": "Executed diag.network.gateway_connectivity with exit code 0.",
+    "verified": true,
+    "checkedAt": "2026-12-01T06:50:39.368Z",
+    "verificationCommandId": null
+   }
+  },
+  {
+   "id": "exec-212eaf58-994c-46aa-ae86-fecf4ed23d45",
+   "commandId": "diag.enterprise.identity_enrollment",
+   "commandVersion": "1.0.0",
+   "executionMode": "MODE_B_IT_CONTROLLED",
+   "status": "SUCCEEDED",
+   "policyDecision": "ALLOWED_IT_CONTROLLED",
+   "policyReason": "Validated against Command Registry v1.0.0 (LOW risk).",
+   "approvalId": null,
+   "exitCode": 0,
+   "durationMs": 4,
+   "ticketId": null,
+   "createdAt": "2026-12-01T12:50:40.309+06:00",
+   "finishedAt": "2026-12-01T12:50:42.341+06:00",
+   "verification": {
+    "details": {
+     "stderrTruncated": false,
+     "stdoutTruncated": false,
+     "injectionFlagged": false
+    },
+    "summary": "Executed diag.enterprise.identity_enrollment with exit code 0.",
+    "verified": true,
+    "checkedAt": "2026-12-01T06:50:42.341Z",
+    "verificationCommandId": null
+   }
+  },
+  {
+   "id": "exec-142a6af5-2f9a-444c-8356-b438121bf0ba",
+   "commandId": "repair.system.cleanup_approved_temp",
+   "commandVersion": "1.1.0",
+   "executionMode": "MODE_B_IT_CONTROLLED",
+   "status": "AWAITING_APPROVAL",
+   "policyDecision": "REQUIRES_APPROVAL",
+   "policyReason": "Execution held pending IT_ADMIN approval (approval-132da996-638f-4d8d-9191-4364e425fdb5).",
+   "approvalId": "approval-132da996-638f-4d8d-9191-4364e425fdb5",
+   "exitCode": null,
+   "durationMs": null,
+   "ticketId": "office-ticket-96",
+   "createdAt": "2026-12-01T12:50:42.903+06:00",
+   "finishedAt": null,
+   "verification": null
+  },
+  {
+   "id": "exec-97b37943-6559-4e92-bdab-28a0939ba695",
+   "commandId": "repair.system.cleanup_approved_temp",
+   "commandVersion": "1.1.0",
+   "executionMode": "MODE_B_IT_CONTROLLED",
+   "status": "FAILED",
+   "policyDecision": "ALLOWED_IT_CONTROLLED",
+   "policyReason": "Approved by FIC-122 (approval-c7a1bbed-4a76-4ad4-8c43-c350c949af0d); queued for agent dispatch.",
+   "approvalId": "approval-c7a1bbed-4a76-4ad4-8c43-c350c949af0d",
+   "exitCode": 4,
+   "durationMs": 2,
+   "ticketId": "office-ticket-96",
+   "createdAt": "2026-12-01T12:51:08.243+06:00",
+   "finishedAt": "2026-12-01T12:51:08.453+06:00",
+   "verification": {
+    "details": {
+     "stderrTruncated": false,
+     "stdoutTruncated": false,
+     "injectionFlagged": false
+    },
+    "summary": "Command failed or was interrupted (exit=4).",
+    "verified": false,
+    "checkedAt": "2026-12-01T06:51:08.453Z",
+    "verificationCommandId": null
+   }
+  },
+  {
+   "id": "exec-0b507892-b824-4569-b033-eb65fff247d8",
+   "commandId": "repair.system.cleanup_approved_temp",
+   "commandVersion": "1.1.0",
+   "executionMode": "MODE_B_IT_CONTROLLED",
+   "status": "SUCCEEDED",
+   "policyDecision": "ALLOWED_IT_CONTROLLED",
+   "policyReason": "Approved by FIC-122 (approval-f7497727-b181-4a3c-92d1-d79480a5fe34); queued for agent dispatch.",
+   "approvalId": "approval-f7497727-b181-4a3c-92d1-d79480a5fe34",
+   "exitCode": 0,
+   "durationMs": 5,
+   "ticketId": "office-ticket-96",
+   "createdAt": "2026-12-01T12:52:21.802+06:00",
+   "finishedAt": "2026-12-01T12:52:22.622+06:00",
+   "verification": {
+    "details": {
+     "stderrTruncated": false,
+     "stdoutTruncated": false,
+     "injectionFlagged": false
+    },
+    "summary": "Executed repair.system.cleanup_approved_temp with exit code 0.",
+    "verified": true,
+    "checkedAt": "2026-12-01T06:52:22.622Z",
+    "verificationCommandId": null
+   }
+  },
+  {
+   "id": "exec-1f2c62d0-4c03-4885-92d9-71fd47d5cfb8",
+   "commandId": "repair.system.cleanup_approved_temp",
+   "commandVersion": "1.1.0",
+   "executionMode": "MODE_A_AI_AUTOMATIC",
+   "status": "SUCCEEDED",
+   "policyDecision": "ALLOWED_AUTOMATIC",
+   "policyReason": "Authorized by owner-approved autonomous policy autoauth-d82452e1-f90a-4fbb-bfe1-8fff34c0caf1 (approval approval-02933857-aafc-4033-9355-d88072aab39f, generation 2).",
+   "approvalId": null,
+   "exitCode": 0,
+   "durationMs": 26,
+   "ticketId": "ticket-c0881b3a-0ee3-4faa-bcb9-ecce8e5dd14f",
+   "createdAt": "2026-12-01T17:27:35.492+06:00",
+   "finishedAt": "2026-12-01T17:27:36.744+06:00",
+   "verification": {
+    "details": {
+     "stderrTruncated": false,
+     "stdoutTruncated": false,
+     "injectionFlagged": false
+    },
+    "summary": "Executed repair.system.cleanup_approved_temp with exit code 0.",
+    "verified": true,
+    "checkedAt": "2026-12-01T11:27:36.744Z",
+    "verificationCommandId": null
+   }
+  },
+  {
+   "id": "exec-2358b8ea-e882-4913-8c65-b3f5adbfeab4",
+   "commandId": "repair.system.cleanup_approved_temp",
+   "commandVersion": "1.1.0",
+   "executionMode": "MODE_A_AI_AUTOMATIC",
+   "status": "FAILED",
+   "policyDecision": "ALLOWED_AUTOMATIC",
+   "policyReason": "Authorized by owner-approved autonomous policy autoauth-d82452e1-f90a-4fbb-bfe1-8fff34c0caf1 (approval approval-02933857-aafc-4033-9355-d88072aab39f, generation 2).",
+   "approvalId": null,
+   "exitCode": 6,
+   "durationMs": 54,
+   "ticketId": "ticket-c0881b3a-0ee3-4faa-bcb9-ecce8e5dd14f",
+   "createdAt": "2026-12-01T17:27:36.745+06:00",
+   "finishedAt": "2026-12-01T17:27:38.689+06:00",
+   "verification": {
+    "details": {
+     "stderrTruncated": false,
+     "stdoutTruncated": false,
+     "injectionFlagged": false
+    },
+    "summary": "Command failed or was interrupted (exit=6).",
+    "verified": false,
+    "checkedAt": "2026-12-01T11:27:38.689Z",
+    "verificationCommandId": null
+   }
+  },
+  {
+   "id": "exec-06bd53c7-6d11-464e-ad18-739a90f01dd4",
+   "commandId": "repair.system.cleanup_approved_temp",
+   "commandVersion": "1.1.0",
+   "executionMode": "MODE_A_AI_AUTOMATIC",
+   "status": "SUCCEEDED",
+   "policyDecision": "ALLOWED_AUTOMATIC",
+   "policyReason": "Authorized by owner-approved autonomous policy autoauth-d82452e1-f90a-4fbb-bfe1-8fff34c0caf1 (approval approval-02933857-aafc-4033-9355-d88072aab39f, generation 2).",
+   "approvalId": null,
+   "exitCode": 0,
+   "durationMs": 9,
+   "ticketId": "ticket-e54b4022-f882-4553-8320-bac9f8baffca",
+   "createdAt": "2026-12-01T17:28:24.55+06:00",
+   "finishedAt": "2026-12-01T17:28:24.773+06:00",
+   "verification": {
+    "details": {
+     "stderrTruncated": false,
+     "stdoutTruncated": false,
+     "injectionFlagged": false
+    },
+    "summary": "Executed repair.system.cleanup_approved_temp with exit code 0.",
+    "verified": true,
+    "checkedAt": "2026-12-01T11:28:24.773Z",
+    "verificationCommandId": null
+   }
+  },
+  {
+   "id": "exec-c70a9e9f-388d-4e39-9a6b-cc8bfa468f94",
+   "commandId": "repair.system.cleanup_approved_temp",
+   "commandVersion": "1.1.0",
+   "executionMode": "MODE_A_AI_AUTOMATIC",
+   "status": "SUCCEEDED",
+   "policyDecision": "ALLOWED_AUTOMATIC",
+   "policyReason": "Authorized by owner-approved autonomous policy autoauth-d82452e1-f90a-4fbb-bfe1-8fff34c0caf1 (approval approval-02933857-aafc-4033-9355-d88072aab39f, generation 2).",
+   "approvalId": null,
+   "exitCode": 0,
+   "durationMs": 18,
+   "ticketId": "ticket-e54b4022-f882-4553-8320-bac9f8baffca",
+   "createdAt": "2026-12-01T17:28:24.773+06:00",
+   "finishedAt": "2026-12-01T17:28:26.81+06:00",
+   "verification": {
+    "details": {
+     "stderrTruncated": false,
+     "stdoutTruncated": false,
+     "injectionFlagged": false
+    },
+    "summary": "Executed repair.system.cleanup_approved_temp with exit code 0.",
+    "verified": true,
+    "checkedAt": "2026-12-01T11:28:26.810Z",
+    "verificationCommandId": null
+   }
+  }
+ ],
+ "authorizations": [
+  {
+   "id": "autoauth-d82452e1-f90a-4fbb-bfe1-8fff34c0caf1",
+   "approvalId": "approval-02933857-aafc-4033-9355-d88072aab39f",
+   "ticketId": "office-ticket-96",
+   "status": "REVOKED",
+   "terms": {
+    "sbuId": "office-sbu-0",
+    "assetId": "office-asset-0",
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "hostname": "workstation-001",
+    "commandId": "repair.system.cleanup_approved_temp",
+    "tempScope": "aiit-agent-cache",
+    "maxDryRuns": 6,
+    "windowEndsAt": "2026-12-01T12:00:00.000Z",
+    "maxBytesTotal": 3145728,
+    "maxExecutions": 3,
+    "maxFilesTotal": 30,
+    "minAgeSeconds": 120,
+    "assignedUserId": "FIC-001",
+    "commandVersion": "1.1.0",
+    "windowStartsAt": "2026-12-01T06:52:00.000Z",
+    "bootAttestation": {
+     "bootId": "cd3b3dd683d39eead86b50bb1c22dcd1",
+     "certFingerprint": "9107d60eb2b99bd1187ced9169c2526f1c7d08ed6fafc419a24117f024b335f5",
+     "initramfsSha256": "a77b49fea420dbb93c6b16e7e9088ade20ac7348b15ceea84d9ae0fb2f94f677"
+    },
+    "requiredFreeBytes": 786432,
+    "maxBytesPerExecution": 1048576,
+    "maxFilesPerExecution": 10
+   },
+   "termsHash": "fac2d61ead0a448002373dc2f3b569cea12b84c446547a781ed6ef10b74807aa",
+   "generation": 3,
+   "usedExecutions": 2,
+   "usedDryRuns": 2,
+   "reservedFiles": 2,
+   "reservedBytes": 1048576,
+   "reservations": [
+    {
+     "mode": "dry_run",
+     "note": "Manifest 443ccbae82bf9225288886d4321db3cd0ef598ee289d01ae7fb7c8ae94d6d1c6 accepted (2 files, 1048576 bytes).",
+     "bytes": 0,
+     "files": 0,
+     "jobId": "exec-1f2c62d0-4c03-4885-92d9-71fd47d5cfb8",
+     "state": "CONSUMED",
+     "ticketId": "ticket-c0881b3a-0ee3-4faa-bcb9-ecce8e5dd14f",
+     "createdAt": "2026-12-01T11:27:35.493Z",
+     "settledAt": "2026-12-01T11:27:36.745Z",
+     "generation": 2,
+     "manifestDigest": null
+    },
+    {
+     "mode": "execute",
+     "note": "Refused before mutation: A cache writer holds the lease; nothing was removed.",
+     "bytes": 1048576,
+     "files": 2,
+     "jobId": "exec-2358b8ea-e882-4913-8c65-b3f5adbfeab4",
+     "state": "RELEASED",
+     "ticketId": "ticket-c0881b3a-0ee3-4faa-bcb9-ecce8e5dd14f",
+     "createdAt": "2026-12-01T11:27:36.745Z",
+     "settledAt": "2026-12-01T11:27:38.690Z",
+     "generation": 2,
+     "manifestDigest": "443ccbae82bf9225288886d4321db3cd0ef598ee289d01ae7fb7c8ae94d6d1c6"
+    },
+    {
+     "mode": "dry_run",
+     "note": "Manifest 443ccbae82bf9225288886d4321db3cd0ef598ee289d01ae7fb7c8ae94d6d1c6 accepted (2 files, 1048576 bytes).",
+     "bytes": 0,
+     "files": 0,
+     "jobId": "exec-06bd53c7-6d11-464e-ad18-739a90f01dd4",
+     "state": "CONSUMED",
+     "ticketId": "ticket-e54b4022-f882-4553-8320-bac9f8baffca",
+     "createdAt": "2026-12-01T11:28:24.550Z",
+     "settledAt": "2026-12-01T11:28:24.773Z",
+     "generation": 2,
+     "manifestDigest": null
+    },
+    {
+     "mode": "execute",
+     "note": "Evicted 2 entries, freed 1048576 bytes; free space 1093632 bytes.",
+     "bytes": 1048576,
+     "files": 2,
+     "jobId": "exec-c70a9e9f-388d-4e39-9a6b-cc8bfa468f94",
+     "state": "CONSUMED",
+     "ticketId": "ticket-e54b4022-f882-4553-8320-bac9f8baffca",
+     "createdAt": "2026-12-01T11:28:24.773Z",
+     "settledAt": "2026-12-01T11:28:26.811Z",
+     "generation": 2,
+     "manifestDigest": "443ccbae82bf9225288886d4321db3cd0ef598ee289d01ae7fb7c8ae94d6d1c6"
+    }
+   ],
+   "requestedById": "FIC-121",
+   "decidedById": "FIC-129",
+   "decidedAt": "2026-12-01T17:27:11.074+06:00",
+   "revokedAt": "2026-12-01T17:28:35.69+06:00",
+   "revokedById": "FIC-121",
+   "revokedReason": "Milestone 9B pilot demonstration complete; closing the authorization early.",
+   "createdAt": "2026-12-01T12:50:48.224+06:00",
+   "updatedAt": "2026-12-01T17:28:35.69+06:00"
+  }
+ ],
+ "approvals": [
+  {
+   "id": "approval-02933857-aafc-4033-9355-d88072aab39f",
+   "actionType": "TERMINAL_AUTONOMOUS_POLICY:repair.system.cleanup_approved_temp@1.1.0",
+   "requiredRole": "CTO",
+   "status": "APPROVED",
+   "requestedById": "FIC-121",
+   "approverId": "FIC-129",
+   "decidedAt": "2026-12-01T17:27:11.073+06:00",
+   "expiresAt": "2026-12-01T17:59:48.224+06:00",
+   "actionParamsHash": "13a2b4fa5238e32230f305aa5ea15af6fff3eb7fcbbbf7604b2cc1b617e1e0a5"
+  },
+  {
+   "id": "approval-132da996-638f-4d8d-9191-4364e425fdb5",
+   "actionType": "TERMINAL_EXEC:repair.system.cleanup_approved_temp",
+   "requiredRole": "IT_ADMIN",
+   "status": "PENDING",
+   "requestedById": "FIC-121",
+   "approverId": null,
+   "decidedAt": null,
+   "expiresAt": "2026-12-01T13:20:42.903+06:00",
+   "actionParamsHash": "2db7a040a67eddd5500548d73fbfc93536669c64ebcb05ccf5a98f4f76f67af0"
+  },
+  {
+   "id": "approval-c7a1bbed-4a76-4ad4-8c43-c350c949af0d",
+   "actionType": "TERMINAL_EXEC:repair.system.cleanup_approved_temp",
+   "requiredRole": "IT_ADMIN",
+   "status": "APPROVED",
+   "requestedById": "FIC-121",
+   "approverId": "FIC-122",
+   "decidedAt": "2026-12-01T12:51:08.268+06:00",
+   "expiresAt": "2026-12-01T13:21:08.243+06:00",
+   "actionParamsHash": "2db7a040a67eddd5500548d73fbfc93536669c64ebcb05ccf5a98f4f76f67af0"
+  },
+  {
+   "id": "approval-f7497727-b181-4a3c-92d1-d79480a5fe34",
+   "actionType": "TERMINAL_EXEC:repair.system.cleanup_approved_temp",
+   "requiredRole": "IT_ADMIN",
+   "status": "APPROVED",
+   "requestedById": "FIC-121",
+   "approverId": "FIC-122",
+   "decidedAt": "2026-12-01T12:52:21.816+06:00",
+   "expiresAt": "2026-12-01T13:22:21.802+06:00",
+   "actionParamsHash": "2db7a040a67eddd5500548d73fbfc93536669c64ebcb05ccf5a98f4f76f67af0"
+  }
+ ],
+ "audit": [
+  {
+   "createdAt": "2026-12-01T12:50:07.776+06:00",
+   "action": "DEVICE_ENROLLMENT_TOKEN_ISSUED",
+   "actorId": "FIC-121",
+   "resourceId": "enrtok-157e06d9-1d43-4018-af37-862cb8934d46",
+   "details": {
+    "sbuId": "office-sbu-0",
+    "platform": "linux",
+    "expectedHostname": "workstation-001"
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:08.108+06:00",
+   "action": "DEVICE_ENROLLED",
+   "actorId": null,
+   "resourceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+   "details": {
+    "hostname": "workstation-001",
+    "platform": "linux",
+    "agentVersion": "1.1.0"
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:18.18+06:00",
+   "action": "TERMINAL_EXECUTION_CREATED",
+   "actorId": "FIC-121",
+   "resourceId": "exec-3636555e-cd00-406a-a3bf-9e664ddd51d1",
+   "details": {
+    "status": "QUEUED",
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "commandId": "diag.system.os_info",
+    "riskLevel": "LOW",
+    "approvalId": null,
+    "executionMode": "MODE_B_IT_CONTROLLED"
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:20.235+06:00",
+   "action": "TERMINAL_JOB_DISPATCHED_TO_AGENT",
+   "actorId": null,
+   "resourceId": "exec-3636555e-cd00-406a-a3bf-9e664ddd51d1",
+   "details": {
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "hostname": "workstation-001",
+    "commandId": "diag.system.os_info",
+    "attemptNumber": 1
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:20.301+06:00",
+   "action": "TERMINAL_EXECUTION_SUCCEEDED",
+   "actorId": null,
+   "resourceId": "exec-3636555e-cd00-406a-a3bf-9e664ddd51d1",
+   "details": {
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "exitCode": 0,
+    "hostname": "workstation-001",
+    "verified": true,
+    "commandId": "diag.system.os_info",
+    "durationMs": 6
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:21.315+06:00",
+   "action": "TERMINAL_EXECUTION_CREATED",
+   "actorId": "FIC-121",
+   "resourceId": "exec-13d7e308-c8d4-4a3d-bed4-5163dd31b4bd",
+   "details": {
+    "status": "QUEUED",
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "commandId": "diag.system.hostname_uptime",
+    "riskLevel": "LOW",
+    "approvalId": null,
+    "executionMode": "MODE_B_IT_CONTROLLED"
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:22.22+06:00",
+   "action": "TERMINAL_JOB_DISPATCHED_TO_AGENT",
+   "actorId": null,
+   "resourceId": "exec-13d7e308-c8d4-4a3d-bed4-5163dd31b4bd",
+   "details": {
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "hostname": "workstation-001",
+    "commandId": "diag.system.hostname_uptime",
+    "attemptNumber": 1
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:22.262+06:00",
+   "action": "TERMINAL_EXECUTION_SUCCEEDED",
+   "actorId": null,
+   "resourceId": "exec-13d7e308-c8d4-4a3d-bed4-5163dd31b4bd",
+   "details": {
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "exitCode": 0,
+    "hostname": "workstation-001",
+    "verified": true,
+    "commandId": "diag.system.hostname_uptime",
+    "durationMs": 2
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:22.362+06:00",
+   "action": "TERMINAL_EXECUTION_CREATED",
+   "actorId": "FIC-121",
+   "resourceId": "exec-2ca3eced-e118-4694-af16-8dc73b0f6269",
+   "details": {
+    "status": "QUEUED",
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "commandId": "diag.system.cpu_memory",
+    "riskLevel": "LOW",
+    "approvalId": null,
+    "executionMode": "MODE_B_IT_CONTROLLED"
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:24.245+06:00",
+   "action": "TERMINAL_JOB_DISPATCHED_TO_AGENT",
+   "actorId": null,
+   "resourceId": "exec-2ca3eced-e118-4694-af16-8dc73b0f6269",
+   "details": {
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "hostname": "workstation-001",
+    "commandId": "diag.system.cpu_memory",
+    "attemptNumber": 1
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:24.295+06:00",
+   "action": "TERMINAL_EXECUTION_SUCCEEDED",
+   "actorId": null,
+   "resourceId": "exec-2ca3eced-e118-4694-af16-8dc73b0f6269",
+   "details": {
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "exitCode": 0,
+    "hostname": "workstation-001",
+    "verified": true,
+    "commandId": "diag.system.cpu_memory",
+    "durationMs": 4
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:24.469+06:00",
+   "action": "TERMINAL_EXECUTION_CREATED",
+   "actorId": "FIC-121",
+   "resourceId": "exec-433c8d63-2813-4cd2-875b-94092e8e90c1",
+   "details": {
+    "status": "QUEUED",
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "commandId": "diag.system.disk_storage",
+    "riskLevel": "LOW",
+    "approvalId": null,
+    "executionMode": "MODE_B_IT_CONTROLLED"
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:26.259+06:00",
+   "action": "TERMINAL_JOB_DISPATCHED_TO_AGENT",
+   "actorId": null,
+   "resourceId": "exec-433c8d63-2813-4cd2-875b-94092e8e90c1",
+   "details": {
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "hostname": "workstation-001",
+    "commandId": "diag.system.disk_storage",
+    "attemptNumber": 1
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:26.301+06:00",
+   "action": "TERMINAL_EXECUTION_SUCCEEDED",
+   "actorId": null,
+   "resourceId": "exec-433c8d63-2813-4cd2-875b-94092e8e90c1",
+   "details": {
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "exitCode": 0,
+    "hostname": "workstation-001",
+    "verified": true,
+    "commandId": "diag.system.disk_storage",
+    "durationMs": 3
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:26.565+06:00",
+   "action": "TERMINAL_EXECUTION_CREATED",
+   "actorId": "FIC-121",
+   "resourceId": "exec-feebb599-a23f-4c8e-8f0e-aa16fdd0c950",
+   "details": {
+    "status": "QUEUED",
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "commandId": "diag.system.process_summary",
+    "riskLevel": "LOW",
+    "approvalId": null,
+    "executionMode": "MODE_B_IT_CONTROLLED"
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:28.249+06:00",
+   "action": "TERMINAL_JOB_DISPATCHED_TO_AGENT",
+   "actorId": null,
+   "resourceId": "exec-feebb599-a23f-4c8e-8f0e-aa16fdd0c950",
+   "details": {
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "hostname": "workstation-001",
+    "commandId": "diag.system.process_summary",
+    "attemptNumber": 1
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:28.354+06:00",
+   "action": "TERMINAL_EXECUTION_SUCCEEDED",
+   "actorId": null,
+   "resourceId": "exec-feebb599-a23f-4c8e-8f0e-aa16fdd0c950",
+   "details": {
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "exitCode": 0,
+    "hostname": "workstation-001",
+    "verified": true,
+    "commandId": "diag.system.process_summary",
+    "durationMs": 12
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:28.681+06:00",
+   "action": "TERMINAL_EXECUTION_CREATED",
+   "actorId": "FIC-121",
+   "resourceId": "exec-26fc71d8-fe79-4bf9-8c3d-fac40be68d72",
+   "details": {
+    "status": "QUEUED",
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "commandId": "diag.network.ip_config",
+    "riskLevel": "LOW",
+    "approvalId": null,
+    "executionMode": "MODE_B_IT_CONTROLLED"
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:30.236+06:00",
+   "action": "TERMINAL_JOB_DISPATCHED_TO_AGENT",
+   "actorId": null,
+   "resourceId": "exec-26fc71d8-fe79-4bf9-8c3d-fac40be68d72",
+   "details": {
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "hostname": "workstation-001",
+    "commandId": "diag.network.ip_config",
+    "attemptNumber": 1
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:30.282+06:00",
+   "action": "TERMINAL_EXECUTION_SUCCEEDED",
+   "actorId": null,
+   "resourceId": "exec-26fc71d8-fe79-4bf9-8c3d-fac40be68d72",
+   "details": {
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "exitCode": 0,
+    "hostname": "workstation-001",
+    "verified": true,
+    "commandId": "diag.network.ip_config",
+    "durationMs": 3
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:30.789+06:00",
+   "action": "TERMINAL_EXECUTION_CREATED",
+   "actorId": "FIC-121",
+   "resourceId": "exec-fb4a918e-8a05-439d-843d-55d9ccdc8010",
+   "details": {
+    "status": "QUEUED",
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "commandId": "diag.network.adapter_status",
+    "riskLevel": "LOW",
+    "approvalId": null,
+    "executionMode": "MODE_B_IT_CONTROLLED"
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:32.259+06:00",
+   "action": "TERMINAL_JOB_DISPATCHED_TO_AGENT",
+   "actorId": null,
+   "resourceId": "exec-fb4a918e-8a05-439d-843d-55d9ccdc8010",
+   "details": {
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "hostname": "workstation-001",
+    "commandId": "diag.network.adapter_status",
+    "attemptNumber": 1
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:32.314+06:00",
+   "action": "TERMINAL_EXECUTION_SUCCEEDED",
+   "actorId": null,
+   "resourceId": "exec-fb4a918e-8a05-439d-843d-55d9ccdc8010",
+   "details": {
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "exitCode": 0,
+    "hostname": "workstation-001",
+    "verified": true,
+    "commandId": "diag.network.adapter_status",
+    "durationMs": 2
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:32.907+06:00",
+   "action": "TERMINAL_EXECUTION_CREATED",
+   "actorId": "FIC-121",
+   "resourceId": "exec-900182c1-f0c3-4c5e-aa95-6b305579f8ba",
+   "details": {
+    "status": "QUEUED",
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "commandId": "diag.network.routing_table",
+    "riskLevel": "LOW",
+    "approvalId": null,
+    "executionMode": "MODE_B_IT_CONTROLLED"
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:34.267+06:00",
+   "action": "TERMINAL_JOB_DISPATCHED_TO_AGENT",
+   "actorId": null,
+   "resourceId": "exec-900182c1-f0c3-4c5e-aa95-6b305579f8ba",
+   "details": {
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "hostname": "workstation-001",
+    "commandId": "diag.network.routing_table",
+    "attemptNumber": 1
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:34.292+06:00",
+   "action": "TERMINAL_EXECUTION_SUCCEEDED",
+   "actorId": null,
+   "resourceId": "exec-900182c1-f0c3-4c5e-aa95-6b305579f8ba",
+   "details": {
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "exitCode": 0,
+    "hostname": "workstation-001",
+    "verified": true,
+    "commandId": "diag.network.routing_table",
+    "durationMs": 2
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:35.031+06:00",
+   "action": "TERMINAL_EXECUTION_CREATED",
+   "actorId": "FIC-121",
+   "resourceId": "exec-4482ffea-23ea-4cd5-9fc8-aef519b8efe0",
+   "details": {
+    "status": "QUEUED",
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "commandId": "diag.network.dns_resolution",
+    "riskLevel": "LOW",
+    "approvalId": null,
+    "executionMode": "MODE_B_IT_CONTROLLED"
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:36.268+06:00",
+   "action": "TERMINAL_JOB_DISPATCHED_TO_AGENT",
+   "actorId": null,
+   "resourceId": "exec-4482ffea-23ea-4cd5-9fc8-aef519b8efe0",
+   "details": {
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "hostname": "workstation-001",
+    "commandId": "diag.network.dns_resolution",
+    "attemptNumber": 1
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:36.317+06:00",
+   "action": "TERMINAL_EXECUTION_SUCCEEDED",
+   "actorId": null,
+   "resourceId": "exec-4482ffea-23ea-4cd5-9fc8-aef519b8efe0",
+   "details": {
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "exitCode": 0,
+    "hostname": "workstation-001",
+    "verified": true,
+    "commandId": "diag.network.dns_resolution",
+    "durationMs": 5
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:37.15+06:00",
+   "action": "TERMINAL_EXECUTION_CREATED",
+   "actorId": "FIC-121",
+   "resourceId": "exec-e21c5668-c287-4427-af21-b285e8e3f445",
+   "details": {
+    "status": "QUEUED",
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "commandId": "diag.network.gateway_connectivity",
+    "riskLevel": "LOW",
+    "approvalId": null,
+    "executionMode": "MODE_B_IT_CONTROLLED"
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:38.261+06:00",
+   "action": "TERMINAL_JOB_DISPATCHED_TO_AGENT",
+   "actorId": null,
+   "resourceId": "exec-e21c5668-c287-4427-af21-b285e8e3f445",
+   "details": {
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "hostname": "workstation-001",
+    "commandId": "diag.network.gateway_connectivity",
+    "attemptNumber": 1
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:39.368+06:00",
+   "action": "TERMINAL_EXECUTION_SUCCEEDED",
+   "actorId": null,
+   "resourceId": "exec-e21c5668-c287-4427-af21-b285e8e3f445",
+   "details": {
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "exitCode": 0,
+    "hostname": "workstation-001",
+    "verified": true,
+    "commandId": "diag.network.gateway_connectivity",
+    "durationMs": 1058
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:40.309+06:00",
+   "action": "TERMINAL_EXECUTION_CREATED",
+   "actorId": "FIC-121",
+   "resourceId": "exec-212eaf58-994c-46aa-ae86-fecf4ed23d45",
+   "details": {
+    "status": "QUEUED",
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "commandId": "diag.enterprise.identity_enrollment",
+    "riskLevel": "LOW",
+    "approvalId": null,
+    "executionMode": "MODE_B_IT_CONTROLLED"
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:42.295+06:00",
+   "action": "TERMINAL_JOB_DISPATCHED_TO_AGENT",
+   "actorId": null,
+   "resourceId": "exec-212eaf58-994c-46aa-ae86-fecf4ed23d45",
+   "details": {
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "hostname": "workstation-001",
+    "commandId": "diag.enterprise.identity_enrollment",
+    "attemptNumber": 1
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:42.341+06:00",
+   "action": "TERMINAL_EXECUTION_SUCCEEDED",
+   "actorId": null,
+   "resourceId": "exec-212eaf58-994c-46aa-ae86-fecf4ed23d45",
+   "details": {
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "exitCode": 0,
+    "hostname": "workstation-001",
+    "verified": true,
+    "commandId": "diag.enterprise.identity_enrollment",
+    "durationMs": 4
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:42.561+06:00",
+   "action": "TERMINAL_EXECUTION_REJECTED",
+   "actorId": "FIC-121",
+   "resourceId": null,
+   "details": {
+    "code": "UNREGISTERED_COMMAND_DENIED",
+    "reason": "Validation failed: Command \"shell.raw\" is not in the approved Command Registry.",
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "commandId": "shell.raw"
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:42.583+06:00",
+   "action": "TERMINAL_EXECUTION_REJECTED",
+   "actorId": "FIC-121",
+   "resourceId": null,
+   "details": {
+    "code": "VALIDATION_ERROR",
+    "reason": "Validation failed: Parameter \"queryHost\" contains prohibited shell control or injection characters.",
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "commandId": "diag.network.dns_resolution"
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:42.603+06:00",
+   "action": "TERMINAL_EXECUTION_REJECTED",
+   "actorId": "FIC-121",
+   "resourceId": null,
+   "details": {
+    "code": "VALIDATION_ERROR",
+    "reason": "Validation failed: Parameter \"destination\" value \"8.8.8.8\" is not in the approved policy allowlist.",
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "commandId": "diag.network.gateway_connectivity"
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:42.623+06:00",
+   "action": "TERMINAL_EXECUTION_REJECTED",
+   "actorId": "FIC-121",
+   "resourceId": null,
+   "details": {
+    "code": "VALIDATION_ERROR",
+    "reason": "Validation failed: Unknown or prohibited parameter \"path\" for command diag.system.os_info.",
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "commandId": "diag.system.os_info"
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:42.642+06:00",
+   "action": "TERMINAL_EXECUTION_REJECTED",
+   "actorId": "FIC-121",
+   "resourceId": null,
+   "details": {
+    "code": "VALIDATION_ERROR",
+    "reason": "Validation failed: Parameter \"tempScope\" contains prohibited path traversal characters.",
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "commandId": "repair.system.cleanup_approved_temp"
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:42.664+06:00",
+   "action": "TERMINAL_EXECUTION_REJECTED",
+   "actorId": "FIC-121",
+   "resourceId": null,
+   "details": {
+    "code": "VALIDATION_ERROR",
+    "reason": "Validation failed: Parameter \"tempScope\" contains prohibited path traversal characters.",
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "commandId": "repair.system.cleanup_approved_temp"
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:42.683+06:00",
+   "action": "TERMINAL_EXECUTION_REJECTED",
+   "actorId": "FIC-121",
+   "resourceId": null,
+   "details": {
+    "code": "VALIDATION_ERROR",
+    "reason": "Validation failed: Parameter \"tempScope\" contains prohibited path traversal characters.",
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "commandId": "repair.system.cleanup_approved_temp"
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:42.703+06:00",
+   "action": "TERMINAL_EXECUTION_REJECTED",
+   "actorId": "FIC-121",
+   "resourceId": null,
+   "details": {
+    "code": "VALIDATION_ERROR",
+    "reason": "Validation failed: Parameter \"tempScope\" value \"aiit-diag-temp\" is not in the approved policy allowlist.",
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "commandId": "repair.system.cleanup_approved_temp"
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:42.725+06:00",
+   "action": "TERMINAL_EXECUTION_REJECTED",
+   "actorId": "FIC-121",
+   "resourceId": null,
+   "details": {
+    "code": "VALIDATION_ERROR",
+    "reason": "Validation failed: Parameter \"manifestDigest\" does not match its required format.",
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "commandId": "repair.system.cleanup_approved_temp"
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:42.744+06:00",
+   "action": "TERMINAL_EXECUTION_REJECTED",
+   "actorId": "FIC-121",
+   "resourceId": null,
+   "details": {
+    "code": "AI_SELECTION_PROHIBITED",
+    "reason": "Validation failed: Command \"repair.system.cleanup_approved_temp\" is prohibited from AI automatic selection (network disruption or high-risk safeguard).",
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "commandId": "repair.system.cleanup_approved_temp"
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:42.764+06:00",
+   "action": "TERMINAL_EXECUTION_REJECTED",
+   "actorId": "FIC-121",
+   "resourceId": null,
+   "details": {
+    "code": "COMMAND_DISABLED_BY_POLICY",
+    "reason": "Validation failed: Command \"highrisk.system.firewall_policy_change\" is disabled by security policy.",
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "commandId": "highrisk.system.firewall_policy_change"
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:42.783+06:00",
+   "action": "TERMINAL_EXECUTION_REJECTED",
+   "actorId": "FIC-121",
+   "resourceId": null,
+   "details": {
+    "code": "DEVICE_NOT_FOUND",
+    "reason": "Validation failed: Target managed device was not found.",
+    "deviceId": "device-[REDACTED_CARD]-[REDACTED_CARD]",
+    "commandId": "diag.system.os_info"
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:42.806+06:00",
+   "action": "UNAUTHORIZED_TERMINAL_ACCESS_BLOCKED",
+   "actorId": "FIC-001",
+   "resourceId": null,
+   "details": {
+    "role": "EMPLOYEE",
+    "method": "POST",
+    "pathname": "/api/terminal/executions"
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:42.824+06:00",
+   "action": "UNAUTHORIZED_TERMINAL_ACCESS_BLOCKED",
+   "actorId": "FIC-001",
+   "resourceId": null,
+   "details": {
+    "role": "EMPLOYEE",
+    "method": "POST",
+    "pathname": "/api/terminal/devices/enrollment-tokens"
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:42.903+06:00",
+   "action": "TERMINAL_EXECUTION_APPROVAL_REQUESTED",
+   "actorId": "FIC-121",
+   "resourceId": "exec-142a6af5-2f9a-444c-8356-b438121bf0ba",
+   "details": {
+    "status": "AWAITING_APPROVAL",
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "commandId": "repair.system.cleanup_approved_temp",
+    "riskLevel": "MEDIUM",
+    "approvalId": "approval-132da996-638f-4d8d-9191-4364e425fdb5",
+    "executionMode": "MODE_B_IT_CONTROLLED"
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:50:48.224+06:00",
+   "action": "AUTONOMOUS_AUTHORIZATION_REQUESTED",
+   "actorId": "FIC-121",
+   "resourceId": "autoauth-d82452e1-f90a-4fbb-bfe1-8fff34c0caf1",
+   "details": {
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "termsHash": "fac2d61ead0a448002373dc2f3b569cea12b84c446547a781ed6ef10b74807aa",
+    "approvalId": "approval-02933857-aafc-4033-9355-d88072aab39f",
+    "windowEndsAt": "2026-12-01T12:00:00.000Z",
+    "windowStartsAt": "2026-12-01T06:52:00.000Z"
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:51:08.243+06:00",
+   "action": "TERMINAL_EXECUTION_APPROVAL_REQUESTED",
+   "actorId": "FIC-121",
+   "resourceId": "exec-97b37943-6559-4e92-bdab-28a0939ba695",
+   "details": {
+    "status": "AWAITING_APPROVAL",
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "commandId": "repair.system.cleanup_approved_temp",
+    "riskLevel": "MEDIUM",
+    "approvalId": "approval-c7a1bbed-4a76-4ad4-8c43-c350c949af0d",
+    "executionMode": "MODE_B_IT_CONTROLLED"
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:51:08.387+06:00",
+   "action": "TERMINAL_JOB_DISPATCHED_TO_AGENT",
+   "actorId": null,
+   "resourceId": "exec-97b37943-6559-4e92-bdab-28a0939ba695",
+   "details": {
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "hostname": "workstation-001",
+    "commandId": "repair.system.cleanup_approved_temp",
+    "attemptNumber": 1
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:51:08.454+06:00",
+   "action": "TERMINAL_EXECUTION_FAILED",
+   "actorId": null,
+   "resourceId": "exec-97b37943-6559-4e92-bdab-28a0939ba695",
+   "details": {
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "exitCode": 4,
+    "hostname": "workstation-001",
+    "verified": false,
+    "commandId": "repair.system.cleanup_approved_temp",
+    "durationMs": 2
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:52:21.802+06:00",
+   "action": "TERMINAL_EXECUTION_APPROVAL_REQUESTED",
+   "actorId": "FIC-121",
+   "resourceId": "exec-0b507892-b824-4569-b033-eb65fff247d8",
+   "details": {
+    "status": "AWAITING_APPROVAL",
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "commandId": "repair.system.cleanup_approved_temp",
+    "riskLevel": "MEDIUM",
+    "approvalId": "approval-f7497727-b181-4a3c-92d1-d79480a5fe34",
+    "executionMode": "MODE_B_IT_CONTROLLED"
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:52:22.562+06:00",
+   "action": "TERMINAL_JOB_DISPATCHED_TO_AGENT",
+   "actorId": null,
+   "resourceId": "exec-0b507892-b824-4569-b033-eb65fff247d8",
+   "details": {
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "hostname": "workstation-001",
+    "commandId": "repair.system.cleanup_approved_temp",
+    "attemptNumber": 1
+   }
+  },
+  {
+   "createdAt": "2026-12-01T12:52:22.622+06:00",
+   "action": "TERMINAL_EXECUTION_SUCCEEDED",
+   "actorId": null,
+   "resourceId": "exec-0b507892-b824-4569-b033-eb65fff247d8",
+   "details": {
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "exitCode": 0,
+    "hostname": "workstation-001",
+    "verified": true,
+    "commandId": "repair.system.cleanup_approved_temp",
+    "durationMs": 5
+   }
+  },
+  {
+   "createdAt": "2026-12-01T17:27:35.493+06:00",
+   "action": "AUTONOMOUS_REPAIR_STARTED",
+   "actorId": "FIC-121",
+   "resourceId": "exec-1f2c62d0-4c03-4885-92d9-71fd47d5cfb8",
+   "details": {
+    "mode": "dry_run",
+    "ticketId": "ticket-c0881b3a-0ee3-4faa-bcb9-ecce8e5dd14f",
+    "authorizationId": "autoauth-d82452e1-f90a-4fbb-bfe1-8fff34c0caf1"
+   }
+  },
+  {
+   "createdAt": "2026-12-01T17:27:36.58+06:00",
+   "action": "TERMINAL_JOB_DISPATCHED_TO_AGENT",
+   "actorId": null,
+   "resourceId": "exec-1f2c62d0-4c03-4885-92d9-71fd47d5cfb8",
+   "details": {
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "hostname": "workstation-001",
+    "commandId": "repair.system.cleanup_approved_temp",
+    "attemptNumber": 1
+   }
+  },
+  {
+   "createdAt": "2026-12-01T17:27:36.745+06:00",
+   "action": "TERMINAL_EXECUTION_SUCCEEDED",
+   "actorId": null,
+   "resourceId": "exec-1f2c62d0-4c03-4885-92d9-71fd47d5cfb8",
+   "details": {
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "exitCode": 0,
+    "hostname": "workstation-001",
+    "verified": true,
+    "commandId": "repair.system.cleanup_approved_temp",
+    "durationMs": 26
+   }
+  },
+  {
+   "createdAt": "2026-12-01T17:27:38.578+06:00",
+   "action": "TERMINAL_JOB_DISPATCHED_TO_AGENT",
+   "actorId": null,
+   "resourceId": "exec-2358b8ea-e882-4913-8c65-b3f5adbfeab4",
+   "details": {
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "hostname": "workstation-001",
+    "commandId": "repair.system.cleanup_approved_temp",
+    "attemptNumber": 1
+   }
+  },
+  {
+   "createdAt": "2026-12-01T17:27:38.69+06:00",
+   "action": "TERMINAL_EXECUTION_FAILED",
+   "actorId": null,
+   "resourceId": "exec-2358b8ea-e882-4913-8c65-b3f5adbfeab4",
+   "details": {
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "exitCode": 6,
+    "hostname": "workstation-001",
+    "verified": false,
+    "commandId": "repair.system.cleanup_approved_temp",
+    "durationMs": 54
+   }
+  },
+  {
+   "createdAt": "2026-12-01T17:28:24.55+06:00",
+   "action": "AUTONOMOUS_REPAIR_STARTED",
+   "actorId": "FIC-121",
+   "resourceId": "exec-06bd53c7-6d11-464e-ad18-739a90f01dd4",
+   "details": {
+    "mode": "dry_run",
+    "ticketId": "ticket-e54b4022-f882-4553-8320-bac9f8baffca",
+    "authorizationId": "autoauth-d82452e1-f90a-4fbb-bfe1-8fff34c0caf1"
+   }
+  },
+  {
+   "createdAt": "2026-12-01T17:28:24.7+06:00",
+   "action": "TERMINAL_JOB_DISPATCHED_TO_AGENT",
+   "actorId": null,
+   "resourceId": "exec-06bd53c7-6d11-464e-ad18-739a90f01dd4",
+   "details": {
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "hostname": "workstation-001",
+    "commandId": "repair.system.cleanup_approved_temp",
+    "attemptNumber": 1
+   }
+  },
+  {
+   "createdAt": "2026-12-01T17:28:24.773+06:00",
+   "action": "TERMINAL_EXECUTION_SUCCEEDED",
+   "actorId": null,
+   "resourceId": "exec-06bd53c7-6d11-464e-ad18-739a90f01dd4",
+   "details": {
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "exitCode": 0,
+    "hostname": "workstation-001",
+    "verified": true,
+    "commandId": "repair.system.cleanup_approved_temp",
+    "durationMs": 9
+   }
+  },
+  {
+   "createdAt": "2026-12-01T17:28:26.731+06:00",
+   "action": "TERMINAL_JOB_DISPATCHED_TO_AGENT",
+   "actorId": null,
+   "resourceId": "exec-c70a9e9f-388d-4e39-9a6b-cc8bfa468f94",
+   "details": {
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "hostname": "workstation-001",
+    "commandId": "repair.system.cleanup_approved_temp",
+    "attemptNumber": 1
+   }
+  },
+  {
+   "createdAt": "2026-12-01T17:28:26.811+06:00",
+   "action": "TERMINAL_EXECUTION_SUCCEEDED",
+   "actorId": null,
+   "resourceId": "exec-c70a9e9f-388d-4e39-9a6b-cc8bfa468f94",
+   "details": {
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "exitCode": 0,
+    "hostname": "workstation-001",
+    "verified": true,
+    "commandId": "repair.system.cleanup_approved_temp",
+    "durationMs": 18
+   }
+  },
+  {
+   "createdAt": "2026-12-01T17:28:35.69+06:00",
+   "action": "AUTONOMOUS_AUTHORIZATION_REVOKED",
+   "actorId": "FIC-121",
+   "resourceId": "autoauth-d82452e1-f90a-4fbb-bfe1-8fff34c0caf1",
+   "details": {
+    "reason": "Milestone 9B pilot demonstration complete; closing the authorization early.",
+    "generation": 3
+   }
+  },
+  {
+   "createdAt": "2026-12-01T17:28:35.738+06:00",
+   "action": "AUTONOMOUS_REQUEST_REJECTED",
+   "actorId": "FIC-121",
+   "resourceId": null,
+   "details": {
+    "code": "AUTONOMOUS_AUTHORIZATION_UNAVAILABLE",
+    "method": "POST",
+    "reason": "Validation failed: Authorization autoauth-d82452e1-f90a-4fbb-bfe1-8fff34c0caf1 is REVOKED.",
+    "pathname": "/api/terminal/autonomous-authorizations/autoauth-d82452e1-f90a-4fbb-bfe1-8fff34c0caf1/run"
+   }
+  }
+ ]
+}

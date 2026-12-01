@@ -1,0 +1,49 @@
+{
+ "requested": {
+  "status": 201,
+  "jobStatus": "AWAITING_APPROVAL",
+  "approvalId": "approval-491c16e5-bf44-49f8-90e6-d5eefe8a6763",
+  "requiredRole": "IT_ADMIN"
+ },
+ "decision": {
+  "status": 200,
+  "by": "FIC-122"
+ },
+ "job": {
+  "id": "exec-3620f8f8-5858-4b38-b6aa-b9b33b426bc8",
+  "commandId": "repair.system.cleanup_approved_temp",
+  "commandVersion": "1.1.0",
+  "executionMode": "MODE_B_IT_CONTROLLED",
+  "status": "SUCCEEDED",
+  "policyDecision": "ALLOWED_IT_CONTROLLED",
+  "policyReason": "Approved by FIC-122 (approval-491c16e5-bf44-49f8-90e6-d5eefe8a6763); queued for agent dispatch.",
+  "approvalId": "approval-491c16e5-bf44-49f8-90e6-d5eefe8a6763",
+  "parameters": {
+   "mode": "dry_run",
+   "maxBytes": 1048576,
+   "maxFiles": 10,
+   "tempScope": "aiit-agent-cache",
+   "minAgeSeconds": 120,
+   "manifestDigest": "none",
+   "requiredFreeBytes": 786432
+  },
+  "exitCode": 0,
+  "durationMs": 4,
+  "verification": {
+   "details": {
+    "stderrTruncated": false,
+    "stdoutTruncated": false,
+    "injectionFlagged": false
+   },
+   "summary": "Executed repair.system.cleanup_approved_temp with exit code 0.",
+   "verified": true,
+   "checkedAt": "2026-12-01T06:41:41.400Z",
+   "verificationCommandId": null
+  },
+  "stdout": "{\"adapter\":\"cleanup-pilot-v1\",\"mode\":\"dry_run\",\"outcome\":\"MANIFEST_READY\",\"manifestDigest\":\"ce9fa816942a0ee000a7dc9450db497acd1559190bf86c4c01a9a6697a154409\",\"manifest\":{\"directory\":{\"path\":\"/var/lib/aiit-agent/tmp/aiit-agent-cache\",\"dev\":26,\"ino\":2,\"uid\":1501},\"candidates\":[{\"name\":\"entry-000.bin\",\"ino\":7,\"bytes\":524288,\"ctimeSec\":1796107169,\"sha256\":\"5f3fcfd556899faa39fae7e28860d36c0256fdfb9f94271ddb8348c6ef27c44c\"},{\"name\":\"entry-001.bin\",\"ino\":9,\"bytes\":524288,\"ctimeSec\":1796107169,\"sha256\":\"054cf075dfde11382cec7cac9e5ee99690a780e8eedcce9640eaa517413c4cb8\"}],\"files\":2,\"bytes\":1048576},\"skipped\":{\"young\":2,\"otherNames\":0,\"notRegular\":0,\"multiLink\":0,\"foreignOwner\":0,\"otherDevice\":0},\"eligibleTotal\":7,\"before\":{\"freeBytes\":45056,\"totalBytes\":4194304},\"projectedFreeBytes\":1093632,\"requiredFreeBytes\":786432,\"wouldRecover\":true}\n",
+  "stderr": "",
+  "createdAt": "2026-12-01T06:41:41.117Z",
+  "startedAt": "2026-12-01T06:41:41.349Z",
+  "finishedAt": "2026-12-01T06:41:41.400Z"
+ }
+}

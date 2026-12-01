@@ -1,0 +1,194 @@
+{
+ "collectedAt": "2026-12-01T11:28:36.035Z",
+ "checks": [
+  {
+   "name": "audit hash chain intact",
+   "ok": true,
+   "records": 9431,
+   "head": "a9b583910fec8789ca13780478c786915f2337bae183db153c6d49f8a7cd8d10"
+  },
+  {
+   "name": "all boot attestations verify",
+   "ok": true,
+   "boots": 6
+  },
+  {
+   "name": "installed image matches manifest",
+   "ok": true,
+   "initramfsSha256": "a77b49fea420dbb93c6b16e7e9088ade20ac7348b15ceea84d9ae0fb2f94f677",
+   "kernelSha256": "4eb5c87867473f20f5ce5084c23f3dff587c84327f3fbba0cfe3157133c20c29"
+  },
+  {
+   "name": "no private keys, enrollment tokens or agent secrets in evidence",
+   "ok": true,
+   "leaked": []
+  }
+ ],
+ "auditEventCounts": {
+  "LAB_STARTED": 6,
+  "BOOT_STARTED": 6,
+  "BOOT_ATTESTED": 6,
+  "GUEST_READY": 6,
+  "DEVICE_CERT_ISSUED": 6,
+  "GUEST_PROVISIONED": 6,
+  "GATEWAY_FORWARDED": 9271,
+  "GUEST_STOPPED": 5,
+  "DEVICE_BOUND_TO_BOOT": 5,
+  "GATEWAY_TLS_REJECTED": 11,
+  "GATEWAY_DENIED": 25,
+  "GUEST_OPERATION": 78
+ },
+ "boots": [
+  {
+   "bootId": "9fb8d85df62f39eed1c684475acfca4a",
+   "signatureValid": true,
+   "initramfsSha256": "2623dfb1f71ab36f39be287ff80469962a4165c4e77fde2d05f72bf084b4b42b",
+   "remeasuredAfterStart": true,
+   "sealedImmutable": true,
+   "startedAt": "2026-12-01T06:36:31.563Z",
+   "binding": {
+    "bootId": "9fb8d85df62f39eed1c684475acfca4a",
+    "certFingerprint": "7aaf6191774e3865bb288d6876a028dc8e0032c0661a871303a1b6569919e452",
+    "certUri": "urn:socc:endpoint:workstation-001:boot:9fb8d85df62f39eed1c684475acfca4a:initramfs:2623dfb1f71ab36f39be287ff80469962a4165c4e77fde2d05f72bf084b4b42b",
+    "deviceId": "device-c07f7dcd-0f89-453a-a6ad-22e55edeee4a",
+    "hostname": "workstation-001",
+    "sbuId": "office-sbu-0",
+    "assignedUserId": "FIC-001",
+    "assetId": "office-asset-0",
+    "enrolledAt": "2026-12-01T06:36:46.374Z"
+   },
+   "deviceCert": {
+    "subject": "CN=workstation-001\nO=SOCC Synthetic Office",
+    "san": "URI:urn:socc:endpoint:workstation-001:boot:9fb8d85df62f39eed1c684475acfca4a:initramfs:2623dfb1f71ab36f39be287ff80469962a4165c4e77fde2d05f72bf084b4b42b",
+    "validFrom": "Dec  1 06:36:46 2026 GMT",
+    "validTo": "Dec  2 06:36:46 2026 GMT",
+    "fingerprint": "7aaf6191774e3865bb288d6876a028dc8e0032c0661a871303a1b6569919e452",
+    "issuer": "CN=SOCC Synthetic Terminal CA (Milestone 9B lab)\nO=SOCC Synthetic Office"
+   }
+  },
+  {
+   "bootId": "a8b167c24145c4fc4476a7fb151295a6",
+   "signatureValid": true,
+   "initramfsSha256": "ff8a59392bfdef380b134c3aeb2acd62b85f12c6c2a0faa6dff4f9d16228326b",
+   "remeasuredAfterStart": true,
+   "sealedImmutable": true,
+   "startedAt": "2026-12-01T06:22:10.238Z",
+   "binding": {
+    "bootId": "a8b167c24145c4fc4476a7fb151295a6",
+    "certFingerprint": "5391a7de937cece6f48eaab1e7a2aecb091fa58bf285837c3550fb2ce7130040",
+    "certUri": "urn:socc:endpoint:workstation-001:boot:a8b167c24145c4fc4476a7fb151295a6:initramfs:ff8a59392bfdef380b134c3aeb2acd62b85f12c6c2a0faa6dff4f9d16228326b",
+    "deviceId": "device-ae2c44a5-80fe-4632-ad72-204ea3699052",
+    "hostname": "workstation-001",
+    "sbuId": "office-sbu-0",
+    "assignedUserId": "FIC-001",
+    "assetId": "office-asset-0",
+    "enrolledAt": "2026-12-01T06:22:25.086Z"
+   },
+   "deviceCert": {
+    "subject": "CN=workstation-001\nO=SOCC Synthetic Office",
+    "san": "URI:urn:socc:endpoint:workstation-001:boot:a8b167c24145c4fc4476a7fb151295a6:initramfs:ff8a59392bfdef380b134c3aeb2acd62b85f12c6c2a0faa6dff4f9d16228326b",
+    "validFrom": "Dec  1 06:22:24 2026 GMT",
+    "validTo": "Dec  2 06:22:24 2026 GMT",
+    "fingerprint": "5391a7de937cece6f48eaab1e7a2aecb091fa58bf285837c3550fb2ce7130040",
+    "issuer": "CN=SOCC Synthetic Terminal CA (Milestone 9B lab)\nO=SOCC Synthetic Office"
+   }
+  },
+  {
+   "bootId": "cd3b3dd683d39eead86b50bb1c22dcd1",
+   "signatureValid": true,
+   "initramfsSha256": "a77b49fea420dbb93c6b16e7e9088ade20ac7348b15ceea84d9ae0fb2f94f677",
+   "remeasuredAfterStart": true,
+   "sealedImmutable": true,
+   "startedAt": "2026-12-01T06:49:53.280Z",
+   "binding": {
+    "bootId": "cd3b3dd683d39eead86b50bb1c22dcd1",
+    "certFingerprint": "9107d60eb2b99bd1187ced9169c2526f1c7d08ed6fafc419a24117f024b335f5",
+    "certUri": "urn:socc:endpoint:workstation-001:boot:cd3b3dd683d39eead86b50bb1c22dcd1:initramfs:a77b49fea420dbb93c6b16e7e9088ade20ac7348b15ceea84d9ae0fb2f94f677",
+    "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+    "hostname": "workstation-001",
+    "sbuId": "office-sbu-0",
+    "assignedUserId": "FIC-001",
+    "assetId": "office-asset-0",
+    "enrolledAt": "2026-12-01T06:50:08.117Z"
+   },
+   "deviceCert": {
+    "subject": "CN=workstation-001\nO=SOCC Synthetic Office",
+    "san": "URI:urn:socc:endpoint:workstation-001:boot:cd3b3dd683d39eead86b50bb1c22dcd1:initramfs:a77b49fea420dbb93c6b16e7e9088ade20ac7348b15ceea84d9ae0fb2f94f677",
+    "validFrom": "Dec  1 06:50:07 2026 GMT",
+    "validTo": "Dec  2 06:50:07 2026 GMT",
+    "fingerprint": "9107d60eb2b99bd1187ced9169c2526f1c7d08ed6fafc419a24117f024b335f5",
+    "issuer": "CN=SOCC Synthetic Terminal CA (Milestone 9B lab)\nO=SOCC Synthetic Office"
+   }
+  },
+  {
+   "bootId": "d58c83f4b7b3a9a348832840bd733ba9",
+   "signatureValid": true,
+   "initramfsSha256": "347c4af64f8d5acfcd10ca6ac063e31ecb5b814dd1691cf507b8a1ae197a888a",
+   "remeasuredAfterStart": true,
+   "sealedImmutable": true,
+   "startedAt": "2026-12-01T06:33:30.836Z",
+   "binding": {
+    "bootId": "d58c83f4b7b3a9a348832840bd733ba9",
+    "certFingerprint": "997ec98946f174c1c80ac8d31e046fd2bbf74d1877a6a1a642ca8dd56f58627e",
+    "certUri": "urn:socc:endpoint:workstation-001:boot:d58c83f4b7b3a9a348832840bd733ba9:initramfs:347c4af64f8d5acfcd10ca6ac063e31ecb5b814dd1691cf507b8a1ae197a888a",
+    "deviceId": "device-b764ce77-99ff-4ac8-98cd-78ffa83366cb",
+    "hostname": "workstation-001",
+    "sbuId": "office-sbu-0",
+    "assignedUserId": "FIC-001",
+    "assetId": "office-asset-0",
+    "enrolledAt": "2026-12-01T06:33:45.624Z"
+   },
+   "deviceCert": {
+    "subject": "CN=workstation-001\nO=SOCC Synthetic Office",
+    "san": "URI:urn:socc:endpoint:workstation-001:boot:d58c83f4b7b3a9a348832840bd733ba9:initramfs:347c4af64f8d5acfcd10ca6ac063e31ecb5b814dd1691cf507b8a1ae197a888a",
+    "validFrom": "Dec  1 06:33:45 2026 GMT",
+    "validTo": "Dec  2 06:33:45 2026 GMT",
+    "fingerprint": "997ec98946f174c1c80ac8d31e046fd2bbf74d1877a6a1a642ca8dd56f58627e",
+    "issuer": "CN=SOCC Synthetic Terminal CA (Milestone 9B lab)\nO=SOCC Synthetic Office"
+   }
+  },
+  {
+   "bootId": "e7e4867b532085ac0319c06f46cf22fa",
+   "signatureValid": true,
+   "initramfsSha256": "fb3dc881b7db95351aebd1788b7884681331821bd10b3346b664bc67a97aee3d",
+   "remeasuredAfterStart": true,
+   "sealedImmutable": true,
+   "startedAt": "2026-12-01T06:39:14.096Z",
+   "binding": {
+    "bootId": "e7e4867b532085ac0319c06f46cf22fa",
+    "certFingerprint": "6d50cd9e16ba2d385bb320e0fed845a0ea648516d88b61bb38c0d002cbdd206b",
+    "certUri": "urn:socc:endpoint:workstation-001:boot:e7e4867b532085ac0319c06f46cf22fa:initramfs:fb3dc881b7db95351aebd1788b7884681331821bd10b3346b664bc67a97aee3d",
+    "deviceId": "device-aba86876-3155-49b3-b475-896a93ca5a8d",
+    "hostname": "workstation-001",
+    "sbuId": "office-sbu-0",
+    "assignedUserId": "FIC-001",
+    "assetId": "office-asset-0",
+    "enrolledAt": "2026-12-01T06:39:28.828Z"
+   },
+   "deviceCert": {
+    "subject": "CN=workstation-001\nO=SOCC Synthetic Office",
+    "san": "URI:urn:socc:endpoint:workstation-001:boot:e7e4867b532085ac0319c06f46cf22fa:initramfs:fb3dc881b7db95351aebd1788b7884681331821bd10b3346b664bc67a97aee3d",
+    "validFrom": "Dec  1 06:39:28 2026 GMT",
+    "validTo": "Dec  2 06:39:28 2026 GMT",
+    "fingerprint": "6d50cd9e16ba2d385bb320e0fed845a0ea648516d88b61bb38c0d002cbdd206b",
+    "issuer": "CN=SOCC Synthetic Terminal CA (Milestone 9B lab)\nO=SOCC Synthetic Office"
+   }
+  },
+  {
+   "bootId": "f38dfc54e35dae1c4d00f09a91a48b9e",
+   "signatureValid": true,
+   "initramfsSha256": "ff8a59392bfdef380b134c3aeb2acd62b85f12c6c2a0faa6dff4f9d16228326b",
+   "remeasuredAfterStart": true,
+   "sealedImmutable": true,
+   "startedAt": "2026-12-01T06:19:50.658Z",
+   "deviceCert": {
+    "subject": "CN=workstation-001\nO=SOCC Synthetic Office",
+    "san": "URI:urn:socc:endpoint:workstation-001:boot:f38dfc54e35dae1c4d00f09a91a48b9e:initramfs:ff8a59392bfdef380b134c3aeb2acd62b85f12c6c2a0faa6dff4f9d16228326b",
+    "validFrom": "Dec  1 06:20:42 2026 GMT",
+    "validTo": "Dec  2 06:20:42 2026 GMT",
+    "fingerprint": "631bd273079d63efb701cefcc39b5528a1c2c989c628412becaf241e89fec8b2",
+    "issuer": "CN=SOCC Synthetic Terminal CA (Milestone 9B lab)\nO=SOCC Synthetic Office"
+   }
+  }
+ ]
+}

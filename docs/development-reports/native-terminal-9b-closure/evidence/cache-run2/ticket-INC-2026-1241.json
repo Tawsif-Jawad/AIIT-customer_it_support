@@ -1,0 +1,50 @@
+{
+ "ticket": {
+  "id": "ticket-c0881b3a-0ee3-4faa-bcb9-ecce8e5dd14f",
+  "ticketNumber": "INC-2026-1241",
+  "title": "Workstation cache full again (failure case)",
+  "description": "The support application on workstation-001 reports that its local cache is full and new items cannot be saved.",
+  "status": "ASSIGNED_TO_IT",
+  "severity": "HIGH",
+  "sbuId": "office-sbu-0",
+  "requesterId": "FIC-001",
+  "assigneeId": "FIC-121",
+  "serviceCategoryId": "cat-hardware-incident",
+  "customFormPayload": {
+   "impactedSystems": "Workstation 001",
+   "sbuWideImpact": true
+  },
+  "aiSummary": "Classification: REQUIRES_HUMAN_IT_FULFILLMENT (62% confidence) | Policy: ESCALATE_TO_IT",
+  "aiSuggestedFix": "This request needs hands-on help from a member of our IT Support team. We have sent your request to IT Support, and someone will follow up with you shortly.",
+  "aiConfidence": 0.62,
+  "escalationReason": "Sent to IT Support for hands-on assistance or equipment handling.",
+  "slaDueAt": "2026-12-01T13:27:11.342Z",
+  "slaResponseDueAt": "2026-12-01T11:42:11.342Z",
+  "slaResolutionDueAt": "2026-12-01T13:27:11.342Z",
+  "slaBreached": false,
+  "slaBreachedAt": null,
+  "slaEscalatedAt": null,
+  "resolvedAt": null,
+  "closedAt": null,
+  "createdAt": "2026-12-01T11:27:11.342Z",
+  "updatedAt": "2026-12-01T11:27:11.342Z"
+ },
+ "aiDecision": {
+  "provider": "deterministic-mock-ai-provider",
+  "modelName": "policy-governed-mock-v1 (NON-LIVE SIMULATION)",
+  "redactedPrompt": "[Category: hardware-incident] Title: Workstation cache full again (failure case)\nDescription: The support application on workstation-001 reports that its local cache is full and new items cannot be saved.",
+  "classification": "REQUIRES_HUMAN_IT_FULFILLMENT",
+  "recommendedSeverity": "HIGH",
+  "confidence": 0.62,
+  "proposedTool": null,
+  "policyDecision": "ESCALATE_TO_IT",
+  "dryRun": true,
+  "toolOutput": null,
+  "suggestedResponse": "This request needs hands-on help from a member of our IT Support team. We have sent your request to IT Support, and someone will follow up with you shortly.",
+  "matchedArticles": [],
+  "canAutoResolve": false,
+  "escalateToIT": true,
+  "escalationReason": "Sent to IT Support for hands-on assistance or equipment handling."
+ },
+ "diagnosticMode": "deterministic"
+}

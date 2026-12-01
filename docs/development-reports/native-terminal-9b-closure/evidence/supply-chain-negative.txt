@@ -1,0 +1,5 @@
+Builder negative tests (2026-12-01, cache copies under scratch, no artifact produced in either case):
+1. nodejs-24.22.3-r0.apk replaced by the validly signed python3 apk  -> RuntimeError: Control checksum mismatch for nodejs-24.22.3-r0.apk
+2. APKINDEX entry edited (nodejs V: 24.22.3-r0 -> 24.22.4-r0), re-gzipped, original signature kept -> RuntimeError: APKINDEX signature invalid
+3. One byte flipped inside nodejs apk / APKINDEX -> zlib.error incorrect data check (gzip CRC)
+Output directory after each failure: empty.

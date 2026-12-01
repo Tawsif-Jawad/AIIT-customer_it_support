@@ -1,0 +1,223 @@
+{
+ "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+ "total": 22,
+ "passed": 22,
+ "results": [
+  {
+   "name": "unregistered command",
+   "status": 403,
+   "code": "UNREGISTERED_COMMAND_DENIED",
+   "message": "Validation failed: Command \"shell.raw\" is not in the approved Command Registry.",
+   "expected": [
+    403
+   ],
+   "pass": true
+  },
+  {
+   "name": "AI-generated raw shell string as parameter",
+   "status": 400,
+   "code": "VALIDATION_ERROR",
+   "message": "Validation failed: Parameter \"queryHost\" contains prohibited shell control or injection characters.",
+   "expected": [
+    400
+   ],
+   "pass": true
+  },
+  {
+   "name": "non-allowlisted destination",
+   "status": 400,
+   "code": "VALIDATION_ERROR",
+   "message": "Validation failed: Parameter \"destination\" value \"8.8.8.8\" is not in the approved policy allowlist.",
+   "expected": [
+    400
+   ],
+   "pass": true
+  },
+  {
+   "name": "unknown parameter",
+   "status": 400,
+   "code": "VALIDATION_ERROR",
+   "message": "Validation failed: Unknown or prohibited parameter \"path\" for command diag.system.os_info.",
+   "expected": [
+    400
+   ],
+   "pass": true
+  },
+  {
+   "name": "cleanup pilot outside approved directory: ../etc",
+   "status": 400,
+   "code": "VALIDATION_ERROR",
+   "message": "Validation failed: Parameter \"tempScope\" contains prohibited path traversal characters.",
+   "expected": [
+    400
+   ],
+   "pass": true
+  },
+  {
+   "name": "cleanup pilot outside approved directory: /etc",
+   "status": 400,
+   "code": "VALIDATION_ERROR",
+   "message": "Validation failed: Parameter \"tempScope\" contains prohibited path traversal characters.",
+   "expected": [
+    400
+   ],
+   "pass": true
+  },
+  {
+   "name": "cleanup pilot outside approved directory: aiit-agent-cache/../../etc",
+   "status": 400,
+   "code": "VALIDATION_ERROR",
+   "message": "Validation failed: Parameter \"tempScope\" contains prohibited path traversal characters.",
+   "expected": [
+    400
+   ],
+   "pass": true
+  },
+  {
+   "name": "cleanup pilot outside approved directory: aiit-diag-temp",
+   "status": 400,
+   "code": "VALIDATION_ERROR",
+   "message": "Validation failed: Parameter \"tempScope\" value \"aiit-diag-temp\" is not in the approved policy allowlist.",
+   "expected": [
+    400
+   ],
+   "pass": true
+  },
+  {
+   "name": "pilot manifest digest malformed",
+   "status": 400,
+   "code": "VALIDATION_ERROR",
+   "message": "Validation failed: Parameter \"manifestDigest\" does not match its required format.",
+   "expected": [
+    400
+   ],
+   "pass": true
+  },
+  {
+   "name": "pilot via AI mode without authorization",
+   "status": 403,
+   "code": "AI_SELECTION_PROHIBITED",
+   "message": "Validation failed: Command \"repair.system.cleanup_approved_temp\" is prohibited from AI automatic selection (network disruption or high-risk safeguard).",
+   "expected": [
+    403
+   ],
+   "pass": true
+  },
+  {
+   "name": "disabled high-risk command",
+   "status": 403,
+   "code": "COMMAND_DISABLED_BY_POLICY",
+   "message": "Validation failed: Command \"highrisk.system.firewall_policy_change\" is disabled by security policy.",
+   "expected": [
+    403
+   ],
+   "pass": true
+  },
+  {
+   "name": "unknown device",
+   "status": 404,
+   "code": "DEVICE_NOT_FOUND",
+   "message": "Validation failed: Target managed device was not found.",
+   "expected": [
+    404
+   ],
+   "pass": true
+  },
+  {
+   "name": "employee cannot execute",
+   "status": 403,
+   "code": "TERMINAL_FORBIDDEN",
+   "message": "Terminal & Automation access is restricted exclusively to authorized IT Administrators and the CTO.",
+   "expected": [
+    403
+   ],
+   "pass": true
+  },
+  {
+   "name": "employee cannot issue enrollment tokens",
+   "status": 403,
+   "code": "TERMINAL_FORBIDDEN",
+   "message": "Terminal & Automation access is restricted exclusively to authorized IT Administrators and the CTO.",
+   "expected": [
+    403
+   ],
+   "pass": true
+  },
+  {
+   "name": "duplicate enrollment for live hostname",
+   "status": 400,
+   "code": "VALIDATION_ERROR",
+   "message": "Validation failed: An active enrollment already exists for this hostname in the target SBU. Revoke it before replacing the agent.",
+   "expected": [
+    400
+   ],
+   "pass": true
+  },
+  {
+   "name": "enrollment for out-of-unit employee",
+   "status": 400,
+   "code": "VALIDATION_ERROR",
+   "message": "Validation failed: Assigned user must be active in the target SBU.",
+   "expected": [
+    400
+   ],
+   "pass": true
+  },
+  {
+   "name": "enrollment with out-of-unit asset",
+   "status": 400,
+   "code": "VALIDATION_ERROR",
+   "message": "Validation failed: Assigned asset must belong to the target SBU.",
+   "expected": [
+    400
+   ],
+   "pass": true
+  },
+  {
+   "name": "pilot needs approval when IT-controlled",
+   "status": 201,
+   "code": "AWAITING_APPROVAL",
+   "message": "",
+   "expected": [
+    "AWAITING_APPROVAL"
+   ],
+   "pass": true
+  },
+  {
+   "name": "gateway: no client certificate",
+   "status": "TLS_ERROR",
+   "code": "ERR_SSL_TLSV13_ALERT_CERTIFICATE_REQUIRED",
+   "expected": [
+    "TLS_ERROR"
+   ],
+   "pass": true
+  },
+  {
+   "name": "gateway: self-signed client certificate (foreign CA)",
+   "status": "TLS_ERROR",
+   "code": "ECONNRESET",
+   "expected": [
+    "TLS_ERROR"
+   ],
+   "pass": true
+  },
+  {
+   "name": "gateway: same-CA certificate with same boot URI but not the issued one",
+   "status": 403,
+   "code": "CLIENT_CERT_NOT_BOUND_TO_BOOT",
+   "expected": [
+    403
+   ],
+   "pass": true
+  },
+  {
+   "name": "gateway: TLS 1.2 client refused (gateway requires TLS 1.3)",
+   "status": "TLS_ERROR",
+   "code": "EPROTO",
+   "expected": [
+    "TLS_ERROR"
+   ],
+   "pass": true
+  }
+ ]
+}

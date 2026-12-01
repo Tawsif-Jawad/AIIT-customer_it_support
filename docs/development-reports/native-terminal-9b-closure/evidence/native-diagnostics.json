@@ -1,0 +1,126 @@
+{
+ "deviceId": "device-aba86876-3155-49b3-b475-896a93ca5a8d",
+ "results": [
+  {
+   "commandId": "diag.system.os_info",
+   "jobId": "exec-f368e375-9ac0-4354-8828-0f217d0a79f2",
+   "status": "SUCCEEDED",
+   "exitCode": 0,
+   "ms": 1055,
+   "durationMs": 18,
+   "verified": true,
+   "stdout": "Linux 6.18.65-0-virt aarch64 Linux\n",
+   "stderr": ""
+  },
+  {
+   "commandId": "diag.system.hostname_uptime",
+   "jobId": "exec-707831e9-683a-4bd0-a985-1cc815916326",
+   "status": "SUCCEEDED",
+   "exitCode": 0,
+   "ms": 2081,
+   "durationMs": 2,
+   "verified": true,
+   "stdout": " 06:42:19 up 3 min,  0 users,  load average: 0.00, 0.00, 0.00\n",
+   "stderr": ""
+  },
+  {
+   "commandId": "diag.system.cpu_memory",
+   "jobId": "exec-917e492a-1404-440e-b640-3efae3782def",
+   "status": "SUCCEEDED",
+   "exitCode": 0,
+   "ms": 2082,
+   "durationMs": 4,
+   "verified": true,
+   "stdout": "              total        used        free      shared  buff/cache   available\nMem:            [REDACTED_CARD]         298\nSwap:             0           0           0\n",
+   "stderr": ""
+  },
+  {
+   "commandId": "diag.system.disk_storage",
+   "jobId": "exec-42dfebf2-c35e-4648-ab01-8d07e1fc9884",
+   "status": "SUCCEEDED",
+   "exitCode": 0,
+   "ms": 2135,
+   "durationMs": 13,
+   "verified": true,
+   "stdout": "Filesystem                Size      Used Available Capacity Mounted on\ndev                     214.2M         0    214.2M   0% /dev\ntmpfs                    64.0M         0     64.0M   0% /tmp\ntmpfs                     4.0M      4.0M     44.0K  99% /var/lib/aiit-agent/tmp\n",
+   "stderr": ""
+  },
+  {
+   "commandId": "diag.system.process_summary",
+   "jobId": "exec-4ed10d9c-f281-4029-a5b8-3c09504f4a2b",
+   "status": "SUCCEEDED",
+   "exitCode": 0,
+   "ms": 2141,
+   "durationMs": 6,
+   "verified": true,
+   "stdout": "PID   USER     STAT COMMAND\n    1 root     S    python3\n    2 root     SW   kthreadd\n    3 root     SW   pool_workqueue_\n    4 root     IW<  kworker/R-rcu_g\n    5 root     IW<  kworker/R-sync_\n    6 root     IW<  kworker/R-kvfre\n    7 root     IW<  kworker/R-slub_\n    8 root     IW<  kworker/R-netns\n    9 root     IW<  kworker/R-quota\n   10 root     IW   kworker/0:0-eve\n   11 root     IW<  kworker/0:0H-ev\n   12 root     IW   kworker/0:1-vir\n   13 root     IW   kworker/u4:0-ev\n   14 root     IW<  kworker/R-mm_pe\n   15 root     IW   kworker/u4:1-ev\n   16 root     SW   ksoftirqd/0\n   17 root     IW   rcu_preempt\n   18 root     SW   rcu_exp_par_gp_\n   19 root     SW   rcu_exp_gp_kthr\n   20 root ",
+   "stderr": ""
+  },
+  {
+   "commandId": "diag.network.ip_config",
+   "jobId": "exec-708b2839-56db-4d75-be5b-f24f4c90eb51",
+   "status": "SUCCEEDED",
+   "exitCode": 0,
+   "ms": 1070,
+   "durationMs": 9,
+   "verified": true,
+   "stdout": "lo               UNKNOWN        127.0.0.1/8 ::1/128 \n",
+   "stderr": ""
+  },
+  {
+   "commandId": "diag.network.adapter_status",
+   "jobId": "exec-977e6bf9-56ee-4eb3-b43d-b2981a2af906",
+   "status": "SUCCEEDED",
+   "exitCode": 0,
+   "ms": 2088,
+   "durationMs": 3,
+   "verified": true,
+   "stdout": "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\n    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00\n    RX:  bytes packets errors dropped  missed   mcast           \n        [REDACTED_CARD] \n    TX:  bytes packets errors dropped carrier collsns           \n        [REDACTED_CARD] \n",
+   "stderr": ""
+  },
+  {
+   "commandId": "diag.network.routing_table",
+   "jobId": "exec-395b4527-f1a5-485a-9f4d-6d8b6521ca98",
+   "status": "SUCCEEDED",
+   "exitCode": 0,
+   "ms": 2082,
+   "durationMs": 1,
+   "verified": true,
+   "stdout": "",
+   "stderr": ""
+  },
+  {
+   "commandId": "diag.network.dns_resolution",
+   "jobId": "exec-8eaef552-9bcc-45ee-b1ab-0f9ed1dee62f",
+   "status": "SUCCEEDED",
+   "exitCode": 0,
+   "ms": 2092,
+   "durationMs": 6,
+   "verified": true,
+   "stdout": "::1               localhost  localhost\n",
+   "stderr": ""
+  },
+  {
+   "commandId": "diag.network.gateway_connectivity",
+   "jobId": "exec-6880534e-284e-471e-ad11-98a44208d1b6",
+   "status": "SUCCEEDED",
+   "exitCode": 0,
+   "ms": 3163,
+   "durationMs": 1039,
+   "verified": true,
+   "stdout": "PING 127.0.0.1 (127.0.0.1) 56(84) bytes of data.\n64 bytes from 127.0.0.1: icmp_seq=1 ttl=64 time=0.052 ms\n64 bytes from 127.0.0.1: icmp_seq=2 ttl=64 time=0.028 ms\n\n--- 127.0.0.1 ping statistics ---\n2 packets transmitted, 2 received, 0% packet loss, time 1032ms\nrtt min/avg/max/mdev = 0.028/0.040/0.052/0.012 ms\n",
+   "stderr": ""
+  },
+  {
+   "commandId": "diag.enterprise.identity_enrollment",
+   "jobId": "exec-79e6e7eb-0042-4194-8302-9e7a8a56c0f8",
+   "status": "SUCCEEDED",
+   "exitCode": 0,
+   "ms": 1072,
+   "durationMs": 2,
+   "verified": true,
+   "stdout": "aiitagent\n",
+   "stderr": ""
+  }
+ ]
+}

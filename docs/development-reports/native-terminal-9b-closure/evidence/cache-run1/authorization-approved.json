@@ -1,0 +1,49 @@
+{
+ "decision": 200,
+ "authorization": {
+  "id": "autoauth-df921367-e982-46c4-b1f9-e54b260e2d73",
+  "approvalId": "approval-445391b9-e43d-4876-ab6b-9fd8a600647b",
+  "ticketId": "office-ticket-96",
+  "status": "ACTIVE",
+  "terms": {
+   "sbuId": "office-sbu-0",
+   "assetId": "office-asset-0",
+   "deviceId": "device-aba86876-3155-49b3-b475-896a93ca5a8d",
+   "hostname": "workstation-001",
+   "commandId": "repair.system.cleanup_approved_temp",
+   "tempScope": "aiit-agent-cache",
+   "maxDryRuns": 6,
+   "windowEndsAt": "2026-12-01T12:00:00.000Z",
+   "maxBytesTotal": 3145728,
+   "maxExecutions": 3,
+   "maxFilesTotal": 30,
+   "minAgeSeconds": 120,
+   "assignedUserId": "FIC-001",
+   "commandVersion": "1.1.0",
+   "windowStartsAt": "2026-12-01T06:45:00.000Z",
+   "bootAttestation": {
+    "bootId": "e7e4867b532085ac0319c06f46cf22fa",
+    "certFingerprint": "6d50cd9e16ba2d385bb320e0fed845a0ea648516d88b61bb38c0d002cbdd206b",
+    "initramfsSha256": "fb3dc881b7db95351aebd1788b7884681331821bd10b3346b664bc67a97aee3d"
+   },
+   "requiredFreeBytes": 786432,
+   "maxBytesPerExecution": 1048576,
+   "maxFilesPerExecution": 10
+  },
+  "termsHash": "24422655622e425c57b88d6d3a92c9c794799163b6bd22b12e18221aab7ae1dc",
+  "generation": 2,
+  "usedExecutions": 0,
+  "usedDryRuns": 0,
+  "reservedFiles": 0,
+  "reservedBytes": 0,
+  "reservations": [],
+  "requestedById": "FIC-121",
+  "decidedById": "FIC-129",
+  "decidedAt": "2026-12-01T06:44:28.809Z",
+  "revokedAt": null,
+  "revokedById": null,
+  "revokedReason": null,
+  "createdAt": "2026-12-01T06:41:48.017Z",
+  "updatedAt": "2026-12-01T06:44:28.809Z"
+ }
+}

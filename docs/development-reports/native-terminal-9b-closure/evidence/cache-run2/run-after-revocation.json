@@ -1,0 +1,11 @@
+{
+ "status": 403,
+ "data": {
+  "error": {
+   "code": "AUTONOMOUS_AUTHORIZATION_UNAVAILABLE",
+   "message": "Validation failed: Authorization autoauth-d82452e1-f90a-4fbb-bfe1-8fff34c0caf1 is REVOKED.",
+   "details": null,
+   "timestamp": "2026-12-01T11:28:35.738Z"
+  }
+ }
+}

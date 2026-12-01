@@ -1,0 +1,7 @@
+{
+ "at": "2026-12-01T11:27:22.406Z",
+ "leaseHolderPid": 449,
+ "ok": true,
+ "op": "cache-writer-stall",
+ "stallSeconds": 60
+}

@@ -1,0 +1,62 @@
+{
+ "step": "consumer writes",
+ "mode": "old",
+ "results": [
+  {
+   "at": "2026-12-01T06:39:30.264Z",
+   "bytes": 524288,
+   "name": "entry-000.bin",
+   "ok": true,
+   "op": "cache-write",
+   "result": "written"
+  },
+  {
+   "at": "2026-12-01T06:39:30.282Z",
+   "bytes": 524288,
+   "name": "entry-001.bin",
+   "ok": true,
+   "op": "cache-write",
+   "result": "written"
+  },
+  {
+   "at": "2026-12-01T06:39:30.286Z",
+   "bytes": 524288,
+   "name": "entry-002.bin",
+   "ok": true,
+   "op": "cache-write",
+   "result": "written"
+  },
+  {
+   "at": "2026-12-01T06:39:30.287Z",
+   "bytes": 524288,
+   "name": "entry-003.bin",
+   "ok": true,
+   "op": "cache-write",
+   "result": "written"
+  },
+  {
+   "at": "2026-12-01T06:39:30.288Z",
+   "bytes": 524288,
+   "name": "entry-004.bin",
+   "ok": true,
+   "op": "cache-write",
+   "result": "written"
+  },
+  {
+   "at": "2026-12-01T06:39:30.290Z",
+   "bytes": 524288,
+   "name": "entry-005.bin",
+   "ok": true,
+   "op": "cache-write",
+   "result": "written"
+  },
+  {
+   "at": "2026-12-01T06:39:30.291Z",
+   "bytes": 524288,
+   "name": "entry-006.bin",
+   "ok": true,
+   "op": "cache-write",
+   "result": "written"
+  }
+ ]
+}

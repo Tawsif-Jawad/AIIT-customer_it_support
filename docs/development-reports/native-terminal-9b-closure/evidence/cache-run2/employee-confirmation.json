@@ -1,0 +1,35 @@
+{
+ "status": 200,
+ "data": {
+  "ticket": {
+   "id": "ticket-e54b4022-f882-4553-8320-bac9f8baffca",
+   "ticketNumber": "INC-2026-1242",
+   "title": "Workstation cache still full",
+   "description": "The support application on workstation-001 reports that its local cache is full and new items cannot be saved.",
+   "status": "CLOSED",
+   "severity": "HIGH",
+   "sbuId": "office-sbu-0",
+   "requesterId": "FIC-001",
+   "assigneeId": "FIC-121",
+   "serviceCategoryId": "cat-hardware-incident",
+   "customFormPayload": {
+    "sbuWideImpact": true,
+    "impactedSystems": "Workstation 001"
+   },
+   "aiSummary": "Classification: REQUIRES_HUMAN_IT_FULFILLMENT (62% confidence) | Policy: ESCALATE_TO_IT",
+   "aiSuggestedFix": "AIIT completed the approved repair (Bounded Synthetic Cache Cleanup (Autonomous Pilot)) and verified that the check passed.\n\nSummary: Executed repair.system.cleanup_approved_temp with exit code 0.\n\nPlease check if everything is working normally for you now.",
+   "aiConfidence": 0.62,
+   "escalationReason": "Sent to IT Support for hands-on assistance or equipment handling.",
+   "slaDueAt": "2026-12-01T13:27:57.419Z",
+   "slaResponseDueAt": "2026-12-01T11:42:57.419Z",
+   "slaResolutionDueAt": "2026-12-01T13:27:57.419Z",
+   "slaBreached": false,
+   "slaBreachedAt": null,
+   "slaEscalatedAt": null,
+   "resolvedAt": "2026-12-01T11:28:26.811Z",
+   "closedAt": "2026-12-01T11:28:28.449Z",
+   "createdAt": "2026-12-01T11:27:57.419Z",
+   "updatedAt": "2026-12-01T11:28:28.449Z"
+  }
+ }
+}

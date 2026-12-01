@@ -1,0 +1,11 @@
+{
+ "bootId": "cd3b3dd683d39eead86b50bb1c22dcd1",
+ "certFingerprint": "9107d60eb2b99bd1187ced9169c2526f1c7d08ed6fafc419a24117f024b335f5",
+ "certUri": "urn:socc:endpoint:workstation-001:boot:cd3b3dd683d39eead86b50bb1c22dcd1:initramfs:a77b49fea420dbb93c6b16e7e9088ade20ac7348b15ceea84d9ae0fb2f94f677",
+ "deviceId": "device-86c3c184-03bb-4cc8-bae7-67ae7dcce065",
+ "hostname": "workstation-001",
+ "sbuId": "office-sbu-0",
+ "assignedUserId": "FIC-001",
+ "assetId": "office-asset-0",
+ "enrolledAt": "2026-12-01T06:50:08.117Z"
+}

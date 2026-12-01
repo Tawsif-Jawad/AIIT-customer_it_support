@@ -1,0 +1,65 @@
+[
+ {
+  "at": "2026-12-01T11:27:22.519Z",
+  "started": 409,
+  "error": {
+   "code": "PERSISTENCE_FAILURE",
+   "message": "Operation was not committed. Retry after recovery or contention clears.",
+   "details": null,
+   "timestamp": "2026-12-01T11:27:22.518Z"
+  }
+ },
+ {
+  "at": "2026-12-01T11:27:22.536Z",
+  "ticket": {
+   "status": "ASSIGNED_TO_IT",
+   "escalationReason": "Sent to IT Support for hands-on assistance or equipment handling.",
+   "aiSuggestedFix": "This request needs hands-on help from a member of our IT Support team. We have sent your request to IT Support, and someone will follow up with you shortly.",
+   "events": [
+    {
+     "eventType": "AI_HANDLING_STARTED",
+     "actorName": "Deterministic Mock AI Orchestrator",
+     "from": "TRIAGED",
+     "to": "AI_HANDLING",
+     "at": "2026-12-01T11:27:11.342Z",
+     "metadata": {
+      "provider": "deterministic-mock-ai-provider"
+     }
+    },
+    {
+     "eventType": "ASSIGNED_TO_IT_QUEUE",
+     "actorName": "Deterministic Mock AI Orchestrator",
+     "from": "AI_HANDLING",
+     "to": "ASSIGNED_TO_IT",
+     "at": "2026-12-01T11:27:11.342Z",
+     "metadata": {
+      "reason": "Sent to IT Support for hands-on assistance or equipment handling.",
+      "assignedTo": "it1@example.test",
+      "policyDecision": "ESCALATE_TO_IT"
+     }
+    },
+    {
+     "eventType": "TICKET_CREATED",
+     "actorName": "Avery Brook",
+     "from": null,
+     "to": "NEW",
+     "at": "2026-12-01T11:27:11.342Z",
+     "metadata": {
+      "category": "hardware-incident",
+      "ticketNumber": "INC-2026-1241"
+     }
+    },
+    {
+     "eventType": "TICKET_TRIAGED",
+     "actorName": "Automated Workflow Engine",
+     "from": "NEW",
+     "to": "TRIAGED",
+     "at": "2026-12-01T11:27:11.342Z",
+     "metadata": {
+      "slaDueAt": "2026-12-01T13:27:11.342Z"
+     }
+    }
+   ]
+  }
+ }
+]

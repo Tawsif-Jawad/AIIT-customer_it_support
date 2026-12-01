@@ -1,0 +1,34 @@
+{
+ "at": "2026-12-01T06:50:09.504Z",
+ "observer": "SOCC launcher console (root, independent of AIIT and the agent)",
+ "bootId": "cd3b3dd683d39eead86b50bb1c22dcd1",
+ "control": {
+  "path": "/var/lib/aiit-agent/tmp/control.dat",
+  "sha256": "2e3a1ecce9e4edc9498d433fbe69d1ece54e208fe2c6b3bb68e7753228f83742"
+ },
+ "directory": {
+  "dev": 26,
+  "gid": 1502,
+  "ino": 2,
+  "mode": "0o2770",
+  "path": "/var/lib/aiit-agent/tmp/aiit-agent-cache",
+  "uid": 1501
+ },
+ "entries": [],
+ "freeBytes": 4177920,
+ "healthy": true,
+ "mount": {
+  "device": "0:26",
+  "fstype": "tmpfs",
+  "mountId": 28,
+  "options": "rw,nosuid,nodev,noexec,relatime",
+  "super": "rw,size=4096k,mode=750,uid=1500,gid=1502,inode64"
+ },
+ "observedAtGuest": 1796107808,
+ "op": "cache-observe",
+ "probe": {
+  "readBackVerified": true,
+  "result": "written"
+ },
+ "quotaBytes": 4194304
+}

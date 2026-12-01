@@ -1,0 +1,143 @@
+{
+ "at": "2026-12-01T06:45:24.303Z",
+ "observer": "SOCC launcher console (root, independent of AIIT and the agent)",
+ "bootId": "e7e4867b532085ac0319c06f46cf22fa",
+ "control": {
+  "path": "/var/lib/aiit-agent/tmp/control.dat",
+  "sha256": "d5a5e3bddf5eb5eea67ca4d27bf4312beb3dffbb0a63f719ee44eb5be419aadd"
+ },
+ "directory": {
+  "dev": 26,
+  "gid": 1502,
+  "ino": 2,
+  "mode": "0o2770",
+  "path": "/var/lib/aiit-agent/tmp/aiit-agent-cache",
+  "uid": 1501
+ },
+ "entries": [
+  {
+   "ageSeconds": 354,
+   "bytes": 524288,
+   "dev": 26,
+   "ino": 7,
+   "mode": "0o660",
+   "name": "entry-000.bin",
+   "nlink": 1,
+   "regular": true,
+   "sha256": "5f3fcfd556899faa39fae7e28860d36c0256fdfb9f94271ddb8348c6ef27c44c",
+   "uid": 1501
+  },
+  {
+   "ageSeconds": 354,
+   "bytes": 524288,
+   "dev": 26,
+   "ino": 9,
+   "mode": "0o660",
+   "name": "entry-001.bin",
+   "nlink": 1,
+   "regular": true,
+   "sha256": "054cf075dfde11382cec7cac9e5ee99690a780e8eedcce9640eaa517413c4cb8",
+   "uid": 1501
+  },
+  {
+   "ageSeconds": 354,
+   "bytes": 524288,
+   "dev": 26,
+   "ino": 11,
+   "mode": "0o660",
+   "name": "entry-002.bin",
+   "nlink": 1,
+   "regular": true,
+   "sha256": "cf60dd5fa545080becfadccfd45cf3f901d0a6c07e4fd2fdbd21d8bffbb869ff",
+   "uid": 1501
+  },
+  {
+   "ageSeconds": 354,
+   "bytes": 524288,
+   "dev": 26,
+   "ino": 13,
+   "mode": "0o660",
+   "name": "entry-003.bin",
+   "nlink": 1,
+   "regular": true,
+   "sha256": "bb3b22cae19860537038719f30286d0601847c62b1c5741a4868ff0c1cb5bc57",
+   "uid": 1501
+  },
+  {
+   "ageSeconds": 354,
+   "bytes": 524288,
+   "dev": 26,
+   "ino": 15,
+   "mode": "0o660",
+   "name": "entry-004.bin",
+   "nlink": 1,
+   "regular": true,
+   "sha256": "b12b2743f0f1e846bafc183c6df824d1154692a19f1687c7f19c62f6093b6780",
+   "uid": 1501
+  },
+  {
+   "ageSeconds": 354,
+   "bytes": 524288,
+   "dev": 26,
+   "ino": 17,
+   "mode": "0o660",
+   "name": "entry-005.bin",
+   "nlink": 1,
+   "regular": true,
+   "sha256": "31b5c96223fcc274646b04a64c63528e442b324627ee8605101553908263fd67",
+   "uid": 1501
+  },
+  {
+   "ageSeconds": 354,
+   "bytes": 524288,
+   "dev": 26,
+   "ino": 19,
+   "mode": "0o660",
+   "name": "entry-006.bin",
+   "nlink": 1,
+   "regular": true,
+   "sha256": "f8736b62247a2fac1880a8223eb5150322e6d163ee0a653ca204af6b31e56f5f",
+   "uid": 1501
+  },
+  {
+   "ageSeconds": 324.8,
+   "bytes": 307200,
+   "dev": 26,
+   "ino": 23,
+   "mode": "0o660",
+   "name": "entry-007.bin",
+   "nlink": 1,
+   "regular": true,
+   "sha256": "6f27d603f03228af5b8c5e5740bb23817ddce7d8dd57458fb15c79b6909275d9",
+   "uid": 1501
+  },
+  {
+   "ageSeconds": 316.6,
+   "bytes": 153600,
+   "dev": 26,
+   "ino": 29,
+   "mode": "0o660",
+   "name": "entry-009.bin",
+   "nlink": 1,
+   "regular": true,
+   "sha256": "665aeca49ce03be4463c8a030d2419fc1b6a1a686acce03f835d232aa3d0f638",
+   "uid": 1501
+  }
+ ],
+ "freeBytes": 45056,
+ "healthy": false,
+ "mount": {
+  "device": "0:26",
+  "fstype": "tmpfs",
+  "mountId": 28,
+  "options": "rw,nosuid,nodev,noexec,relatime",
+  "super": "rw,size=4096k,mode=750,uid=1500,gid=1502,inode64"
+ },
+ "observedAtGuest": 1796107523,
+ "op": "cache-observe",
+ "probe": {
+  "readBackVerified": false,
+  "result": "ENOSPC"
+ },
+ "quotaBytes": 4194304
+}

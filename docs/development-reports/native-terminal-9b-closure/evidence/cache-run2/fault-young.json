@@ -1,0 +1,22 @@
+{
+ "step": "consumer writes",
+ "mode": "young",
+ "results": [
+  {
+   "at": "2026-12-01T06:51:07.663Z",
+   "bytes": 307200,
+   "name": "entry-007.bin",
+   "ok": true,
+   "op": "cache-write",
+   "result": "written"
+  },
+  {
+   "at": "2026-12-01T06:51:07.882Z",
+   "bytes": 524288,
+   "name": "entry-008.bin",
+   "ok": false,
+   "op": "cache-write",
+   "result": "ENOSPC"
+  }
+ ]
+}

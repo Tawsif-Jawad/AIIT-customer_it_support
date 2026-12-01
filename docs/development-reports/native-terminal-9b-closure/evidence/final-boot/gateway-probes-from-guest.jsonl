@@ -1,0 +1,5 @@
+{"code":"ROUTE_NOT_IN_TERMINAL_SCOPE","op":"gateway-probe","probe":"out-of-scope-route","status":403}
+{"code":"METHOD_NOT_ALLOWED","op":"gateway-probe","probe":"read-method","status":405}
+{"code":"DEVICE_NOT_BOUND_TO_CERTIFICATE","op":"gateway-probe","probe":"device-id-spoof","status":403}
+{"code":"BOOT_ALREADY_ENROLLED","op":"gateway-probe","probe":"re-enroll-same-boot","status":409}
+{"code":"HOST_MISMATCH","op":"gateway-probe","probe":"wrong-host-header","status":421}

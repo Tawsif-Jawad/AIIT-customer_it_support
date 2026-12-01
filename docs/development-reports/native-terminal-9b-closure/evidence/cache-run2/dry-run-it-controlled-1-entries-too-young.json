@@ -1,0 +1,49 @@
+{
+ "requested": {
+  "status": 201,
+  "jobStatus": "AWAITING_APPROVAL",
+  "approvalId": "approval-c7a1bbed-4a76-4ad4-8c43-c350c949af0d",
+  "requiredRole": "IT_ADMIN"
+ },
+ "decision": {
+  "status": 200,
+  "by": "FIC-122"
+ },
+ "job": {
+  "id": "exec-97b37943-6559-4e92-bdab-28a0939ba695",
+  "commandId": "repair.system.cleanup_approved_temp",
+  "commandVersion": "1.1.0",
+  "executionMode": "MODE_B_IT_CONTROLLED",
+  "status": "FAILED",
+  "policyDecision": "ALLOWED_IT_CONTROLLED",
+  "policyReason": "Approved by FIC-122 (approval-c7a1bbed-4a76-4ad4-8c43-c350c949af0d); queued for agent dispatch.",
+  "approvalId": "approval-c7a1bbed-4a76-4ad4-8c43-c350c949af0d",
+  "parameters": {
+   "mode": "dry_run",
+   "maxBytes": 1048576,
+   "maxFiles": 10,
+   "tempScope": "aiit-agent-cache",
+   "minAgeSeconds": 120,
+   "manifestDigest": "none",
+   "requiredFreeBytes": 786432
+  },
+  "exitCode": 4,
+  "durationMs": 2,
+  "verification": {
+   "details": {
+    "stderrTruncated": false,
+    "stdoutTruncated": false,
+    "injectionFlagged": false
+   },
+   "summary": "Command failed or was interrupted (exit=4).",
+   "verified": false,
+   "checkedAt": "2026-12-01T06:51:08.453Z",
+   "verificationCommandId": null
+  },
+  "stdout": "",
+  "stderr": "{\"adapter\":\"cleanup-pilot-v1\",\"mode\":\"dry_run\",\"outcome\":\"NOTHING_ELIGIBLE\",\"manifestDigest\":\"6f15e1be7bd41df3c8c31a572c995c5a2365bd9206946d7f9598ea73c6d13ad0\",\"manifest\":{\"directory\":{\"path\":\"/var/lib/aiit-agent/tmp/aiit-agent-cache\",\"dev\":26,\"ino\":2,\"uid\":1501},\"candidates\":[],\"files\":0,\"bytes\":0},\"skipped\":{\"young\":9,\"otherNames\":0,\"notRegular\":0,\"multiLink\":0,\"foreignOwner\":0,\"otherDevice\":0},\"eligibleTotal\":0,\"before\":{\"freeBytes\":45056,\"totalBytes\":4194304},\"projectedFreeBytes\":45056,\"requiredFreeBytes\":786432,\"wouldRecover\":false}\n",
+  "createdAt": "2026-12-01T06:51:08.243Z",
+  "startedAt": "2026-12-01T06:51:08.386Z",
+  "finishedAt": "2026-12-01T06:51:08.453Z"
+ }
+}

@@ -1,0 +1,283 @@
+[
+ {
+  "at": "2026-12-01T06:45:24.421Z",
+  "started": 201,
+  "job": {
+   "id": "exec-d7ddd6d6-c123-4b94-922e-61ea22e0cb7c",
+   "commandId": "repair.system.cleanup_approved_temp",
+   "commandVersion": "1.1.0",
+   "executionMode": "MODE_A_AI_AUTOMATIC",
+   "status": "QUEUED",
+   "policyDecision": "ALLOWED_AUTOMATIC",
+   "policyReason": "Authorized by owner-approved autonomous policy autoauth-df921367-e982-46c4-b1f9-e54b260e2d73 (approval approval-445391b9-e43d-4876-ab6b-9fd8a600647b, generation 2).",
+   "approvalId": null,
+   "parameters": {
+    "tempScope": "aiit-agent-cache",
+    "mode": "dry_run",
+    "manifestDigest": "none",
+    "maxFiles": 10,
+    "maxBytes": 1048576,
+    "minAgeSeconds": 120,
+    "requiredFreeBytes": 786432
+   },
+   "exitCode": null,
+   "durationMs": null,
+   "verification": null,
+   "stdout": "",
+   "stderr": "",
+   "createdAt": "2026-12-01T06:45:24.416Z",
+   "startedAt": null,
+   "finishedAt": null
+  }
+ },
+ {
+  "at": "2026-12-01T06:45:26.546Z",
+  "dryRun": {
+   "id": "exec-d7ddd6d6-c123-4b94-922e-61ea22e0cb7c",
+   "commandId": "repair.system.cleanup_approved_temp",
+   "commandVersion": "1.1.0",
+   "executionMode": "MODE_A_AI_AUTOMATIC",
+   "status": "SUCCEEDED",
+   "policyDecision": "ALLOWED_AUTOMATIC",
+   "policyReason": "Authorized by owner-approved autonomous policy autoauth-df921367-e982-46c4-b1f9-e54b260e2d73 (approval approval-445391b9-e43d-4876-ab6b-9fd8a600647b, generation 2).",
+   "approvalId": null,
+   "parameters": {
+    "mode": "dry_run",
+    "maxBytes": 1048576,
+    "maxFiles": 10,
+    "tempScope": "aiit-agent-cache",
+    "minAgeSeconds": 120,
+    "manifestDigest": "none",
+    "requiredFreeBytes": 786432
+   },
+   "exitCode": 0,
+   "durationMs": 4,
+   "verification": {
+    "details": {
+     "stderrTruncated": false,
+     "stdoutTruncated": false,
+     "injectionFlagged": false
+    },
+    "summary": "Executed repair.system.cleanup_approved_temp with exit code 0.",
+    "verified": true,
+    "checkedAt": "2026-12-01T06:45:26.075Z",
+    "verificationCommandId": null
+   },
+   "stdout": "{\"adapter\":\"cleanup-pilot-v1\",\"mode\":\"dry_run\",\"outcome\":\"MANIFEST_READY\",\"manifestDigest\":\"ce9fa816942a0ee000a7dc9450db497acd1559190bf86c4c01a9a6697a154409\",\"manifest\":{\"directory\":{\"path\":\"/var/lib/aiit-agent/tmp/aiit-agent-cache\",\"dev\":26,\"ino\":2,\"uid\":1501},\"candidates\":[{\"name\":\"entry-000.bin\",\"ino\":7,\"bytes\":524288,\"ctimeSec\":1796107169,\"sha256\":\"5f3fcfd556899faa39fae7e28860d36c0256fdfb9f94271ddb8348c6ef27c44c\"},{\"name\":\"entry-001.bin\",\"ino\":9,\"bytes\":524288,\"ctimeSec\":1796107169,\"sha256\":\"054cf075dfde11382cec7cac9e5ee99690a780e8eedcce9640eaa517413c4cb8\"}],\"files\":2,\"bytes\":1048576},\"skipped\":{\"young\":0,\"otherNames\":0,\"notRegular\":0,\"multiLink\":0,\"foreignOwner\":0,\"otherDevice\":0},\"eligibleTotal\":9,\"before\":{\"freeBytes\":45056,\"totalBytes\":4194304},\"projectedFreeBytes\":1093632,\"requiredFreeBytes\":786432,\"wouldRecover\":true}\n",
+   "stderr": "",
+   "createdAt": "2026-12-01T06:45:24.416Z",
+   "startedAt": "2026-12-01T06:45:26.018Z",
+   "finishedAt": "2026-12-01T06:45:26.075Z"
+  }
+ },
+ {
+  "at": "2026-12-01T06:45:28.084Z",
+  "execute": {
+   "id": "exec-9d5ea931-d6ed-476d-8992-d16f79aeb16c",
+   "commandId": "repair.system.cleanup_approved_temp",
+   "commandVersion": "1.1.0",
+   "executionMode": "MODE_A_AI_AUTOMATIC",
+   "status": "SUCCEEDED",
+   "policyDecision": "ALLOWED_AUTOMATIC",
+   "policyReason": "Authorized by owner-approved autonomous policy autoauth-df921367-e982-46c4-b1f9-e54b260e2d73 (approval approval-445391b9-e43d-4876-ab6b-9fd8a600647b, generation 2).",
+   "approvalId": null,
+   "parameters": {
+    "mode": "execute",
+    "maxBytes": 1048576,
+    "maxFiles": 2,
+    "tempScope": "aiit-agent-cache",
+    "minAgeSeconds": 120,
+    "manifestDigest": "ce9fa816942a0ee000a7dc9450db497acd1559190bf86c4c01a9a6697a154409",
+    "requiredFreeBytes": 786432
+   },
+   "exitCode": 0,
+   "durationMs": 8,
+   "verification": {
+    "details": {
+     "stderrTruncated": false,
+     "stdoutTruncated": false,
+     "injectionFlagged": false
+    },
+    "summary": "Executed repair.system.cleanup_approved_temp with exit code 0.",
+    "verified": true,
+    "checkedAt": "2026-12-01T06:45:28.179Z",
+    "verificationCommandId": null
+   },
+   "stdout": "{\"adapter\":\"cleanup-pilot-v1\",\"mode\":\"execute\",\"outcome\":\"EVICTED_AND_RECOVERED\",\"manifestDigest\":\"ce9fa816942a0ee000a7dc9450db497acd1559190bf86c4c01a9a6697a154409\",\"removed\":[\"entry-000.bin\",\"entry-001.bin\"],\"freedBytes\":1048576,\"before\":{\"freeBytes\":45056,\"totalBytes\":4194304},\"after\":{\"freeBytes\":1093632,\"totalBytes\":4194304},\"requiredFreeBytes\":786432,\"stoppedReason\":null}\n",
+   "stderr": "",
+   "createdAt": "2026-12-01T06:45:26.076Z",
+   "startedAt": "2026-12-01T06:45:28.115Z",
+   "finishedAt": "2026-12-01T06:45:28.179Z"
+  }
+ },
+ {
+  "at": "2026-12-01T06:45:30.238Z",
+  "authorization": {
+   "id": "autoauth-df921367-e982-46c4-b1f9-e54b260e2d73",
+   "approvalId": "approval-445391b9-e43d-4876-ab6b-9fd8a600647b",
+   "ticketId": "office-ticket-96",
+   "status": "ACTIVE",
+   "terms": {
+    "sbuId": "office-sbu-0",
+    "assetId": "office-asset-0",
+    "deviceId": "device-aba86876-3155-49b3-b475-896a93ca5a8d",
+    "hostname": "workstation-001",
+    "commandId": "repair.system.cleanup_approved_temp",
+    "tempScope": "aiit-agent-cache",
+    "maxDryRuns": 6,
+    "windowEndsAt": "2026-12-01T12:00:00.000Z",
+    "maxBytesTotal": 3145728,
+    "maxExecutions": 3,
+    "maxFilesTotal": 30,
+    "minAgeSeconds": 120,
+    "assignedUserId": "FIC-001",
+    "commandVersion": "1.1.0",
+    "windowStartsAt": "2026-12-01T06:45:00.000Z",
+    "bootAttestation": {
+     "bootId": "e7e4867b532085ac0319c06f46cf22fa",
+     "certFingerprint": "6d50cd9e16ba2d385bb320e0fed845a0ea648516d88b61bb38c0d002cbdd206b",
+     "initramfsSha256": "fb3dc881b7db95351aebd1788b7884681331821bd10b3346b664bc67a97aee3d"
+    },
+    "requiredFreeBytes": 786432,
+    "maxBytesPerExecution": 1048576,
+    "maxFilesPerExecution": 10
+   },
+   "termsHash": "24422655622e425c57b88d6d3a92c9c794799163b6bd22b12e18221aab7ae1dc",
+   "generation": 2,
+   "usedExecutions": 1,
+   "usedDryRuns": 1,
+   "reservedFiles": 2,
+   "reservedBytes": 1048576,
+   "reservations": [
+    {
+     "mode": "dry_run",
+     "note": "Manifest ce9fa816942a0ee000a7dc9450db497acd1559190bf86c4c01a9a6697a154409 accepted (2 files, 1048576 bytes).",
+     "bytes": 0,
+     "files": 0,
+     "jobId": "exec-d7ddd6d6-c123-4b94-922e-61ea22e0cb7c",
+     "state": "CONSUMED",
+     "ticketId": "ticket-719627f7-958f-4971-a2d1-f1a4eda4e49b",
+     "createdAt": "2026-12-01T06:45:24.416Z",
+     "settledAt": "2026-12-01T06:45:26.076Z",
+     "generation": 2,
+     "manifestDigest": null
+    },
+    {
+     "mode": "execute",
+     "note": "Evicted 2 entries, freed 1048576 bytes; free space 1093632 bytes.",
+     "bytes": 1048576,
+     "files": 2,
+     "jobId": "exec-9d5ea931-d6ed-476d-8992-d16f79aeb16c",
+     "state": "CONSUMED",
+     "ticketId": "ticket-719627f7-958f-4971-a2d1-f1a4eda4e49b",
+     "createdAt": "2026-12-01T06:45:26.076Z",
+     "settledAt": "2026-12-01T06:45:28.180Z",
+     "generation": 2,
+     "manifestDigest": "ce9fa816942a0ee000a7dc9450db497acd1559190bf86c4c01a9a6697a154409"
+    }
+   ],
+   "requestedById": "FIC-121",
+   "decidedById": "FIC-129",
+   "decidedAt": "2026-12-01T06:44:28.809Z",
+   "revokedAt": null,
+   "revokedById": null,
+   "revokedReason": null,
+   "createdAt": "2026-12-01T06:41:48.017Z",
+   "updatedAt": "2026-12-01T06:45:28.180Z"
+  }
+ },
+ {
+  "at": "2026-12-01T06:45:30.254Z",
+  "ticket": {
+   "status": "RESOLVED_PENDING_CONFIRMATION",
+   "escalationReason": "Sent to IT Support for hands-on assistance or equipment handling.",
+   "aiSuggestedFix": "AIIT completed the approved repair (Bounded Synthetic Cache Cleanup (Autonomous Pilot)) and verified that the check passed.\n\nSummary: Executed repair.system.cleanup_approved_temp with exit code 0.\n\nPlease check if everything is working normally for you now.",
+   "events": [
+    {
+     "eventType": "TICKET_CREATED",
+     "actorName": "Avery Brook",
+     "from": null,
+     "to": "NEW",
+     "at": "2026-12-01T06:44:28.946Z",
+     "metadata": {
+      "category": "hardware-incident",
+      "ticketNumber": "INC-2026-1241"
+     }
+    },
+    {
+     "eventType": "ASSIGNED_TO_IT_QUEUE",
+     "actorName": "Deterministic Mock AI Orchestrator",
+     "from": "AI_HANDLING",
+     "to": "ASSIGNED_TO_IT",
+     "at": "2026-12-01T06:44:28.946Z",
+     "metadata": {
+      "reason": "Sent to IT Support for hands-on assistance or equipment handling.",
+      "assignedTo": "it1@example.test",
+      "policyDecision": "ESCALATE_TO_IT"
+     }
+    },
+    {
+     "eventType": "AI_HANDLING_STARTED",
+     "actorName": "Deterministic Mock AI Orchestrator",
+     "from": "TRIAGED",
+     "to": "AI_HANDLING",
+     "at": "2026-12-01T06:44:28.946Z",
+     "metadata": {
+      "provider": "deterministic-mock-ai-provider"
+     }
+    },
+    {
+     "eventType": "TICKET_TRIAGED",
+     "actorName": "Automated Workflow Engine",
+     "from": "NEW",
+     "to": "TRIAGED",
+     "at": "2026-12-01T06:44:28.946Z",
+     "metadata": {
+      "slaDueAt": "2026-12-01T08:44:28.946Z"
+     }
+    },
+    {
+     "eventType": "AUTONOMOUS_DRY_RUN_ACCEPTED",
+     "actorName": "AIIT Autonomous Execution Engine",
+     "from": "ASSIGNED_TO_IT",
+     "to": "ASSIGNED_TO_IT",
+     "at": "2026-12-01T06:45:26.076Z",
+     "metadata": {
+      "bytes": 1048576,
+      "files": 2,
+      "jobId": "exec-d7ddd6d6-c123-4b94-922e-61ea22e0cb7c",
+      "manifestDigest": "ce9fa816942a0ee000a7dc9450db497acd1559190bf86c4c01a9a6697a154409",
+      "authorizationId": "autoauth-df921367-e982-46c4-b1f9-e54b260e2d73"
+     }
+    },
+    {
+     "eventType": "TERMINAL_EXECUTION_SUCCEEDED",
+     "actorName": "AIIT Autonomous Execution Engine",
+     "from": "ASSIGNED_TO_IT",
+     "to": "ASSIGNED_TO_IT",
+     "at": "2026-12-01T06:45:28.180Z",
+     "metadata": {
+      "jobId": "exec-9d5ea931-d6ed-476d-8992-d16f79aeb16c",
+      "status": "SUCCEEDED",
+      "deviceId": "device-aba86876-3155-49b3-b475-896a93ca5a8d",
+      "exitCode": 0,
+      "verified": true,
+      "commandId": "repair.system.cleanup_approved_temp",
+      "durationMs": 8
+     }
+    },
+    {
+     "eventType": "TERMINAL_REPAIR_VERIFIED_RESOLVED",
+     "actorName": "AIIT Autonomous Execution Engine",
+     "from": "ASSIGNED_TO_IT",
+     "to": "RESOLVED_PENDING_CONFIRMATION",
+     "at": "2026-12-01T06:45:28.180Z",
+     "metadata": {
+      "jobId": "exec-9d5ea931-d6ed-476d-8992-d16f79aeb16c",
+      "commandId": "repair.system.cleanup_approved_temp"
+     }
+    }
+   ]
+  }
+ }
+]
