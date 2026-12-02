@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { getRegistryCommand } from '../../packages/shared/src/index.ts';
+import { WINDOWS_STORAGE, getRegistryCommand } from '../../packages/shared/src/index.ts';
 import { geminiTransport } from './gemini-transport.ts';
 
 export const model = 'gemini-3.5-flash-lite';
@@ -60,6 +60,9 @@ export function buildEvidencePayload(input: Context) {
 export function evaluateEvidenceAdvisory(context: Context, value: unknown) {
   const proposal = schema.safeParse(value);
   const fallback = { mode: 'DETERMINISTIC_ESCALATION', cause: 'UNCONFIRMED', candidate: null, evidence: [],
+    uncertainty: 'INSUFFICIENT_OR_CONFLICTING_EVIDENCE',
+    missingInformation: ['Verified capacity on the affected filesystem'],
+    additionalDiagnostics: [context.platform === 'windows' ? WINDOWS_STORAGE : 'diag.system.disk_storage'],
     explanation: 'IT should review the device and confirm which storage is affected.', escalation: true, authorization: 'NOT_GRANTED' };
   if (!proposal.success || proposal.data.confidence !== 'HIGH' || proposal.data.cause !== 'LOW_STORAGE') return fallback;
   const observations = context.observations.slice(0, 8);
@@ -70,6 +73,9 @@ export function evaluateEvidenceAdvisory(context: Context, value: unknown) {
   const candidate = proposal.data.candidate === 'R1' && cited.includes('APPROVED_SCOPE_LOW') ? registeredCandidate(context) : null;
   if (proposal.data.candidate === 'R1' && !candidate) return fallback;
   return { mode: 'VALIDATED_PROVIDER_ADVISORY', cause: 'LOW_STORAGE', evidence: refs, candidate: candidate ?? null,
+    uncertainty: candidate ? 'RECLAIMABLE_DATA_UNVERIFIED' : 'AFFECTED_PATH_UNVERIFIED',
+    missingInformation: [candidate ? 'Reclaimable data and user impact' : 'Association with the affected path'],
+    additionalDiagnostics: !candidate && context.platform === 'linux' ? ['diag.system.approved_cache_capacity'] : [],
     explanation: 'Verified measurements show low storage. IT will review the affected device.', escalation: true, authorization: 'NOT_GRANTED' };
 }
 
