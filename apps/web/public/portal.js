@@ -1199,12 +1199,24 @@ async function loadNotifications() {
   const box = document.getElementById('notifications-list');
   box.innerHTML = '<p class="loading-note">' + (isBn ? 'আপডেট লোড হচ্ছে…' : 'Loading your notifications…') + '</p>';
   try {
-    const data = await apiFetch('/api/notifications');
+    const [data, health] = await Promise.all([
+      apiFetch('/api/notifications'),
+      currentUser?.roleName === 'EMPLOYEE' ? apiFetch('/api/device-health').catch(() => null) : null,
+    ]);
+    const healthByIncident = new Map((health?.items || []).filter(item => item.incident).map(item => [item.incident.id, item]));
+    const healthStatus = {
+      ACTIONABLE: isBn ? 'স্টোরেজ কম' : 'Storage is low',
+      RECOVERED: isBn ? 'স্টোরেজ স্বাভাবিক হয়েছে' : 'Storage has recovered',
+      OFFLINE: isBn ? 'ডিভাইস অফলাইন' : 'Device is offline',
+      UNKNOWN: isBn ? 'বর্তমান অবস্থা জানা যায়নি' : 'Current status is unavailable',
+      REVOKED: isBn ? 'ডিভাইস আর পরিচালিত নয়' : 'Device is no longer managed',
+    };
     box.innerHTML =
       data.items
         .map(n => {
           const isRead = Boolean(n.readAt);
           const ownNotif = currentUser && n.recipientId === currentUser.id;
+          const endpoint = ownNotif ? healthByIncident.get(n.id) : undefined;
           return (
             '<article class="activity-row" style="align-items:flex-start;">' +
               '<div>' +
@@ -1216,6 +1228,12 @@ async function loadNotifications() {
                       : 'Email delivery could not be confirmed. This update is available here.') + '</small>'
                   : '') +
                 '<small style="color:var(--muted);">' + escapeHtml(new Date(n.createdAt).toLocaleString()) + '</small>' +
+                (endpoint
+                  ? '<details style="margin-top:8px"><summary>' + escapeHtml(isBn ? 'ডিভাইসের অবস্থা' : 'Device health') + '</summary>' +
+                    '<p>' + escapeHtml(endpoint.displayName + ' · ' + (healthStatus[endpoint.status] || healthStatus.UNKNOWN)) + '</p>' +
+                    '<button type="button" class="btn-secondary btn-health-help">' +
+                    escapeHtml(isBn ? 'আইটি সহায়তা চাই' : 'Request IT assistance') + '</button></details>'
+                  : '') +
                 (ownNotif && n.ticketId
                   ? '<div><button type="button" class="btn-secondary btn-open-notice" data-ticket-id="' + escapeHtml(n.ticketId) + '">' +
                     escapeHtml(isBn ? 'অনুরোধটি খুলুন' : 'Open support request') + '</button></div>'
@@ -1236,6 +1254,9 @@ async function loadNotifications() {
         })
         .join('') || '<div class="empty-state">' + escapeHtml(mod ? mod.t('notifEmpty') : 'You have no notifications right now.') + '</div>';
 
+    box.querySelectorAll('.btn-health-help').forEach(button => {
+      button.onclick = () => switchTab('create');
+    });
     box.querySelectorAll('.btn-open-notice').forEach(button => {
       button.onclick = () => {
         switchTab('tickets');

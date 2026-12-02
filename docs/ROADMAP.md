@@ -6,6 +6,20 @@
 >
 > **Owner restriction.** No agent, test, diagnostic, or deployment may contact or probe office servers, corporate networks, Active Directory, company email/SMTP, corporate data or real accounts (including read-only or certificate/trust tests) until the owner explicitly authorizes the **specific** integration. Continue with synthetic users, isolated endpoints, disposable stores and test mailboxes. See the [office infrastructure isolation policy](security/OFFICE_INFRASTRUCTURE_ISOLATION_POLICY.md).
 
+## Core product requirement — Continuous Endpoint Health Monitoring and Proactive IT Support
+
+AIIT must detect actionable problems on authorized managed endpoints and notify employees or IT before an employee opens a ticket. The managed agent and AIIT service own this lifecycle. SOCC provides isolated validation. The browser is only a portal and may be closed while monitoring continues.
+
+| Milestone | Required outcome |
+| --- | --- |
+| Linux foundation | Enrollment-bound, lightweight disk telemetry, configurable cadence and thresholds, sustained-fault confirmation, a deduplicated incident and employee portal notification, and recovery state. |
+| Cross-platform and policy | Windows and macOS agents, policy by organization and device group, privacy controls, telemetry retention, and least-privilege deployment. |
+| Diagnostic depth | Resource, filesystem, network, DNS, VPN, service, crash and agent-health signals. Add update, security and identity signals where approved. Correlate anomalies and schedule permitted read-only investigations. |
+| Response and visibility | IT routing, incident linkage, dashboards, native desktop notifications, escalation and verification. Keep recommendations separate from repair authorization and dispatch. |
+| Production qualification | Scale and resource measurements, privacy and telemetry governance, enterprise PKI and transport, and policy-controlled remediation with recovery verification. |
+
+See the [Phase 2C.1 milestone roadmap](development-reports/9d-phase-2c1/ROADMAP.md).
+
 ## Revised sequence and acceptance
 
 | Stage | Status | Scope and intended deliverable | Acceptance evidence / outstanding gates |

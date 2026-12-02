@@ -71,6 +71,6 @@ export function observeEndpointHealth(state: DatabaseState, device: ManagedDevic
   state.auditLogs.unshift({
     id: crypto.randomUUID(), actorId: null, actorEmail: null, actorRole: null,
     sbuId: device.sbuId, action: event, resource: 'ManagedDevice', resourceId: device.id,
-    ipAddress: null, details: { incidentId: health.incident.id }, createdAt: stamp,
+    ipAddress: '', details: { incidentId: health.incident.id }, createdAt: stamp,
   });
 }
