@@ -1,3 +1,4 @@
+import { planCorporateDiagnostics } from './corporate-diagnostic-plan.ts';
 import { summarizeCorporateEvidence } from './corporate-evidence.ts';
 import { evaluateStorageAdvisory } from './storage-advisory.ts';
 import { createEvidenceRuntime } from './evidence-runtime.ts';
@@ -1623,6 +1624,10 @@ export function createServer<Store extends RequestStore>(
           const age = Date.now() - Date.parse(job.finishedAt ?? '');
           return device && age >= 0 && age <= 15 * 60_000 && job.sbuId === device.sbuId && verifyStorageEvidence(job, device) === 'SEALED';
         });
+        const recommendations = staff && ticket && device
+          ? planCorporateDiagnostics(ticket.title + ' ' + ticket.description,device.platform)
+            .filter(item => !fresh.some(job => job.commandId === item.id))
+          : [];
         const assessment = projection?.assessment ?? incident?.investigation?.assessment;
         const confirmedScope = assessment === 'MANAGED_CACHE_FILESYSTEM_LOW_SPACE' ||
           assessment === 'MANAGED_CACHE_LOW_SPACE_NO_COMPATIBLE_RUNBOOK';
@@ -1647,12 +1652,12 @@ export function createServer<Store extends RequestStore>(
             ...(eligibleCandidate ? { eligibleCandidate: { id:eligibleCandidate.runbookId,
               version:eligibleCandidate.version } } : {}),
             });
-            return staff ? advisory : { ...advisory, recommendation: null };
+            return staff ? { ...advisory, suggestedDiagnostics: recommendations } : { ...advisory, recommendation: null };
           });
         }
         sendJson(res, 200, { advisory: { mode: 'DETERMINISTIC', explanation: confirmedVolume
           ? 'Verified measurements indicate low storage. IT can help review this finding.'
-          : summarizeCorporateEvidence(fresh) ?? 'AIIT needs verified diagnostic evidence before it can confirm a cause.', authorization:'NOT_GRANTED' } });
+          : summarizeCorporateEvidence(fresh) ?? 'AIIT needs verified diagnostic evidence before it can confirm a cause.', authorization:'NOT_GRANTED', ...(staff ? {suggestedDiagnostics: recommendations} : {}) } });
         return;
       }
 

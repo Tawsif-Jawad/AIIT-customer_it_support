@@ -47,9 +47,12 @@ interface FederatedIdentity {
   subjects: ReadonlyMap<string, string>;
 }
 
-export async function startOffice(preferredPort = 0, autoWorker = false, authenticatedMail = false, federated?: FederatedIdentity, enableAutomation = false, enablePrivilegedUnlock = false, retained?: { cluster: Awaited<ReturnType<typeof disposablePostgres>>; resume?: boolean; directoryWitness?: string; recoveryOnly?: boolean; expectedSystemId?: string; mailTransport?: Pick<EmailTransportAdapter,'sendEmail'|'reconcileEmail'> }, enableMailbox = false) {
+export async function startOffice(preferredPort = 0, autoWorker = false, authenticatedMail = false, federated?: FederatedIdentity, enableAutomation = false, enablePrivilegedUnlock = false, retained?: { cluster: Awaited<ReturnType<typeof disposablePostgres>>; persistentDiagnosticFixture?: true; resume?: boolean; directoryWitness?: string; recoveryOnly?: boolean; expectedSystemId?: string; mailTransport?: Pick<EmailTransportAdapter,'sendEmail'|'reconcileEmail'> }, enableMailbox = false) {
   if (enableMailbox && !enablePrivilegedUnlock) throw new Error('MAILBOX_REQUIRES_PRIVILEGED_HARNESS');
-  if (retained && !enablePrivilegedUnlock) throw new Error('SYNTHETIC_RECOVERY_REQUIRES_UNLOCK_FIXTURE');
+  if (retained && !enablePrivilegedUnlock && !(retained.persistentDiagnosticFixture &&
+    retained.expectedSystemId && !enableAutomation && !federated && !authenticatedMail && !enableMailbox)) {
+    throw new Error('SYNTHETIC_RECOVERY_REQUIRES_UNLOCK_FIXTURE');
+  }
   if (enablePrivilegedUnlock && !enableAutomation) throw new Error('SYNTHETIC_UNLOCK_REQUIRES_AUTOMATION');
   if (enableAutomation && (federated || authenticatedMail)) throw new Error('AUTOMATION_REQUIRES_LOCAL_SYNTHETIC_OFFICE');
   const cleanup: Array<() => unknown | Promise<unknown>> = [];

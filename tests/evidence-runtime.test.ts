@@ -101,3 +101,26 @@ test('corporate event findings use count-only bounded data', () => {
   assert.match(summarizeCorporateEvidence([job('{"count":2,"windowMinutes":60}')])!,/crash/);
   assert.equal(summarizeCorporateEvidence([job('{"count":2,"windowMinutes":60,"Message":"private"}')]),null);
 });
+
+test('corporate diagnostics select bounded registry entries and separate DNS from general reachability', async () => {
+  const { planCorporateDiagnostics }=await import('../apps/api/src/corporate-diagnostic-plan.ts');
+  assert.ok(planCorporateDiagnostics('Cannot sign in to the office app','windows').some(item=>item.id==='diag.windows.dns_resolution'));
+  assert.ok(planCorporateDiagnostics('Printer spooler stopped','windows').some(item=>item.id==='diag.windows.service_status'));
+  assert.ok(!planCorporateDiagnostics('Printer spooler stopped','linux').some(item=>item.id.startsWith('diag.windows.')));
+  const make=(commandId:string, value:object, finishedAt='2026-12-02T08:00:00.000Z')=>
+    ({commandId,stdoutPreview:JSON.stringify(value),finishedAt} as TerminalExecutionJob);
+  const dns=make('diag.windows.dns_resolution',{QueryHost:'localhost',Resolved:false,RecordCount:0,ConfiguredIpv4Resolvers:1});
+  const network=make('diag.windows.connectivity_check',{Destination:'localhost',Port:443,TcpReachable:true,IcmpReachable:true,LatencyMs:3});
+  assert.match(summarizeCorporateEvidence([dns,network])!,/Basic connectivity was available/);
+  network.finishedAt='2026-12-02T08:10:00.000Z';
+  assert.match(summarizeCorporateEvidence([dns,network])!,/comparable direct connection/);
+});
+
+test('separated CPU samples support a repeat observation without equating one sample to sustained pressure', () => {
+  const make=(when:string)=>({commandId:'diag.windows.cpu_memory',finishedAt:when,stdoutPreview:JSON.stringify({
+    CpuLoadPercent:92,LogicalProcessors:4,TotalMemoryMiB:8192,FreeMemoryMiB:4096,TotalCommitMiB:8192,FreeCommitMiB:4096,
+  })} as TerminalExecutionJob);
+  const latest=make('2026-12-02T08:05:00.000Z');
+  assert.match(summarizeCorporateEvidence([latest])!,/another separated/i);
+  assert.match(summarizeCorporateEvidence([latest,make('2026-12-02T08:03:00.000Z')])!,/Two separated/);
+});
