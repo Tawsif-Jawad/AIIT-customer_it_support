@@ -68,7 +68,9 @@ export function requireFreshManifest(jobs: TerminalExecutionJob[], device: Manag
  * Legacy queued jobs, jobs approved under a weaker rule, revoked or expired approvals and stale manifests are blocked.
  */
 export function revalidateRepairForDispatch(state: DatabaseState, job: TerminalExecutionJob, device: ManagedDevice,
-  entry: CommandRegistryEntry, policy: TerminalSystemPolicy, verify: Verify, now = Date.now(), approvalOverride?: Approval):
+  entry: CommandRegistryEntry, policy: TerminalSystemPolicy, verify: Verify, now = Date.now(), approvalOverride?: Approval,
+  /** The job is bound to an owner-approved autonomous authorization whose own gate passed immediately before. */
+  autonomousAuthorization = false):
   { ok: true } | { ok: false; code: string; reason: string } {
   const deny = (code: string, reason: string) => ({ ok: false as const, code, reason });
   if (job.cancelRequestedAt) return deny('REPAIR_REVOKED', 'The repair was revoked before dispatch.');
@@ -84,7 +86,11 @@ export function revalidateRepairForDispatch(state: DatabaseState, job: TerminalE
   const decision = evaluateRepairPolicy({ entry, executionMode: job.executionMode, policy, organization,
     severity: highestSeverity(ticket?.severity, incident ? PROACTIVE_INCIDENT_SEVERITY : null) });
   if (decision.decision === 'DENY') return deny(decision.code, decision.reason);
-  if (decision.decision === 'HUMAN_APPROVAL') {
+  // An owner-approved autonomous authorization (proposer and CTO approver are independent, terms hash-bound and
+  // re-gated before every dispatch) stands in for the per-job approval, but never where an incident binding is required.
+  if (decision.decision === 'HUMAN_APPROVAL' && autonomousAuthorization && !decision.incidentBindingRequired && decision.requiredRole === 'IT_ADMIN') {
+    // accepted; severity and prohibition checks above still apply
+  } else if (decision.decision === 'HUMAN_APPROVAL') {
     if (!approval || approval.status !== 'APPROVED' || !approval.approverId) {
       return deny('APPROVAL_REQUIRED', 'No granted approval is bound to this repair.');
     }

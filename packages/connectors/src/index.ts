@@ -627,6 +627,25 @@ export class DeterministicMockAIOrchestrator {
       };
     }
 
+    // One working direction is useful evidence of a mail-flow fault.
+    // Keep configuration guidance for cases that actually indicate setup.
+    const sendingOnly = /\boutbox\b/.test(lowerText) && /\bcan (?:read|receive)\b/.test(lowerText);
+    const receivingOnly = /\binbox\b/.test(lowerText) && /\boutgoing mail\b.{0,45}(?:works|arrives|পৌঁছাচ্ছে)|\bcan send\b/.test(lowerText);
+    if (sendingOnly || receivingOnly) {
+      return {
+        provider: this.providerName, modelName: this.modelName, redactedPrompt,
+        classification: 'MAIL_FLOW_REQUIRES_REVIEW',
+        recommendedSeverity: 'MEDIUM', confidence: 0.85, proposedTool: null,
+        policyDecision: 'ESCALATE_TO_IT', dryRun: true, toolOutput: null,
+        suggestedResponse: prefersBangla
+          ? 'একদিকে ইমেইল কাজ করছে। আইটি সাপোর্ট সমস্যাটি দেখবে। কখন শেষবার ইমেইল পাঠানো বা গ্রহণ করা গিয়েছিল এবং কী ভুল বার্তা দেখাচ্ছে, তা জানান।'
+          : 'Mail works in one direction. IT Support will check the affected direction. Please share when it last worked and the error you see.',
+        matchedArticles: matchedArticles.map(({ slug, title }) => ({ slug, title })),
+        canAutoResolve: false, escalateToIT: true,
+        escalationReason: 'One-way mail flow requires evidence from the affected service.',
+      };
+    }
+
     // 8. Eligible Low-Risk Issue: Outlook Configuration / Setup Guidance
     if (
       params.categorySlug === 'outlook-configuration' ||

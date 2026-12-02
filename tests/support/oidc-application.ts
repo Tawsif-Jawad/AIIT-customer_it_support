@@ -10,6 +10,7 @@ import type { PostgresRequestStore } from "../../apps/api/src/postgres-store.ts"
 import { createPostgresApiServer } from "../../apps/api/src/postgres-runtime.ts";
 import { importJsonSnapshot } from "../../scripts/json-import.ts";
 import { runtimeFixture } from "./disposable-postgres.ts";
+import { createOfficeNetwork } from "../../scripts/synthetic/network.ts";
 import { startTestIssuer } from "./oidc-issuer.ts";
 interface OidcFixture<Store extends EnterpriseDataStore | PostgresRequestStore> {
   issuer: Awaited<ReturnType<typeof startTestIssuer>>;
@@ -22,9 +23,10 @@ interface OidcFixture<Store extends EnterpriseDataStore | PostgresRequestStore> 
   close(): Promise<void>;
 }
 
-export function startOidcApplication(client: PrismaClient): Promise<OidcFixture<PostgresRequestStore>>;
-export function startOidcApplication(): Promise<OidcFixture<EnterpriseDataStore>>;
-export async function startOidcApplication(client?: PrismaClient): Promise<OidcFixture<EnterpriseDataStore | PostgresRequestStore>> {
+type OidcDataset = (issuer: string) => ReturnType<EnterpriseDataStore["getState"]>;
+export function startOidcApplication(client: PrismaClient, dataset?: OidcDataset, withAutomation?: boolean): Promise<OidcFixture<PostgresRequestStore>>;
+export function startOidcApplication(client?: undefined, dataset?: OidcDataset): Promise<OidcFixture<EnterpriseDataStore>>;
+export async function startOidcApplication(client?: PrismaClient, dataset?: OidcDataset, withAutomation = false): Promise<OidcFixture<EnterpriseDataStore | PostgresRequestStore>> {
   const issuer = await startTestIssuer();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "aiit-oidc-"));
   const keys = [
@@ -59,13 +61,15 @@ export async function startOidcApplication(client?: PrismaClient): Promise<OidcF
   delete process.env.OIDC_CLIENT_SECRET;
   const file = path.join(dir, "db.json");
   const store = client ? undefined : new EnterpriseDataStore(file);
-  const fixture = store?.getState() ?? runtimeFixture();
+  const fixture = dataset?.(issuer.issuer) ?? store?.getState() ?? runtimeFixture();
+  if (store && dataset) fs.writeFileSync(file, JSON.stringify(fixture));
   for (const user of fixture.users) user.oidcIssuer = issuer.issuer;
   const defaultSubject = fixture.users[0].oidcSubject;
   issuer.setSubject(defaultSubject);
   if (client) await importJsonSnapshot(client, fixture);
-  else store?.persist();
-  const app = client ? await createPostgresApiServer(client) : createApiServer(file);
+  else if (!dataset) store?.persist();
+  const network = withAutomation ? createOfficeNetwork(fixture.sbus.map(sbu => sbu.id)) : undefined;
+  const app = client ? await createPostgresApiServer(client, network?.fixture) : createApiServer(file);
   await new Promise<void>((r) => app.server.listen(0, "127.0.0.1", r));
   const web = createWebServer(
     "http://127.0.0.1:" + (app.server.address() as net.AddressInfo).port,

@@ -1,3 +1,4 @@
+import { verifyWorkstationContext, workstationApi, workstationCookie, workstationKey } from '../../../packages/shared/src/workstation-context.ts';
 import { resolutionAttribution } from './resolution-attribution.ts';
 import { approvalParamsForAction } from './functional-extension.ts';
 import { diagnoseWorkstation, humanReviewCategories, readSystemHealth, readVpnHealth } from './socc-system-health.ts';
@@ -84,6 +85,9 @@ function redactValue(value: unknown): any {
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, /password|passwd|secret|token|api[_-]?key/i.test(key) ? '[REDACTED_SECRET]' : redactValue(item)]));
   return value;
 }
+
+/** Total attempts (first try plus replays) for a terminal write aborted by PostgreSQL serialization. */
+export const PERSISTENCE_RETRY_ATTEMPTS = 3;
 
 export function createApiServer(customStorePath?: string): AppInstance {
   return createServer(() => new EnterpriseDataStore(customStorePath));
@@ -323,6 +327,13 @@ export function createServer<Store extends RequestStore>(
           sendJson(res, 200, { ticket });
   }
 
+  const workstationSessions = new Map<string, { digest: string; expires: number }>();
+  const workstationRequests = new WeakMap<http.IncomingMessage, NonNullable<ReturnType<typeof verifyWorkstationContext>>>();
+  function matchesWorkstation(user: User, req: http.IncomingMessage) {
+    const scope = workstationRequests.get(req);
+    return !scope || (user.id === scope.employee && user.sbuCode === scope.sbu && user.roleName === 'EMPLOYEE' && user.isActive);
+  }
+
   type VerifiedLogin = Awaited<ReturnType<EnterpriseAuthAdapter['exchange']>>;
   const runRequest = async (req: http.IncomingMessage, res: http.ServerResponse, clientIp: string, login?: VerifiedLogin) => {
     const method = req.method || 'GET';
@@ -339,6 +350,11 @@ export function createServer<Store extends RequestStore>(
       sendError(res, 403, 'ORIGIN_DENIED', 'A verified same-origin request is required.'); return;
     }
 
+    const workstation = workstationRequests.get(req);
+    let workstationActor: User | null | undefined;
+    const authenticateWorkstation = async () => workstationActor === undefined
+      ? workstationActor = await extractAuthenticatedUser(req) : workstationActor;
+
     // Machine agents authenticate with enrollment tokens or per-device credentials.
     // Browser requests to those routes still use the browser Origin and CSRF checks.
     const machineAgentRequest = method === 'POST' && !origin && !req.headers.cookie &&
@@ -348,7 +364,7 @@ export function createServer<Store extends RequestStore>(
         sendError(res,403,'ORIGIN_DENIED','A verified same-origin request is required.');return;
       }
       const sessionToken=cookieValue(req.headers.cookie,'itsupport_session');
-      if(sessionToken && await enterpriseAuth.authenticate(sessionToken,authRepository)) {
+      if(sessionToken && (workstation ? await authenticateWorkstation() : await enterpriseAuth.authenticate(sessionToken,authRepository))) {
         const supplied=req.headers['x-csrf-token'];
         if(typeof supplied!=='string'||!secureEqual(supplied,csrfForSession(sessionToken))) {
           sendError(res,403,'CSRF_DENIED','Session CSRF validation failed.');return;
@@ -362,6 +378,32 @@ export function createServer<Store extends RequestStore>(
     }
 
     try {
+      if (workstation && !['/api/health', '/api/auth/config', '/api/auth/identities', '/api/auth/login'].includes(pathname)) {
+        const user = await authenticateWorkstation();
+        const token = cookieValue(req.headers.cookie, 'itsupport_session');
+        if (!user || !token) {
+          sendError(res, 401, 'UNAUTHORIZED', 'Sign in with the assigned office account.');
+          return;
+        }
+        if (pathname !== '/api/auth/logout') {
+          const digest = sessionDigest(token);
+          const bound = workstationSessions.get(workstation.nonce);
+          if (!matchesWorkstation(user, req) || (bound && bound.digest !== digest)) {
+            sendError(res, 403, 'WORKSTATION_IDENTITY_DENIED', 'This workstation is assigned to another office session.');
+            return;
+          }
+          if (!bound) {
+            for (const [nonce, session] of workstationSessions) {
+              if (session.expires <= Date.now()) workstationSessions.delete(nonce);
+            }
+            if (workstationSessions.size >= 4096) {
+              sendError(res, 503, 'WORKSTATION_CAPACITY', 'Workstation sign-in is temporarily unavailable.');
+              return;
+            }
+            workstationSessions.set(workstation.nonce, { digest, expires: workstation.expires });
+          }
+        }
+      }
       // ======================================================================
       // 1. HEALTH, READINESS & OPENAPI SPECIFICATION
       // ======================================================================
@@ -537,7 +579,7 @@ export function createServer<Store extends RequestStore>(
         sendJson(res, 200, {
           authMode: process.env.AUTH_MODE || 'dev_oidc',
           keycloakRealm: 'upstra-enterprise',
-          identities: state.users.map((u) => ({
+          identities: state.users.filter(u => matchesWorkstation(u, req)).map((u) => ({
             id: u.id,
             email: u.email,
             displayName: u.displayName,
@@ -573,6 +615,10 @@ export function createServer<Store extends RequestStore>(
           return;
         }
 
+        if (!matchesWorkstation(user, req)) {
+          sendError(res, 403, 'WORKSTATION_IDENTITY_DENIED', 'Sign in with the assigned office account.');
+          return;
+        }
         const token = issueOIDCToken(user);
         state.authSessions = (state.authSessions || []).filter(s => s.expiresAt > Date.now());
         state.authSessions.push({id: crypto.createHash('sha256').update(token).digest('hex'), userId: user.id, expiresAt: Date.now() + 28800_000});
@@ -806,7 +852,7 @@ export function createServer<Store extends RequestStore>(
       }
 
       // Require authenticated user for all subsequent routes
-      const currentUser = await extractAuthenticatedUser(req);
+      const currentUser = workstation ? await authenticateWorkstation() : await extractAuthenticatedUser(req);
       if (!currentUser) {
         sendError(res, 401, 'UNAUTHORIZED', 'Authentication required. Provide a valid Bearer OIDC token or session.');
         return;
@@ -2487,6 +2533,18 @@ export function createServer<Store extends RequestStore>(
           return;
         }
 
+        // Autonomous repair policies: the same independence and same-unit rules apply to the CTO who activates them.
+        if (approval.actionType.startsWith('TERMINAL_AUTONOMOUS_POLICY:') && decision === 'APPROVED') {
+          const auth = (state.terminalAutonomousAuthorizations ?? []).find(item => item.approvalId === approval.id);
+          const independence = checkApproverIndependence({ approver: currentUser, requesterIds: [approval.requestedById, auth?.requestedById],
+            requiredRole: 'CTO', targetSbuId: auth?.terms.sbuId ?? '', organization: repairOrganizationPolicy() });
+          if (!auth || !independence.ok) {
+            sendError(res, 403, independence.ok ? 'APPROVAL_TARGET_UNAVAILABLE' : independence.code,
+              independence.ok ? 'The autonomous authorization is unavailable.' : independence.reason);
+            return;
+          }
+        }
+
         // Repair approvals: separation of duties, approver scope and the full repair policy are enforced here,
         // and again immediately before the agent receives the signed job.
         if (approval.actionType.startsWith('TERMINAL_EXEC:')) {
@@ -3097,6 +3155,73 @@ export function createServer<Store extends RequestStore>(
           return;
         }
 
+        // Milestone 9B: owner-approved autonomous repair authorization (cleanup pilot)
+        if (pathname.startsWith('/api/terminal/autonomous-authorizations')) {
+          try {
+            if (method === 'GET' && pathname === '/api/terminal/autonomous-authorizations') {
+              sendJson(res, 200, { items: state.terminalAutonomousAuthorizations || [] });
+              return;
+            }
+            if (method === 'POST' && pathname === '/api/terminal/autonomous-authorizations') {
+              const body = await readBody(req);
+              const created = terminalService.requestAutonomousAuthorization(state, currentUser, {
+                deviceId: String(body.deviceId || ''),
+                windowStartsAt: String(body.windowStartsAt || ''),
+                windowEndsAt: String(body.windowEndsAt || ''),
+                maxExecutions: body.maxExecutions === undefined ? undefined : Number(body.maxExecutions),
+                maxDryRuns: body.maxDryRuns === undefined ? undefined : Number(body.maxDryRuns),
+                maxFilesPerExecution: body.maxFilesPerExecution === undefined ? undefined : Number(body.maxFilesPerExecution),
+                maxBytesPerExecution: body.maxBytesPerExecution === undefined ? undefined : Number(body.maxBytesPerExecution),
+                maxFilesTotal: body.maxFilesTotal === undefined ? undefined : Number(body.maxFilesTotal),
+                maxBytesTotal: body.maxBytesTotal === undefined ? undefined : Number(body.maxBytesTotal),
+                minAgeSeconds: Number(body.minAgeSeconds),
+                requiredFreeBytes: Number(body.requiredFreeBytes ?? 0),
+                bootAttestation: (body.bootAttestation && typeof body.bootAttestation === 'object' ? body.bootAttestation : {}) as { bootId: string; initramfsSha256: string; certFingerprint: string },
+                justification: String(body.justification || ''),
+              });
+              store.persist();
+              recordAudit({
+                actor: currentUser, action: 'AUTONOMOUS_AUTHORIZATION_REQUESTED', resource: 'TerminalAutonomousAuthorization',
+                resourceId: created.authorization.id, sbuId: created.authorization.terms.sbuId, ipAddress: clientIp,
+                details: { approvalId: created.approval.id, termsHash: created.authorization.termsHash, deviceId: created.authorization.terms.deviceId,
+                  windowStartsAt: created.authorization.terms.windowStartsAt, windowEndsAt: created.authorization.terms.windowEndsAt },
+              });
+              sendJson(res, 201, created);
+              return;
+            }
+            const autonomousMatch = pathname.match(/^\/api\/terminal\/autonomous-authorizations\/(autoauth-[0-9a-f-]{36})\/(revoke|run)$/);
+            if (method === 'POST' && autonomousMatch) {
+              const body = await readBody(req);
+              if (autonomousMatch[2] === 'revoke') {
+                const revoked = terminalService.revokeAutonomousAuthorization(state, currentUser, autonomousMatch[1], String(body.reason || ''));
+                store.persist();
+                recordAudit({ actor: currentUser, action: 'AUTONOMOUS_AUTHORIZATION_REVOKED', resource: 'TerminalAutonomousAuthorization',
+                  resourceId: revoked.id, sbuId: revoked.terms.sbuId, ipAddress: clientIp, details: { reason: revoked.revokedReason, generation: revoked.generation } });
+                sendJson(res, 200, { authorization: revoked });
+                return;
+              }
+              const started = terminalService.startAutonomousRepair(state, currentUser, { authorizationId: autonomousMatch[1], ticketId: String(body.ticketId || '') });
+              store.persist();
+              recordAudit({ actor: currentUser, action: 'AUTONOMOUS_REPAIR_STARTED', resource: 'TerminalExecutionJob',
+                resourceId: started.job.id, sbuId: started.authorization.terms.sbuId, ipAddress: clientIp,
+                details: { authorizationId: started.authorization.id, ticketId: started.ticketId, mode: 'dry_run' } });
+              const { dispatchedEnvelope: _env, ...safeJob } = started.job;
+              sendJson(res, 201, { authorization: started.authorization, job: safeJob });
+              return;
+            }
+          } catch (err) {
+            const status = (err as { httpStatus?: number }).httpStatus;
+            const code = (err as { errorCode?: string }).errorCode;
+            if (status && code && err instanceof Error) {
+              recordAudit({ actor: currentUser, action: 'AUTONOMOUS_REQUEST_REJECTED', resource: 'TerminalAutonomousAuthorization',
+                ipAddress: clientIp, details: { method, pathname, code, reason: err.message } });
+              sendError(res, status, code, err.message);
+              return;
+            }
+            throw err;
+          }
+        }
+
         if (method === 'POST' && pathname === '/api/terminal/devices/enrollment-tokens') {
           const body = await readBody(req);
           const issued = terminalService.issueEnrollmentToken(state, currentUser, {
@@ -3482,10 +3607,34 @@ export function createServer<Store extends RequestStore>(
     requestIds.set(req, requestId);
     res.setHeader('X-Request-Id', requestId);
     const method = req.method || 'GET';
-    const rawTarget = req.url || '/';
+    let rawTarget = req.url || '/';
     if (!rawTarget.startsWith('/') || rawTarget.startsWith('//') || rawTarget.includes('\\')) {
       sendError(res, 400, 'INVALID_REQUEST_TARGET', 'Invalid request target.');
       return;
+    }
+    if (rawTarget.startsWith(workstationApi + '/')) {
+      const key = workstationKey();
+      const audience = configuredOrigin(process.env.APP_PUBLIC_URL);
+      const context = key && audience && req.headers.host === new URL(audience).host && !req.headers.authorization &&
+        verifyWorkstationContext(key, 'session', audience, cookieValue(req.headers.cookie, workstationCookie));
+      if (!context) {
+        sendError(res, 403, 'WORKSTATION_CONTEXT_REQUIRED', 'Open IT Support from the assigned lab workstation.');
+        return;
+      }
+      rawTarget = rawTarget.slice(workstationApi.length);
+      const path = new URL(rawTarget, 'http://localhost').pathname;
+      const canRead = method === 'GET' &&
+        (/^\/api\/(health|auth\/(config|me|identities)|catalog|kb|assets|analytics\/summary|notifications|tickets)$/.test(path) ||
+          /^\/api\/tickets\/[\w-]+(?:\/attachments)?$/.test(path));
+      const canWrite = method === 'POST' &&
+        (/^\/api\/(auth\/(login|logout|language)|tickets)$/.test(path) ||
+          /^\/api\/(tickets\/[\w-]+\/(comments|transition|attachments)|notifications\/[\w-]+\/read)$/.test(path));
+      if ((!canRead && !canWrite) || rawTarget.split('?')[0] !== path) {
+        sendError(res, 403, 'WORKSTATION_ROUTE_DENIED', 'This operation is unavailable in the employee workstation.');
+        return;
+      }
+      workstationRequests.set(req, context);
+      req.url = rawTarget;
     }
     const pathname = new URL(rawTarget, 'http://localhost').pathname;
     if (method === 'GET' && pathname === '/api/live') {
@@ -3702,7 +3851,22 @@ export function createServer<Store extends RequestStore>(
       if (postgres && method === 'GET' && ['/api/health', '/api/openapi.json', '/api/auth/config', '/api/auth/oidc/login'].includes(pathname)) await operation();
       else {
         const token = postgres && isDevelopmentAuthEnabled() ? extractSessionToken(req) : null;
-        await store.transaction(operation, { pathname, method, developmentSessionDigest: token ? sessionDigest(token) : undefined });
+        const scope = { pathname, method, developmentSessionDigest: token ? sessionDigest(token) : undefined };
+        // Bounded replay of PostgreSQL serialization failures (40001/40P01) on terminal writes only.
+        // PostgreSQL aborted the whole attempt, terminal handlers keep all state in the transaction and
+        // defer live output to commit, and the buffered response is discarded, so a replay re-evaluates
+        // every gate (authorization, budget, revocation, idempotency, agent nonce) on a fresh snapshot.
+        const replayable = postgres && method === 'POST' && pathname.startsWith('/api/terminal/');
+        for (let attempt = 1; ; attempt++) {
+          try { await store.transaction(operation, scope); break; }
+          catch (err) {
+            if (!replayable || attempt >= PERSISTENCE_RETRY_ATTEMPTS || !/PERSISTENCE_CONFLICT_RETRYABLE/.test(String(err))) throw err;
+            logStructured('WARN', 'PERSISTENCE_RETRY', { requestId, attempt, pathname });
+            code = 200; output = '';
+            for (const key of Object.keys(headers)) delete headers[key];
+            await new Promise(resolve => setTimeout(resolve, 10 * attempt + Math.floor(Math.random() * 15)));
+          }
+        }
       }
       res.writeHead(code, headers); res.end(output);
     } catch (err) {

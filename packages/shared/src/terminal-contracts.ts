@@ -362,13 +362,15 @@ export function sanitizeTerminalOutput(raw: string, maxBytes = 65_536): { text: 
     .replace(/\r/g, '\n')
     .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '');
 
-  // Secret & credential redaction
+  // Secret & credential redaction. Card numbers: 13-16 contiguous digits, or the printed groupings
+  // 4-4-4-(1..4) and 4-6-(4..5) with one consistent space or hyphen. Aligned numeric columns such
+  // as `free -m` or `df` output are no longer joined into a false card number.
   cleaned = cleaned
     .replace(/(password|passwd|secret|token|api[_-]?key|client[_-]?secret|authorization|private[_-]?key)\s*([:=])\s*\S+/gi, '$1$2[REDACTED_SECRET]')
     .replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g, '[REDACTED_PRIVATE_KEY]')
     .replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, 'Bearer [REDACTED_TOKEN]')
     .replace(/\bAKIA[0-9A-Z]{16}\b/g, '[REDACTED_AWS_KEY]')
-    .replace(/\b(?:\d[ -]*?){13,16}\b/g, '[REDACTED_CARD]');
+    .replace(/\b(?:\d{13,16}|\d{4}([ -])\d{4}\1\d{4}\1\d{1,4}|\d{4}([ -])\d{6}\2\d{4,5})\b/g, '[REDACTED_CARD]');
 
   let injectionFlagged = false;
   for (const pattern of PROMPT_INJECTION_PATTERNS) {
@@ -406,4 +408,83 @@ export function frameUntrustedTerminalOutputForAI(jobId: string, commandId: stri
     safeErr || '(empty)',
     `<<<END_UNTRUSTED_DEVICE_OUTPUT>>>`,
   ].join('\n');
+}
+
+// ============================================================================
+// Milestone 9B: owner-approved autonomous repair authorization (cleanup pilot)
+// ============================================================================
+
+/** The only command version an autonomous authorization can cover. */
+export const AUTONOMOUS_PILOT_COMMAND = { id: 'repair.system.cleanup_approved_temp', version: '1.1.0' } as const;
+
+/** Reviewed ceilings from the Milestone 9A proposal. An authorization may only narrow them. */
+export const AUTONOMOUS_PILOT_CEILINGS = {
+  maxExecutions: 3,
+  maxDryRuns: 6,
+  maxFilesPerExecution: 10,
+  maxBytesPerExecution: 1_048_576,
+  maxFilesTotal: 30,
+  maxBytesTotal: 3_145_728,
+  minAgeSecondsFloor: 60,
+  maxWindowMs: 24 * 3_600_000,
+  latestWindowEnd: '2026-12-10T12:00:00.000Z', // 10 December 2026, 18:00 Asia/Dhaka
+} as const;
+
+export interface AutonomousAuthorizationTerms {
+  commandId: string;
+  commandVersion: string;
+  deviceId: string;
+  hostname: string;
+  sbuId: string;
+  assignedUserId: string;
+  assetId: string | null;
+  tempScope: 'aiit-agent-cache';
+  windowStartsAt: string;
+  windowEndsAt: string;
+  maxExecutions: number;
+  maxDryRuns: number;
+  maxFilesPerExecution: number;
+  maxBytesPerExecution: number;
+  maxFilesTotal: number;
+  maxBytesTotal: number;
+  minAgeSeconds: number;
+  requiredFreeBytes: number;
+  bootAttestation: { bootId: string; initramfsSha256: string; certFingerprint: string };
+}
+
+export interface AutonomousReservation {
+  jobId: string;
+  mode: 'dry_run' | 'execute';
+  manifestDigest: string | null;
+  files: number;
+  bytes: number;
+  state: 'RESERVED' | 'CONSUMED' | 'RELEASED' | 'UNCERTAIN';
+  ticketId: string;
+  generation: number;
+  createdAt: string;
+  settledAt: string | null;
+  note: string | null;
+}
+
+export interface TerminalAutonomousAuthorization {
+  id: string;
+  approvalId: string;
+  ticketId: string;
+  status: 'PENDING_APPROVAL' | 'ACTIVE' | 'REJECTED' | 'REVOKED';
+  terms: AutonomousAuthorizationTerms;
+  termsHash: string;
+  generation: number;
+  usedExecutions: number;
+  usedDryRuns: number;
+  reservedFiles: number;
+  reservedBytes: number;
+  reservations: AutonomousReservation[];
+  requestedById: string;
+  decidedById: string | null;
+  decidedAt: string | null;
+  revokedAt: string | null;
+  revokedById: string | null;
+  revokedReason: string | null;
+  createdAt: string;
+  updatedAt: string;
 }

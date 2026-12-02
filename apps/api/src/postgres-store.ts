@@ -66,7 +66,7 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
   let notificationId: string | undefined;
   try { if (notificationRead) notificationId = decodeURIComponent(notificationRead[1]); } catch { /* HTTP validation handles malformed input */ }
   const terminalScope = pathname === '/api/audit-logs' || pathname === '/api/device-health' || pathname.startsWith('/api/terminal') || pathname.startsWith('/api/approvals') || creating || !!ticketKey;
-  const [users, sbus, roles, categories, tickets, events, comments, attachments, assets, approvals, notifications, aiLogs, audits, articles, sessions, counter, devices, enrollTokens, terminalJobs, terminalPolicyRow] = await Promise.all([
+  const [users, sbus, roles, categories, tickets, events, comments, attachments, assets, approvals, notifications, aiLogs, audits, articles, sessions, counter, devices, enrollTokens, terminalJobs, terminalPolicyRow, autonomousAuths] = await Promise.all([
     !scopedRead || developmentSessionDigest
       ? tx.user.findMany({
         where: scopedRead ? { sessions: { some: { id: developmentSessionDigest, kind: null } } } : undefined,
@@ -99,6 +99,7 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
     terminalScope ? tx.deviceEnrollmentToken.findMany({ orderBy: [...oldest] }) : [],
     terminalScope ? tx.terminalExecutionJob.findMany({ orderBy: [...newest] }) : [],
     terminalScope || pathname.startsWith('/api/device-health') ? tx.terminalSystemPolicyState.findUnique({ where: { id: 'singleton' } }) : null,
+    terminalScope ? tx.terminalAutonomousAuthorization.findMany({ orderBy: [...newest] }) : [],
   ]);
   return {
     users: users.map(applicationUser), sbus: project(sbus), roles: project(roles),
@@ -112,6 +113,7 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
       managedDevices: project(devices),
       deviceEnrollmentTokens: project(enrollTokens),
       terminalExecutionJobs: project(terminalJobs),
+      terminalAutonomousAuthorizations: project(autonomousAuths),
       ...(terminalPolicyRow ? { terminalPolicy: (() => { const { id: _id, updatedAt: _u, ...rest } = project<Record<string, unknown>>(terminalPolicyRow); return rest as unknown as DatabaseState['terminalPolicy']; })() } : {}),
     } : {}),
   };
@@ -339,6 +341,42 @@ async function commitChanges(tx: Tx, before: DatabaseState, after: DatabaseState
     } });
   }
 
+  const authDiff = splitChanges(before.terminalAutonomousAuthorizations || [], after.terminalAutonomousAuthorizations || []);
+  for (const auth of authDiff.inserted) {
+    await tx.terminalAutonomousAuthorization.create({ data: {
+      ...auth,
+      terms: json(auth.terms),
+      reservations: json(auth.reservations),
+      decidedAt: auth.decidedAt ? new Date(auth.decidedAt) : null,
+      revokedAt: auth.revokedAt ? new Date(auth.revokedAt) : null,
+      createdAt: new Date(auth.createdAt),
+      updatedAt: new Date(auth.updatedAt),
+    } });
+  }
+  for (const auth of authDiff.updated) {
+    // Fence: the row must still carry the generation this (serializable) request read.
+    const prior = (before.terminalAutonomousAuthorizations || []).find(a => a.id === auth.id);
+    const updated = await tx.terminalAutonomousAuthorization.updateMany({
+      where: { id: auth.id, generation: prior?.generation ?? auth.generation },
+      data: {
+        status: auth.status,
+        generation: auth.generation,
+        usedExecutions: auth.usedExecutions,
+        usedDryRuns: auth.usedDryRuns,
+        reservedFiles: auth.reservedFiles,
+        reservedBytes: auth.reservedBytes,
+        reservations: json(auth.reservations),
+        decidedById: auth.decidedById,
+        decidedAt: auth.decidedAt ? new Date(auth.decidedAt) : null,
+        revokedAt: auth.revokedAt ? new Date(auth.revokedAt) : null,
+        revokedById: auth.revokedById,
+        revokedReason: auth.revokedReason,
+        updatedAt: new Date(auth.updatedAt),
+      },
+    });
+    if (updated.count !== 1) throw new Error('AUTONOMOUS_AUTHORIZATION_CONFLICT');
+  }
+
   if (after.terminalPolicy && !isDeepStrictEqual(before.terminalPolicy, after.terminalPolicy)) {
     const p = after.terminalPolicy;
     await tx.terminalSystemPolicyState.upsert({
@@ -365,10 +403,15 @@ function visibleTicketSql(user: User) {
 
 class RollbackResponse extends Error {}
 
+/** PostgreSQL SQLSTATE 40001 (serialization_failure) or 40P01 (deadlock_detected), as surfaced by Prisma. */
+export function isSerializationFailure(error: Prisma.PrismaClientKnownRequestError) {
+  return error.code === 'P2034' || (error.code === 'P2010' && ['40001', '40P01'].includes(String(error.meta?.code)));
+}
+
 /** Request-scoped relational projection. Writes use targeted DML in the same
  * serializable transaction as the route, including its audit and outbox intent. */
 export class PostgresRequestStore implements RequestStore {
-  private readonly context = new AsyncLocalStorage<{ tx: Tx; state: DatabaseState; automationAdmissions: AutomationAdmission[] }>();
+  private readonly context = new AsyncLocalStorage<{ tx: Tx; state: DatabaseState; automationAdmissions: AutomationAdmission[]; afterCommit: (() => void)[] }>();
   private ticketCreationTail: Promise<void> = Promise.resolve();
 
   private readonly client: PrismaClient;
@@ -384,6 +427,14 @@ export class PostgresRequestStore implements RequestStore {
     const row=await this.transactionClient.asset.findFirst({where:{id:{not:assetId},assignedUserId:assigneeId,
       status:{in:['ASSIGNED','HANDOVER_PENDING_ACK','TAKEOVER_PENDING_ACK']}},select:{id:true}});
     return !!row;
+  }
+
+  /** Defers an in-memory side effect (for example live terminal output) until this request's
+   * transaction commits, so a rolled-back or retried attempt leaves no trace outside PostgreSQL. */
+  afterCommit(effect: () => void) {
+    const request = this.context.getStore();
+    if (request) request.afterCommit.push(effect);
+    else effect();
   }
 
   queueAutomationAdmission(admission: AutomationAdmission) {
@@ -524,27 +575,33 @@ export class PostgresRequestStore implements RequestStore {
       this.ticketCreationTail = new Promise<void>(resolve => { release = resolve; });
       await previous;
     }
+    const afterCommit: (() => void)[] = [];
+    let committed = false;
     try {
       await this.client.$transaction(async tx => {
+        afterCommit.length = 0;
         const before = await readState(tx, scope);
         const state = structuredClone(before);
         const automationAdmissions: AutomationAdmission[] = [];
-        await this.context.run({ tx, state, automationAdmissions }, async () => {
+        await this.context.run({ tx, state, automationAdmissions, afterCommit }, async () => {
           if (!await operation()) throw new RollbackResponse();
           await commitChanges(tx, before, state);
           if (this.automation) for (const admission of automationAdmissions) await this.automation.admit(tx, admission);
         });
       }, { isolationLevel: 'Serializable', timeout: 15000 });
+      committed = true;
     } catch (error) {
       if (error instanceof RollbackResponse) return;
       if (error instanceof Prisma.PrismaClientKnownRequestError) {
-        if (['P2034', 'P2002', 'P2025'].includes(error.code) ||
-          (error.code === 'P2010' && ['40001', '40P01'].includes(String(error.meta?.code)))) {
-          throw new Error('PERSISTENCE_CONFLICT');
-        }
+        // Only serialization failures and deadlocks are safe to replay: PostgreSQL aborted the
+        // whole transaction, so nothing was written. Unique violations (P2002) and missing rows
+        // (P2025) can be genuine duplicates or races and are never retried.
+        if (isSerializationFailure(error)) throw new Error('PERSISTENCE_CONFLICT_RETRYABLE');
+        if (['P2002', 'P2025'].includes(error.code)) throw new Error('PERSISTENCE_CONFLICT');
       }
       throw new Error('POSTGRES_TRANSACTION_FAILED');
     } finally {
+      if (committed) for (const effect of afterCommit) effect();
       release?.();
     }
   }

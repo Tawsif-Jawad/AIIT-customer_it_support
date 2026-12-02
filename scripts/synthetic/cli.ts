@@ -66,6 +66,27 @@ if (command === 'handoff-up' || command === 'handoff-attach') {
   try {
     console.log(JSON.stringify({ inventory: office.counts, postgres: office.version, ...await runCompleteSyntheticOfficeIntegration(office) }, null, 2));
   } finally { await office.close(); }
+} else if (command === 'inbound-demo') {
+  const { InboundMailProcessor } = await import('../../apps/api/src/inbound-mail.ts');
+  const { SyntheticInboundMailbox } = await import('./inbound-mailbox.ts');
+  const office = await startOffice(0, false);
+  try {
+    const adapter = new SyntheticInboundMailbox();
+    const address = 'employee1@example.test';
+    adapter.submit(adapter.provision(address), 'synthetic-inbound-demo', {
+      from: address, subject: 'Synthetic DNS problem on Wired Ethernet',
+      text: 'The synthetic portal DNS lookup is failing on Wired Ethernet.', automatic: false,
+    });
+    const processor = new InboundMailProcessor(office.client);
+    await processor.pollOnce(adapter);
+    if (await processor.processOne() !== 'APPLIED') throw new Error('SYNTHETIC_INTAKE_NOT_APPLIED');
+    await office.worker.runOnce();
+    const ticket = await office.client.ticket.findFirstOrThrow({
+      where: { title: 'Synthetic DNS problem on Wired Ethernet' },
+      select: { ticketNumber: true, status: true },
+    });
+    console.log(JSON.stringify({ ...ticket, acknowledgments: office.sink.received.length }));
+  } finally { await office.close(); }
 } else if (command === 'up') {
   const port = 3120;
   let cluster = enablePrivilegedUnlock ? await disposablePostgres() : undefined;
@@ -107,5 +128,5 @@ if (command === 'handoff-up' || command === 'handoff-attach') {
     }
   } finally { try { await office.close(); } finally { cluster?.close(); } }
 } else {
-  throw new Error('Use synthetic:up, synthetic:demo, full-demo, handoff-up or handoff-attach');
+  throw new Error('Use synthetic:up, synthetic:demo, full-demo, inbound-demo, handoff-up or handoff-attach');
 }

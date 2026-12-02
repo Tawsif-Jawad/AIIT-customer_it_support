@@ -6,7 +6,7 @@ import { officeLogin } from '../scripts/synthetic/scenarios.ts';
 import { postgresBinaries } from './support/disposable-postgres.ts';
 import { AutomationRepository } from '../apps/api/src/automation-repository.ts';
 import { AutomationWorker } from '../apps/worker/src/automation-worker.ts';
-import { validateNetworkEvidence, networkSymptom } from '../packages/shared/src/synthetic-network.ts';
+import { validateNetworkEvidence, networkSymptom, hasNetworkDiagnosticScope } from '../packages/shared/src/synthetic-network.ts';
 
 test('synthetic network evidence rejects stale, future, incomplete and out-of-scope results', () => {
   const target = { fixtureId: 'office', segmentId: 'segment', sbuId: 'sbu' };
@@ -19,6 +19,8 @@ test('synthetic network evidence rejects stale, future, incomplete and out-of-sc
   assert.equal(networkSymptom('DNS is unavailable'), 'DNS_FAILURE');
   assert.equal(networkSymptom('Gateway is unreachable'), 'GATEWAY_FAILURE');
   assert.equal(networkSymptom('DNS and gateway'), null);
+  assert.equal(hasNetworkDiagnosticScope('ডিএনএস নাম খুঁজে পাচ্ছে না'), true);
+  assert.equal(networkSymptom('ডিএনএস নাম খুঁজে পাচ্ছে না'), null);
 });
 
 test('PostgreSQL synthetic network workflow, authorization and recovery', {
@@ -118,6 +120,27 @@ test('PostgreSQL synthetic network workflow, authorization and recovery', {
       assert.deepEqual(result.steps.map((step: { outcome: string }) => step.outcome), [outcome, outcome]);
       assert.equal(await status(run.ticketId), 'ASSIGNED_TO_IT');
       office.network.repair(fault, sbuId);
+    }
+  });
+
+  await t.test('Bangla DNS intake observes the fault without inferring verified recovery', async () => {
+    office.network.fail('dns', sbuId);
+    try {
+      const { ticket } = await call('tickets', 201, {
+        ...input('Network'), title: 'ডিএনএস সমস্যা', description: 'অফিসের ডিএনএস নাম খুঁজে পাচ্ছে না।',
+      });
+      const run = await db.automationRun.findUniqueOrThrow({ where: { ticketId: ticket.id } });
+      assert.equal(run.symptom, null);
+      assert.equal(await worker.runOnce(), true);
+      office.network.repair('dns', sbuId);
+      await due(run.id);
+      assert.equal(await worker.runOnce(), true);
+      const result = await summary(run.id);
+      assert.deepEqual(result.steps.map((step: { outcome: string }) => step.outcome), ['DNS_FAILURE', 'HEALTHY']);
+      assert.equal(result.outcome, 'HEALTHY');
+      assert.equal(await status(run.ticketId), 'ASSIGNED_TO_IT');
+    } finally {
+      office.network.repair('dns', sbuId);
     }
   });
 
