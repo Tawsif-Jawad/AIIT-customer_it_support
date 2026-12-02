@@ -1,43 +1,55 @@
 # Native repair trial readiness (Phase 2D.2)
 
-*Updated in Phase 2D.2A, 2 December 2026.*
+*Updated in Phase 2D.2B, 2 December 2026. Supersedes the 2D.1 and 2D.2A versions.*
 
-**Verdict: NOT READY.** The trial is blocked on a genuine independent same-unit approver, owner activation of 1.3.0, and the 24-hour age rule. The software path is in place and passes testing on fixtures and read-only native checks. There have been zero native repair dispatches.
+**Verdict: prepared, stopped at the authorization boundary.** There have been zero native destructive repair dispatches. Three things remain:
 
-## What changed since Phase 2D.1
+1. the files reach their legitimate age;
+2. a genuine independent same-unit approver exists;
+3. the owner separately authorizes the one dispatch.
 
-- **New runbook version.** The trial runbook is now `repair.system.cleanup_approved_temp@1.3.0`, which moves files into an agent-only quarantine and verifies them there before deleting. Its manifest is `diag.system.cleanup_manifest@1.1.0`. Version 1.2.0 is a non-executable reservation.
-- **The retained 2C.2 incident cannot be the trial target.** Its fault lives in a tmpfs inside the running VM, and that VM's sealed image predates 1.3.0. Booting a new agent image destroys the fault. The retained lab is preserved unchanged as evidence: device `ACTIONABLE`, incident `IT_REQUIRED`, candidate `POLICY_RESTRICTED`, 0 repair jobs and 0 terminal approvals, read again at 08:38 UTC ([record](../9d-phase-2d2a/evidence/retained-lab-readonly-state.json)).
-- **A new disposable lab endpoint was prepared** with the integrated candidate. Its fault was staged at **08:38 UTC on 2 December**. Its entries become eligible **no earlier than about 08:40 UTC on 3 December 2026**. The agent on that image still refuses 1.3.0 because it ships disabled, so this staged fault demonstrates native ageing and manifests only.
+## Trial environment
 
-## Prepared endpoint (read-only evidence: [native-readonly.json](../9d-phase-2d2a/evidence/native-readonly.json))
-
-| Check | Result |
+| Item | Value |
 |---|---|
-| Image | Built from candidate commit `69524b5`. Agent bundle tree `33ac0ba7…`. Kernel `4eb5c878…`, initramfs `e8d7486c…`. The launcher signed the attestation, network is `none`, and every bundle file hash matches `git show` at that commit. The guest reports the same bundle hash. |
-| Lab | `/tmp/aiit-2d2a.3h3Pg5`. AIIT runs on loopback port 13970 with its own PostgreSQL cluster. Proactive monitoring is on for `office-sbu-0`. |
-| Enrollment | `workstation-001` → `device-f319124d-…`, assigned to `FIC-001` in `office-sbu-0`, using a boot-bound client certificate. |
-| Controlled root | The cache root is a tmpfs owned by the agent (uid 1500, mode 0750). The cache directory is owned by the cache consumer (uid 1501), group 1502, mode 2770. The dry run accepted this scope, so the 1.3.0 precondition holds natively. |
-| Signed manifest (empty cache) | `SUCCEEDED`, sealed and verified: `NO_ELIGIBLE_FILES` |
-| Fault | Eight entries written by the cache consumer: 7 × 524,288 bytes and 1 × 503,808 bytes, 4,173,824 bytes in all. The cache has 4,096 bytes free, and the probe write fails with `ENOSPC`. |
-| Detection | A proactive incident `e20afe60-…` opened with status `ACTIONABLE` and `IT_REQUIRED`, routed to IT_ADMIN, with the candidate `1.0.0 POLICY_RESTRICTED` (unchanged classification). |
-| Signed manifest (fault) | `NO_ELIGIBLE_FILES`, with `tooRecent: 8`: the 24-hour rule works natively. |
-| Repair attempts | The generic route and the incident `repair-request` route both returned 403 `COMMAND_DISABLED_BY_POLICY`. 0 repair jobs, 0 dispatches. |
+| Source | `claude/m9d-2d2a-integration` at **`d461658f69ea4677c8455915334b0dd0d0b79b62`** (9C and 9D integrated) |
+| Lab | `/tmp/aiit-2d2b.yjYl6Y`. AIIT runs at **http://127.0.0.1:13971/app** with its own PostgreSQL and issuer. The endpoint VM has no network device and reaches AIIT only through the launcher's mTLS gateway. |
+| Endpoint | `workstation-001` → **`device-7ea477dd-56b0-4917-9a01-970f61a925c6`**, assigned to `FIC-001` (employee1), unit **`office-sbu-0`**. Boot `a08d7b90…`, certificate bound to that boot and image. |
+| Image | Kernel `4eb5c878…`, initramfs `818fa8f2…`. Agent bundle tree `3a18fa0f…`, whose file hashes match `git show d461658`. The supervisor differs from the reviewed one only by the image-scoped activation line ([diff](../9d-phase-2d2b/evidence/endpoint-supervisor-activation.diff)). |
+| Activation | Server side: owner-held `/tmp/aiit-2d2b.yjYl6Y/repair-policy.json` (mode 0600) lists only `…@1.3.0@device-7ea477dd-…`. Agent side: this image's agent environment lists only `…@1.3.0`. **The allowlist is empty.** |
+| Retained 2C.2 lab (13964) | Unchanged |
 
-**Expected result after the files age:** 2 entries, 1,048,576 bytes, about 25% free afterwards. That meets the existing criterion without changing any limit.
+## Fault and eligibility (native measurements)
 
-## Conditions for the one authorized dispatch
+- **Staged** at 2026-12-02 08:50 UTC on the 4,194,304-byte cache tmpfs (agent-owned root, mode 0750). The cache consumer (uid 1501) wrote eight entries: `entry-001`…`entry-007` at 524,288 bytes each and `entry-008` at 503,808 bytes.
+- **State after staging:** 4,096 bytes free (0.1%), filesystem 100% used, and the probe write fails with `ENOSPC`. The protected control file's hash `d8bd3972…` is unchanged.
+- **Last entry written:** 2026-12-02 08:50:37.886 UTC.
+- **Earliest legitimate eligibility:** **2026-12-03 08:51:38 UTC = 14:51:38 Bangladesh time (UTC+6)**. A manifest before then returns `NO_ELIGIBLE_FILES` (it currently shows `tooRecent: 8`).
+- **Expected recovery from these measurements:** the limits admit `entry-001` and `entry-002`, 1,048,576 bytes. That gives about 1,052,672 bytes free (25.1%) and the mount about 75% used, passing the existing criterion (free space above 1%, mount below 99%). This is an expectation, not a result; the trial manifest's projection must confirm it.
 
-1. **Activation, then a new 24-hour wait.** The owner approves a reviewed change setting `1.3.0` to `enabled: true` in the candidate. Then rebuild the endpoint image and restart this disposable lab's AIIT from that exact commit. The agent and the image are sealed, so this reboots the VM and clears the tmpfs fault. Stage it again and wait a further 24 hours.
-2. **Organization policy on this lab only:** `AIIT_HIGH_SEVERITY_REPAIR_ALLOWLIST=repair.system.cleanup_approved_temp@1.3.0`. Do not set a cross-unit approver.
-3. **A same-unit CTO who is a genuine second person** (see below).
-4. **The trial itself.** Run the manifest; review it, including the projection; request; get independent approval; dispatch within 15 minutes of the manifest and within 30 minutes of the request; let automatic verification run. Confirm with the SOCC observer.
+## Independent approver provisioning (owner action)
 
-## Provisioning a genuine independent approver (owner action)
+- **Requester:** `it1@example.test` (FIC-121), IT_ADMIN, `office-sbu-0`.
+- **Approver:** a new account in this lab's issuer:
+  - role **CTO**, business unit **`office-sbu-0`**;
+  - held by a **different real person** who sets their own password and signs in from their own browser;
+  - no shared demo password, and no cross-unit permission.
 
-- **Who.** A person other than the requester (`it1`, FIC-121) and other than Claude.
-- **Account.** A new identity in the lab issuer for this lab instance, with role CTO and unit `office-sbu-0`. That person sets their own credentials. It must not be a shared demo password, and nobody else may know it.
-- **Separation.** The requester and the approver use separate browser sessions. Each person signs in only to their own account. Claude does not operate either approval account.
-- **Record.** The approver's name and an out-of-band confirmation go in the trial report. The system records only principal ids.
+  The lab's existing CTO, `FIC-129`, is in `office-sbu-2`, so policy refuses it. Claude does not create or operate this account.
+- **Authority:** the approver may approve or reject this repair, and either person may revoke it before dispatch. The approver cannot be the requester; the backend enforces this at decision time and again at dispatch.
+- **Record:** the approver's name and an out-of-band confirmation go in the trial report. Passwords never go in reports.
 
-If no such person is available, Phase 2D.2 stays **BLOCKED**.
+## Steps for the separately authorized trial
+
+1. **No earlier than 08:51:38 UTC on 3 December,** the owner adds `"repair.system.cleanup_approved_temp@1.3.0"` to `highSeverityRepairAllowlist` in the lab policy file. It is re-read on every evaluation, so no restart is needed. This is a policy setting, not an approval.
+2. **Requester:** at http://127.0.0.1:13971/app go to **Notifications → Device health incidents**, open incident **`1d8f0121-55b4-40cb-ad78-de20716e3089`**, and select **Run read-only manifest**. Expect `MANIFEST_READY` with 2 files, 1,048,576 bytes, and a projection that meets the recovery criterion. Otherwise stop.
+3. **Requester:** select **Request approval for this manifest** and give a justification. The approval requires **CTO**, expires after **30 minutes**, and the manifest is valid for **15 minutes**. Dispatch must happen within both windows, or the dispatch check blocks it.
+4. **Approver (second person, own session):** review the device id, incident id, runbook `1.3.0`, the manifest digest, the 2 files and their bytes, the limits and the projection. Then select **Approve this exact cleanup**. Either person can select **Revoke before it runs** until the agent claims the job.
+5. **AIIT dispatches once:**
+   - the agent moves each listed entry to quarantine, verifies it there and removes it;
+   - AIIT queues sealed `disk_storage` and `approved_cache_capacity` checks;
+   - expected end state: `RECOVERY_VERIFIED`, and one notification each to the employee and IT.
+   Confirm independently with the SOCC observer (`/guest/cache-observe`) and the control-file hash.
+6. **Any other outcome:** stop. Never dispatch again. Reconcile read-only.
+
+[Acceptance checklist](../9d-phase-2d2b/NATIVE_REPAIR_ACCEPTANCE_CHECKLIST.md) · [Phase 2D.2B report](../9d-phase-2d2b/PHASE_2D2B_TRIAL_PREPARATION_REPORT.md)

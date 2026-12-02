@@ -33,6 +33,8 @@ The local source pair now enforces the assigned synthetic workstation identity o
 
 Phase 2D.2A replaced path-based deletion with a quarantine-then-verify runbook (`1.3.0`, disabled), so a file swapped in at the last moment is never deleted. It integrated Milestone 9C on `claude/m9d-2d2a-integration` (424/424 tests); 9C's path-based pilot `1.1.0` ships disabled. Read-only manifests were validated on a new disposable endpoint built from that candidate. There have been zero native repair dispatches. The trial still needs activation, a genuine same-unit approver and a 24-hour file age. See the [Phase 2D.2A report](development-reports/9d-phase-2d2a/PHASE_2D2A_VALIDATION_REPORT.md).
 
+Phase 2D.2B prepared the native trial on a fresh isolated lab built from `d461658`. Cleanup `1.3.0` is activated for that one device and image only; `1.0.0` is now unavailable. A genuine cache-exhaustion fault was detected and investigated automatically, and repair stays blocked. The files become eligible at 08:51:38 UTC on 3 December 2026. All 430 tests pass, and there have been zero native repair dispatches. Next: a genuine same-unit approver and a separately authorized dispatch. See the [Phase 2D.2B report](development-reports/9d-phase-2d2b/PHASE_2D2B_TRIAL_PREPARATION_REPORT.md).
+
 ## Revised sequence and acceptance
 
 | Stage | Status | Scope and intended deliverable | Acceptance evidence / outstanding gates |
