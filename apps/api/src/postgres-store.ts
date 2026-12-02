@@ -65,7 +65,7 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
   const notificationRead = /^\/api\/notifications\/([^/]+)\/read$/.exec(pathname);
   let notificationId: string | undefined;
   try { if (notificationRead) notificationId = decodeURIComponent(notificationRead[1]); } catch { /* HTTP validation handles malformed input */ }
-  const terminalScope = pathname.startsWith('/api/terminal') || pathname.startsWith('/api/approvals') || creating || !!ticketKey;
+  const terminalScope = pathname === '/api/audit-logs' || pathname.startsWith('/api/terminal') || pathname.startsWith('/api/approvals') || creating || !!ticketKey;
   const [users, sbus, roles, categories, tickets, events, comments, attachments, assets, approvals, notifications, aiLogs, audits, articles, sessions, counter, devices, enrollTokens, terminalJobs, terminalPolicyRow] = await Promise.all([
     !scopedRead || developmentSessionDigest
       ? tx.user.findMany({
@@ -95,10 +95,10 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
     developmentSessionDigest
       ? tx.authSession.findMany({ where: { id: developmentSessionDigest, kind: null } }) : [],
     creating ? tx.ticketCounter.findUniqueOrThrow({ where: { id: 'tickets' } }) : null,
-    terminalScope || pathname === '/api/device-health' ? tx.managedDevice.findMany({ orderBy: [...oldest] }) : [],
+    terminalScope || pathname.startsWith('/api/device-health') ? tx.managedDevice.findMany({ orderBy: [...oldest] }) : [],
     terminalScope ? tx.deviceEnrollmentToken.findMany({ orderBy: [...oldest] }) : [],
     terminalScope ? tx.terminalExecutionJob.findMany({ orderBy: [...newest] }) : [],
-    terminalScope || pathname === '/api/device-health' ? tx.terminalSystemPolicyState.findUnique({ where: { id: 'singleton' } }) : null,
+    terminalScope || pathname.startsWith('/api/device-health') ? tx.terminalSystemPolicyState.findUnique({ where: { id: 'singleton' } }) : null,
   ]);
   return {
     users: users.map(applicationUser), sbus: project(sbus), roles: project(roles),
@@ -108,7 +108,7 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
     auditLogs: project(audits), knowledgeArticles: project(articles),
     authSessions: sessions.map(({ id, userId, expiresAt }) => ({ id, userId, expiresAt: expiresAt.getTime() })),
     ticketNumberHighWatermark: counter?.value,
-    ...(terminalScope || pathname === '/api/device-health' ? {
+    ...(terminalScope || pathname.startsWith('/api/device-health') ? {
       managedDevices: project(devices),
       deviceEnrollmentTokens: project(enrollTokens),
       terminalExecutionJobs: project(terminalJobs),
@@ -469,7 +469,8 @@ export class PostgresRequestStore implements RequestStore {
 
   async notificationFeed(user: User) {
     const global = user.roleName === 'IT_ADMIN' || user.roleName === 'CTO';
-    const where = global ? {} : { recipientId: user.id };
+    const where = global ? { OR: [{ NOT: { channel: 'IN_APP_ONLY', ticketId: null } }, { recipientId: user.id }] }
+      : { recipientId: user.id };
     const tx = this.transactionClient;
     const [rows, deliveredTransportCount] = await Promise.all([
       tx.notification.findMany({ where, orderBy: [...newest], take: global ? 50 : undefined }),

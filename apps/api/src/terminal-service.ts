@@ -180,7 +180,8 @@ export class TerminalExecutionService {
   public sanitizeDeviceForViewer(device: ManagedDevice, policy: TerminalSystemPolicy): Omit<ManagedDevice, 'credentialHash'> {
     const effective = this.computeEffectiveDeviceStatus(device, policy);
     const { credentialHash: _secret, ...publicView } = effective;
-    return publicView;
+    const { storageHealth: _health, ...publicCapabilities } = publicView.capabilities;
+    return { ...publicView, capabilities: publicCapabilities };
   }
 
   // ==========================================================================
@@ -314,6 +315,8 @@ export class TerminalExecutionService {
     const capabilities: DeviceCapability = {
       shells: Array.isArray(input.capabilities?.shells) ? input.capabilities.shells.map(String).slice(0, 6) : [],
       diagnosticCategories: ['NETWORK', 'SYSTEM', 'SERVICES', 'ENTERPRISE'],
+      ...(input.platform === 'linux' && input.capabilities?.storageDiagnosticVersion === '1.0.0'
+        ? { storageDiagnosticVersion: '1.0.0' } : {}),
       repairCapable: Boolean(input.capabilities?.repairCapable ?? true),
       elevatedHelperConfigured: Boolean(input.capabilities?.elevatedHelperConfigured ?? false),
       agentVersion: String(input.agentVersion || '1.0.0').slice(0, 32),
@@ -439,6 +442,11 @@ export class TerminalExecutionService {
       device.osVersion = payload.osVersion.trim().slice(0, 128);
     }
     if (payload.capabilities && typeof payload.capabilities === 'object') {
+      if (device.platform === 'linux' && payload.capabilities.storageDiagnosticVersion === '1.0.0') {
+        device.capabilities.storageDiagnosticVersion = '1.0.0';
+      } else {
+        delete device.capabilities.storageDiagnosticVersion;
+      }
       if (Array.isArray(payload.capabilities.shells)) {
         device.capabilities.shells = payload.capabilities.shells.map(String).slice(0, 6);
       }
@@ -450,7 +458,7 @@ export class TerminalExecutionService {
 
     const pendingJobCount = jobs.filter(j => j.deviceId === device.id && j.status === 'QUEUED').length;
     const cancelJobIds = jobs
-      .filter(j => j.deviceId === device.id && j.cancelRequestedAt && ['DISPATCHED', 'RUNNING', 'CANCELLED'].includes(j.status))
+      .filter(j => j.deviceId === device.id && j.cancelRequestedAt && ['DISPATCHED', 'RUNNING', 'CANCELLED', 'TIMED_OUT'].includes(j.status))
       .map(j => j.id);
 
     return {
@@ -590,6 +598,11 @@ export class TerminalExecutionService {
 
     // 8. AI Mode Restrictions
     if (input.executionMode === 'MODE_A_AI_AUTOMATIC') {
+      if (entry.id === CACHE_CAPACITY && (actor.roleName !== 'SYSTEM_SERVICE' || !idemKey.startsWith('health-storage:'))) {
+        throw Object.assign(new ValidationError(['Automatic scoped storage diagnostics require the managed health scheduler.']),
+          { httpStatus: 403, errorCode: 'AI_SELECTION_PROHIBITED' });
+      }
+
       if (!entry.allowAiAutoSelection) {
         throw Object.assign(
           new ValidationError([`Command "${entry.id}" is prohibited from AI automatic selection (network disruption or high-risk safeguard).`]),

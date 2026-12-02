@@ -48,6 +48,7 @@ import { isAssignableStatus, validateAssignmentInput } from './assignment.ts';
 import { localizeKnowledgeArticle } from './knowledge-localization.ts';
 import { EnterpriseDataStore, type RequestStore } from './store.ts';
 import { issueOIDCToken, verifyOIDCToken, isDevelopmentAuthEnabled } from './auth.ts';
+import { advanceStorageInvestigation, investigationView, isProactiveJob, reconcileOfflineInvestigations } from './proactive-investigation.ts';
 import { endpointHealthPolicy, observeEndpointHealth } from './endpoint-health.ts';
 import { NotificationQueueProcessor } from './queue.ts';
 import { TerminalExecutionService } from './terminal-service.ts';
@@ -683,6 +684,9 @@ export function createServer<Store extends RequestStore>(
             capabilities: (body.capabilities && typeof body.capabilities === 'object' ? body.capabilities : undefined) as Record<string, unknown> | undefined,
           });
           observeEndpointHealth(state, agentDevice, body.healthSample);
+          advanceStorageInvestigation(state, terminalService, agentDevice);
+          result.pendingJobCount = (state.terminalExecutionJobs ?? []).filter(job =>
+            job.deviceId === agentDevice.id && job.status === 'QUEUED').length;
           store.persist();
           sendJson(res, 200, { ...result, healthSampleIntervalMs: agentDevice.platform === 'linux' && !result.emergencyStop
             ? endpointHealthPolicy()?.intervalMs ?? null : null });
@@ -706,9 +710,10 @@ export function createServer<Store extends RequestStore>(
         }
 
         if (method === 'POST' && pathname === '/api/terminal/agent/claim') {
+          advanceStorageInvestigation(state, terminalService, agentDevice);
           const envelope = terminalService.claimNextJobForAgent(state, agentDevice);
+          store.persist();
           if (envelope) {
-            store.persist();
             recordAudit({
               actor: null,
               action: 'TERMINAL_JOB_DISPATCHED_TO_AGENT',
@@ -769,6 +774,7 @@ export function createServer<Store extends RequestStore>(
               verified: job.verification?.verified ?? false,
             },
           });
+          if (isProactiveJob(job)) advanceStorageInvestigation(state, terminalService, agentDevice);
           if (job.ticketId) {
             const ticket = state.tickets.find(t => t.id === job.ticketId);
             const requester = ticket ? state.users.find(u => u.id === ticket.requesterId && u.isActive) : null;
@@ -2763,6 +2769,26 @@ export function createServer<Store extends RequestStore>(
       // ======================================================================
       // 7. NOTIFICATIONS, ANALYTICS DASHBOARD & AUDIT LOGS
       // ======================================================================
+      const healthAcknowledgement = /^\/api\/device-health\/([a-f0-9-]{36})\/acknowledge$/.exec(pathname);
+      if (method === 'POST' && healthAcknowledgement) {
+        const state = store.getState();
+        const device = state.managedDevices?.find(item => item.sbuId === currentUser.sbuId &&
+          item.capabilities.storageHealth?.incident?.id === healthAcknowledgement[1]);
+        const investigation = device?.capabilities.storageHealth?.incident?.investigation;
+        if (!['IT_ADMIN','CTO'].includes(currentUser.roleName) || !device || !investigation?.routedAt) {
+          sendError(res, 404, 'INCIDENT_NOT_FOUND', 'The routed incident is unavailable.');
+          return;
+        }
+        if (!investigation.acknowledgedAt) {
+          investigation.acknowledgedAt = new Date().toISOString();
+          recordAudit({ actor:currentUser,action:'PROACTIVE_STORAGE_ACKNOWLEDGED',resource:'ManagedDevice',
+            resourceId:device.id,sbuId:device.sbuId,ipAddress:clientIp,details:{incidentId:healthAcknowledgement[1]} });
+          store.persist();
+        }
+        sendJson(res,200,{ acknowledgedAt:investigation.acknowledgedAt });
+        return;
+      }
+
       if (method === 'GET' && pathname === '/api/device-health') {
         const state = store.getState();
         const policy = terminalService.getPolicy(state);
@@ -2781,7 +2807,18 @@ export function createServer<Store extends RequestStore>(
             sample.lowCount ? 'WATCHING' : sample.incident?.recoveredAt ? 'RECOVERED' : 'HEALTHY';
           return { deviceId: device.id, displayName: device.displayName, status,
             lastObservedAt: sample ? new Date(sample.receivedAt).toISOString() : null,
-            incident: sample?.incident ?? null };
+            incident: sample?.incident ? {
+              id: sample.incident.id, openedAt: sample.incident.openedAt, recoveredAt: sample.incident.recoveredAt,
+              investigation: investigationView(sample.incident.investigation, sample.incident.openedAt, view.status === 'ONLINE'),
+              diagnosisAvailable: Boolean(sample.incident.investigation?.candidate),
+              ...(currentUser.roleName !== 'EMPLOYEE' && sample.incident.investigation ? {
+                findings: sample.incident.investigation.findings,
+                candidate: sample.incident.investigation.candidate,
+                jobIds: sample.incident.investigation.jobIds,
+                routing: sample.incident.investigation.routing,
+                acknowledgedAt: sample.incident.investigation.acknowledgedAt,
+              } : {}),
+            } : null };
         });
         sendJson(res, 200, { monitoringEnabled: Boolean(monitoring), items });
         return;
@@ -2795,7 +2832,7 @@ export function createServer<Store extends RequestStore>(
         const state = store.getState();
         const items =
           currentUser.roleName === 'IT_ADMIN' || currentUser.roleName === 'CTO'
-            ? state.notifications.slice(0, 50)
+            ? state.notifications.filter(n => n.channel !== 'IN_APP_ONLY' || n.ticketId !== null || n.recipientId === currentUser.id).slice(0, 50)
             : state.notifications.filter((n) => n.recipientId === currentUser.id);
         sendJson(res, 200, {
           items,
@@ -2883,7 +2920,10 @@ export function createServer<Store extends RequestStore>(
           return;
         }
         const state = store.getState();
-        sendJson(res, 200, { items: state.auditLogs.slice(0, 100) });
+        sendJson(res, 200, { items: state.auditLogs.filter(row =>
+          row.sbuId === currentUser.sbuId || (!row.action.startsWith('PROACTIVE_') &&
+            !row.action.startsWith('ENDPOINT_STORAGE_') && !(state.terminalExecutionJobs ?? []).some(job =>
+              job.id === row.resourceId && isProactiveJob(job)))).slice(0, 100) });
         return;
       }
 
@@ -3022,6 +3062,7 @@ export function createServer<Store extends RequestStore>(
           const ticketFilter = parsedUrl.searchParams.get('ticketId');
           const items = (state.terminalExecutionJobs || [])
             .filter(j => {
+              if (isProactiveJob(j) && j.sbuId !== currentUser.sbuId) return false;
               if (deviceFilter && j.deviceId !== deviceFilter) return false;
               if (ticketFilter && j.ticketId !== ticketFilter) return false;
               return true;
@@ -3044,6 +3085,10 @@ export function createServer<Store extends RequestStore>(
 
         if (method === 'POST' && pathname === '/api/terminal/executions') {
           const body = await readBody(req);
+          if (String(body.idempotencyKey ?? '').trim().startsWith('health-storage:')) {
+            sendError(res, 403, 'RESERVED_IDEMPOTENCY_KEY', 'This execution key belongs to the managed health scheduler.');
+            return;
+          }
           try {
             const created = terminalService.createExecutionJob(state, currentUser, {
               idempotencyKey: typeof body.idempotencyKey === 'string' ? body.idempotencyKey : (typeof req.headers['idempotency-key'] === 'string' ? req.headers['idempotency-key'] : ''),
@@ -3110,7 +3155,7 @@ export function createServer<Store extends RequestStore>(
           const jobId = decodeURIComponent(execDetailMatch[1]);
           const sub = execDetailMatch[2] || null;
           const job = (state.terminalExecutionJobs || []).find(j => j.id === jobId);
-          if (!job) {
+          if (!job || (isProactiveJob(job) && job.sbuId !== currentUser.sbuId)) {
             sendError(res, 404, 'JOB_NOT_FOUND', 'Terminal execution job not found.');
             return;
           }
@@ -3405,7 +3450,7 @@ export function createServer<Store extends RequestStore>(
           }
           const st = store.getState();
           const job = (st.terminalExecutionJobs || []).find(j => j.id === jobId);
-          if (!job) {
+          if (!job || (isProactiveJob(job) && job.sbuId !== streamUser.sbuId)) {
             authDeniedStatus = 404;
             authDeniedCode = 'JOB_NOT_FOUND';
             authDeniedMsg = 'Execution job not found.';
@@ -3526,6 +3571,27 @@ export function createServer<Store extends RequestStore>(
   const server = http.createServer(handleRequest);
   server.requestTimeout = 15000;
   server.headersTimeout = 10000;
+  let sweep: NodeJS.Timeout | undefined;
+  let sweeping = false;
+  server.on('listening', () => {
+    if (!process.env.AIIT_PROACTIVE_DIAGNOSTIC_SBUS || sweep) return;
+    sweep = setInterval(async () => {
+      if (sweeping) return;
+      sweeping = true;
+      try {
+        await store.transaction(async () => {
+          if (reconcileOfflineInvestigations(store.getState(), terminalService)) store.persist();
+          return true;
+        }, { pathname:'/api/terminal/internal-health-sweep', method:'POST' });
+      } catch {
+        logStructured('WARN','PROACTIVE_HEALTH_SWEEP_RETRY',{});
+      } finally {
+        sweeping = false;
+      }
+    }, 30_000).unref();
+  });
+  server.on('close', () => { clearInterval(sweep); sweep = undefined; });
+
 
   const inject: AppInstance['inject'] = async ({ method, url, token, body, headers = {} }) => {
     const { EventEmitter } = await import('node:events');

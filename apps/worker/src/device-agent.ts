@@ -67,6 +67,7 @@ export function detectHostCapabilities(platform = detectHostPlatform()): DeviceC
   return {
     shells,
     diagnosticCategories: ['NETWORK', 'SYSTEM', 'SERVICES', 'ENTERPRISE'],
+    ...(platform === 'linux' ? { storageDiagnosticVersion: '1.0.0' } : {}),
     repairCapable: true,
     elevatedHelperConfigured: false,
     agentVersion: '1.1.0',

@@ -35,12 +35,13 @@ function parseScope(stdout: string) {
 }
 
 export function evaluateStorageAdvisory(
-  ticket: Ticket,
+  ticket: Pick<Ticket, 'id' | 'title' | 'description' | 'requesterId' | 'severity' | 'sbuId'>,
   device: ManagedDevice | undefined,
   jobs: TerminalExecutionJob[],
   provenance: (job: TerminalExecutionJob, device: ManagedDevice) => 'SEALED' | 'LEGACY' | null,
   stopped: boolean,
   now = Date.now(),
+  incidentJobIds?: readonly string[],
 ) {
   const basis = { executionMode: 'DETERMINISTIC_EVIDENCE' as const, ticketId: ticket.id, deviceId: device?.id ?? null,
     authorization: 'NOT_GRANTED' as const, dispatchAllowed: false as const };
@@ -56,7 +57,7 @@ export function evaluateStorageAdvisory(
   if (!/\b(disk|storage|space|full|cache|cannot save|can.t save)\b/i.test(text)) return empty('OUTSIDE_STORAGE_SCOPE');
 
   const evidence = jobs.flatMap(job => {
-    if (job.ticketId !== ticket.id || job.deviceId !== device.id || job.sbuId !== device.sbuId ||
+    if ((incidentJobIds ? job.ticketId !== null || !incidentJobIds.includes(job.id) : job.ticketId !== ticket.id) || job.deviceId !== device.id || job.sbuId !== device.sbuId ||
         job.commandVersion !== '1.0.0' || ![DISK_CAPACITY, CACHE_CAPACITY].includes(job.commandId)) return [];
     const age = now - Date.parse(job.finishedAt ?? '');
     if (!Number.isFinite(age) || age < 0 || age > MAX_AGE_MS) return [];

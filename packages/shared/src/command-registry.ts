@@ -514,7 +514,7 @@ export const TERMINAL_COMMAND_REGISTRY: readonly CommandRegistryEntry[] = [
     riskLevel: 'LOW',
     requiresHumanApproval: false,
     requiredApprovalRole: null,
-    allowAiAutoSelection: false,
+    allowAiAutoSelection: true,
     networkDisruptionRisk: false,
     idempotent: true,
     maxExecutionTimeMs: 5_000,

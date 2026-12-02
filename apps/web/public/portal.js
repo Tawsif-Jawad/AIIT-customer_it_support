@@ -1201,7 +1201,7 @@ async function loadNotifications() {
   try {
     const [data, health] = await Promise.all([
       apiFetch('/api/notifications'),
-      currentUser?.roleName === 'EMPLOYEE' ? apiFetch('/api/device-health').catch(() => null) : null,
+      ['EMPLOYEE', 'IT_ADMIN', 'CTO'].includes(currentUser?.roleName) ? apiFetch('/api/device-health').catch(() => null) : null,
     ]);
     const healthByIncident = new Map((health?.items || []).filter(item => item.incident).map(item => [item.incident.id, item]));
     const healthStatus = {
@@ -1211,12 +1211,40 @@ async function loadNotifications() {
       UNKNOWN: isBn ? 'বর্তমান অবস্থা জানা যায়নি' : 'Current status is unavailable',
       REVOKED: isBn ? 'ডিভাইস আর পরিচালিত নয়' : 'Device is no longer managed',
     };
+    const staff = ['IT_ADMIN', 'CTO'].includes(currentUser?.roleName);
+    const progress = {
+      PENDING: 'AIIT is preparing to investigate.',
+      DIAGNOSTICS_RUNNING: 'AIIT is checking the device.',
+      AWAITING_ENDPOINT: 'AIIT is waiting for the device to reconnect.',
+      IT_REQUIRED: 'AIIT confirmed that low storage may prevent apps from saving files. IT review is required.',
+      INCONCLUSIVE: 'AIIT could not confirm a solution. IT should review the device.',
+      RECOVERED: 'Recent device checks show storage has recovered.',
+    };
+    function details(endpoint) {
+      const incident = endpoint.incident;
+      const state = progress[incident.investigation] || healthStatus[endpoint.status] || healthStatus.UNKNOWN;
+      const findings = staff ? (incident.findings || []).map(row => escapeHtml(row.mount + ' · ' + row.usedPercent + '% used')).join('<br>') : '';
+      const candidate = staff && incident.candidate
+        ? '<p>' + escapeHtml(incident.candidate.runbookId + '@' + incident.candidate.version + ' · ' + incident.candidate.eligibility) + '</p>'
+        : '';
+      return '<details class="health-incident" style="margin-top:8px"><summary>' +
+        escapeHtml(isBn ? 'ডিভাইসের অবস্থা' : 'Device health') + '</summary><p>' +
+        escapeHtml(endpoint.displayName + ' · ' + new Date(incident.openedAt).toLocaleString()) + '</p><p>' +
+        escapeHtml(state) + '</p>' + (findings ? '<p>' + findings + '</p>' : '') + candidate +
+        (staff ? '<p>' + escapeHtml(incident.routing === 'UNIT_QUEUE' ? 'Awaiting assignment in the business-unit queue' :
+          incident.routing === 'CTO' ? 'Routed to the CTO' : incident.routing === 'IT_ADMIN' ? 'Routed to IT Support' : 'Routing pending') + '</p>' +
+          (incident.acknowledgedAt ? '<p>IT acknowledged this incident.</p>' : incident.routing
+            ? '<button type="button" class="btn-secondary btn-health-ack" data-health-id="' + escapeHtml(incident.id) +
+              '">Acknowledge review</button>' : '') :
+          '<button type="button" class="btn-secondary btn-health-ask">Continue in Ask AIIT</button> ' +
+          '<button type="button" class="btn-secondary btn-health-help">Request IT assistance</button>') + '</details>';
+    }
     box.innerHTML =
       data.items
         .map(n => {
           const isRead = Boolean(n.readAt);
           const ownNotif = currentUser && n.recipientId === currentUser.id;
-          const endpoint = ownNotif ? healthByIncident.get(n.id) : undefined;
+          const endpoint = ownNotif ? healthByIncident.get(n.id.replace(/^health-it-/, '')) : undefined;
           return (
             '<article class="activity-row" style="align-items:flex-start;">' +
               '<div>' +
@@ -1228,12 +1256,7 @@ async function loadNotifications() {
                       : 'Email delivery could not be confirmed. This update is available here.') + '</small>'
                   : '') +
                 '<small style="color:var(--muted);">' + escapeHtml(new Date(n.createdAt).toLocaleString()) + '</small>' +
-                (endpoint
-                  ? '<details style="margin-top:8px"><summary>' + escapeHtml(isBn ? 'ডিভাইসের অবস্থা' : 'Device health') + '</summary>' +
-                    '<p>' + escapeHtml(endpoint.displayName + ' · ' + (healthStatus[endpoint.status] || healthStatus.UNKNOWN)) + '</p>' +
-                    '<button type="button" class="btn-secondary btn-health-help">' +
-                    escapeHtml(isBn ? 'আইটি সহায়তা চাই' : 'Request IT assistance') + '</button></details>'
-                  : '') +
+                (endpoint ? details(endpoint) : '') +
                 (ownNotif && n.ticketId
                   ? '<div><button type="button" class="btn-secondary btn-open-notice" data-ticket-id="' + escapeHtml(n.ticketId) + '">' +
                     escapeHtml(isBn ? 'অনুরোধটি খুলুন' : 'Open support request') + '</button></div>'
@@ -1254,8 +1277,33 @@ async function loadNotifications() {
         })
         .join('') || '<div class="empty-state">' + escapeHtml(mod ? mod.t('notifEmpty') : 'You have no notifications right now.') + '</div>';
 
+    if (staff && healthByIncident.size) {
+      const incidents = [...healthByIncident.values()];
+      const open = incidents.filter(endpoint => !endpoint.incident.recoveredAt).length;
+      const list = incidents.map(details).join('');
+      box.insertAdjacentHTML('beforeend', '<section aria-label="Device health incidents"><h3>Device health incidents</h3><p>' +
+        escapeHtml(String(open) + ' open') + '</p>' + list + '</section>');
+    }
+    box.querySelectorAll('.btn-health-ack').forEach(button => {
+      button.onclick = async () => {
+        button.disabled = true;
+        try {
+          await apiFetch('/api/device-health/' + encodeURIComponent(button.dataset.healthId) + '/acknowledge', { method:'POST', body:'{}' });
+          await loadNotifications();
+        } catch (error) {
+          showFeedback(error.message, 'error');
+          button.disabled = false;
+        }
+      };
+    });
+    box.querySelectorAll('.btn-health-ask').forEach(button => {
+      button.onclick = () => window.aiitAssistant?.draftStorageHelp();
+    });
     box.querySelectorAll('.btn-health-help').forEach(button => {
-      button.onclick = () => switchTab('create');
+      button.onclick = () => {
+        if (window.aiitAssistant?.draftStorageHelp) window.aiitAssistant.draftStorageHelp(true);
+        else switchTab('create');
+      };
     });
     box.querySelectorAll('.btn-open-notice').forEach(button => {
       button.onclick = () => {

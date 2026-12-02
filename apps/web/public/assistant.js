@@ -433,6 +433,20 @@
 
   window.aiitAssistant = {
     render, open,
+    draftStorageHelp(requestIt = false) {
+      load();
+      if (busy || owner !== currentUser?.id) return;
+      switchTab('assistant');
+      if (!state.id && !input.value.trim()) {
+        input.value = requestIt
+          ? say('I would like IT help with the low-storage notice on my device.', 'ডিভাইসের স্টোরেজ কম থাকার জন্য আইটি সহায়তা চাই।')
+          : say('AIIT detected low storage on my device. What can I safely do?', 'AIIT আমার ডিভাইসে কম স্টোরেজ শনাক্ত করেছে। আমি কী করতে পারি?');
+        state.draft = input.value;
+        save();
+      }
+      input.focus();
+    },
+
     adopt(actual) {
       load();
       if (busy || actual.requesterId !== owner) return;

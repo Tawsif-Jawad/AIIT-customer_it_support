@@ -37,6 +37,18 @@ export type ExecutionJobStatus =
   | 'BLOCKED'
   | 'INTERRUPTED_NEEDS_REVIEW';
 
+export interface StorageInvestigation {
+  state: 'PENDING' | 'DIAGNOSTICS_RUNNING' | 'IT_REQUIRED' | 'INCONCLUSIVE' | 'RECOVERED';
+  jobIds: string[];
+  assessment?: string;
+  candidate?: { runbookId: string; version: string; eligibility: string };
+  findings?: { mount: string; usedPercent: number }[];
+  routedAt?: string;
+  acknowledgedAt?: string;
+  recipientId?: string;
+  routing?: 'IT_ADMIN' | 'CTO' | 'UNIT_QUEUE';
+}
+
 export interface EndpointStorageHealth {
   employeeId: string;
   lastSampleAt: number;
@@ -44,11 +56,12 @@ export interface EndpointStorageHealth {
   freePercent: number | null;
   lowCount: number;
   recoveryCount: number;
-  incident: { id: string; openedAt: string; recoveredAt: string | null } | null;
+  incident: { id: string; openedAt: string; recoveredAt: string | null; investigation?: StorageInvestigation } | null;
 }
 
 export interface DeviceCapability {
   storageHealth?: EndpointStorageHealth;
+  storageDiagnosticVersion?: string;
   shells: string[];
   diagnosticCategories: CommandCategory[];
   repairCapable: boolean;
