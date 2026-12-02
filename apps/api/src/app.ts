@@ -48,7 +48,7 @@ import { isAssignableStatus, validateAssignmentInput } from './assignment.ts';
 import { localizeKnowledgeArticle } from './knowledge-localization.ts';
 import { EnterpriseDataStore, type RequestStore } from './store.ts';
 import { issueOIDCToken, verifyOIDCToken, isDevelopmentAuthEnabled } from './auth.ts';
-import { advanceStorageInvestigation, investigationView, isProactiveJob, reconcileOfflineInvestigations } from './proactive-investigation.ts';
+import { advanceStorageInvestigation, allowInvestigationClaim, investigationView, isProactiveJob, reconcileOfflineInvestigations } from './proactive-investigation.ts';
 import { endpointHealthPolicy, observeEndpointHealth } from './endpoint-health.ts';
 import { NotificationQueueProcessor } from './queue.ts';
 import { TerminalExecutionService } from './terminal-service.ts';
@@ -711,7 +711,7 @@ export function createServer<Store extends RequestStore>(
 
         if (method === 'POST' && pathname === '/api/terminal/agent/claim') {
           advanceStorageInvestigation(state, terminalService, agentDevice);
-          const envelope = terminalService.claimNextJobForAgent(state, agentDevice);
+          const envelope = terminalService.claimNextJobForAgent(state, agentDevice, job => allowInvestigationClaim(state, agentDevice, job));
           store.persist();
           if (envelope) {
             recordAudit({

@@ -456,7 +456,7 @@ export class TerminalExecutionService {
     }
     device.updatedAt = now;
 
-    const pendingJobCount = jobs.filter(j => j.deviceId === device.id && j.status === 'QUEUED').length;
+    const pendingJobCount = jobs.filter(j => j.deviceId === device.id && j.status === 'QUEUED' && allow(j)).length;
     const cancelJobIds = jobs
       .filter(j => j.deviceId === device.id && j.cancelRequestedAt && ['DISPATCHED', 'RUNNING', 'CANCELLED', 'TIMED_OUT'].includes(j.status))
       .map(j => j.id);
@@ -860,7 +860,11 @@ export class TerminalExecutionService {
   // 3. AGENT JOB CLAIM, STREAMING OUTPUT & RESULT VERIFICATION
   // ==========================================================================
 
-  public claimNextJobForAgent(state: DatabaseState, device: ManagedDevice): SignedAgentJobEnvelope | null {
+  public claimNextJobForAgent(
+    state: DatabaseState,
+    device: ManagedDevice,
+    allow: (job: TerminalExecutionJob) => boolean = () => true,
+  ): SignedAgentJobEnvelope | null {
     const { jobs, policy } = this.ensureCollections(state);
     if (policy.emergencyStopActive || device.emergencyStopped || device.status === 'REVOKED') {
       return null;

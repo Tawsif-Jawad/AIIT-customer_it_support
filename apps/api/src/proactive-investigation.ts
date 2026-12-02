@@ -25,15 +25,36 @@ export function proactivePolicyAllows(sbuId: string) {
   return Boolean(endpointHealthPolicy() && process.env.AIIT_PROACTIVE_DIAGNOSTIC_SBUS?.split(',').some(id => id.trim() === sbuId));
 }
 
+function isAuthorizedDevice(state: DatabaseState, device: ManagedDevice) {
+  const sample = device.capabilities.storageHealth;
+  return Boolean(sample && sample.employeeId === device.assignedUserId && proactivePolicyAllows(device.sbuId) &&
+    state.terminalPolicy?.aiAutoLowRiskEnabled && !state.terminalPolicy.emergencyStopActive && !device.emergencyStopped &&
+    device.status !== 'REVOKED' && device.platform === 'linux' && device.capabilities.diagnosticCategories.includes('SYSTEM') &&
+    device.capabilities.storageDiagnosticVersion === '1.0.0' &&
+    state.users.some(user => user.id === sample.employeeId && user.sbuId === device.sbuId && user.isActive && user.roleName === 'EMPLOYEE'));
+}
+
+export function allowInvestigationClaim(state: DatabaseState, device: ManagedDevice, job: TerminalExecutionJob) {
+  if (!isProactiveJob(job)) return true;
+  const incident = device.capabilities.storageHealth?.incident;
+  const registryEntry = getRegistryCommand(job.commandId, job.commandVersion);
+  return Boolean(device.status === 'ONLINE' && isAuthorizedDevice(state,device) && incident && !incident.recoveredAt &&
+    incident.investigation?.state === 'DIAGNOSTICS_RUNNING' && incident.investigation.jobIds.includes(job.id) &&
+    Date.now() - Date.parse(incident.openedAt) < MAX_AGE &&
+    job.sbuId === device.sbuId && job.deviceId === device.id && job.ticketId === null &&
+    job.executionMode === 'MODE_A_AI_AUTOMATIC' && job.approvalId === null &&
+    [DISK_CAPACITY,CACHE_CAPACITY].includes(job.commandId) && job.commandVersion === '1.0.0' &&
+    registryEntry?.kind === 'DIAGNOSTIC' && registryEntry.enabled && registryEntry.riskLevel === 'LOW' &&
+    registryEntry.allowAiAutoSelection && !registryEntry.requiresHumanApproval && !registryEntry.networkDisruptionRisk);
+}
+
 export function advanceStorageInvestigation(state: DatabaseState, terminal: TerminalExecutionService, device: ManagedDevice, now = Date.now()) {
   const sample = device.capabilities.storageHealth;
   const incident = sample?.incident;
   if (!incident || sample.employeeId !== device.assignedUserId) return;
   const requester = state.users.find(user => user.id === sample.employeeId && user.sbuId === device.sbuId && user.isActive && user.roleName === 'EMPLOYEE');
   const policy = terminal.getPolicy(state);
-  const eligible = Boolean(requester && proactivePolicyAllows(device.sbuId) && policy.aiAutoLowRiskEnabled &&
-    !policy.emergencyStopActive && !device.emergencyStopped && device.status !== 'REVOKED' && device.platform === 'linux' &&
-    device.capabilities.diagnosticCategories.includes('SYSTEM') && device.capabilities.storageDiagnosticVersion === '1.0.0');
+  const eligible = isAuthorizedDevice(state, device);
   if (!incident.investigation && (!requester || !proactivePolicyAllows(device.sbuId) || incident.recoveredAt)) return;
   const investigation = incident.investigation ??= { state:'PENDING', jobIds:[] };
   const jobs = (state.terminalExecutionJobs ?? []).filter(job =>
