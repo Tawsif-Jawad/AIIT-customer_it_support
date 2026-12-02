@@ -95,10 +95,10 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
     developmentSessionDigest
       ? tx.authSession.findMany({ where: { id: developmentSessionDigest, kind: null } }) : [],
     creating ? tx.ticketCounter.findUniqueOrThrow({ where: { id: 'tickets' } }) : null,
-    terminalScope ? tx.managedDevice.findMany({ orderBy: [...oldest] }) : [],
+    terminalScope || pathname === '/api/device-health' ? tx.managedDevice.findMany({ orderBy: [...oldest] }) : [],
     terminalScope ? tx.deviceEnrollmentToken.findMany({ orderBy: [...oldest] }) : [],
     terminalScope ? tx.terminalExecutionJob.findMany({ orderBy: [...newest] }) : [],
-    terminalScope ? tx.terminalSystemPolicyState.findUnique({ where: { id: 'singleton' } }) : null,
+    terminalScope || pathname === '/api/device-health' ? tx.terminalSystemPolicyState.findUnique({ where: { id: 'singleton' } }) : null,
   ]);
   return {
     users: users.map(applicationUser), sbus: project(sbus), roles: project(roles),
@@ -108,7 +108,7 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
     auditLogs: project(audits), knowledgeArticles: project(articles),
     authSessions: sessions.map(({ id, userId, expiresAt }) => ({ id, userId, expiresAt: expiresAt.getTime() })),
     ticketNumberHighWatermark: counter?.value,
-    ...(terminalScope ? {
+    ...(terminalScope || pathname === '/api/device-health' ? {
       managedDevices: project(devices),
       deviceEnrollmentTokens: project(enrollTokens),
       terminalExecutionJobs: project(terminalJobs),
@@ -229,7 +229,8 @@ async function commitChanges(tx: Tx, before: DatabaseState, after: DatabaseState
   const notifications = splitChanges(before.notifications, after.notifications);
   if (notifications.inserted.length) {
     await tx.notification.createMany({ data: notifications.inserted });
-    await tx.notificationJob.createMany({ data: notifications.inserted.map(row => ({ id: row.id, notificationId: row.id })) });
+    const deliveries = notifications.inserted.filter(row => row.status === 'QUEUED');
+    if (deliveries.length) await tx.notificationJob.createMany({ data: deliveries.map(row => ({ id: row.id, notificationId: row.id })) });
   }
 
   for (const { id, readAt } of notifications.updated) {

@@ -13,6 +13,8 @@
  */
 
 import crypto from 'node:crypto';
+import { canonicalJobSignaturePayload } from '../../../packages/shared/src/agent-envelope.ts';
+export { canonicalJobSignaturePayload, verifyAgentJobEnvelope } from '../../../packages/shared/src/agent-envelope.ts';
 import { EventEmitter } from 'node:events';
 import {
   DEFAULT_TERMINAL_POLICY,
@@ -50,25 +52,6 @@ export function hashAgentSecret(secret: string): string {
   return crypto.createHash('sha256').update(secret, 'utf8').digest('hex');
 }
 
-export function canonicalJobSignaturePayload(envelope: Omit<SignedAgentJobEnvelope, 'signature'>): string {
-  return JSON.stringify({
-    jobId: envelope.jobId,
-    attemptNumber: envelope.attemptNumber,
-    deviceId: envelope.deviceId,
-    commandId: envelope.commandId,
-    commandVersion: envelope.commandVersion,
-    validatedParams: Object.fromEntries(
-      Object.entries(envelope.validatedParams).sort(([a], [b]) => a.localeCompare(b))
-    ),
-    executionMode: envelope.executionMode,
-    maxExecutionTimeMs: envelope.maxExecutionTimeMs,
-    maxOutputBytes: envelope.maxOutputBytes,
-    issuedAt: envelope.issuedAt,
-    expiresAt: envelope.expiresAt,
-    nonce: envelope.nonce,
-  });
-}
-
 export function signAgentJobEnvelope(
   payload: Omit<SignedAgentJobEnvelope, 'signature'>,
   agentSharedSecretHash: string
@@ -91,30 +74,6 @@ export function deriveDeviceVerificationKey(deviceId: string, credentialSecret: 
     .createHmac('sha256', getJobSigningSecret())
     .update(`device-job-key:${deviceId}:${credHash}`)
     .digest();
-}
-
-export function verifyAgentJobEnvelope(
-  envelope: SignedAgentJobEnvelope,
-  deviceId: string,
-  verificationKey: Buffer,
-  nowMs = Date.now()
-): { valid: boolean; reason?: string } {
-  if (envelope.deviceId !== deviceId) {
-    return { valid: false, reason: 'Envelope deviceId does not match local device identity.' };
-  }
-  const expiry = Date.parse(envelope.expiresAt);
-  if (!Number.isFinite(expiry) || expiry <= nowMs) {
-    return { valid: false, reason: 'Signed job envelope has expired.' };
-  }
-  const { signature, ...unsigned } = envelope;
-  const expected = crypto
-    .createHmac('sha256', verificationKey)
-    .update(canonicalJobSignaturePayload(unsigned))
-    .digest('hex');
-  if (!signature || signature.length !== expected.length || !secureEqual(signature, expected)) {
-    return { valid: false, reason: 'Invalid cryptographic job signature.' };
-  }
-  return { valid: true };
 }
 
 function storageEvidenceSeal(job: TerminalExecutionJob, attempt: ExecutionAttemptRecord): string {

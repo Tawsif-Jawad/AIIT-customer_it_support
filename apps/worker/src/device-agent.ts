@@ -31,7 +31,25 @@ import {
   type SignedAgentJobEnvelope,
   type SupportedPlatform,
 } from '../../../packages/shared/src/index.ts';
-import { verifyAgentJobEnvelope } from '../../api/src/terminal-service.ts';
+import { verifyAgentJobEnvelope } from '../../../packages/shared/src/agent-envelope.ts';
+
+function measureApprovedCache(tempRootDir = os.tmpdir()) {
+  try {
+    const root = fs.realpathSync(tempRootDir);
+    const scopePath = path.join(root, 'aiit-agent-cache');
+    const initial = fs.lstatSync(scopePath);
+    if (!initial.isDirectory() || fs.realpathSync(scopePath) !== scopePath) return null;
+    const stat = fs.statfsSync(scopePath, { bigint: true });
+    const current = fs.lstatSync(scopePath);
+    const totalBytes = stat.blocks * stat.bsize;
+    const freeBytes = stat.bavail * stat.bsize;
+    if (initial.dev !== current.dev || initial.ino !== current.ino || fs.realpathSync(scopePath) !== scopePath ||
+        freeBytes < 0n || totalBytes <= 0n || freeBytes > totalBytes || totalBytes > BigInt(Number.MAX_SAFE_INTEGER)) return null;
+    return { scopePath, totalBytes: Number(totalBytes), freeBytes: Number(freeBytes) };
+  } catch {
+    return null;
+  }
+}
 
 export function detectHostPlatform(nodePlatform = process.platform): SupportedPlatform {
   if (nodePlatform === 'win32') return 'windows';
@@ -143,27 +161,11 @@ export async function executeStructuredRegistryCommand(
   const resolved = resolvePlatformExecutionArgs(entry, platform, validatedParams);
 
   if (resolved.executable === 'builtin:approved-cache-capacity') {
-    let stdout = '';
-    let stderr = '';
-    try {
-      const root = fs.realpathSync(options.tempRootDir || os.tmpdir());
-      const scopePath = path.join(root, 'aiit-agent-cache');
-      const initial = fs.lstatSync(scopePath);
-      if (!initial.isDirectory() || fs.realpathSync(scopePath) !== scopePath) throw new Error();
-      const stat = fs.statfsSync(scopePath, { bigint: true });
-      const current = fs.lstatSync(scopePath);
-      const totalBytes = stat.blocks * stat.bsize;
-      const freeBytes = stat.bavail * stat.bsize;
-      if (initial.dev !== current.dev || initial.ino !== current.ino || fs.realpathSync(scopePath) !== scopePath ||
-          freeBytes < 0n || totalBytes <= 0n || freeBytes > totalBytes || totalBytes > BigInt(Number.MAX_SAFE_INTEGER)) {
-        throw new Error();
-      }
-      stdout = JSON.stringify({ scopePath, totalBytes: Number(totalBytes), freeBytes: Number(freeBytes) }) + '\n';
-    } catch {
-      stderr = 'Approved cache directory is unavailable or its capacity could not be measured safely.';
-    }
-    return { exitCode: stderr ? 1 : 0, signal: null, durationMs: Date.now() - started,
-      stdout, stderr, timedOut: false, cancelled: false };
+    const scope = measureApprovedCache(options.tempRootDir);
+    return { exitCode: scope ? 0 : 1, signal: null, durationMs: Date.now() - started,
+      stdout: scope ? JSON.stringify(scope) + '\n' : '',
+      stderr: scope ? '' : 'Approved cache directory is unavailable or its capacity could not be measured safely.',
+      timedOut: false, cancelled: false };
   }
 
   // 1. Built-in isolated enterprise readiness adapter (respects Office Infrastructure Isolation Policy)
@@ -734,18 +736,32 @@ export class DeviceAgentClient {
     this.persistStateIfConfigured();
   }
 
+  private healthIntervalMs: number | null = null;
+  private lastHealthSampleMs = Number.NEGATIVE_INFINITY;
+
   public async pollOnce(): Promise<{ heartbeatOk: boolean; executedJobId: string | null; rejectedReason?: string }> {
     const capabilities = detectHostCapabilities(this.credentials.platform);
+    const monotonicNow = performance.now();
+    let healthSample;
+    if (this.credentials.platform === 'linux' && this.healthIntervalMs !== null &&
+        monotonicNow - this.lastHealthSampleMs >= this.healthIntervalMs) {
+      this.lastHealthSampleMs = monotonicNow;
+      const scope = measureApprovedCache(this.tempRootDir);
+      healthSample = { at: Date.now(), freePercent: scope ? scope.freeBytes / scope.totalBytes * 100 : null };
+    }
     const hb = await this.transport.request(
       'POST',
       '/api/terminal/agent/heartbeat',
-      { osVersion: capabilities.osRelease, capabilities },
+      { osVersion: capabilities.osRelease, capabilities, healthSample },
       this.authHeaders()
     );
 
     if (hb.status !== 200) {
       return { heartbeatOk: false, executedJobId: null };
     }
+
+    const interval = hb.data.healthSampleIntervalMs;
+    this.healthIntervalMs = Number.isInteger(interval) && interval >= 10_000 && interval <= 3_600_000 ? interval : null;
 
     if (hb.data.emergencyStop) {
       for (const controller of this.activeAbortControllers.values()) controller.abort();

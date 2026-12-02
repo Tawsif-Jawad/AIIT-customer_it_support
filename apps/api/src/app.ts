@@ -48,6 +48,7 @@ import { isAssignableStatus, validateAssignmentInput } from './assignment.ts';
 import { localizeKnowledgeArticle } from './knowledge-localization.ts';
 import { EnterpriseDataStore, type RequestStore } from './store.ts';
 import { issueOIDCToken, verifyOIDCToken, isDevelopmentAuthEnabled } from './auth.ts';
+import { endpointHealthPolicy, observeEndpointHealth } from './endpoint-health.ts';
 import { NotificationQueueProcessor } from './queue.ts';
 import { TerminalExecutionService } from './terminal-service.ts';
 import {EnterpriseAuthAdapter,JsonAuthenticationRepository,readEnterpriseSettings,cookieValue,sessionDigest,csrfForSession,secureEqual} from './enterprise-auth.ts';
@@ -677,8 +678,10 @@ export function createServer<Store extends RequestStore>(
             osVersion: typeof body.osVersion === 'string' ? body.osVersion : undefined,
             capabilities: (body.capabilities && typeof body.capabilities === 'object' ? body.capabilities : undefined) as Record<string, unknown> | undefined,
           });
+          observeEndpointHealth(state, agentDevice, body.healthSample);
           store.persist();
-          sendJson(res, 200, result);
+          sendJson(res, 200, { ...result, healthSampleIntervalMs: agentDevice.platform === 'linux' && !result.emergencyStop
+            ? endpointHealthPolicy()?.intervalMs ?? null : null });
           return;
         }
 
@@ -2756,6 +2759,30 @@ export function createServer<Store extends RequestStore>(
       // ======================================================================
       // 7. NOTIFICATIONS, ANALYTICS DASHBOARD & AUDIT LOGS
       // ======================================================================
+      if (method === 'GET' && pathname === '/api/device-health') {
+        const state = store.getState();
+        const policy = terminalService.getPolicy(state);
+        const monitoring = endpointHealthPolicy();
+        const items = (state.managedDevices || []).filter(device =>
+          currentUser.roleName === 'EMPLOYEE' && device.assignedUserId === currentUser.id && device.sbuId === currentUser.sbuId ||
+          ['IT_ADMIN', 'CTO'].includes(currentUser.roleName) && device.sbuId === currentUser.sbuId
+        ).map(device => {
+          const view = terminalService.sanitizeDeviceForViewer(device, policy);
+          const health = device.capabilities.storageHealth;
+          const sample = health?.employeeId === device.assignedUserId ? health : undefined;
+          const fresh = sample && monitoring && Date.now() - sample.receivedAt <= monitoring.intervalMs * 2.5;
+          const status = view.status !== 'ONLINE' ? view.status :
+            !fresh || sample?.freePercent == null || device.emergencyStopped || policy.emergencyStopActive ? 'UNKNOWN' :
+            sample.incident && !sample.incident.recoveredAt ? 'ACTIONABLE' :
+            sample.lowCount ? 'WATCHING' : sample.incident?.recoveredAt ? 'RECOVERED' : 'HEALTHY';
+          return { deviceId: device.id, displayName: device.displayName, status,
+            lastObservedAt: sample ? new Date(sample.receivedAt).toISOString() : null,
+            incident: sample?.incident ?? null };
+        });
+        sendJson(res, 200, { monitoringEnabled: Boolean(monitoring), items });
+        return;
+      }
+
       if (method === 'GET' && pathname === '/api/notifications') {
         if (store.notificationFeed) {
           sendJson(res, 200, await store.notificationFeed(currentUser));

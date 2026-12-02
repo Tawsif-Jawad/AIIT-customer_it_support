@@ -37,7 +37,18 @@ export type ExecutionJobStatus =
   | 'BLOCKED'
   | 'INTERRUPTED_NEEDS_REVIEW';
 
+export interface EndpointStorageHealth {
+  employeeId: string;
+  lastSampleAt: number;
+  receivedAt: number;
+  freePercent: number | null;
+  lowCount: number;
+  recoveryCount: number;
+  incident: { id: string; openedAt: string; recoveredAt: string | null } | null;
+}
+
 export interface DeviceCapability {
+  storageHealth?: EndpointStorageHealth;
   shells: string[];
   diagnosticCategories: CommandCategory[];
   repairCapable: boolean;
