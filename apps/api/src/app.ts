@@ -335,7 +335,11 @@ export function createServer<Store extends RequestStore>(
       sendError(res, 403, 'ORIGIN_DENIED', 'A verified same-origin request is required.'); return;
     }
 
-    if(process.env.AUTH_MODE==='oidc' && !['GET','HEAD','OPTIONS'].includes(method)) {
+    // Machine agents authenticate with enrollment tokens or per-device credentials.
+    // Browser requests to those routes still use the browser Origin and CSRF checks.
+    const machineAgentRequest = method === 'POST' && !origin && !req.headers.cookie &&
+      (pathname === '/api/terminal/devices/enroll' || /^\/api\/terminal\/agent\/(?:heartbeat|claim|rotate-credential|jobs\/[a-z0-9-]+\/(?:output|complete))$/.test(pathname));
+    if(process.env.AUTH_MODE==='oidc' && !['GET','HEAD','OPTIONS'].includes(method) && !machineAgentRequest) {
       if(!enterpriseAuth || origin!==enterpriseAuth.publicUrl) {
         sendError(res,403,'ORIGIN_DENIED','A verified same-origin request is required.');return;
       }
