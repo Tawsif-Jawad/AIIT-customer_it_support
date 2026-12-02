@@ -15,6 +15,7 @@
  */
 
 import { spawn, type ChildProcess } from 'node:child_process';
+import { runBoundedCleanup } from './bounded-cleanup.ts';
 import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
@@ -195,6 +196,18 @@ export async function executeStructuredRegistryCommand(
       timedOut: false,
       cancelled: false,
     };
+  }
+
+  // Bounded manifest cleanup (dry run is read-only; execute is bound to a reviewed manifest digest)
+  if (resolved.args[0] === 'builtin:cleanup-manifest') {
+    const { exitCode, report } = runBoundedCleanup({
+      scope: resolved.args[1], mode: resolved.args[2], expectedDigest: resolved.args[3],
+      tempRootDir: options.tempRootDir || os.tmpdir(), deadlineMs: started + Math.max(1_000, options.timeoutMs - 1_000),
+    });
+    const out = JSON.stringify(report) + '\n';
+    options.onChunk?.('stdout', out);
+    return { exitCode, signal: null, durationMs: Date.now() - started, stdout: out,
+      stderr: exitCode ? `Cleanup outcome ${String(report.outcome)}.` : '', timedOut: report.outcome === 'TIMED_OUT', cancelled: false };
   }
 
   // 2. Symlink-hardened temporary directory cleanup strictly inside approved AIIT temp scope
@@ -839,7 +852,7 @@ export class DeviceAgentClient {
           preEntry.version,
           this.credentials.platform,
           {},
-          { timeoutMs: preEntry.maxExecutionTimeMs, maxOutputBytes: 8192, signal: abortController.signal }
+          { timeoutMs: preEntry.maxExecutionTimeMs, maxOutputBytes: 8192, signal: abortController.signal, tempRootDir: this.tempRootDir }
         );
         preCheckNote = `[Pre-Check ${preEntry.id}] exit=${String(preRes.exitCode)}\n`;
       }
@@ -889,7 +902,7 @@ export class DeviceAgentClient {
           verEntry.version,
           this.credentials.platform,
           {},
-          { timeoutMs: verEntry.maxExecutionTimeMs, maxOutputBytes: 8192, signal: abortController.signal }
+          { timeoutMs: verEntry.maxExecutionTimeMs, maxOutputBytes: 8192, signal: abortController.signal, tempRootDir: this.tempRootDir }
         );
         verificationPassed = verRes.exitCode === 0 && !verRes.timedOut;
         verificationSummary = verificationPassed

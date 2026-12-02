@@ -51,7 +51,10 @@ import { issueOIDCToken, verifyOIDCToken, isDevelopmentAuthEnabled } from './aut
 import { advanceStorageInvestigation, allowInvestigationClaim, investigationView, isProactiveJob, reconcileOfflineInvestigations } from './proactive-investigation.ts';
 import { endpointHealthPolicy, observeEndpointHealth } from './endpoint-health.ts';
 import { NotificationQueueProcessor } from './queue.ts';
-import { TerminalExecutionService } from './terminal-service.ts';
+import { TerminalExecutionService, verifyStorageEvidence } from './terminal-service.ts';
+import { revalidateRepairForDispatch, terminalBindingDigest } from './repair-authorization.ts';
+import { advanceIncidentRepair, latestManifestView, repairView } from './repair-lifecycle.ts';
+import { checkApproverIndependence, getRegistryCommand, parseCleanupReport, repairOrganizationPolicy } from '../../../packages/shared/src/index.ts';
 import {EnterpriseAuthAdapter,JsonAuthenticationRepository,readEnterpriseSettings,cookieValue,sessionDigest,csrfForSession,secureEqual} from './enterprise-auth.ts';
 
 import { SessionPersistenceError, type AuthenticationRepository, type LoginFlowStore } from './enterprise-auth.ts';
@@ -685,6 +688,7 @@ export function createServer<Store extends RequestStore>(
           });
           observeEndpointHealth(state, agentDevice, body.healthSample);
           advanceStorageInvestigation(state, terminalService, agentDevice);
+          advanceIncidentRepair(state, terminalService, agentDevice);
           result.pendingJobCount = (state.terminalExecutionJobs ?? []).filter(job =>
             job.deviceId === agentDevice.id && job.status === 'QUEUED').length;
           store.persist();
@@ -711,7 +715,9 @@ export function createServer<Store extends RequestStore>(
 
         if (method === 'POST' && pathname === '/api/terminal/agent/claim') {
           advanceStorageInvestigation(state, terminalService, agentDevice);
+          advanceIncidentRepair(state, terminalService, agentDevice);
           const envelope = terminalService.claimNextJobForAgent(state, agentDevice, job => allowInvestigationClaim(state, agentDevice, job));
+          advanceIncidentRepair(state, terminalService, agentDevice);
           store.persist();
           if (envelope) {
             recordAudit({
@@ -775,6 +781,7 @@ export function createServer<Store extends RequestStore>(
             },
           });
           if (isProactiveJob(job)) advanceStorageInvestigation(state, terminalService, agentDevice);
+          advanceIncidentRepair(state, terminalService, agentDevice);
           if (job.ticketId) {
             const ticket = state.tickets.find(t => t.id === job.ticketId);
             const requester = ticket ? state.users.find(u => u.id === ticket.requesterId && u.isActive) : null;
@@ -2424,6 +2431,7 @@ export function createServer<Store extends RequestStore>(
         }
 
         const privileged = isPrivilegedAction(approval.actionType);
+        const terminal = approval.actionType.startsWith('TERMINAL_EXEC:');
         const parent = state.tickets.find(item => item.id === approval.ticketId);
         if (privileged && (!parent || !canViewUnlock(currentUser, parent.requesterId, parent.sbuId) || parent.requesterId === currentUser.id)) {
           sendError(res, 404, 'NOT_FOUND', 'Approval record not found.');
@@ -2451,7 +2459,7 @@ export function createServer<Store extends RequestStore>(
         const boundParams = approval.actionParams;
         if (!Number.isFinite(expiry) || !boundParams || typeof boundParams !== 'object' || Array.isArray(boundParams) ||
             boundParams.ticketId !== approval.ticketId || boundParams.actionType !== approval.actionType ||
-            !approval.actionParamsHash || (privileged ? unlockDigest(boundParams) : sha256Params(boundParams)) !== approval.actionParamsHash) {
+            !approval.actionParamsHash || (privileged ? unlockDigest(boundParams) : terminal ? terminalBindingDigest(boundParams) : sha256Params(boundParams)) !== approval.actionParamsHash) {
           sendError(res, 409, 'APPROVAL_BINDING_REQUIRED', 'This approval must be reissued with a valid action binding.'); return;
         }
         if (privileged && Object.keys(body).some(key => !['decision', 'decisionNotes', 'bindingDigest', 'expectedVersion'].includes(key))) {
@@ -2463,7 +2471,7 @@ export function createServer<Store extends RequestStore>(
           if (!suppliedParams || typeof suppliedParams !== 'object' || Array.isArray(suppliedParams)) {
             sendError(res, 400, 'VALIDATION_ERROR', 'Action parameters must be an object.'); return;
           }
-          if (sha256Params(suppliedParams as Record<string, unknown>) !== approval.actionParamsHash) {
+          if ((terminal ? terminalBindingDigest : sha256Params)(suppliedParams as Record<string, unknown>) !== approval.actionParamsHash) {
             sendError(res, 409, 'APPROVAL_PARAMETER_MISMATCH', 'Action parameters do not match the approved binding.'); return;
           }
         }
@@ -2477,6 +2485,38 @@ export function createServer<Store extends RequestStore>(
         if (!['APPROVED', 'REJECTED'].includes(decision)) {
           sendError(res, 400, 'VALIDATION_ERROR', 'decision must be APPROVED or REJECTED');
           return;
+        }
+
+        // Repair approvals: separation of duties, approver scope and the full repair policy are enforced here,
+        // and again immediately before the agent receives the signed job.
+        if (approval.actionType.startsWith('TERMINAL_EXEC:')) {
+          const job = (state.terminalExecutionJobs ?? []).find(item => item.approvalId === approval.id);
+          const targetDevice = (state.managedDevices ?? []).find(item => item.id === job?.deviceId);
+          if (!job || !targetDevice || job.status !== 'AWAITING_APPROVAL') {
+            sendError(res, 409, 'APPROVAL_TARGET_UNAVAILABLE', 'The repair is no longer awaiting approval.'); return;
+          }
+          const organization = repairOrganizationPolicy();
+          const scoped = currentUser.sbuId === job.sbuId || organization.crossUnitApprovers.includes(currentUser.id);
+          if (!scoped) {
+            sendError(res, 403, 'CROSS_UNIT_APPROVAL_DENIED', 'Approvers may only decide repairs in their own business unit.'); return;
+          }
+          if (decision === 'APPROVED') {
+            const independence = checkApproverIndependence({ approver: currentUser, requesterIds: [job.requestedById, approval.requestedById],
+              requiredRole: approval.requiredRole, targetSbuId: job.sbuId, organization });
+            if (!independence.ok) {
+              recordAudit({ actor: currentUser, action: 'APPROVAL_DENIED_BY_POLICY', resource: 'Approval', resourceId: approval.id,
+                sbuId: job.sbuId, ipAddress: clientIp, details: { code: independence.code, jobId: job.id } });
+              sendError(res, 403, independence.code, independence.reason); return;
+            }
+            const entry = getRegistryCommand(job.commandId, job.commandVersion);
+            const check = entry ? revalidateRepairForDispatch(state, job, targetDevice, entry, terminalService.getPolicy(state),
+              verifyStorageEvidence, Date.now(), { ...approval, status: 'APPROVED', approverId: currentUser.id }) : null;
+            if (entry?.kind === 'REPAIR' && check && !check.ok) {
+              recordAudit({ actor: currentUser, action: 'APPROVAL_DENIED_BY_POLICY', resource: 'Approval', resourceId: approval.id,
+                sbuId: job.sbuId, ipAddress: clientIp, details: { code: check.code, jobId: job.id } });
+              sendError(res, 409, check.code, check.reason); return;
+            }
+          }
         }
 
         if (privileged && (!automation?.repository.unlock ||
@@ -2494,6 +2534,9 @@ export function createServer<Store extends RequestStore>(
         approval.expectedVersion = (approval.expectedVersion || 0) + 1;
 
         terminalService.onApprovalDecided(state, approval);
+        for (const device of state.managedDevices ?? []) {
+          if (device.capabilities.storageHealth?.incident?.investigation?.repair?.approvalId === approval.id) advanceIncidentRepair(state, terminalService, device);
+        }
 
         const ticket = state.tickets.find((t) => t.id === approval.ticketId);
         if (ticket) {
@@ -2509,7 +2552,9 @@ export function createServer<Store extends RequestStore>(
             createdAt: approval.decidedAt,
           });
           const requester = state.users.find(user => user.id === ticket.requesterId && user.isActive);
-          if (requester) {
+          // Incident repairs report progress through the repair lifecycle; the anchor ticket is change control only.
+          const incidentRepair = typeof (approval.actionParams as { incidentId?: unknown } | undefined)?.incidentId === 'string';
+          if (requester && !incidentRepair) {
             const bangla = requester.preferredLanguage === 'bn';
             const subject = decision === 'APPROVED'
               ? (bangla ? 'আপনার অনুরোধ অনুমোদন পেয়েছে' : 'Your request has been approved')
@@ -2534,6 +2579,50 @@ export function createServer<Store extends RequestStore>(
         });
 
         sendJson(res, 200, { approval });
+        return;
+      }
+
+      const revokeMatch = pathname.match(/^\/api\/approvals\/([^/]+)\/revoke$/);
+      if (method === 'POST' && revokeMatch) {
+        if (!['IT_ADMIN', 'CTO'].includes(currentUser.roleName)) {
+          sendError(res, 403, 'FORBIDDEN', 'Insufficient privileges to revoke repair approvals.'); return;
+        }
+        const state = store.getState();
+        const approval = state.approvals.find(a => a.id === decodeURIComponent(revokeMatch[1]));
+        const job = approval && (state.terminalExecutionJobs ?? []).find(item => item.approvalId === approval.id);
+        if (!approval || !job || !approval.actionType.startsWith('TERMINAL_EXEC:')) {
+          sendError(res, 404, 'NOT_FOUND', 'Repair approval not found.'); return;
+        }
+        if (currentUser.sbuId !== job.sbuId && !repairOrganizationPolicy().crossUnitApprovers.includes(currentUser.id)) {
+          sendError(res, 404, 'NOT_FOUND', 'Repair approval not found.'); return;
+        }
+        const body = await readBody(req);
+        const reason = typeof body.reason === 'string' ? redactSensitiveData(body.reason.trim()).slice(0, 500) : '';
+        if (!reason) { sendError(res, 400, 'VALIDATION_ERROR', 'A revocation reason is required.'); return; }
+        const at = new Date().toISOString();
+        if (approval.status === 'PENDING' && job.status === 'AWAITING_APPROVAL') {
+          approval.status = 'REJECTED';
+          approval.approverId = currentUser.id;
+          approval.decisionNotes = `Revoked before decision: ${reason}`;
+          approval.decidedAt = approval.consumedAt = at;
+          approval.expectedVersion = (approval.expectedVersion || 0) + 1;
+          terminalService.onApprovalDecided(state, approval);
+        } else if (approval.status === 'APPROVED' && job.status === 'QUEUED') {
+          job.cancelRequestedAt = job.finishedAt = job.updatedAt = at;
+          job.cancelRequestedById = currentUser.id;
+          job.status = 'CANCELLED';
+          job.policyDecision = 'DENIED';
+          job.policyReason = `Approval ${approval.id} revoked before dispatch: ${reason}`;
+        } else {
+          sendError(res, 409, 'REVOCATION_TOO_LATE', 'The repair was already dispatched or finished; reconcile its outcome instead.'); return;
+        }
+        for (const device of state.managedDevices ?? []) {
+          if (device.capabilities.storageHealth?.incident?.investigation?.repair?.approvalId === approval.id) advanceIncidentRepair(state, terminalService, device);
+        }
+        store.persist();
+        recordAudit({ actor: currentUser, action: 'APPROVAL_REVOKED', resource: 'Approval', resourceId: approval.id, sbuId: job.sbuId,
+          ipAddress: clientIp, details: { jobId: job.id, commandId: job.commandId, commandVersion: job.commandVersion, reason } });
+        sendJson(res, 200, { approval, jobStatus: job.status });
         return;
       }
 
@@ -2818,6 +2907,8 @@ export function createServer<Store extends RequestStore>(
                 routing: sample.incident.investigation.routing,
                 acknowledgedAt: sample.incident.investigation.acknowledgedAt,
               } : {}),
+              repair: repairView(sample.incident.investigation?.repair, state, currentUser),
+              ...(currentUser.roleName !== 'EMPLOYEE' ? { latestManifest: latestManifestView(state, device.id) } : {}),
             } : null };
         });
         sendJson(res, 200, { monitoringEnabled: Boolean(monitoring), items });
@@ -3080,6 +3171,73 @@ export function createServer<Store extends RequestStore>(
               };
             });
           sendJson(res, 200, { items });
+          return;
+        }
+
+        // Incident repair workflow: read-only manifest dry run, then an incident-bound repair request that
+        // goes through the central policy and an independent approver. No other route can satisfy the binding.
+        const incidentAction = /^\/api\/terminal\/incidents\/([A-Za-z0-9-]{1,80})\/(cleanup-manifest|repair-request)$/.exec(pathname);
+        if (method === 'POST' && incidentAction) {
+          const device = (state.managedDevices ?? []).find(item => item.sbuId === currentUser.sbuId &&
+            item.capabilities.storageHealth?.incident?.id === incidentAction[1] && !item.capabilities.storageHealth.incident.recoveredAt);
+          const investigation = device?.capabilities.storageHealth?.incident?.investigation;
+          if (!['IT_ADMIN', 'CTO'].includes(currentUser.roleName) || !device || !investigation?.candidate) {
+            sendError(res, 404, 'INCIDENT_NOT_FOUND', 'No open diagnosed incident with that id in your unit.'); return;
+          }
+          const body = await readBody(req);
+          try {
+            if (incidentAction[2] === 'cleanup-manifest') {
+              const created = terminalService.createExecutionJob(state, currentUser, {
+                idempotencyKey: `manifest:${incidentAction[1]}:${crypto.randomUUID()}`, deviceId: device.id,
+                commandId: 'diag.system.cleanup_manifest', commandVersion: '1.0.0', parameters: { tempScope: 'aiit-agent-cache' },
+                executionMode: 'MODE_B_IT_CONTROLLED', justification: 'Read-only cleanup manifest for incident review.',
+              });
+              store.persist();
+              recordAudit({ actor: currentUser, action: 'REPAIR_MANIFEST_REQUESTED', resource: 'TerminalExecutionJob', resourceId: created.job.id,
+                sbuId: device.sbuId, ipAddress: clientIp, details: { incidentId: incidentAction[1], deviceId: device.id } });
+              sendJson(res, 201, { jobId: created.job.id, status: created.job.status });
+              return;
+            }
+            if (investigation.repair && !['CANCELLED', 'APPROVAL_EXPIRED'].includes(investigation.repair.state)) {
+              sendError(res, 409, 'REPAIR_ALREADY_REQUESTED', 'This incident already has a repair in progress or completed; reconcile it first.'); return;
+            }
+            const manifestDigest = typeof body.manifestDigest === 'string' ? body.manifestDigest : '';
+            const justification = typeof body.justification === 'string' ? body.justification.trim().slice(0, 500) : '';
+            if (!justification) { sendError(res, 400, 'VALIDATION_ERROR', 'Justification is required.'); return; }
+            const created = terminalService.createExecutionJob(state, currentUser, {
+              idempotencyKey: `incident-repair:${incidentAction[1]}:${crypto.randomUUID()}`,
+              deviceId: device.id, commandId: 'repair.system.cleanup_approved_temp', commandVersion: '1.2.0',
+              parameters: { tempScope: 'aiit-agent-cache', manifestDigest }, executionMode: 'MODE_B_IT_CONTROLLED',
+              incidentId: incidentAction[1], justification,
+            });
+            const manifestJobId = (created.approval?.actionParams as { manifestJobId?: string } | undefined)?.manifestJobId;
+            const manifestJob = (state.terminalExecutionJobs ?? []).find(item => item.id === manifestJobId);
+            const report = manifestJob ? parseCleanupReport(manifestJob.stdoutPreview) : null;
+            const before = report?.before as { freeBytes?: number; totalBytes?: number } | undefined;
+            const stamp = new Date().toISOString();
+            investigation.repair = {
+              state: 'AWAITING_APPROVAL', jobId: created.job.id, approvalId: created.approval?.id ?? null,
+              commandId: created.job.commandId, commandVersion: created.job.commandVersion, manifestDigest,
+              manifestFiles: Number(report?.files ?? 0), manifestBytes: Number(report?.bytes ?? 0),
+              requestedById: currentUser.id, requestedAt: stamp, history: [{ state: 'AWAITING_APPROVAL', at: stamp }],
+              verificationJobIds: [],
+              ...(before && typeof before.freeBytes === 'number' && typeof before.totalBytes === 'number'
+                ? { before: { freeBytes: before.freeBytes, totalBytes: before.totalBytes } } : {}),
+            };
+            store.persist();
+            recordAudit({ actor: currentUser, action: 'REPAIR_REQUESTED', resource: 'TerminalExecutionJob', resourceId: created.job.id,
+              sbuId: device.sbuId, ipAddress: clientIp, details: { incidentId: incidentAction[1], approvalId: created.approval?.id ?? null,
+                requiredRole: created.approval?.requiredRole ?? null, commandVersion: created.job.commandVersion, manifestDigest } });
+            sendJson(res, 201, { jobId: created.job.id, approvalId: created.approval?.id ?? null,
+              requiredRole: created.approval?.requiredRole ?? null, expiresAt: created.approval?.expiresAt ?? null, state: investigation.repair.state });
+          } catch (err) {
+            const status = (err as { httpStatus?: number }).httpStatus;
+            if (!status) throw err;
+            recordAudit({ actor: currentUser, action: 'REPAIR_REQUEST_DENIED', resource: 'ManagedDevice', resourceId: device.id,
+              sbuId: device.sbuId, ipAddress: clientIp, details: { incidentId: incidentAction[1], code: (err as { errorCode?: string }).errorCode } });
+            store.persist();
+            sendError(res, status, (err as { errorCode?: string }).errorCode ?? 'REPAIR_DENIED', (err as Error).message);
+          }
           return;
         }
 

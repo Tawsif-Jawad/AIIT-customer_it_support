@@ -813,6 +813,67 @@ export const TERMINAL_COMMAND_REGISTRY: readonly CommandRegistryEntry[] = [
     enabled: false,
   },
   {
+    id: 'diag.system.cleanup_manifest',
+    version: '1.0.0',
+    name: 'Bounded Cache Cleanup Manifest (Dry Run)',
+    description: 'Read-only inventory of files that the approved cache contract allows a later cleanup to remove. Deletes nothing.',
+    category: 'SYSTEM',
+    kind: 'DIAGNOSTIC',
+    supportedPlatforms: ['linux'],
+    adapters: {
+      linux: { executable: 'node', argsTemplate: ['builtin:cleanup-manifest', '{{tempScope}}', 'dry_run', 'none'],
+        shellFamily: 'direct', requiresElevation: false, supported: true },
+    },
+    allowedParameters: [{
+      name: 'tempScope', label: 'Approved cache', description: 'Approved cache contract.', type: 'directory_allowlisted',
+      required: true, defaultValue: 'aiit-agent-cache', allowedValues: ['aiit-agent-cache'],
+    }],
+    requiredPrivilege: 'STANDARD_AGENT',
+    riskLevel: 'LOW',
+    requiresHumanApproval: false,
+    requiredApprovalRole: null,
+    allowAiAutoSelection: false,
+    networkDisruptionRisk: false,
+    idempotent: true,
+    maxExecutionTimeMs: 10_000,
+    expectedOutputSummary: 'Manifest digest, eligible file identities, totals and exclusion counts.',
+    enabled: true,
+  },
+  {
+    id: 'repair.system.cleanup_approved_temp',
+    version: '1.2.0',
+    name: 'Bounded Manifest-Bound Cache Cleanup',
+    description: 'Removes only the files listed in a reviewed, digest-bound cleanup manifest for the approved cache contract.',
+    category: 'REPAIR',
+    kind: 'REPAIR',
+    supportedPlatforms: ['linux'],
+    adapters: {
+      linux: { executable: 'node', argsTemplate: ['builtin:cleanup-manifest', '{{tempScope}}', 'execute', '{{manifestDigest}}'],
+        shellFamily: 'direct', requiresElevation: false, supported: true },
+    },
+    allowedParameters: [
+      { name: 'tempScope', label: 'Approved cache', description: 'Approved cache contract.', type: 'directory_allowlisted',
+        required: true, defaultValue: 'aiit-agent-cache', allowedValues: ['aiit-agent-cache'] },
+      { name: 'manifestDigest', label: 'Reviewed manifest digest', description: 'SHA-256 of the reviewed dry-run manifest.',
+        type: 'enum', required: true, pattern: '^[a-f0-9]{64}$' },
+    ],
+    requiredPrivilege: 'STANDARD_AGENT',
+    riskLevel: 'MEDIUM',
+    requiresHumanApproval: true,
+    requiredApprovalRole: 'IT_ADMIN',
+    allowAiAutoSelection: false,
+    networkDisruptionRisk: false,
+    idempotent: false,
+    maxExecutionTimeMs: 12_000,
+    expectedOutputSummary: 'Outcome, removed file count and bytes, before and after capacity.',
+    manifestCommandId: 'diag.system.cleanup_manifest',
+    preCheckCommandId: 'diag.system.cleanup_manifest',
+    verificationCommandId: 'diag.system.approved_cache_capacity',
+    rollbackProcedure: 'Not reversible. Only manifest-listed expired cache entries are removed; the cache owner regenerates them.',
+    // Disabled for native execution until a separate review and activation authorization.
+    enabled: false,
+  },
+  {
     id: 'repair.services.restart_approved',
     version: '1.0.0',
     name: 'Restart Explicitly Approved Application Service',
@@ -1114,6 +1175,11 @@ export function validateCommandParameters(
 
     if (spec.type === 'directory_allowlisted' && PATH_TRAVERSAL_PATTERN.test(trimmed)) {
       errors.push(`Parameter "${spec.name}" contains prohibited path traversal characters.`);
+      continue;
+    }
+
+    if (spec.pattern && !new RegExp(spec.pattern).test(trimmed)) {
+      errors.push(`Parameter "${spec.name}" does not match its required format.`);
       continue;
     }
 

@@ -48,7 +48,7 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
   try { if (ticketDetail) ticketKey = decodeURIComponent(ticketDetail[1]); } catch { /* HTTP validation handles malformed input */ }
   const ticketWhere = ticketKey ? { OR: [{ id: ticketKey }, { ticketNumber: ticketKey }] } : undefined;
   const scopedRead = method === 'GET' && ['/api/tickets', '/api/analytics/summary', '/api/approvals', '/api/assets', '/api/notifications', '/api/kb', '/api/sla/status', '/api/reports/summary'].includes(pathname);
-  const approvalDecision = method === 'POST' && /^\/api\/approvals\/([^/]+)\/decide$/.exec(pathname);
+  const approvalDecision = method === 'POST' && /^\/api\/approvals\/([^/]+)\/(?:decide|revoke)$/.exec(pathname);
   const assetAck = method === 'POST' && /^\/api\/assets\/([^/]+)\/acknowledge$/.exec(pathname);
   const assetLifecycle = method === 'POST' && /^\/api\/assets\/([^/]+)\/lifecycle$/.exec(pathname);
   let approvalId: string | undefined;
@@ -65,7 +65,7 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
   const notificationRead = /^\/api\/notifications\/([^/]+)\/read$/.exec(pathname);
   let notificationId: string | undefined;
   try { if (notificationRead) notificationId = decodeURIComponent(notificationRead[1]); } catch { /* HTTP validation handles malformed input */ }
-  const terminalScope = pathname === '/api/audit-logs' || pathname.startsWith('/api/terminal') || pathname.startsWith('/api/approvals') || creating || !!ticketKey;
+  const terminalScope = pathname === '/api/audit-logs' || pathname === '/api/device-health' || pathname.startsWith('/api/terminal') || pathname.startsWith('/api/approvals') || creating || !!ticketKey;
   const [users, sbus, roles, categories, tickets, events, comments, attachments, assets, approvals, notifications, aiLogs, audits, articles, sessions, counter, devices, enrollTokens, terminalJobs, terminalPolicyRow] = await Promise.all([
     !scopedRead || developmentSessionDigest
       ? tx.user.findMany({
@@ -83,7 +83,7 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
     detail ? tx.ticketComment.findMany({ where: ticketFilter, orderBy: [...oldest] }) : [],
     ticketKey ? tx.ticketAttachment.findMany({ where: { ticketId: ticketKey }, orderBy: [...oldest] }) : pathname === '/api/reports/summary' ? tx.ticketAttachment.findMany({ orderBy: [...oldest] }) : [],
     assetId ? tx.asset.findMany({ where: { id: assetId } }) : ['/api/assets','/api/reports/summary'].includes(pathname) || pathname.startsWith('/api/terminal') ? tx.asset.findMany({ orderBy: [...oldest] }) : [],
-    detail || approvalId || pathname === '/api/reports/summary' || pathname.startsWith('/api/terminal') ? tx.approval.findMany({
+    detail || approvalId || pathname === '/api/reports/summary' || pathname === '/api/device-health' || pathname.startsWith('/api/terminal') ? tx.approval.findMany({
       where: pathname === '/api/reports/summary' ? { status: 'PENDING' } : ticketFilter ?? (approvalId ? { id: approvalId } : undefined),
       orderBy: [...newest],
     }) : [],

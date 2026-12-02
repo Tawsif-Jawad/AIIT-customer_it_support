@@ -14,7 +14,7 @@ const scopeSchema = z.strictObject({
   freeBytes: bytes,
 }).refine(scope => scope.freeBytes <= scope.totalBytes && path.posix.normalize(scope.scopePath) === scope.scopePath);
 
-function parseMounts(stdout: string) {
+export function parseMounts(stdout: string) {
   const [header, ...rows] = stdout.trim().split('\n');
   if (!/^Filesystem\s+\S+\s+Used\s+Available\s+Capacity\s+Mounted on$/.test(header) &&
       !/^Filesystem\s+Size\s+Used\s+Available\s+Use%\s+Mounted on$/.test(header)) return [];
@@ -25,7 +25,7 @@ function parseMounts(stdout: string) {
   });
 }
 
-function parseScope(stdout: string) {
+export function parseScope(stdout: string) {
   try {
     const result = scopeSchema.safeParse(JSON.parse(stdout));
     return result.success ? result.data : null;

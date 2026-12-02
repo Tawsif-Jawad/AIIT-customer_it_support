@@ -47,6 +47,37 @@ export interface StorageInvestigation {
   acknowledgedAt?: string;
   recipientId?: string;
   routing?: 'IT_ADMIN' | 'CTO' | 'UNIT_QUEUE';
+  /** Durable record of the single authorized repair for this incident, if one was requested. */
+  repair?: IncidentRepairRecord;
+}
+
+/** Conceptual repair lifecycle. Technical recovery is distinct from administrative incident closure. */
+export type RepairLifecycleState =
+  | 'AWAITING_APPROVAL' | 'APPROVED' | 'QUEUED' | 'EXECUTING' | 'AWAITING_VERIFICATION' | 'PARTIAL_EXECUTION'
+  | 'OUTCOME_UNCERTAIN' | 'RECOVERY_VERIFIED' | 'VERIFICATION_FAILED' | 'RECOVERY_INCONCLUSIVE' | 'REPAIR_FAILED'
+  | 'IT_REQUIRED' | 'CANCELLED' | 'APPROVAL_EXPIRED';
+
+export interface CapacityMeasurement { freeBytes: number; totalBytes: number; usedPercent?: number }
+
+export interface IncidentRepairRecord {
+  state: RepairLifecycleState;
+  jobId: string;
+  approvalId: string | null;
+  commandId: string;
+  commandVersion: string;
+  manifestDigest: string;
+  manifestFiles: number;
+  manifestBytes: number;
+  requestedById: string;
+  requestedAt: string;
+  history: { state: RepairLifecycleState; at: string; reason?: string }[];
+  verificationJobIds: string[];
+  verificationRequestedAt?: string;
+  execution?: { outcome: string; removedCount: number; freedBytes: number; stopCode: string | null };
+  before?: CapacityMeasurement;
+  after?: CapacityMeasurement & { mountUsedPercent: number | null };
+  recovered?: boolean;
+  notified?: string[];
 }
 
 export interface EndpointStorageHealth {
@@ -159,6 +190,8 @@ export interface CommandRegistryEntry {
   verificationCommandId?: string;
   rollbackCommandId?: string;
   rollbackProcedure?: string;
+  /** Read-only dry run whose sealed manifest digest must bind this repair. */
+  manifestCommandId?: string;
   enabled: boolean;
 }
 

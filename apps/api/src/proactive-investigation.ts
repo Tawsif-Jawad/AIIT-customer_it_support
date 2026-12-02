@@ -3,8 +3,9 @@ import {
   getRegistryCommand, selectEscalationRecipient, type ManagedDevice, type StorageInvestigation, type TerminalExecutionJob,
 } from '../../../packages/shared/src/index.ts';
 import { endpointHealthPolicy } from './endpoint-health.ts';
+import { isRepairVerificationJob } from './repair-lifecycle.ts';
 import { CACHE_CAPACITY, DISK_CAPACITY, evaluateStorageAdvisory } from './storage-advisory.ts';
-import { isRestrictedByOpenIncident, type TerminalExecutionService, verifyStorageEvidence } from './terminal-service.ts';
+import { type TerminalExecutionService, verifyStorageEvidence } from './terminal-service.ts';
 import type { DatabaseState } from './store.ts';
 
 const JOB_PREFIX = 'health-storage:';
@@ -35,7 +36,12 @@ function isAuthorizedDevice(state: DatabaseState, device: ManagedDevice) {
 }
 
 export function allowInvestigationClaim(state: DatabaseState, device: ManagedDevice, job: TerminalExecutionJob) {
-  if (!isProactiveJob(job)) return !isRestrictedByOpenIncident(device, job.commandId);
+  if (!isProactiveJob(job)) return true;
+  if (isRepairVerificationJob(device, job)) {
+    const entry = getRegistryCommand(job.commandId, job.commandVersion);
+    return Boolean(device.status === 'ONLINE' && isAuthorizedDevice(state, device) && job.sbuId === device.sbuId &&
+      job.commandVersion === '1.0.0' && entry?.kind === 'DIAGNOSTIC' && entry.enabled && entry.riskLevel === 'LOW' && !entry.requiresHumanApproval);
+  }
   const incident = device.capabilities.storageHealth?.incident;
   const registryEntry = getRegistryCommand(job.commandId, job.commandVersion);
   return Boolean(device.status === 'ONLINE' && isAuthorizedDevice(state,device) && incident && !incident.recoveredAt &&

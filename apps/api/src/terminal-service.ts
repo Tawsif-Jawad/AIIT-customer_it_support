@@ -39,9 +39,11 @@ import {
   type TerminalSystemPolicy,
   type User,
 } from '../../../packages/shared/src/index.ts';
-import { bindApproval, sha256Params } from './functional-extension.ts';
+import { bindApproval } from './functional-extension.ts';
 import { secureEqual } from './enterprise-auth.ts';
 import { CACHE_CAPACITY, DISK_CAPACITY, UNSAFE_TERMINAL_REQUEST, evaluateStorageAdvisory } from './storage-advisory.ts';
+import { PROACTIVE_INCIDENT_SEVERITY, terminalBindingDigest, highestSeverity, openProactiveIncident, requireFreshManifest, revalidateRepairForDispatch } from './repair-authorization.ts';
+import { checkApproverIndependence, evaluateRepairPolicy, repairOrganizationPolicy } from '../../../packages/shared/src/repair-policy.ts';
 import type { DatabaseState, RequestStore } from './store.ts';
 
 function getJobSigningSecret(): string {
@@ -75,6 +77,8 @@ export function deriveDeviceVerificationKey(deviceId: string, credentialSecret: 
     .update(`device-job-key:${deviceId}:${credHash}`)
     .digest();
 }
+
+const SEALED_RESULT_COMMANDS = new Set([DISK_CAPACITY, CACHE_CAPACITY, 'diag.system.cleanup_manifest', 'repair.system.cleanup_approved_temp']);
 
 function storageEvidenceSeal(job: TerminalExecutionJob, attempt: ExecutionAttemptRecord): string {
   return crypto.createHmac('sha256', getJobSigningSecret())
@@ -485,6 +489,8 @@ export class TerminalExecutionService {
       ticketId?: string | null;
       approvalId?: string | null;
       justification?: string;
+      /** Proactive incident this repair is requested for. Required when policy demands incident binding. */
+      incidentId?: string | null;
     }
   ): { job: TerminalExecutionJob; approval?: Approval; idempotentReplay: boolean } {
     const { devices, jobs, policy } = this.ensureCollections(state);
@@ -596,13 +602,24 @@ export class TerminalExecutionService {
       );
     }
 
-    // 7b. Proactive incident severity guard: a repair named by an open policy-restricted incident
-    // cannot be queued through the generic terminal route.
-    if (entry.kind === 'REPAIR' && isRestrictedByOpenIncident(device, entry.id)) {
-      throw Object.assign(
-        new ValidationError([`Command "${entry.id}" is policy-restricted by an open HIGH-severity incident on this device; escalate instead.`]),
-        { httpStatus: 403, errorCode: 'INCIDENT_POLICY_RESTRICTED' }
-      );
+    // 7b. Central repair policy. Incident severity (linked ticket or open proactive incident on the device,
+    // whichever is higher) and action risk are evaluated separately; every route reaches this check.
+    const incident = openProactiveIncident(device);
+    if (input.incidentId && input.incidentId !== incident?.id) {
+      throw Object.assign(new ValidationError(['The repair names an incident that is not open on this device.']),
+        { httpStatus: 409, errorCode: 'INCIDENT_BINDING_MISMATCH' });
+    }
+    const repairDecision = entry.kind === 'REPAIR'
+      ? evaluateRepairPolicy({ entry, executionMode: input.executionMode, policy,
+          severity: highestSeverity(linkedTicket?.severity, incident ? PROACTIVE_INCIDENT_SEVERITY : null),
+          organization: repairOrganizationPolicy() })
+      : null;
+    if (repairDecision?.decision === 'DENY') {
+      throw Object.assign(new ValidationError([repairDecision.reason]), { httpStatus: 403, errorCode: repairDecision.code });
+    }
+    if (repairDecision?.decision === 'HUMAN_APPROVAL' && repairDecision.incidentBindingRequired && input.incidentId !== incident?.id) {
+      throw Object.assign(new ValidationError(['This repair must be requested through the incident repair workflow.']),
+        { httpStatus: 403, errorCode: 'INCIDENT_BINDING_REQUIRED' });
     }
 
     // 8. AI Mode Restrictions
@@ -628,6 +645,9 @@ export class TerminalExecutionService {
 
     // 9. Strict Parameter Validation
     const validatedParams = validateCommandParameters(entry, device.platform, input.parameters || {});
+    const manifest = entry.manifestCommandId
+      ? requireFreshManifest(jobs, device, entry, String(validatedParams.manifestDigest ?? ''), verifyStorageEvidence)
+      : null;
     const bindingPayload = {
       actionType: `TERMINAL_EXEC:${entry.id}`,
       deviceId: device.id,
@@ -635,8 +655,11 @@ export class TerminalExecutionService {
       commandVersion: entry.version,
       parameters: validatedParams,
       ticketId: linkedTicket?.id || null,
+      ...(input.incidentId ? { incidentId: input.incidentId } : {}),
+      ...(manifest ? { manifestJobId: manifest.jobId } : {}),
+      ...(repairDecision ? { repairPolicy: repairDecision.code } : {}),
     };
-    const parametersHash = sha256Params(bindingPayload);
+    const parametersHash = terminalBindingDigest(bindingPayload);
 
     // 10. Concurrency Limit Enforcement
     const activeStatuses = new Set(['DISPATCHED', 'RUNNING', 'VERIFYING']);
@@ -656,18 +679,18 @@ export class TerminalExecutionService {
     }
 
     // 11. Risk & Single-Use Approval Enforcement
-    const needsApproval =
-      entry.requiresHumanApproval ||
-      entry.riskLevel === 'HIGH' ||
-      entry.networkDisruptionRisk ||
-      (entry.riskLevel === 'MEDIUM' &&
-        !(input.executionMode === 'MODE_A_AI_AUTOMATIC' && policy.aiAutoMediumRepairPolicyEnabled));
+    const needsApproval = repairDecision
+      ? repairDecision.decision === 'HUMAN_APPROVAL'
+      : entry.requiresHumanApproval || entry.riskLevel === 'HIGH' || entry.networkDisruptionRisk || entry.riskLevel === 'MEDIUM';
+    const requiredRole: 'IT_ADMIN' | 'CTO' = repairDecision?.decision === 'HUMAN_APPROVAL'
+      ? repairDecision.requiredRole : (entry.requiredApprovalRole === 'CTO' ? 'CTO' : 'IT_ADMIN');
 
     let boundApproval: Approval | undefined;
     let initialStatus: TerminalExecutionJob['status'] = 'QUEUED';
     let policyDecision: TerminalExecutionJob['policyDecision'] =
       input.executionMode === 'MODE_A_AI_AUTOMATIC' ? 'ALLOWED_AUTOMATIC' : 'ALLOWED_IT_CONTROLLED';
-    let policyReason = `Validated against Command Registry v${entry.version} (${entry.riskLevel} risk).`;
+    let policyReason = `Validated against Command Registry v${entry.version} (${entry.riskLevel} risk)` +
+      (repairDecision ? `; repair policy ${repairDecision.code}.` : '.');
 
     const now = new Date();
     const nowIso = now.toISOString();
@@ -707,19 +730,25 @@ export class TerminalExecutionService {
             { httpStatus: 409, errorCode: 'APPROVAL_BINDING_MISMATCH' }
           );
         }
+        const approver = state.users.find(u => u.id === approval.approverId);
+        const independence = checkApproverIndependence({ approver, requesterIds: [actor.id, approval.requestedById],
+          requiredRole, targetSbuId: device.sbuId, organization: repairOrganizationPolicy() });
+        if (!independence.ok) {
+          throw Object.assign(new ValidationError([independence.reason]), { httpStatus: 403, errorCode: independence.code });
+        }
         approval.consumedAt = nowIso;
         boundApproval = approval;
         initialStatus = 'QUEUED';
         policyReason = `Authorized by verified single-use approval ${approval.id}.`;
       } else {
         // Create a bound PENDING Approval record and hold job in AWAITING_APPROVAL
-        const anchorTicket = linkedTicket || this.findOrRequireApprovalTicket(state, device, actor, entry.name);
+        const anchorTicket = linkedTicket || this.findOrRequireApprovalTicket(state, device, actor, entry.name, Boolean(input.incidentId));
         const actionType = `TERMINAL_EXEC:${entry.id}`;
         const rawApproval: Approval = {
           id: `approval-${crypto.randomUUID()}`,
           ticketId: anchorTicket.id,
           actionType,
-          requiredRole: (entry.requiredApprovalRole === 'CTO' ? 'CTO' : 'IT_ADMIN'),
+          requiredRole,
           status: 'PENDING',
           requestedById: state.users.some(u => u.id === actor.id) ? actor.id : anchorTicket.requesterId,
           approverId: null,
@@ -735,9 +764,9 @@ export class TerminalExecutionService {
           ...bindingPayload,
           ticketId: anchorTicket.id,
         };
-        boundApproval = bindApproval(rawApproval, fullBinding, now, 30);
+        boundApproval = { ...bindApproval(rawApproval, fullBinding, now, 30), actionParamsHash: terminalBindingDigest(fullBinding) };
         state.approvals.unshift(boundApproval);
-        linkedTicket = anchorTicket;
+        if (!input.incidentId) linkedTicket = anchorTicket;
         initialStatus = 'AWAITING_APPROVAL';
         policyDecision = 'REQUIRES_APPROVAL';
         policyReason = `Execution held pending ${boundApproval.requiredRole} approval (${boundApproval.id}).`;
@@ -791,10 +820,12 @@ export class TerminalExecutionService {
     state: DatabaseState,
     device: ManagedDevice,
     actor: { id: string; sbuId: string; displayName: string },
-    commandName: string
+    commandName: string,
+    dedicated = false,
   ) {
     // Approvals table has a foreign key to Ticket. Reuse an open ticket for the assigned user/SBU if no ticketId was passed, or create an operational maintenance ticket.
-    const existing = state.tickets.find(
+    // Incident repairs always get their own change-control anchor so decisions never touch an unrelated request.
+    const existing = dedicated ? undefined : state.tickets.find(
       t => t.sbuId === device.sbuId && !['CLOSED', 'ESCALATED_TO_CTO'].includes(t.status)
     );
     if (existing) return existing;
@@ -893,6 +924,17 @@ export class TerminalExecutionService {
       queued.updatedAt = queued.finishedAt;
       queued.policyReason = 'Command was disabled prior to dispatch.';
       return null;
+    }
+    if (entry.kind === 'REPAIR') {
+      const check = revalidateRepairForDispatch(state, queued, device, entry, policy, verifyStorageEvidence);
+      if (!check.ok) {
+        queued.status = 'BLOCKED';
+        queued.policyDecision = 'DENIED';
+        queued.finishedAt = queued.updatedAt = new Date().toISOString();
+        queued.policyReason = `Dispatch-time policy check failed (${check.code}): ${check.reason}`;
+        this.emitChunk(queued.id, 'system', `[AIIT Engine] Dispatch refused: ${check.code}.\n`);
+        return null;
+      }
     }
 
     const now = new Date();
@@ -1099,7 +1141,7 @@ export class TerminalExecutionService {
     job.finishedAt = nowIso;
     job.updatedAt = nowIso;
 
-    if (job.status === 'SUCCEEDED' && [DISK_CAPACITY, CACHE_CAPACITY].includes(job.commandId)) {
+    if (SEALED_RESULT_COMMANDS.has(job.commandId)) {
       const {signature, ...unsigned} = job.dispatchedEnvelope;
       if (secureEqual(signature, signAgentJobEnvelope(unsigned, device.credentialHash).signature)) {
         job.verification.details.storageEvidenceSeal = storageEvidenceSeal(job, currentAttempt);
@@ -1592,9 +1634,3 @@ export class TerminalExecutionService {
   }
 }
 
-/** True while the device's open proactive incident restricts this repair runbook. */
-export function isRestrictedByOpenIncident(device: ManagedDevice, commandId: string) {
-  const incident = device.capabilities.storageHealth?.incident;
-  const candidate = incident?.investigation?.candidate;
-  return Boolean(incident && !incident.recoveredAt && candidate?.runbookId === commandId && candidate.eligibility === 'POLICY_RESTRICTED');
-}

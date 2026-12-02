@@ -90,6 +90,9 @@ async function enrollTestAgent(
   return { agent, enrollmentToken: tokRes.data.enrollmentToken as string };
 }
 
+// Fixture organization policy: the seeded CTO (SBU-CORP) may approve repairs on devices in other units.
+process.env.AIIT_CROSS_UNIT_REPAIR_APPROVERS = 'user-cto-farhana';
+
 test('Command Registry & Parameter Validation: rejects unregistered commands, shell injection, path traversal, and non-allowlisted hosts', () => {
   assert.equal(getRegistryCommand('rm -rf /'), undefined);
 
@@ -440,6 +443,8 @@ test('Scenario 1, 2, 3 & 6: Autonomous AI intake diagnostics, Approval-gated rep
     const app = createApiServer(path.join(dir, 'db.json'));
     const empToken = await loginRole(app, 'employee@example.test');
     const itToken = await loginRole(app, 'it@example.test');
+    // Separation of duties: an independent principal (fixture CTO, explicitly authorized cross-unit) approves IT's request.
+    const approverToken = await loginRole(app, 'cto@example.test');
     const ctoToken = await loginRole(app, 'cto@example.test');
 
     // Enroll employee's workstation
@@ -533,7 +538,7 @@ test('Scenario 1, 2, 3 & 6: Autonomous AI intake diagnostics, Approval-gated rep
     const decideRes = await app.inject({
       method: 'POST',
       url: `/api/approvals/${approvalId}/decide`,
-      token: itToken,
+      token: approverToken,
       body: {
         decision: 'APPROVED',
         decisionNotes: 'Verified safe temp cleanup on employee workstation.',
@@ -666,6 +671,8 @@ test('Reliability: Timeouts, Process-Tree Termination, Emergency Stop, Server Re
 
     const app = createApiServer(dbFile);
     const itToken = await loginRole(app, 'it@example.test');
+    // Separation of duties: an independent principal (fixture CTO, explicitly authorized cross-unit) approves IT's request.
+    const approverToken = await loginRole(app, 'cto@example.test');
     const { agent } = await enrollTestAgent(app, itToken, { hostname: 'rel-host.local' });
     const deviceId = agent.getIdentity().deviceId;
 
@@ -732,7 +739,7 @@ test('Reliability: Timeouts, Process-Tree Termination, Emergency Stop, Server Re
     await app.inject({
       method: 'POST',
       url: `/api/approvals/${appId}/decide`,
-      token: itToken,
+      token: approverToken,
       body: {
         decision: 'APPROVED',
         decisionNotes: 'Approve service restart before simulated crash',

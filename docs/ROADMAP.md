@@ -24,6 +24,8 @@ Phase 2C.2 adds opt-in Linux autonomous signed investigation, deterministic evid
 
 Phase 2D is **BLOCKED** with zero repair dispatches. The HIGH-severity incident restricts the cleanup runbook, no independent approval exists, and version 1.0.0 fails five cleanup-safety controls. A generic-route bypass of the severity guard was found and closed. See the [Phase 2D report](development-reports/9d-phase-2d/PHASE_2D_VALIDATION_REPORT.md) and [Phase 2D roadmap](development-reports/9d-phase-2d/ROADMAP.md).
 
+Phase 2D.1 hardened repair authorization. Self-approval is refused, and incident severity and repair risk are evaluated separately in one policy, again at dispatch. Approvals bind every nested parameter and can be revoked. A bounded, manifest-bound cleanup runbook (`1.2.0`) ships disabled, and a durable repair lifecycle tells command success apart from verified recovery. All 390 tests pass. There have been zero native repair dispatches, and the native trial is not ready. It needs runbook activation, a lab redeploy and a genuine independent approver. See the [Phase 2D.1 report](development-reports/9d-phase-2d1/PHASE_2D1_SECURITY_HARDENING_REPORT.md).
+
 ## Revised sequence and acceptance
 
 | Stage | Status | Scope and intended deliverable | Acceptance evidence / outstanding gates |

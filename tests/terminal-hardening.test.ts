@@ -55,6 +55,9 @@ async function login(app: AppInstance<any>, email: string): Promise<string> {
 // PHASE 2: EXECUTION SECURITY HARDENING REGRESSION SUITE
 // ============================================================================
 
+// Fixture organization policy: the seeded CTO (SBU-CORP) may approve repairs on devices in other units.
+process.env.AIIT_CROSS_UNIT_REPAIR_APPROVERS = 'user-cto-farhana';
+
 test('Phase 2 Hardening: absolute executable paths, malicious PATH immunity, symlink escape defense, split-chunk secret redaction, credential file 0600 & durable replay nonces, cross-SBU & cross-user device guards', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aiit-p2-hard-'));
   try {
@@ -389,7 +392,7 @@ test('Phase 3 Live macOS Verification: executes every supported macOS diagnostic
     await app.inject({
       method: 'POST',
       url: `/api/approvals/${repairJob.data.approval.id}/decide`,
-      token: itToken,
+      token: await login(app, 'cto@example.test'),
       body: {
         decision: 'APPROVED',
         decisionNotes: 'Approve disposable temp directory cleanup',

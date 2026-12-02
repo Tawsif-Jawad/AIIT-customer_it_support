@@ -500,4 +500,6 @@ export const MAX_TICKET_SEQUENCE = 2_147_483_647;
 
 export * from './terminal-contracts.ts';
 export * from './command-registry.ts';
+export * from './repair-policy.ts';
+export * from './cleanup-contract.ts';
 

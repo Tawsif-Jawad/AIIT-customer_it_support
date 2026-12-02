@@ -1220,6 +1220,62 @@ async function loadNotifications() {
       INCONCLUSIVE: 'AIIT could not confirm a solution. IT should review the device.',
       RECOVERED: 'Recent device checks show storage has recovered.',
     };
+    const repairText = {
+      AWAITING_APPROVAL: 'An approved cleanup is waiting for independent IT approval.',
+      APPROVED: 'The cleanup was approved and will run shortly.',
+      QUEUED: 'The approved cleanup is queued for your device.',
+      EXECUTING: 'The approved cleanup is running on your device.',
+      AWAITING_VERIFICATION: 'The cleanup finished. AIIT is checking that storage has really recovered.',
+      PARTIAL_EXECUTION: 'The cleanup finished only partly. AIIT is checking the result.',
+      OUTCOME_UNCERTAIN: 'AIIT could not confirm what the cleanup did and is checking the device.',
+      RECOVERY_VERIFIED: 'The approved cleanup is complete and AIIT verified that storage is available again.',
+      VERIFICATION_FAILED: 'The cleanup ran, but storage is still low. IT will follow up.',
+      RECOVERY_INCONCLUSIVE: 'AIIT could not verify the result. IT will follow up.',
+      REPAIR_FAILED: 'The cleanup could not be completed. IT will follow up.',
+      IT_REQUIRED: 'IT assistance is required to finish fixing this problem.',
+      CANCELLED: 'The cleanup was cancelled before it ran.',
+      APPROVAL_EXPIRED: 'The cleanup approval expired before it ran.',
+    };
+    function repairSection(incident) {
+      const repair = incident.repair;
+      if (!staff) return repair ? '<p>' + escapeHtml(repairText[repair.state] || repair.state) + '</p>' : '';
+      const manifest = incident.latestManifest;
+      const bytes = value => value == null ? 'unknown' : Number(value).toLocaleString() + ' bytes';
+      if (!repair) {
+        if (incident.recoveredAt || !incident.candidate) return '';
+        return '<div class="repair-panel"><p><strong>Bounded cleanup</strong> (repair.system.cleanup_approved_temp@1.2.0). ' +
+          'Removes only files listed in a reviewed manifest: at most 10 files and 1 MiB, each older than 24 hours.</p>' +
+          (manifest ? '<p>' + escapeHtml('Latest manifest: ' + (manifest.outcome || manifest.status) + ' · ' + manifest.files + ' file(s) · ' +
+            bytes(manifest.bytes) + (manifest.finishedAt ? ' · ' + new Date(manifest.finishedAt).toLocaleString() : '')) + '</p>' : '') +
+          '<button type="button" class="btn-secondary btn-repair-manifest" data-incident-id="' + escapeHtml(incident.id) + '">Run read-only manifest</button> ' +
+          (manifest && manifest.outcome === 'MANIFEST_READY' && manifest.manifestDigest
+            ? '<button type="button" class="btn-secondary btn-repair-request" data-incident-id="' + escapeHtml(incident.id) +
+              '" data-digest="' + escapeHtml(manifest.manifestDigest) + '">Request approval for this manifest</button>' : '') + '</div>';
+      }
+      const approval = repair.approval;
+      const rows = [
+        'State: ' + repair.state,
+        'Runbook: ' + repair.commandId + '@' + repair.commandVersion,
+        'Manifest: ' + repair.manifestFiles + ' file(s), ' + bytes(repair.manifestBytes) + ' · ' + String(repair.manifestDigest).slice(0, 16) + '…',
+        approval ? 'Approval: ' + approval.status + ' · requires ' + approval.requiredRole +
+          (approval.expiresAt ? ' · expires ' + new Date(approval.expiresAt).toLocaleString() : '') : 'Approval: not required',
+        repair.execution ? 'Execution: ' + repair.execution.outcome + ' · removed ' + repair.execution.removedCount + ' file(s), ' + bytes(repair.execution.freedBytes) : '',
+        repair.before ? 'Free space before: ' + bytes(repair.before.freeBytes) : '',
+        repair.after ? 'Free space after (independently verified): ' + bytes(repair.after.freeBytes) +
+          (repair.after.mountUsedPercent != null ? ' · filesystem ' + repair.after.mountUsedPercent + '% used' : '') : '',
+      ].filter(Boolean).map(row => '<li>' + escapeHtml(row) + '</li>').join('');
+      const history = (repair.history || []).map(h => '<li>' + escapeHtml(new Date(h.at).toLocaleString() + ' · ' + h.state) + '</li>').join('');
+      const pending = approval && approval.status === 'PENDING';
+      return '<div class="repair-panel"><ul>' + rows + '</ul>' + (history ? '<details><summary>Repair history</summary><ul>' + history + '</ul></details>' : '') +
+        (repair.selfApprovalProhibited && pending ? '<p>You requested this repair, so an independent ' + escapeHtml(approval.requiredRole === 'CTO' ? 'CTO' : 'IT administrator or CTO') +
+          ' must approve it. Requesters can never approve their own repairs.</p>' : '') +
+        (repair.viewerMayApprove ? '<button type="button" class="btn-secondary btn-repair-decide" data-approval-id="' + escapeHtml(approval.id) +
+          '" data-decision="APPROVED">Approve this exact cleanup</button> <button type="button" class="btn-secondary btn-repair-decide" data-approval-id="' +
+          escapeHtml(approval.id) + '" data-decision="REJECTED">Reject</button> ' : '') +
+        (approval && (pending || (approval.status === 'APPROVED' && ['APPROVED', 'QUEUED'].includes(repair.state)))
+          ? '<button type="button" class="btn-secondary btn-repair-revoke" data-approval-id="' + escapeHtml(approval.id) + '">Revoke before it runs</button>' : '') +
+        '</div>';
+    }
     function details(endpoint) {
       const incident = endpoint.incident;
       const state = progress[incident.investigation] || healthStatus[endpoint.status] || healthStatus.UNKNOWN;
@@ -1230,7 +1286,7 @@ async function loadNotifications() {
       return '<details class="health-incident" style="margin-top:8px"><summary>' +
         escapeHtml(isBn ? 'ডিভাইসের অবস্থা' : 'Device health') + '</summary><p>' +
         escapeHtml(endpoint.displayName + ' · ' + new Date(incident.openedAt).toLocaleString()) + '</p><p>' +
-        escapeHtml(state) + '</p>' + (findings ? '<p>' + findings + '</p>' : '') + candidate +
+        escapeHtml(state) + '</p>' + (findings ? '<p>' + findings + '</p>' : '') + candidate + repairSection(incident) +
         (staff ? '<p>' + escapeHtml(incident.routing === 'UNIT_QUEUE' ? 'Awaiting assignment in the business-unit queue' :
           incident.routing === 'CTO' ? 'Routed to the CTO' : incident.routing === 'IT_ADMIN' ? 'Routed to IT Support' : 'Routing pending') + '</p>' +
           (incident.acknowledgedAt ? '<p>IT acknowledged this incident.</p>' : incident.routing
@@ -1244,7 +1300,8 @@ async function loadNotifications() {
         .map(n => {
           const isRead = Boolean(n.readAt);
           const ownNotif = currentUser && n.recipientId === currentUser.id;
-          const endpoint = ownNotif ? healthByIncident.get(n.id.replace(/^health-it-/, '')) : undefined;
+          const repairKey = n.id.startsWith('repair-') ? [...healthByIncident.keys()].find(id => n.id.includes('-' + id + '-')) : undefined;
+          const endpoint = ownNotif ? healthByIncident.get(repairKey || n.id.replace(/^health-it-/, '')) : undefined;
           return (
             '<article class="activity-row" style="align-items:flex-start;">' +
               '<div>' +
@@ -1284,6 +1341,38 @@ async function loadNotifications() {
       box.insertAdjacentHTML('beforeend', '<section aria-label="Device health incidents"><h3>Device health incidents</h3><p>' +
         escapeHtml(String(open) + ' open') + '</p>' + list + '</section>');
     }
+    const repairAction = (selector, run) => box.querySelectorAll(selector).forEach(button => {
+      button.onclick = async () => {
+        button.disabled = true;
+        try {
+          if (await run(button) !== false) await loadNotifications();
+          else button.disabled = false;
+        } catch (error) {
+          showFeedback(error.message, 'error');
+          button.disabled = false;
+        }
+      };
+    });
+    repairAction('.btn-repair-manifest', button => apiFetch('/api/terminal/incidents/' + encodeURIComponent(button.dataset.incidentId) +
+      '/cleanup-manifest', { method: 'POST', body: '{}' }));
+    repairAction('.btn-repair-request', button => {
+      const justification = window.prompt('Why should this exact cleanup run? An independent approver will review it.');
+      if (!justification) return false;
+      return apiFetch('/api/terminal/incidents/' + encodeURIComponent(button.dataset.incidentId) + '/repair-request',
+        { method: 'POST', body: JSON.stringify({ manifestDigest: button.dataset.digest, justification }) });
+    });
+    repairAction('.btn-repair-decide', button => {
+      const decisionNotes = window.prompt(button.dataset.decision === 'APPROVED'
+        ? 'Confirm you reviewed the device, incident, manifest and limits. Rationale:' : 'Reason for rejecting:');
+      if (!decisionNotes) return false;
+      return apiFetch('/api/approvals/' + encodeURIComponent(button.dataset.approvalId) + '/decide',
+        { method: 'POST', body: JSON.stringify({ decision: button.dataset.decision, decisionNotes }) });
+    });
+    repairAction('.btn-repair-revoke', button => {
+      const reason = window.prompt('Reason for revoking this repair before it runs:');
+      if (!reason) return false;
+      return apiFetch('/api/approvals/' + encodeURIComponent(button.dataset.approvalId) + '/revoke', { method: 'POST', body: JSON.stringify({ reason }) });
+    });
     box.querySelectorAll('.btn-health-ack').forEach(button => {
       button.onclick = async () => {
         button.disabled = true;

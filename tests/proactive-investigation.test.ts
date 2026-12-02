@@ -70,17 +70,18 @@ test('the generic terminal route cannot queue or dispatch a repair restricted by
   const request = {deviceId:'endpoint',commandId:'repair.system.cleanup_approved_temp',commandVersion:'1.0.0',
     executionMode:'MODE_B_IT_CONTROLLED' as const,idempotencyKey:'manual-cleanup',parameters:{tempScope:'aiit-agent-cache'}};
   assert.throws(() => f.terminal.createExecutionJob(f.state,it,request),
-    (error: {errorCode?: string}) => error.errorCode === 'INCIDENT_POLICY_RESTRICTED');
+    (error: {errorCode?: string}) => error.errorCode === 'HIGH_SEVERITY_REPAIR_NOT_PERMITTED');
+  assert.throws(() => f.terminal.createExecutionJob(f.state,{...it,roleName:'SYSTEM_SERVICE' as const},{...request,idempotencyKey:'auto-cleanup',executionMode:'MODE_A_AI_AUTOMATIC'}),
+    (error: {errorCode?: string}) => error.errorCode === 'HIGH_SEVERITY_AUTONOMOUS_REPAIR_DENIED');
   assert.equal(f.state.approvals.length,0);
-  // A repair queued before the incident is held at the claim boundary while the restriction stands.
+  // A repair queued before the incident (legacy job) is blocked at dispatch by the same central policy.
   const prior = {...f.state.terminalExecutionJobs![0], id:'prior-repair', idempotencyKey:'manual-before-incident',
     requestedByRole:'IT_ADMIN' as const, commandId:'repair.system.cleanup_approved_temp', status:'QUEUED' as const,
-    createdAt:new Date(0).toISOString()};
+    executionMode:'MODE_B_IT_CONTROLLED' as const, approvalId:null, createdAt:new Date(0).toISOString()};
   f.state.terminalExecutionJobs!.push(prior);
-  assert.equal(allowInvestigationClaim(f.state,f.device,prior),false);
   assert.equal(f.terminal.claimNextJobForAgent(f.state,f.device,item => allowInvestigationClaim(f.state,f.device,item)),null);
-  f.incident.recoveredAt = new Date().toISOString();
-  assert.equal(allowInvestigationClaim(f.state,f.device,prior),true);
+  assert.equal(prior.status,'BLOCKED');
+  assert.match(prior.policyReason,/HIGH_SEVERITY_REPAIR_NOT_PERMITTED/);
 });
 
 test('requires organization opt-in, assignment, scoped capability and existing terminal policy', t => {
