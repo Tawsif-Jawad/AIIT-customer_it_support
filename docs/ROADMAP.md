@@ -43,6 +43,10 @@ Phase 1 (`9f04940`) added a read-only Windows storage monitoring and investigati
 
 The isolated candidate combines the reviewed Claude repair architecture and Codex Windows and Gemini development. Normal application evidence review now supports a business-unit-scoped, default-off Gemini advisory. Priorities are owner-authorized Windows native acceptance, bounded live runtime validation, and a separately authorized replacement plan for the stopped Linux repair trial. See the [Phase 3 roadmap](development-reports/9e-phase3/ROADMAP.md).
 
+## Milestone 9E Phase 4 — Persistent native trial and corporate diagnostics
+
+The replacement Linux lab preserved its bounded ext4 fault and device/incident identity across a controlled restart. The cold checkpoint is retained pending legitimate file age and separate repair authorization. Added capability-aware corporate diagnostic suggestions, Windows evidence correlation and an integrity manifest for the Windows pilot. Live Gemini remains gated by current zero-spend verification. See the [Phase 4 roadmap](development-reports/9e-phase4/ROADMAP.md).
+
 ## Revised sequence and acceptance
 
 | Stage | Status | Scope and intended deliverable | Acceptance evidence / outstanding gates |

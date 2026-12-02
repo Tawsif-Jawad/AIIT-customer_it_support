@@ -1,3 +1,5 @@
+> **Phase 4 update.** The original tmpfs fixture is historical. See the [replacement trial readiness](../9e-phase4/NATIVE_REPAIR_TRIAL_READINESS.md) for the measured new eligibility and authorization gates.
+
 # Native repair trial readiness (Phase 2D.2)
 
 *Updated in Phase 2D.2B, 2 December 2026. Supersedes the 2D.1 and 2D.2A versions.*

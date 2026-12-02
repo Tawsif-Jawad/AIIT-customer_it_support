@@ -1,0 +1,49 @@
+{
+  "policy": {
+    "scopedActivations": [
+      "repair.system.cleanup_approved_temp@1.3.0@device-33014a66-6a3c-4faa-9480-bad9c561ec67"
+    ],
+    "highSeverityRepairAllowlist": []
+  },
+  "events": [
+    {
+      "at": "2026-12-02T11:46:37.181Z",
+      "event": "GUEST_STOPPED",
+      "bootId": "28d3e6ee8191795be2b0da93325437ca",
+      "signal": "SIGTERM"
+    },
+    {
+      "at": "2026-12-02T11:48:33.852Z",
+      "event": "CONTROLLED_STOP_REQUESTED",
+      "bootId": "cbd4b8b249b499091dcb764b5cb9be08"
+    },
+    {
+      "at": "2026-12-02T11:48:33.854Z",
+      "event": "GUEST_STOPPED",
+      "bootId": "cbd4b8b249b499091dcb764b5cb9be08",
+      "signal": "SIGTERM"
+    },
+    {
+      "at": "2026-12-02T11:49:29.453Z",
+      "event": "PERSISTENT_ENROLLMENT_RESUMED",
+      "bootId": "8a2d200d659c7510067c833e362d65e5",
+      "ok": true
+    },
+    {
+      "at": "2026-12-02T11:50:53.990Z",
+      "event": "CONTROLLED_STOP_REQUESTED",
+      "bootId": "8a2d200d659c7510067c833e362d65e5"
+    },
+    {
+      "at": "2026-12-02T11:50:53.991Z",
+      "event": "GUEST_STOPPED",
+      "bootId": "8a2d200d659c7510067c833e362d65e5",
+      "signal": "SIGTERM"
+    }
+  ],
+  "boundary": {
+    "repairJobs": 0,
+    "dispatches": 0,
+    "approvals": 0
+  }
+}

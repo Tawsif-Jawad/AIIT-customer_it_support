@@ -58,7 +58,7 @@ const trace=async()=>{
     const result=await it.post('/api/terminal/executions',{deviceId,commandId:'diag.system.cleanup_manifest',commandVersion:'1.1.0',
     parameters:{tempScope:'aiit-agent-cache'},executionMode:'MODE_B_IT_CONTROLLED',idempotencyKey:'m9e4-manifest-'+bootId,
     justification:'Read-only persistent lab manifest.'});
-    if (result.status===409 && result.data.error?.code==='DEVICE_CONCURRENCY_LIMIT') return null;
+    if (result.status===409 && ['DEVICE_CONCURRENCY_LIMIT','DEVICE_OFFLINE'].includes(result.data.error?.code)) return null;
     return result;
   });
   assert.equal(created.status,201,JSON.stringify(created.data.error));

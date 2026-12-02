@@ -1,0 +1,289 @@
+{
+ "schema": "socc.endpoint-image/v1",
+ "alpine": {
+  "branch": "v3.23",
+  "release": "3.23.8",
+  "minirootfsSha256": "3f1bd6811370264cc363bb991ff15ac67621b239ea6e25ff2eb22af3d0641473"
+ },
+ "apkindexSha256": "93c4326c71b3146c83dddcb073b3b497e189d3425fb9889db9e0729425e6ea1c",
+ "packages": [
+  {
+   "name": "ada-libs",
+   "version": "3.3.0-r0",
+   "indexChecksum": "Q1sGh/QlYMqU7iAikrxGYDRYqVqbc=",
+   "sha256": "a15395e2a63e0845bd7c45055ec34c71a9b2f5c551d4af71c213262bb64334c7"
+  },
+  {
+   "name": "brotli-libs",
+   "version": "1.2.1-r0",
+   "indexChecksum": "Q1p+QyiF9r1wFA3AiI8S+YO4QWerc=",
+   "sha256": "bec9ee522095e9fd01113d8732119847944e3152f228034246a33e2ab82e4195"
+  },
+  {
+   "name": "c-ares",
+   "version": "1.34.9-r0",
+   "indexChecksum": "Q1USWne2r2HhsE76O5rL5+PHmDCQ8=",
+   "sha256": "2af302c4a232fff2abeb56ec9f16edabdb06f0e5f8d040d6e466e91f1c473d00"
+  },
+  {
+   "name": "ca-certificates",
+   "version": "20261020-r0",
+   "indexChecksum": "Q1a/OaYL6w4WJyxGXSngqnKjzJTyA=",
+   "sha256": "dff46a0de98dff0f3c865752da06ab4524ce40b67c260b4807dc7ed1b1611374"
+  },
+  {
+   "name": "e2fsprogs",
+   "version": "1.47.3-r0",
+   "indexChecksum": "Q1IJtyEmd7CvmhDmZXuw4o12hKs0g=",
+   "sha256": "101d03fd57d77d2b27d9c0fa0e9566c68d4a5660680b61cbede193c6c6a23bd7"
+  },
+  {
+   "name": "e2fsprogs-libs",
+   "version": "1.47.3-r0",
+   "indexChecksum": "Q1EFPbQ75hugcfrL0YFsL5HTewQqE=",
+   "sha256": "ae92909526785fc72515e248d2ab37ff1df08c4d1442ac4ccc40a71604e218f0"
+  },
+  {
+   "name": "gdbm",
+   "version": "1.26-r0",
+   "indexChecksum": "Q1SqqYjrtgJdS+d5r6zaIWinkH/ho=",
+   "sha256": "d8981e56b4c16722424ef642313bb710e42cc7181f204e14856a1f21887adf17"
+  },
+  {
+   "name": "icu-data-en",
+   "version": "76.1-r1",
+   "indexChecksum": "Q11f2rsmLsAJa3mFiCks9xIQyVbY4=",
+   "sha256": "1a072bb4a9a036a7fc239a94f9e691df059cecfbd92f2058bf4f261cc6636e00"
+  },
+  {
+   "name": "icu-libs",
+   "version": "76.1-r1",
+   "indexChecksum": "Q10mzjV0JVkpl9Lkqg9UWtTpNgiEY=",
+   "sha256": "652915ddcaa46370bc5e0cade07b80497feddd85a4ac5631d9d0f82e1227e897"
+  },
+  {
+   "name": "iproute2-minimal",
+   "version": "6.17.0-r0",
+   "indexChecksum": "Q1TMqWBSg3jXusQMYtEzu3ojLqg/U=",
+   "sha256": "cb59fda34bb6683b09cf510985d0d00aebfb78e00c5fd872fa4cd7095175a4a9"
+  },
+  {
+   "name": "iputils-ping",
+   "version": "20250605-r0",
+   "indexChecksum": "Q1hp7bgX8HywfbIwTYNSPXMx5OqSk=",
+   "sha256": "4365571a8d0a585294279086856ae6dda52f0ad3519776366943938b402e6152"
+  },
+  {
+   "name": "kmod",
+   "version": "34.2-r1",
+   "indexChecksum": "Q1AxrD/fzHF21tLqT/b7zKtli/dsI=",
+   "sha256": "276eda8ad1af7706db0c4823eecade36de8c70dde0659014e40f0988a6f49144"
+  },
+  {
+   "name": "libblkid",
+   "version": "2.41.6-r1",
+   "indexChecksum": "Q1C/PhoufY+2hduaE6e7w4lMmn+kY=",
+   "sha256": "0372923ddcaa28ec8f97992d2a03338ab6dde89686727c6ee54c210725e84724"
+  },
+  {
+   "name": "libbz2",
+   "version": "1.0.8-r6",
+   "indexChecksum": "Q1HUlo4L85K4wqbwZokoOrknoJTas=",
+   "sha256": "ccd478f4d5346a25911d4ee977690e2695e0ca3acf3e6b1a8c1300b2f4311e2f"
+  },
+  {
+   "name": "libcap2",
+   "version": "2.78-r0",
+   "indexChecksum": "Q1b7dIEn8Y8hPwvJNpI/en7CE3FJM=",
+   "sha256": "b92145d3ceaf2ba81106241e2939eafc7aacb9c32590e4b1be37171fd2f61112"
+  },
+  {
+   "name": "libcom_err",
+   "version": "1.47.3-r0",
+   "indexChecksum": "Q1d8Os5o0mrZx84vt3iciP2Oct3W4=",
+   "sha256": "d47a976ac1c3480b420b2ab48d3cf8585b0283bd7f1fdd0be544c61fbda05713"
+  },
+  {
+   "name": "libeconf",
+   "version": "0.8.3-r0",
+   "indexChecksum": "Q1hy8YwdqhnPBc+o5W3FELIN5n3K4=",
+   "sha256": "d450d85a7ee3b9940639c0f6ea2f8b7feea821bbc3828256ec784437082aefde"
+  },
+  {
+   "name": "libelf",
+   "version": "0.194-r0",
+   "indexChecksum": "Q1FBK3y/uQmg3ZlOxfRpMpD9o53II=",
+   "sha256": "a92cb7309a0096234fbdd4e19a499e56337d9bb1fe18eb9d5ef6a89a4b46dbc6"
+  },
+  {
+   "name": "libexpat",
+   "version": "2.11.0-r0",
+   "indexChecksum": "Q1fERBUWswCK0YElbY9yptYBn3en0=",
+   "sha256": "9fedb90b0b9c206b0263fe3faa53860d02f2089d2edf5511406e281344d6780d"
+  },
+  {
+   "name": "libffi",
+   "version": "3.8.2-r0",
+   "indexChecksum": "Q1mHau7dIfz54K5GBw9JJ51J5Mn7s=",
+   "sha256": "ce2e8dd29e1359747956434391dd7e6509cb733d1a83375f6a6ae0dd7edf707d"
+  },
+  {
+   "name": "libgcc",
+   "version": "15.2.0-r2",
+   "indexChecksum": "Q1OaFN9E99Md/C/xx1zL6SP0ElxQ8=",
+   "sha256": "eaaafda78fde1c904e1741680ddea91649f051e29a343152c8a4327605704b0f"
+  },
+  {
+   "name": "libmnl",
+   "version": "1.0.5-r2",
+   "indexChecksum": "Q1AiLchidHMWkcDzJj/uJjqe8yspI=",
+   "sha256": "e4d193a3cb4a44defd722292edde361e941b891ed93fcea94bbcf13b0972c5bb"
+  },
+  {
+   "name": "libncursesw",
+   "version": "6.5_p20251123-r0",
+   "indexChecksum": "Q18F4vR7t+N2CYscc3ulYi6Iq05Ww=",
+   "sha256": "7fe332c8af8b97579e89df56466f83f4abda5040a18e1842c07d684320bbef4b"
+  },
+  {
+   "name": "libpanelw",
+   "version": "6.5_p20251123-r0",
+   "indexChecksum": "Q1rpopISpx11fPOKLayQGaQxQbCWU=",
+   "sha256": "d2d6c6eaf1ef0894ae777adb36e063c9fe1f08eba8d318163073557d901cdcd3"
+  },
+  {
+   "name": "libstdc++",
+   "version": "15.2.0-r2",
+   "indexChecksum": "Q1CiwhEijgPIBPIGazqvseyTWbYMM=",
+   "sha256": "10d72e25f6fcc0f3d9fdd801c9bdaed81d6e836aa2b65b63f25d2d97f860a7d1"
+  },
+  {
+   "name": "libuuid",
+   "version": "2.41.6-r1",
+   "indexChecksum": "Q1HP1oHsA+oIGkhTWxy1gtanvg7Lg=",
+   "sha256": "4dd5ed2791104a0043c4f27e433200117a36421a9bcd65906ce4b5c79284e478"
+  },
+  {
+   "name": "linux-virt",
+   "version": "6.18.66-r0",
+   "indexChecksum": "Q12UN/+VU1kxR/Fxz4wNgtwzBtgiM=",
+   "sha256": "51bb2d476d8e86ca1b04e3de6b7d4f38d3b5232600ee02523b35e322f7533879"
+  },
+  {
+   "name": "mpdecimal",
+   "version": "4.0.1-r0",
+   "indexChecksum": "Q1xZDmXwZxl1yoczSu5GnFCNII2Uo=",
+   "sha256": "65f85194314576a50e0d3755ed42726c0ce37c846d2f22f558ea81a5ceb8278f"
+  },
+  {
+   "name": "ncurses-terminfo-base",
+   "version": "6.5_p20251123-r0",
+   "indexChecksum": "Q1/1LF9hnAgumV2D3OofJsxLVR4ts=",
+   "sha256": "6952a6b39abaf7bbc498cb085f0f59bf23619b53b3f7328b08fe50c0198a2bd4"
+  },
+  {
+   "name": "nghttp2-libs",
+   "version": "1.69.0-r0",
+   "indexChecksum": "Q1birSZCXLHjellMlW0zNEGdnLbOM=",
+   "sha256": "2e17aa1d7d4a37b2d029210d239b8b2e4ac40748d9a8c8912a6b607011034fd1"
+  },
+  {
+   "name": "nodejs",
+   "version": "24.22.3-r0",
+   "indexChecksum": "Q10HfBf4xyOhNAwxM41GKR3axp9s4=",
+   "sha256": "7beb462edf64764e636afd38b210fb94922e8a9715718cfcd500990fa4146650"
+  },
+  {
+   "name": "openssl",
+   "version": "3.5.10-r0",
+   "indexChecksum": "Q1PPhWL6mSa00GZYmcJcqy9bG9CXQ=",
+   "sha256": "fe819e2198ff86fbfa25440d57ea8055eac21023410f3bab58853d1cbc9908a4"
+  },
+  {
+   "name": "python3",
+   "version": "3.12.16-r0",
+   "indexChecksum": "Q1vW9Lv4VMDbQ1Q/o2UhbwTnfabGI=",
+   "sha256": "a4ea335bd189fca31e002e63cb2b9a11679b302934d4c326aa0433948fb65af9"
+  },
+  {
+   "name": "readline",
+   "version": "8.3.1-r0",
+   "indexChecksum": "Q1qbLSnOn6QnCXvEmbo2WmibqrxLM=",
+   "sha256": "70d288a6c3d8daf19b10fb220120d2ebd6f154011c96ca5bc84923b658cb21f7"
+  },
+  {
+   "name": "simdjson",
+   "version": "3.12.0-r0",
+   "indexChecksum": "Q1qjRDxU95dPES6jIpPkT9gMMVvkM=",
+   "sha256": "104c57c009c5ea1bb5bad752d7bac4fe66a874cb4ebacf69f0c96c37dfae833f"
+  },
+  {
+   "name": "simdutf",
+   "version": "7.5.0-r1",
+   "indexChecksum": "Q1DseGZku9RfW9qjEzIjydeWIkj60=",
+   "sha256": "8378961d2da9cc5043ea9545d9e20fbef931a445ef1564ac78f0f79feebab91b"
+  },
+  {
+   "name": "sqlite-libs",
+   "version": "3.53.4-r0",
+   "indexChecksum": "Q1CNy4gGDS+Av0ogobhii7p8nmZcY=",
+   "sha256": "badbc86e4586a716f98a1da9087a694a276a002e3c9f73d4a8efd14f3a9881e2"
+  },
+  {
+   "name": "xz-libs",
+   "version": "5.8.4-r0",
+   "indexChecksum": "Q1uYr/GTHN9qzUaKP4ggWBHwyAhRE=",
+   "sha256": "55cec0880e1d06049147cd295a7c8a2909a668fc58a00c187741f3a16c25c55d"
+  },
+  {
+   "name": "zstd-libs",
+   "version": "1.6.0-r1",
+   "indexChecksum": "Q1Vo+ENzvbO+ZKVudt7wcG80GPQcg=",
+   "sha256": "621c9247644e398fd3d32bba10fbf68c18f05b7941f1d055c4d48311fbfa9673"
+  }
+ ],
+ "kernelRelease": "6.18.66-0-virt",
+ "kernelSha256": "bef94f2fe9045c6159192ed7e9f65499b6c32e6836119e0b96636b84a970329a",
+ "initramfsSha256": "7e0afba2fc17e44f7204d22fceba4a361d7bc7a5925947434de6bfd2a508eb74",
+ "initramfsBytes": 40186020,
+ "modules": {
+  "requested": [
+   "vmw_vsock_virtio_transport",
+   "virtio_blk",
+   "ext4"
+  ],
+  "kept": [
+   "kernel/drivers/block/virtio_blk.ko.gz",
+   "kernel/fs/ext4/ext4.ko.gz",
+   "kernel/fs/jbd2/jbd2.ko.gz",
+   "kernel/fs/mbcache.ko.gz",
+   "kernel/lib/crc/crc16.ko.gz",
+   "kernel/net/vmw_vsock/vmw_vsock_virtio_transport.ko.gz",
+   "kernel/net/vmw_vsock/vmw_vsock_virtio_transport_common.ko.gz",
+   "kernel/net/vmw_vsock/vsock.ko.gz"
+  ]
+ },
+ "agentBundle": {
+  "aiitCommit": "32e7a2017881c61f6dda19663934928fd0d622f6",
+  "workingTreeChangesIgnored": false,
+  "files": {
+   "apps/worker/src/agent-cli.ts": "6cd76cb3b1a731591273c60a51b5bdf331824572f0db93a0e82aad45ec47dad1",
+   "apps/worker/src/device-agent.ts": "3b783b17abfedebd05f82eb2ab24c121481213129a43f91c55ba0ded05561cc0",
+   "packages/shared/src/windows-storage.ts": "91d6205db25f448df16a3b5dbbfd0d733640b84a92c8409e7b3be16f8cd34fc8",
+   "packages/shared/src/windows-diagnostics.ts": "20e6cb018c392d7e35af013345b04a7c78cb885f3331db61fd33ebd462292d24",
+   "packages/shared/src/windows-desktop-notifications.ts": "b652a218e281d25fc94576cc5f6186e85a95a4994ff7ec76a124313b4ee8f290",
+   "packages/shared/src/agent-envelope.ts": "c0048d071f73dffaaa1e7fb0ccd455ca9ec79e0872274bb3faa00af000d576a6",
+   "apps/worker/src/bounded-cleanup.ts": "1446544328b3b3f9dbec216cd6296fbe2267dc084db1ac934a6ce44131e83098",
+   "packages/shared/src/cleanup-contract.ts": "2fbc77c0cb0cd808e0efb1cc2b9de696758e01419d9a5677c12ebd3c2241e1ec",
+   "packages/shared/src/repair-policy.ts": "bc5fc212037cae8d11427ff9103d7070446d99839a2110b471d09688714beb86",
+   "packages/shared/src/cleanup-pilot-manifest.ts": "65714decaa40ccf5da3c8c5a3722e3a936b5046c87f54838a241cc423d721a9c",
+   "packages/shared/src/command-registry.ts": "cdfd46c0b4a4b99d8e02682aaf1b1e50b7122233e906cf47b8bf8fb7c8d6b078",
+   "packages/shared/src/index.ts": "7d6e5092e7b8dcbc6135f44055e3a26dd2889788fb4acfbd5e8d9df18fff55ae",
+   "packages/shared/src/terminal-contracts.ts": "6734aa41684992532e2be8d5addc38ca02bc2afe1bb8a79741e81a30a54f8101"
+  },
+  "treeSha256": "c61d86a77fc94806c4fb414d91fae09d2d1afa3b9eb9052bf068619649361f2f"
+ },
+ "supervisorSha256": "8cf5011f9e67268a33264e6a82cec9d1afed6f395842153b4f7c142fa7e4164d",
+ "initSha256": "bfe2313649c0c4ccda20f85815ad41efb1c00de566a2a2f4d5d7a72fa6174c2a",
+ "builderSha256": "8548ee6e3a40e94f0d5bd1e7b25dd0d68df0457cd6d7b769713fbbd041fd64bd"
+}
