@@ -2,7 +2,7 @@
 
 See the [SOCC 3.0 engineering reports and setup guide](../../../docs/development-reports/socc-3.0/README.md). Run the commands below from the `socc/` directory.
 
-See the [UI and workstation update report](ui-simplification/COMPLETION_REPORT.md) for the simplified office, My Files, and support tracking.
+See the [UI and workstation update report](ui-simplification/COMPLETION_REPORT.md) for the simplified office, My Files, and support tracking, and the [SOCC 3.0 Final Milestone Closure & Handover Package](../../../docs/development-reports/socc-3.0-milestone-closure/SOCC_3.0_HANDOVER_REPORT.md) (**Milestone Verdict: `PASS`**; Native Terminal Integration: **`PARTIAL`**; Phase: **Stabilization & Maintenance**).
 
 ## Quick Operational Commands
 

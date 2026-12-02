@@ -39,6 +39,19 @@ sh /Users/tawsifjawad/Documents/Work/synthetic-office-control-center/scripts/soc
 sh /Users/tawsifjawad/Documents/Work/synthetic-office-control-center/scripts/socc-v3-ctl.sh start
 ```
 
+### Independent VM Runner Recovery Following macOS Host Sleep / Wake (No Full Office Restart Required)
+When a macOS host enters sleep, Apple `Virtualization.framework` may send `SIGTERM` to `boot` VM processes (`logged in data/v3-runtime/vm-lab/guest-console-*.log`), causing SOCC to report `Office Infra VM: OFFLINE` upon wake while SOCC (`:17651`), PostgreSQL (`:55772`), AIIT (`:13651`), and the bridge remain continuously online. Recover only the detached VM runner without restarting AIIT, PostgreSQL, or SOCC:
+```sh
+SOCC_LAB_DIR=/Users/tawsifjawad/Documents/Work/synthetic-office-control-center/data/v3-runtime/vm-lab \
+SOCC_LAB_PORT=17650 \
+sh /Users/tawsifjawad/Documents/Work/synthetic-office-control-center/live-lab/ctl.sh stop
+
+SOCC_LAB_DIR=/Users/tawsifjawad/Documents/Work/synthetic-office-control-center/data/v3-runtime/vm-lab \
+SOCC_LAB_PORT=17650 SOCC_ENABLE_EMPLOYEE_VM=1 \
+sh /Users/tawsifjawad/Documents/Work/synthetic-office-control-center/live-lab/ctl.sh start
+```
+*(Wait ~10–15 seconds for Samba AD DC and TLS Mail inside `office-infra-vm` plus DHCP/credential provisioning on `employee-001-vm` to reach measured readiness, then verify via `sh scripts/socc-v3-ctl.sh status`.)*
+
 ### Last-Resort Archive & Fresh Provisioning (Destructive Reset — Confirmation Required)
 ```sh
 sh /Users/tawsifjawad/Documents/Work/synthetic-office-control-center/scripts/socc-v3-ctl.sh reset --confirm-destructive-reset

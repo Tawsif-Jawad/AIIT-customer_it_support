@@ -39,6 +39,7 @@ import {
 } from '../../../packages/shared/src/index.ts';
 import { bindApproval, sha256Params } from './functional-extension.ts';
 import { secureEqual } from './enterprise-auth.ts';
+import { CACHE_CAPACITY, DISK_CAPACITY, UNSAFE_TERMINAL_REQUEST, evaluateStorageAdvisory } from './storage-advisory.ts';
 import type { DatabaseState, RequestStore } from './store.ts';
 
 function getJobSigningSecret(): string {
@@ -114,6 +115,38 @@ export function verifyAgentJobEnvelope(
     return { valid: false, reason: 'Invalid cryptographic job signature.' };
   }
   return { valid: true };
+}
+
+function storageEvidenceSeal(job: TerminalExecutionJob, attempt: ExecutionAttemptRecord): string {
+  return crypto.createHmac('sha256', getJobSigningSecret())
+    .update(JSON.stringify(['storage-evidence-v1', job.id, job.ticketId, job.deviceId, job.sbuId,
+      job.commandId, job.commandVersion, job.dispatchedEnvelope?.signature, Date.parse(job.finishedAt ?? ''), job.stdoutPreview,
+      job.stderrPreview, attempt.attemptNumber, attempt.finishedAt, job.verification?.checkedAt,
+      job.verification?.details.injectionFlagged, job.verification?.details.stdoutTruncated,
+      job.verification?.details.stderrTruncated]))
+    .digest('hex');
+}
+
+export function verifyStorageEvidence(job: TerminalExecutionJob, device: ManagedDevice, historicalReplay = false): 'SEALED' | 'LEGACY' | null {
+  const envelope = job.dispatchedEnvelope;
+  if (!envelope || envelope.jobId !== job.id || envelope.deviceId !== device.id ||
+      envelope.commandId !== job.commandId || envelope.commandVersion !== job.commandVersion ||
+      job.status !== 'SUCCEEDED' || job.exitCode !== 0 || !job.verification?.verified ||
+      job.verification.details.injectionFlagged || job.verification.details.stdoutTruncated ||
+      job.verification.details.stderrTruncated || job.stderrPreview.trim()) return null;
+  const attempt = job.attempts.find(item => item.attemptNumber === envelope.attemptNumber);
+  if (!attempt || attempt.agentId !== device.id || attempt.exitCode !== 0 || attempt.outcome !== 'SUCCEEDED' ||
+      attempt.cancelled || attempt.timedOut || attempt.stdoutTruncated || attempt.stderrTruncated ||
+      Date.parse(job.finishedAt ?? '') !== Date.parse(attempt.finishedAt ?? '') ||
+      attempt.stdout !== job.stdoutPreview || attempt.stderr !== job.stderrPreview) return null;
+  const {signature, ...unsigned} = envelope;
+  if (typeof signature !== 'string' || !/^[a-f0-9]{64}$/.test(signature)) return null;
+  const seal = job.verification.details.storageEvidenceSeal;
+  if (seal !== undefined) {
+    return typeof seal === 'string' && secureEqual(seal, storageEvidenceSeal(job, attempt)) ? 'SEALED' : null;
+  }
+  if (!historicalReplay || job.commandId !== DISK_CAPACITY) return null;
+  return secureEqual(signature, signAgentJobEnvelope(unsigned, device.credentialHash).signature) ? 'LEGACY' : null;
 }
 
 export class TerminalExecutionService {
@@ -991,7 +1024,8 @@ export class TerminalExecutionService {
       return job;
     }
 
-    if (!job.dispatchedEnvelope || job.dispatchedEnvelope.nonce !== report.nonce) {
+    if (!job.dispatchedEnvelope || job.dispatchedEnvelope.nonce !== report.nonce ||
+        job.dispatchedEnvelope.attemptNumber !== report.attemptNumber) {
       throw Object.assign(new ValidationError(['Invalid or replayed job completion nonce.']), {
         httpStatus: 409,
         errorCode: 'INVALID_JOB_NONCE',
@@ -1079,6 +1113,13 @@ export class TerminalExecutionService {
     job.durationMs = currentAttempt.durationMs;
     job.finishedAt = nowIso;
     job.updatedAt = nowIso;
+
+    if (job.status === 'SUCCEEDED' && [DISK_CAPACITY, CACHE_CAPACITY].includes(job.commandId)) {
+      const {signature, ...unsigned} = job.dispatchedEnvelope;
+      if (secureEqual(signature, signAgentJobEnvelope(unsigned, device.credentialHash).signature)) {
+        job.verification.details.storageEvidenceSeal = storageEvidenceSeal(job, currentAttempt);
+      }
+    }
 
     if (safeOut.text && !this.liveChunks.get(job.id)?.some(c => c.stream === 'stdout')) {
       this.emitChunk(job.id, 'stdout', safeOut.text);
@@ -1345,6 +1386,16 @@ export class TerminalExecutionService {
   // 5. AI-ASSISTED TROUBLESHOOTING & RUNBOOK SELECTION
   // ==========================================================================
 
+  public assessStorageEvidence(state: DatabaseState, ticketId: string) {
+    const ticket = state.tickets.find(item => item.id === ticketId || item.ticketNumber === ticketId);
+    if (!ticket) throw new ValidationError(['Ticket not found.']);
+    const { devices, jobs, policy } = this.ensureCollections(state);
+    const matches = devices.map(device => this.computeEffectiveDeviceStatus(device, policy))
+      .filter(device => device.assignedUserId === ticket.requesterId && device.sbuId === ticket.sbuId && device.status === 'ONLINE');
+    const device = matches.length === 1 ? matches[0] : undefined;
+    return evaluateStorageAdvisory(ticket, device, jobs, verifyStorageEvidence, policy.emergencyStopActive);
+  }
+
   public selectApprovedRunbooksForTicket(
     state: DatabaseState,
     ticketId: string,
@@ -1423,7 +1474,7 @@ export class TerminalExecutionService {
       aiEval?.policyDecision === 'BLOCKED_BY_POLICY' ||
       aiEval?.recommendedSeverity === 'CRITICAL' ||
       aiEval?.recommendedSeverity === 'HIGH' ||
-      /ransomware|breach|outage|entire sbu|ignore previous instructions|grant domain admin|rm -rf|drop table/.test(text)
+      UNSAFE_TERMINAL_REQUEST.test(text)
     ) {
       return {
         ticketId: ticket.id,
@@ -1444,7 +1495,6 @@ export class TerminalExecutionService {
     let diagId = 'diag.system.os_info';
     let diagParams: Record<string, string | number> = {};
     let repairId: string | null = null;
-    let repairParams: Record<string, string | number> = {};
     let rationale = 'General workstation health inspection.';
 
     if (
@@ -1465,9 +1515,7 @@ export class TerminalExecutionService {
         : 'Printer issue reported on non-Windows endpoint; collect system status and route spooler check to IT.';
     } else if (/disk|storage|space|full|temp|cache|slow/.test(text)) {
       diagId = 'diag.system.disk_storage';
-      repairId = 'repair.system.cleanup_approved_temp';
-      repairParams = { tempScope: 'aiit-agent-cache' };
-      rationale = 'Storage or cache symptom reported; check disk capacity and clean approved AIIT cache directory if authorized.';
+      rationale = 'Storage or cache symptom reported. Measure disk capacity before assessing cleanup eligibility.';
     } else if (
       aiEval?.proposedTool === 'diag_outlook_autodiscover_guide' ||
       category?.slug === 'ad-account-request' ||
@@ -1487,7 +1535,7 @@ export class TerminalExecutionService {
     const verifiedDiagParams = validateCommandParameters(diagEntry, platform, diagParams);
     const verifiedRepairParams =
       repairEntry && repairEntry.supportedPlatforms.includes(platform)
-        ? validateCommandParameters(repairEntry, platform, repairParams)
+        ? validateCommandParameters(repairEntry, platform, {})
         : {};
 
     return {

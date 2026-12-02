@@ -22,7 +22,10 @@
 1. **AIIT Autonomous vs Approval-Assisted vs Escalated Scope**:
    - Real infrastructure mutations (`restore-emp-imap`, `restore-emp-smtp`, `unlock-live-account`, `restore-live-share`) intentionally require **human `IT_ADMIN` approval** (`AIIT_APPROVAL_ASSISTED_REPAIR`) rather than zero-touch autonomous execution.
    - Shared office outages (`FAULT-MAIL-SERVER-003`, `FAULT-SVC-FILESERVER-001`, `FAULT-SVC-WEB-003`), disposable mail auth locks (`FAULT-MAIL-AUTH-004`), client port misconfigurations (`FAULT-MAIL-CLIENT-CFG-005`), and guest resource exhaustion (`FAULT-ENDP-*`) escalate to `ASSIGNED_TO_IT` / `ESCALATED_TO_CTO` and require operator or IT specialist remediation.
-2. **Paused Terminal Integration Workstream**:
-   - Per non-negotiable governance constraints, the previously paused interactive terminal workstream was not resumed; existing `terminal.spec.ts` safety boundaries remain intact.
-3. **Production Readiness Remains `NO-GO`**:
-   - SOCC 3.0 validates real packet-level, TLS mail, Samba AD, and Linux VM fault/recovery workflows inside a local loopback/VZ sandbox, **not** against enterprise production Active Directory, Exchange/M365, HA PostgreSQL clusters, or external IdPs. Production cutover remains **`NO-GO`** pending enterprise staging hardening scheduled ahead of the December 10, 2026 target.
+2. **Native Terminal Integration (`PARTIAL`)**:
+   - AIIT's terminal command registry, SBU/duplicate-hostname enrollment fencing, signed execution envelopes, and PostgreSQL replay/audit protections are implemented and verified (`581d251` / Milestone 9B), while native Node terminal agent deployment inside `employee-001-vm`'s Alpine initramfs and a dedicated guest-to-host mTLS/HTTPS endpoint remain gated on Milestone 9B architectural prerequisites (see [MILESTONE_9B_TERMINAL_DEPENDENCIES.md](../socc-3.0-milestone-closure/MILESTONE_9B_TERMINAL_DEPENDENCIES.md)).
+3. **Synthetic Mailbox 100-Message Cap & Loopback Rate-Limit Sharing**:
+   - `mail.py` enforces a bounded 100-message quota per `@office.test` inbox (`452 Mailbox full` when full); long-running automated test loops require periodic synthetic mailbox maintenance.
+   - In local loopback previews, `bridge.mjs` and browser E2E suites share `127.0.0.1` against AIIT's default `API_RATE_LIMIT=250` per 60-second `AbuseBucket` window (documented for Codex investigation in [CODEX_API_RATE_LIMIT_HANDOFF.md](../socc-3.0-milestone-closure/CODEX_API_RATE_LIMIT_HANDOFF.md)).
+4. **Production Readiness Remains `NO-GO`**:
+   - SOCC 3.0 validates real packet-level, TLS mail, Samba AD, and Linux VM fault/recovery workflows inside a local loopback/VZ sandbox, **not** against enterprise production Active Directory, Exchange/M365, HA PostgreSQL clusters, or external IdPs. SOCC 3.0 has entered **stabilization and maintenance mode**; production cutover remains **`NO-GO`** pending enterprise staging hardening scheduled ahead of the December 10, 2026 target.

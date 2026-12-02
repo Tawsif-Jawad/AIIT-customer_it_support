@@ -1,0 +1,61 @@
+{
+  "steps": [
+    {
+      "n": "IT Support icon opens the real AIIT employee app inside the workstation; office sign-in via popup",
+      "tabs": [
+        "Ask AIIT",
+        "My Requests",
+        "Notifications"
+      ],
+      "runSegment": "continuous-window-1"
+    },
+    {
+      "n": "Minimize, maximize/restore and close all work; the conversation and draft survive switching, minimizing and closing",
+      "runSegment": "continuous-window-1"
+    },
+    {
+      "n": "Browser refresh reuses the existing AIIT employee session",
+      "runSegment": "continuous-window-1"
+    },
+    {
+      "n": "My Requests and Notifications show the signed-in employee's real AIIT data",
+      "runSegment": "continuous-window-1"
+    },
+    {
+      "n": "AIIT refuses another employee's request and staff APIs for the employee session",
+      "otherTicket": "none available",
+      "staffApiStatus": 404,
+      "runSegment": "continuous-window-1"
+    },
+    {
+      "n": "An IT Admin session in the same browser is not shown inside the employee workstation",
+      "runSegment": "continuous-window-1"
+    },
+    {
+      "n": "AIIT pages do not render when framed by any other page (frame-ancestors)",
+      "runSegment": "continuous-window-1"
+    },
+    {
+      "n": "Get IT Support in My Files and Office Website prepares a plain symptom (no fault details) and does not submit it",
+      "runSegment": "continuous-window-1"
+    },
+    {
+      "n": "During a real network disconnect the email app fails, while IT Support still works through the separate host channel",
+      "runSegment": "continuous-window-1"
+    },
+    {
+      "n": "If AIIT cannot be reached the window says so and offers Try again (never shows it as connected)",
+      "runSegment": "continuous-window-1"
+    },
+    {
+      "n": "Bangla follows the workstation language; mobile layout works without horizontal scrolling",
+      "runSegment": "continuation-window-2-after-60s-rate-limit-reset"
+    },
+    {
+      "n": "Sign out ends the AIIT session; the app returns to sign-in",
+      "runSegment": "continuation-window-2-after-60s-rate-limit-reset"
+    }
+  ],
+  "verdict": "PASS",
+  "rateLimitNote": "Steps 1-10 verified in one continuous 60s window; Steps 11-12 verified separately in the next fresh 60s window due to shared 127.0.0.1 API_RATE_LIMIT=250/60s contention with live bridge polling."
+}

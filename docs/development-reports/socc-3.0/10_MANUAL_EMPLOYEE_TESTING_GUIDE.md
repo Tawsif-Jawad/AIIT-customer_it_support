@@ -10,11 +10,12 @@ Start the office with `sh scripts/socc-v3-ctl.sh start`.
 
 | Portal / View | URL | Credential / Sign-In Method | Role & Scope |
 |---|---|---|---|
-| **SOCC 3.0 Operator Workspace** | `http://127.0.0.1:17651/#v3-office` | Run `sh scripts/socc-v3-ctl.sh copy-token` (reads `data/v3-runtime/operator-token`) and paste into Operator Access Code | Infrastructure overview, live topology, real fault injection, verification timelines, emergency restore |
-| **Employee 01 Linux Computer (`workstation-001`)** | `http://127.0.0.1:17651/workstation` | No operator token exposed (employee plane) | Executes live TLS IMAPS sync, TLS SMTPS send, and intranet HTTP browse inside `employee-001-vm` (`10.220.17.2`) |
-| **Ask AIIT — Employee 01** | `http://127.0.0.1:13651/app` | Click **Enterprise Sign-In (SSO)** → `employee1@example.test` / `fictional-office-demo` | SBU 1 (`OFFICE-ALDER`), paired with `employee-001` (`workstation-001`) |
+| **SOCC 3.0 Simplified Operator Home & Wizard** | `http://127.0.0.1:17651/` (`#home`, `#problems`, `#activity`) | Run `sh scripts/socc-v3-ctl.sh copy-token` (reads `data/v3-runtime/operator-token`) and paste into Operator Access Code | Plain-language problem wizard, pre-approval AIIT request tracking (`Waiting for approval`), history timeline, operator restore |
+| **SOCC 3.0 Technical Infrastructure Console** | `http://127.0.0.1:17651/#v3-office` | Same operator session (under **Settings → Advanced Tools**) | Raw Dual-VM status, L2 topology, technical fault catalog, Mail/AD witness probes |
+| **Employee 01 Linux Computer (`workstation-001`)** | `http://127.0.0.1:17651/workstation` | No operator token exposed (employee plane); embedded **IT Support** app uses Employee 01 popup SSO | Navy 3×2 desktop & dock: live TLS IMAPS/SMTPS **Email**, **Office Website**, real Samba **My Files** (`dept-1-1`), **Office Apps** viewers, **My Computer**, and persistent **IT Support** (`Ask AIIT` window) |
+| **Ask AIIT — Employee 01** | `http://127.0.0.1:13651/app` (or inside `/workstation#support`) | Click **Sign in with Office Account** → `employee1@example.test` / `fictional-office-demo` | SBU 1 (`OFFICE-ALDER`), paired with `employee-001` (`workstation-001`) |
 | **Ask AIIT — Colleague (Employee 03 / 05)** | `http://127.0.0.1:13651/app` | `employee3@example.test` or `employee5@example.test` / `fictional-office-demo` | Verify unaffected peer isolation during per-employee faults |
-| **AIIT — IT Administrator** | `http://127.0.0.1:13651/app` | `it1@example.test` / `fictional-office-demo` | Reviews blinded diagnostic evidence, clicks **Approve repair**, or escalates to CTO |
+| **AIIT — IT Administrator** | `http://127.0.0.1:13651/app` *(use a separate/incognito window; staff sessions are blocked inside `/workstation#support`)* | `it1@example.test` / `fictional-office-demo` | Reviews blinded diagnostic evidence, clicks **Approve repair**, or escalates to CTO |
 | **AIIT — Chief Technology Officer (CTO)** | `http://127.0.0.1:13651/app` | `cto@example.test` / `fictional-office-demo` | Reviews `ESCALATED_TO_CTO` shared infrastructure incidents and audit trail |
 
 ---

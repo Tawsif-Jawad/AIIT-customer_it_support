@@ -497,6 +497,31 @@ export const TERMINAL_COMMAND_REGISTRY: readonly CommandRegistryEntry[] = [
     enabled: true,
   },
 
+  {
+    id: 'diag.system.approved_cache_capacity',
+    version: '1.0.0',
+    name: 'Approved Agent Cache Capacity',
+    description: 'Reads filesystem capacity at the managed agent cache directory.',
+    category: 'SYSTEM',
+    kind: 'DIAGNOSTIC',
+    supportedPlatforms: ['linux'],
+    adapters: {
+      linux: { executable: 'builtin:approved-cache-capacity', argsTemplate: [], shellFamily: 'direct',
+        requiresElevation: false, supported: true },
+    },
+    allowedParameters: [],
+    requiredPrivilege: 'STANDARD_AGENT',
+    riskLevel: 'LOW',
+    requiresHumanApproval: false,
+    requiredApprovalRole: null,
+    allowAiAutoSelection: false,
+    networkDisruptionRisk: false,
+    idempotent: true,
+    maxExecutionTimeMs: 5_000,
+    expectedOutputSummary: 'Canonical cache path, total capacity and space available to the agent.',
+    enabled: true,
+  },
+
   // ==========================================================================
   // 3. SERVICE DIAGNOSTICS (LOW RISK)
   // ==========================================================================

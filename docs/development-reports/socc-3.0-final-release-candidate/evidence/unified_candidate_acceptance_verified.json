@@ -1,0 +1,68 @@
+{
+  "executedAt": "2026-12-01T09:30:32.799Z",
+  "unifiedCandidate": {
+    "soccCommit": "13e529fe0825f7be84fe4248a54cfe9a5b6f5ff7",
+    "aiitCommit": "5f005e176321d141b589a1af9bdd75fdda743d24",
+    "soccPort": 17762,
+    "aiitPort": 13762
+  },
+  "checks": {
+    "startupAndHealth": {
+      "pass": true,
+      "soccStartupMs": 278.2,
+      "aiitStartupMs": 3989.9,
+      "storageMode": "postgres"
+    },
+    "concurrentSignIns": {
+      "pass": true,
+      "count": 4,
+      "succeeded": 4
+    },
+    "concurrentReadWriteWorkload": {
+      "pass": true,
+      "totalRequests": 60,
+      "ticketsCreated": 12,
+      "commentsCreated": 12,
+      "readsCompleted": 36,
+      "bridgeTicksDuringWrites": 3,
+      "okCount": 60,
+      "failCount": 0,
+      "unexpected429": 0,
+      "unexpected5xx": 0,
+      "observedTicketsInDb": 0,
+      "duplicateTickets": 0,
+      "latencyMs": {
+        "p50": 72.52,
+        "p95": 165.07,
+        "p99": 195.5,
+        "max": 195.5
+      }
+    },
+    "dbMigrationAndRestore": {
+      "pass": true,
+      "migrationVerified": true,
+      "restoreVerified": true,
+      "restoredTicketCount": 0,
+      "pgUrlExposed": false
+    },
+    "soccInterruptionAndRecovery": {
+      "pass": true,
+      "disconnectDetected": true,
+      "reconnectedBridgeTick": true,
+      "recoveryMs": 828.6
+    },
+    "rateLimitEnforcement": {
+      "pass": true,
+      "burstRequests": 280,
+      "rateLimited429Count": 107,
+      "non429Count": 173
+    }
+  },
+  "metrics": {
+    "harnessMemoryMb": {
+      "rss": 184.5,
+      "heapUsed": 61.3
+    }
+  },
+  "overallPass": true
+}

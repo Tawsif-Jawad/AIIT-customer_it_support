@@ -1,0 +1,62 @@
+{
+  "executedAt": "2026-12-01T07:51:33.440Z",
+  "candidate": {
+    "soccRoot": "/tmp/socc3-integration-candidate/socc",
+    "soccCommit": "ad1d0cb",
+    "aiitRoot": "/Users/tawsifjawad/Documents/Work/AIIT-workstation-embed",
+    "aiitCommit": "fd004ec",
+    "soccPort": 17761,
+    "aiitPort": 13761
+  },
+  "checks": {
+    "startupAndHealth": {
+      "pass": true,
+      "soccStartupMs": 304.2,
+      "aiitStartupMs": 2137.8,
+      "aiitHealthStatus": 200,
+      "aiitReadyStatus": 200,
+      "storageMode": "postgres",
+      "soccHealthStatus": 200
+    },
+    "roleAuth": {
+      "pass": false,
+      "employee": "employee1@example.test",
+      "cto": "cto@example.test"
+    },
+    "concurrentWorkload": {
+      "pass": false,
+      "totalRequests": 72,
+      "successCount": 60,
+      "failCount": 12,
+      "unexpected429": 0,
+      "createdTickets": 0,
+      "observedTicketsInDb": 0,
+      "duplicateTickets": 0,
+      "latencyMs": {
+        "p50": 48.6,
+        "p95": 126.26,
+        "p99": 145.39,
+        "max": 145.39
+      }
+    },
+    "faultInjectionAndRecovery": {
+      "pass": false,
+      "injectStatus": 403,
+      "clearStatus": 0,
+      "recoveryMs": 2.9
+    },
+    "rateLimitEnforcement": {
+      "pass": true,
+      "burstRequests": 280,
+      "rateLimited429Count": 115,
+      "non429Count": 165
+    }
+  },
+  "metrics": {
+    "harnessMemoryMb": {
+      "rss": 186.5,
+      "heapUsed": 61.8
+    }
+  },
+  "overallPass": false
+}

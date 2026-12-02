@@ -142,6 +142,30 @@ export async function executeStructuredRegistryCommand(
   const validatedParams = validateCommandParameters(entry, platform, rawParams);
   const resolved = resolvePlatformExecutionArgs(entry, platform, validatedParams);
 
+  if (resolved.executable === 'builtin:approved-cache-capacity') {
+    let stdout = '';
+    let stderr = '';
+    try {
+      const root = fs.realpathSync(options.tempRootDir || os.tmpdir());
+      const scopePath = path.join(root, 'aiit-agent-cache');
+      const initial = fs.lstatSync(scopePath);
+      if (!initial.isDirectory() || fs.realpathSync(scopePath) !== scopePath) throw new Error();
+      const stat = fs.statfsSync(scopePath, { bigint: true });
+      const current = fs.lstatSync(scopePath);
+      const totalBytes = stat.blocks * stat.bsize;
+      const freeBytes = stat.bavail * stat.bsize;
+      if (initial.dev !== current.dev || initial.ino !== current.ino || fs.realpathSync(scopePath) !== scopePath ||
+          freeBytes < 0n || totalBytes <= 0n || freeBytes > totalBytes || totalBytes > BigInt(Number.MAX_SAFE_INTEGER)) {
+        throw new Error();
+      }
+      stdout = JSON.stringify({ scopePath, totalBytes: Number(totalBytes), freeBytes: Number(freeBytes) }) + '\n';
+    } catch {
+      stderr = 'Approved cache directory is unavailable or its capacity could not be measured safely.';
+    }
+    return { exitCode: stderr ? 1 : 0, signal: null, durationMs: Date.now() - started,
+      stdout, stderr, timedOut: false, cancelled: false };
+  }
+
   // 1. Built-in isolated enterprise readiness adapter (respects Office Infrastructure Isolation Policy)
   if (resolved.shellFamily === 'enterprise_mock_adapter') {
     const target = String(validatedParams.checkTarget || 'all');

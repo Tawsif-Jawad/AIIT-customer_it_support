@@ -1,0 +1,76 @@
+✔ review pack covers both datasets in both modes with no labels or policy context in payloads (10.156709ms)
+✔ plan verification fails closed on scope, expiry, token, request, credit or spend limits (6.758375ms)
+✔ free authorization binds exactly six attempts and requires zero spend and project verification (5.306417ms)
+✔ comparative Free Tier approval binds the exact 18-case cohort, 36 attempts and 30-second deadline (5.2695ms)
+✔ reasoning pack preserves frozen experiments and binds a twelve-request Flash-Lite-only authorization (12.894125ms)
+✔ Gemini daily quota resets at Pacific midnight, including daylight-saving changes (1.948209ms)
+✔ Gemini transport pins destination, counts reasoning, validates structured output and fails closed (10.959666ms)
+✔ provider diagnostics are bounded and redact error bodies, correlation headers and unrelated headers (1.401ms)
+✔ network diagnostics expose allowlisted codes and distinguish invalid JSON from schema-invalid model output (0.218291ms)
+✔ A/B/C compatibility pack isolates prompt and schema and stays within the three-request approval (13.535917ms)
+✔ transport handles timeout and explicit cancellation without retry (6.476375ms)
+✔ single-variable reasoning pack uses original wire schema and binds versioned continuation policy (12.480875ms)
+✔ versioned continuation policy continues on HTTP 200 local validation failures and timeouts while halting on security, billing, quota and transport errors (0.799708ms)
+✔ ingress canonicalizes mapped IPv4 and IPv6 and stops at the first untrusted hop (4.744ms)
+✔ web ingress strips client forwarding headers and configured origin defeats authority spoofing (55.519542ms)
+✔ OIDC discovery timeout leaves the API available and establishes no session (5097.164166ms)
+✔ production web requires configured TLS ingress and the TLS edge owns HSTS (92.467916ms)
+✔ authenticated intake commits a diagnostic intent and a restarted worker fences a stale claim (2476.253333ms)
+✔ PostgreSQL explicit startup rejects missing, unavailable, production and unsupported mail configuration (142.753416ms)
+▶ PostgreSQL HTTP runtime parity, rollback, concurrent numbering, worker and recovery
+  ✔ paired JSON and PostgreSQL HTTP journeys (295.665666ms)
+  ✔ Both stores redact new ticket prose across persistence, search, approvals and notifications (30.498667ms)
+  ✔ a blocked, failing write neither queues a read nor exposes an uncommitted ticket (31.7465ms)
+  ✔ API process restart restores and then enforces revocation of a development session (554.734ms)
+  ✔ zero or multiple eligible CTOs block without creating an intent (16.443125ms)
+  ✔ two same-process ticket creates commit without a numbering retry (10.160833ms)
+  ✔ two API instances allocate unique numbers with retryable conflicts and bounded pagination (117.341917ms)
+  ✔ parallel decisions, escalations and sessions preserve single-winner and isolation rules (26.847917ms)
+  ✔ connection loss inside business write rolls back ticket, history, audit and outbox (352.910042ms)
+  ✔ worker claims exclusively, recovers expired leases, retries and persists mock results (1465.006542ms)
+  ✔ a locked expired final attempt cannot stall unrelated claims (20.732375ms)
+  ✔ SIGKILL during dispatch fences stale claims and refers an unproved email (171.554958ms)
+  ✔ parallel custody acknowledgments record one custody change and audit (5.192041ms)
+  ✔ parallel SLA workers commit one escalation and one notification job (13.85475ms)
+  ✔ backup and restore preserve the exercised HTTP dataset and its relationships (165.78725ms)
+✔ PostgreSQL HTTP runtime parity, rollback, concurrent numbering, worker and recovery (4693.547625ms)
+ℹ DAY5_HTTP_PARITY {"live":[200,["environment","status","storageMode"],null],"ready":[200,["status","storageMode"],null],"health":[200,["components","service","status","timestamp","version"],null],"openapi.json":[200,["info","openapi","paths"],null],"auth/config":[200,["loginUrl","mode","ready"],null],"auth/identities":[200,["authMode","identities","keycloakRealm"],null],"dev mode OIDC login":[503,["error"],"OIDC_NOT_CONFIGURED"],"dev mode OIDC callback":[503,["error"],"OIDC_NOT_CONFIGURED"],"login invalid":[401,["error"],"INVALID_IDENTITY"],"session profile":[200,["permissions","sbu","user"],null],"unauthenticated":[401,["error"],"UNAUTHORIZED"],"catalog":[200,["categories","sbus"],null],"KB requires authentication":[401,["error"],"UNAUTHORIZED"],"KB search":[200,["items"],null],"invalid category fields":[400,["error"],"VALIDATION_ERROR"],"ticket creation":[201,["aiDecision","diagnosticMode","ticket"],null],"triage":["RESOLVED_PENDING_CONFIRMATION","LOW","ALLOWED_LOW_RISK",{"osPlatform":"macOS"}],"filtered pagination":[200,["items","pagination"],null],"pagination":{"page":1,"pageSize":1,"total":1,"totalPages":1},"invalid pagination":[400,["error"],"VALIDATION_ERROR"],"category filter":[200,["items","pagination"],null],"invalid enum filter":[200,["items","pagination"],null],"literal substring filter":[200,["items","pagination"],null],"safe deep pagination":[200,["items","pagination"],null],"cross-SBU deny":[403,["error"],"FORBIDDEN_RESOURCE"],"customer deny":[403,["error"],"FORBIDDEN_RESOURCE"],"customer approvals deny":[403,["error"],"FORBIDDEN"],"invalid comment":[400,["error"],"VALIDATION_ERROR"],"internal note":[201,["comment"],null],"ticket detail by number":[200,["aiLogs","approvals","comments","events","ticket"],null],"history":["AI_HANDLING_STARTED","AI_PROPOSED_RESOLUTION","INTERNAL_NOTE_ADDED","TICKET_CREATED","TICKET_TRIAGED"],"resolution confirmation":[200,["ticket"],null],"reopen":[200,["ticket"],null],"create approval":[201,["aiDecision","diagnosticMode","ticket"],null],"pending approval report":[200,["assetTotal","assignedAssets","attachmentCount","escalatedTickets","generatedAt","maintenanceAssets","openTickets","pendingApprovals","resolutionAttribution","retiredAssets","slaBreaches","ticketTotal"],null],"reportTotals":[5,5,3],"IT scoped report":[200,["assetTotal","assignedAssets","attachmentCount","escalatedTickets","generatedAt","maintenanceAssets","openTickets","pendingApprovals","resolutionAttribution","retiredAssets","slaBreaches","ticketTotal"],null],"itReportTotals":[0,0,0],"employee report denied":[403,["error"],"FORBIDDEN"],"approval list":[200,["items"],null],"approval decision":[200,["approval"],null],"approval replay":[409,["error"],"APPROVAL_ALREADY_DECIDED"],"IT transition":[200,["ticket"],null],"CTO escalation":[200,["ticket"],null],"notifications":[200,["deliveredTransportCount","items"],null],"escalation":["cto@example.test","EMAIL_AND_IN_APP"],"notification recipient restriction":[404,["error"],"NOTIFICATION_NOT_FOUND"],"mark notification read":[200,["notification"],null],"mark notification replay":[200,["notification"],null],"assets":[200,["items"],null],"custody scope":[403,["error"],"FORBIDDEN"],"custody acknowledgement":[200,["asset"],null],"custody replay":[200,["asset"],null],"analytics":[200,["aiResolvedPendingConfirmation","assignedToIT","bySbu","byStatus","escalatedToCTO","pendingApprovals","totalAccessibleTickets"],null],"analyticsCounts":{"totalAccessibleTickets":3,"aiResolvedPendingConfirmation":1,"assignedToIT":0,"escalatedToCTO":1,"pendingApprovals":0,"byStatus":{"RESOLVED_PENDING_CONFIRMATION":1,"ESCALATED_TO_CTO":1,"REOPENED":1},"bySbu":{"SBU-TECH":3}},"audit":[200,["items"],null],"audit deny":[403,["error"],"FORBIDDEN"],"mock directory lookup":[200,["groups","provider","record"],null],"directory deny":[403,["error"],"FORBIDDEN"],"logout":[200,["loggedOut"],null],"revoked profile":[401,["error"],"UNAUTHORIZED"]}
+ℹ DAY5_PERFORMANCE {"connectionsObserved":9,"postgres":"postgres (PostgreSQL) 18.6 (Homebrew)","node":"v26.8.1","platform":"darwin","arch":"arm64","ticketCount":17,"createEightMs":43.11741699999993,"conflicts":4,"listMs":{"median":1.1677500000000691,"p95":1.6410000000000764},"sessionMs":{"median":1.1263750000002801,"p95":2.5371250000002874}}
+ℹ DAY5_WORKER {"processed":20,"durationMs":67.57029199999988}
+ℹ DAY5_RUNTIME_RESTORE {"ticketCount":21,"jobCount":28,"auditCount":95,"sessionCount":7,"relationshipsMatched":true}
+✔ PostgreSQL OIDC persists digest sessions, revokes and rolls back login audit failures (1429.269666ms)
+✔ cookie writes reject missing/foreign Origin; same-origin logout revokes cookie and bearer (37.228ms)
+✔ expired signed tokens and expired stored sessions fail closed across restart (17.575917ms)
+✔ role revocation and service conversion apply to existing sessions immediately (18.272166ms)
+✔ customer ownership and employee asset SBU boundaries do not change global IT grant (24.643541ms)
+✔ all role/state pairs obey requester, CTO-review, closure and service boundaries (0.365917ms)
+✔ JSON arrays/null and oversized bodies fail without changing ticket state (11.141625ms)
+✔ two sealed observations correlate storage pressure and select an exact non-executable candidate (4.222208ms)
+✔ candidate selection fails closed while the approved runbook is disabled (0.290792ms)
+✔ storage advisory abstains on healthy, missing, stale, conflicting, wrong-device and unsupported evidence (0.590625ms)
+✔ tampering, untrusted output and employee instructions cannot create a recommendation (0.377958ms)
+✔ read-only scope adapter reads the actual filesystem and refuses a symlink or absent scope (1.058625ms)
+✔ advisory API requires IT role and duplicate requests with autoExecute still create no terminal jobs (119.472625ms)
+ℹ tests 48
+ℹ suites 0
+ℹ pass 48
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 15269.263042
+✔ Command Registry & Parameter Validation: rejects unregistered commands, shell injection, path traversal, and non-allowlisted hosts (1.215292ms)
+✔ Sanitization & Prompt-Injection Defense: strips ANSI OSC/CSI escape sequences, redacts secrets, and frames untrusted terminal output (0.777875ms)
+✔ Scenario 4 & Security: Unauthorized Employee/Customer terminal access, token reuse, spoofing, and cross-device access are denied and audited (130.781292ms)
+✔ Scenario 5 & Live SSE Streaming: IT Admin executes genuine local OS diagnostics, streams output over SSE, and records audit trail (138.896958ms)
+✔ enrollment rechecks business-unit scope and fences duplicate tokens for one hostname (40.316ms)
+✔ Phase 5 HTTPS/TLS & mTLS Agent Security: verifies server CA, rejects wrong CA & wrong SAN hostname, enforces mTLS client certs, expires credentials, and survives connection drops (325.860917ms)
+✔ Phase 6 Adversarial AI Verification: blocks prompt injection in tickets & output, prevents cross-user device selection, blocks repair approval bypass, and prevents premature closure (58.68375ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 985.509292

@@ -1,0 +1,112 @@
+{
+  "startedAt": "2026-11-30T11:11:07.519Z",
+  "steps": [
+    {
+      "name": "Invalid and missing access codes are distinguished",
+      "at": "2026-11-30T11:11:09.045Z",
+      "runSegment": "continuous-run-1"
+    },
+    {
+      "name": "Valid login opens Home; refresh keeps session; token not in page",
+      "at": "2026-11-30T11:11:10.226Z",
+      "runSegment": "continuous-run-1"
+    },
+    {
+      "name": "Healthy baseline incoming email delivered and synced in Employee 01 workstation",
+      "at": "2026-11-30T11:11:11.365Z",
+      "messageId": "ui-baseline-1796037070226",
+      "runSegment": "continuous-run-1"
+    },
+    {
+      "name": "Healthy baseline outgoing email sent from Employee 01 VM and verified in Employee 03 mailbox",
+      "at": "2026-11-30T11:11:11.660Z",
+      "subject": "Reply from Employee 01 1796037071365",
+      "runSegment": "continuous-run-1"
+    },
+    {
+      "name": "Wizard created verified incoming-email fault on Employee 01",
+      "at": "2026-11-30T11:11:14.938Z",
+      "instanceId": "0210e4ef-c033-4746-a5ef-bc67f4cce795",
+      "ms": 3278,
+      "operatorClicks": 7,
+      "runSegment": "continuous-run-1"
+    },
+    {
+      "name": "Workstation shows plain-language receive failure while server queues incoming mail",
+      "at": "2026-11-30T11:11:15.192Z",
+      "duringId": "ui-during-1796037074938",
+      "serverStoredCount": 2,
+      "runSegment": "continuous-run-1"
+    },
+    {
+      "name": "Workstation Get IT Support signed into embedded AIIT and prefilled blinded symptom without leaking fault internals",
+      "at": "2026-11-30T11:11:18.049Z",
+      "runSegment": "continuous-run-1"
+    },
+    {
+      "name": "SOCC linked AIIT request before approval and displays Waiting for approval",
+      "at": "2026-11-30T11:11:21.741Z",
+      "ticketNumber": "REQ-2026-1014",
+      "runSegment": "continuous-run-1"
+    },
+    {
+      "name": "IT approved scoped repair; bridge restored IMAPS and verified independent readback",
+      "at": "2026-11-30T11:11:24.021Z",
+      "ticketNumber": "REQ-2026-1014",
+      "runSegment": "continuous-run-1"
+    },
+    {
+      "name": "Workstation retrieved outage-queued email, fresh post-repair email, AND real AIIT notification emails",
+      "at": "2026-11-30T11:11:25.249Z",
+      "duringId": "ui-during-1796037074938",
+      "afterId": "ui-after-1796037084021",
+      "runSegment": "continuous-run-1"
+    },
+    {
+      "name": "Employee confirmed resolution; REQ-2026-1014 CLOSED; SOCC recorded AIIT_APPROVAL_ASSISTED_REPAIR; AIIT email notifications verified SENT",
+      "at": "2026-11-30T11:14:09.166Z",
+      "ticketNumber": "REQ-2026-1014",
+      "attribution": "AIIT_APPROVAL_ASSISTED_REPAIR",
+      "runSegment": "continuation-after-tab-selector-fix",
+      "notificationsForTicket": [
+        {
+          "notificationId": "39daa9a6-4473-4f51-ab94-fc3b0e694ed8",
+          "subject": "[REQ-2026-1014] Your support request has been received — AIIT is checking it: [SOCC:0210e4ef-c033-4746-a5ef-bc67f4cce795] I cannot receive emails.",
+          "notificationStatus": "SENT",
+          "jobState": "SENT",
+          "attempts": 1,
+          "lastError": null
+        },
+        {
+          "notificationId": "2c397f93-b715-4017-a61e-e83dc4836abf",
+          "subject": "[REQ-2026-1014] Your fix has been verified",
+          "notificationStatus": "SENT",
+          "jobState": "SENT",
+          "attempts": 1,
+          "lastError": null
+        },
+        {
+          "notificationId": "4a447325-e0e7-4ce3-9d1f-2e7cf9417e3d",
+          "subject": "[REQ-2026-1014] Your support request is complete",
+          "notificationStatus": "SENT",
+          "jobState": "SENT",
+          "attempts": 1,
+          "lastError": null
+        }
+      ]
+    },
+    {
+      "name": "Outgoing email block & operator restore verified and attributed separately as SOCC_OPERATOR_RECOVERY",
+      "at": "2026-11-30T11:20:06.624Z",
+      "subject": "Testing send after operator restore 1796037605910",
+      "runSegment": "continuation-after-compose-reload-fix"
+    },
+    {
+      "name": "Unauthorized operator and cross-origin workstation requests rejected (401/403)",
+      "at": "2026-11-30T11:20:06.637Z",
+      "runSegment": "continuation-after-compose-reload-fix"
+    }
+  ],
+  "verdict": "PASS",
+  "completedAt": "2026-11-30T11:20:06.637Z"
+}

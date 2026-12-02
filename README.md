@@ -40,7 +40,7 @@ See [implementation status](docs/IMPLEMENTATION_STATUS.md) for evidence and rele
 
 ## SOCC and workstation
 
-See the [SOCC 3.0 setup guide](docs/development-reports/socc-3.0/09_INSTALLATION_AND_STARTUP_GUIDE.md) for the native virtual office and workstation, and the [SOCC README](socc/README.md) for the standalone simulator.
+See the [SOCC 3.0 setup guide](docs/development-reports/socc-3.0/09_INSTALLATION_AND_STARTUP_GUIDE.md) for the native virtual office and workstation, the [SOCC 3.0 Final Milestone Closure & Handover Report](docs/development-reports/socc-3.0-milestone-closure/SOCC_3.0_HANDOVER_REPORT.md) (**Milestone Verdict: `PASS`**; Native Terminal Integration: **`PARTIAL`**; Phase: **Stabilization & Maintenance**), and the [SOCC README](socc/README.md) for the standalone simulator.
 
 ## Quick Start Commands
 

@@ -25,8 +25,8 @@ This replaces the click-by-click steps in `10_MANUAL_EMPLOYEE_TESTING_GUIDE.md` 
 7. Wait 5–20 seconds. You see "Checking that the problem is happening", then **Problem is happening**. If you see "Unable to create problem", the reason is written underneath.
 8. Click **Open employee workstation**.
 9. Click **Email** (or **Refresh inbox**). You see "We couldn't connect to your email service." Earlier messages stay visible.
-10. Click **Get IT Support**. Read or edit the prepared description and click **Copy description**.
-11. Click **Open IT Support (Ask AIIT)**, sign in as Employee 01, open Ask AIIT and describe the problem (for example "I cannot receive emails.").
+10. Click **Get IT Support**. When AIIT workstation embedding is enabled (`AIIT_WORKSTATION_EMBED_ORIGIN=http://127.0.0.1:17651`), the persistent **AIIT — IT Support** window opens directly on Employee 01's desktop (`#support`), signs in via a small office sign-in popup (`employee1@example.test` / `fictional-office-demo`), and pre-fills the plain-language symptom into Ask AIIT without auto-sending it (otherwise, copy the prepared description and open `http://127.0.0.1:13651/app`).
+11. Review the prepared symptom in Ask AIIT (or enter `"I cannot receive emails."`) and press **Send**.
 12. Within a few seconds SOCC's **Problems** page shows the request number and **Waiting for approval**, and Home counts it under **Active IT requests**.
 13. In a private window sign in to AIIT as the IT admin, open the request, and click **Approve repair**.
 14. Wait a few seconds for AIIT to say it is fixed.

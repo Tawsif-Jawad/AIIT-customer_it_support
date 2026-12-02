@@ -475,6 +475,7 @@ export function createServer<Store extends RequestStore>(
             '/api/terminal/executions/{id}': { get: { summary: 'Inspect execution job status, attempts, verification, and output' } },
             '/api/terminal/executions/{id}/stream': { get: { summary: 'Authenticated Server-Sent Events (SSE) output stream for an execution job' } },
             '/api/terminal/executions/{id}/cancel': { post: { summary: 'Cancel queued or running execution job and terminate process tree' } },
+            '/api/terminal/ai/storage-advisory': { post: { summary: 'Interpret persisted endpoint storage evidence without dispatch' } },
             '/api/terminal/ai/troubleshoot': { post: { summary: 'AI-assisted runbook selection and autonomous diagnostic execution for a ticket' } },
             '/api/terminal/emergency-stop': { post: { summary: 'Activate or clear global or per-device Emergency Execution Stop' } },
             '/api/terminal/policy': { get: { summary: 'Read current terminal execution policy and emergency stop status' } },
@@ -3131,6 +3132,13 @@ export function createServer<Store extends RequestStore>(
           }
         }
 
+        if (method === 'POST' && pathname === '/api/terminal/ai/storage-advisory') {
+          const body = await readBody(req);
+          const advisory = terminalService.assessStorageEvidence(state, String(body.ticketId || ''));
+          sendJson(res, 200, { advisory });
+          return;
+        }
+
         if (method === 'POST' && pathname === '/api/terminal/ai/troubleshoot') {
           const body = await readBody(req);
           const ticketId = String(body.ticketId || '');
@@ -3184,7 +3192,8 @@ export function createServer<Store extends RequestStore>(
             }
           }
 
-          sendJson(res, 200, { plan, job: createdJob, approval: createdApproval });
+          const storageAdvisory = terminalService.assessStorageEvidence(state, plan.ticketId);
+          sendJson(res, 200, { plan, job: createdJob, approval: createdApproval, storageAdvisory });
           return;
         }
 
