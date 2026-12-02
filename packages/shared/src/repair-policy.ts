@@ -1,4 +1,25 @@
+import fs from 'node:fs';
 import type { CommandRegistryEntry, ExecutionMode, TerminalSystemPolicy } from './terminal-contracts.ts';
+
+/**
+ * Optional operator policy file (`AIIT_REPAIR_POLICY_FILE`), re-read on every evaluation so an isolated lab can be
+ * configured without restarting. It must be a regular file owned by the service account and not writable by group
+ * or others; otherwise it is ignored (deny). Shape: { "highSeverityRepairAllowlist": [], "scopedActivations": [] }.
+ */
+function policyFile(env: Record<string, string | undefined>): { highSeverityRepairAllowlist: string[]; scopedActivations: string[] } {
+  const empty = { highSeverityRepairAllowlist: [], scopedActivations: [] };
+  const file = env.AIIT_REPAIR_POLICY_FILE;
+  if (!file) return empty;
+  try {
+    const st = fs.lstatSync(file);
+    if (!st.isFile() || (process.getuid && st.uid !== process.getuid()) || (st.mode & 0o022) !== 0 || st.size > 16_384) return empty;
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const list = (value: unknown) => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+    return { highSeverityRepairAllowlist: list(parsed.highSeverityRepairAllowlist), scopedActivations: list(parsed.scopedActivations) };
+  } catch {
+    return empty;
+  }
+}
 
 /**
  * Repair authorization policy. Incident severity and repair-action risk are evaluated separately:
@@ -28,7 +49,7 @@ export function repairOrganizationPolicy(env: Record<string, string | undefined>
   const raw = env.AIIT_HIGH_SEVERITY_REPAIR_ALLOWLIST ?? '';
   const list = (value: string | undefined) => (value ?? '').split(',').map(item => item.trim()).filter(Boolean);
   return {
-    highSeverityRepairAllowlist: list(raw).filter(item => /^[a-z0-9_.]+@\d+\.\d+\.\d+$/.test(item)),
+    highSeverityRepairAllowlist: [...list(raw), ...policyFile(env).highSeverityRepairAllowlist].filter(item => /^[a-z0-9_.]+@\d+\.\d+\.\d+$/.test(item)),
     crossUnitApprovers: list(env.AIIT_CROSS_UNIT_REPAIR_APPROVERS),
   };
 }
@@ -120,7 +141,8 @@ export function isScopedActive(entry: { id: string; version: string } | undefine
   if (!entry || !deviceId) return false;
   const key = `${entry.id}@${entry.version}`;
   if (!SCOPED_ACTIVATION_ELIGIBLE.has(key)) return false;
-  return (env.AIIT_SCOPED_RUNBOOK_ACTIVATION ?? '').split(',').map(item => item.trim()).includes(`${key}@${deviceId}`);
+  return [...(env.AIIT_SCOPED_RUNBOOK_ACTIVATION ?? '').split(',').map(item => item.trim()), ...policyFile(env).scopedActivations]
+    .includes(`${key}@${deviceId}`);
 }
 
 export function isAgentScopedActive(entry: { id: string; version: string } | undefined, env: Record<string, string | undefined> = process.env) {

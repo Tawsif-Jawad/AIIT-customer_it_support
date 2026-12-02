@@ -430,3 +430,21 @@ test('scoped activation: only 1.3.0, only the named device, never approval, neve
 });
 
 function env_(t: TestContext, values: Record<string, string | undefined>) { env(t, values); }
+
+test('operator policy file: re-read per evaluation, ignored unless owned and not group/other-writable', async t => {
+  const { isScopedActive, repairOrganizationPolicy } = await import('../packages/shared/src/index.ts');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aiit-policy-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'repair-policy.json');
+  const entry = getRegistryCommand('repair.system.cleanup_approved_temp', '1.3.0')!;
+  const env = { AIIT_REPAIR_POLICY_FILE: file };
+  assert.equal(isScopedActive(entry, 'dev-1', env), false, 'missing file denies');
+  fs.writeFileSync(file, JSON.stringify({ scopedActivations: ['repair.system.cleanup_approved_temp@1.3.0@dev-1'],
+    highSeverityRepairAllowlist: ['repair.system.cleanup_approved_temp@1.3.0'] }), { mode: 0o600 });
+  assert.equal(isScopedActive(entry, 'dev-1', env), true);
+  assert.equal(isScopedActive(entry, 'dev-2', env), false);
+  assert.deepEqual(repairOrganizationPolicy(env).highSeverityRepairAllowlist, ['repair.system.cleanup_approved_temp@1.3.0']);
+  fs.chmodSync(file, 0o666);
+  assert.equal(isScopedActive(entry, 'dev-1', env), false, 'a writable-by-others file is ignored');
+  assert.deepEqual(repairOrganizationPolicy(env).highSeverityRepairAllowlist, []);
+});
