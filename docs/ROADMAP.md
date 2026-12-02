@@ -35,6 +35,10 @@ Phase 2D.2A replaced path-based deletion with a quarantine-then-verify runbook (
 
 Phase 2D.2B prepared the native trial on a fresh isolated lab built from `d461658`. Cleanup `1.3.0` is activated for that one device and image only; `1.0.0` is now unavailable. A genuine cache-exhaustion fault was detected and investigated automatically, and repair stays blocked. The files become eligible at 08:51:38 UTC on 3 December 2026. All 430 tests pass, and there have been zero native repair dispatches. Next: a genuine same-unit approver and a separately authorized dispatch. See the [Phase 2D.2B report](development-reports/9d-phase-2d2b/PHASE_2D2B_TRIAL_PREPARATION_REPORT.md).
 
+## Milestone 9E — Standalone Windows and evidence-based AI
+
+Phase 1 adds a read-only Windows storage monitoring and investigation path plus an offline Gemini evidence advisory. Native Windows and live Gemini each require separate acceptance. Continue managed service packaging, desktop delivery, enterprise compatibility and independent repair verification. See the [Milestone 9E roadmap](development-reports/9e-phase1/ROADMAP.md).
+
 ## Revised sequence and acceptance
 
 | Stage | Status | Scope and intended deliverable | Acceptance evidence / outstanding gates |
