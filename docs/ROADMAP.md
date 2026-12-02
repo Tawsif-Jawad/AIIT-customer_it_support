@@ -20,6 +20,8 @@ AIIT must detect actionable problems on authorized managed endpoints and notify 
 
 See the [Phase 2C.1 milestone roadmap](development-reports/9d-phase-2c1/ROADMAP.md).
 
+Phase 2C.2 adds opt-in Linux autonomous signed investigation, deterministic evidence correlation, same-unit IT routing and the employee/IT incident portal. The next step is a separately authorized Phase 2D repair trial after review. See the [Phase 2C.2 milestone roadmap](development-reports/9d-phase-2c2/ROADMAP.md).
+
 ## Revised sequence and acceptance
 
 | Stage | Status | Scope and intended deliverable | Acceptance evidence / outstanding gates |
