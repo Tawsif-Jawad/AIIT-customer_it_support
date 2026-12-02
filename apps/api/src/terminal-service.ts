@@ -1098,8 +1098,9 @@ export class TerminalExecutionService {
       });
     }
 
-    // Duplicate delivery / idempotent completion check
-    if (['SUCCEEDED', 'FAILED', 'TIMED_OUT', 'CANCELLED'].includes(job.status)) {
+    // Duplicate delivery / idempotent completion check. An interrupted job stays interrupted: a late delivery is
+    // not accepted as its outcome; the actual endpoint state is reconciled through independent read-only checks.
+    if (['SUCCEEDED', 'FAILED', 'TIMED_OUT', 'CANCELLED', 'INTERRUPTED_NEEDS_REVIEW', 'BLOCKED'].includes(job.status)) {
       return job;
     }
 
