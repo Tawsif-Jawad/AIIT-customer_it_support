@@ -22,6 +22,8 @@ See the [Phase 2C.1 milestone roadmap](development-reports/9d-phase-2c1/ROADMAP.
 
 Phase 2C.2 adds opt-in Linux autonomous signed investigation, deterministic evidence correlation, same-unit IT routing and the employee/IT incident portal. The next step is a separately authorized Phase 2D repair trial after review. See the [Phase 2C.2 milestone roadmap](development-reports/9d-phase-2c2/ROADMAP.md).
 
+Phase 2D is **BLOCKED** with zero repair dispatches. The HIGH-severity incident restricts the cleanup runbook. No independent approval exists, and version 1.0.0 is not narrowly bounded. Review also found two approval-path gaps to fix first. See the [Phase 2D report](development-reports/9d-phase-2d/PHASE_2D_REPAIR_TRIAL_REPORT.md).
+
 ## Revised sequence and acceptance
 
 | Stage | Status | Scope and intended deliverable | Acceptance evidence / outstanding gates |
