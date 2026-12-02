@@ -234,3 +234,46 @@ test('the agent runs the read-only manifest; superseded and disabled cleanup ver
   assert.equal(getRegistryCommand('repair.system.cleanup_approved_temp', '1.3.0')!.enabled, false);
   assert.equal(f.list().filter(name => name.startsWith('entry-')).length, 2);
 });
+
+test('image-scoped agent activation runs 1.3.0 only; superseded versions stay refused', async t => {
+  const f = fixture(t);
+  const prior = process.env.AIIT_AGENT_SCOPED_ACTIVATION;
+  process.env.AIIT_AGENT_SCOPED_ACTIVATION = 'repair.system.cleanup_approved_temp@1.3.0,repair.system.cleanup_approved_temp@1.2.0,repair.system.cleanup_approved_temp@1.0.0';
+  t.after(() => { if (prior === undefined) delete process.env.AIIT_AGENT_SCOPED_ACTIVATION; else process.env.AIIT_AGENT_SCOPED_ACTIVATION = prior; });
+  const options = { timeoutMs: 10_000, maxOutputBytes: 65_536, tempRootDir: f.root };
+  const run = await executeStructuredRegistryCommand('repair.system.cleanup_approved_temp', '1.3.0', 'linux',
+    { tempScope: 'aiit-agent-cache', manifestDigest: 'a'.repeat(64) }, options);
+  assert.equal(JSON.parse(run.stdout).outcome, 'ELIGIBILITY_CHANGED', 'activated, and still bound to a reviewed manifest');
+  for (const version of ['1.2.0', '1.0.0']) {
+    assert.equal((await executeStructuredRegistryCommand('repair.system.cleanup_approved_temp', version, 'linux', { tempScope: 'aiit-agent-cache' }, options)).exitCode, 126);
+  }
+  assert.equal(f.list().filter(name => name.startsWith('entry-')).length, 2);
+});
+
+test('restoration never overwrites: a name collision keeps the replacement in quarantine and the new file intact', t => {
+  const f = fixture(t, { 'entry-000.bin': 10 });
+  const digest = String(f.dry().report.manifestDigest);
+  const run = f.execute(digest, {
+    beforeQuarantine: (_name, filePath) => { fs.unlinkSync(filePath); fs.writeFileSync(filePath, 'replacement'); },
+    afterQuarantine: (name) => fs.writeFileSync(path.join(f.cache, name), 'newer file at the same name'),
+  });
+  assert.equal(run.report.outcome, 'OUTCOME_UNCERTAIN');
+  assert.deepEqual(run.report.removed, []);
+  assert.deepEqual(run.report.heldInQuarantine, ['entry-000.bin']);
+  assert.equal(fs.readFileSync(path.join(f.cache, 'entry-000.bin'), 'utf8'), 'newer file at the same name');
+  assert.equal(f.quarantined().length, 1);
+  const held = path.join(f.root, QUARANTINE, f.quarantined()[0]);
+  assert.equal(fs.readFileSync(held, 'utf8'), 'replacement', 'the replacement is preserved, not deleted');
+});
+
+test('a pre-existing quarantine path that is not an agent-made directory stops the run with nothing removed', t => {
+  const f = fixture(t, { 'entry-000.bin': 10 });
+  const digest = String(f.dry().report.manifestDigest);
+  const elsewhere = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'aiit-q-')));
+  t.after(() => fs.rmSync(elsewhere, { recursive: true, force: true }));
+  fs.symlinkSync(elsewhere, path.join(f.root, QUARANTINE));
+  const run = f.execute(digest);
+  assert.notEqual(run.report.outcome, 'COMPLETED');
+  assert.ok(fs.existsSync(path.join(f.cache, 'entry-000.bin')));
+  assert.deepEqual(fs.readdirSync(elsewhere), []);
+});

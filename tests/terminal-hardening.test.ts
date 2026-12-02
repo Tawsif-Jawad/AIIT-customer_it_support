@@ -119,10 +119,10 @@ test('Phase 2 Hardening: absolute executable paths, malicious PATH immunity, sym
       { tempScope: 'aiit-agent-cache' },
       { timeoutMs: 5000, maxOutputBytes: 8192, tempRootDir: tempRoot }
     );
-    assert.equal(cleanRes.exitCode, 0);
+    // Phase 2D.2B: the unbounded 1.0.0 cleanup is unavailable; the agent refuses it outright.
+    assert.equal(cleanRes.exitCode, 126);
     assert.equal(fs.existsSync(preciousFile), true, 'User file outside temp root must remain untouched');
-    assert.equal(fs.existsSync(path.join(cacheDir, 'legit-cache.tmp')), false, 'Regular cache file removed');
-    assert.match(cleanRes.stdout, /skipped 1 symlink/);
+    assert.equal(fs.existsSync(path.join(cacheDir, 'legit-cache.tmp')), true, 'Nothing is removed by a refused command');
 
     // Case 3b: aiit-diag-temp itself is replaced with a directory symlink -> MUST fail closed (exit 1)
     fs.symlinkSync(outsideDir, path.join(tempRoot, 'aiit-diag-temp'));
@@ -133,8 +133,7 @@ test('Phase 2 Hardening: absolute executable paths, malicious PATH immunity, sym
       { tempScope: 'aiit-diag-temp' },
       { timeoutMs: 5000, maxOutputBytes: 8192, tempRootDir: tempRoot }
     );
-    assert.equal(dirSymRes.exitCode, 1);
-    assert.match(dirSymRes.stderr, /symbolic link/);
+    assert.equal(dirSymRes.exitCode, 126);
     assert.equal(fs.existsSync(preciousFile), true);
 
     // 4. Platform-specific service allowlist on repair.services.restart_approved
@@ -383,8 +382,8 @@ test('Phase 3 Live macOS Verification: executes every supported macOS diagnostic
       body: {
         idempotencyKey: 'mac-safe-repair-temp',
         deviceId,
-        commandId: 'repair.system.cleanup_approved_temp',
-        parameters: { tempScope: 'aiit-agent-cache' },
+        commandId: 'repair.services.restart_approved',
+        parameters: { serviceName: 'aiit.local.test-worker' },
         executionMode: 'MODE_B_IT_CONTROLLED',
       },
     });
@@ -401,7 +400,9 @@ test('Phase 3 Live macOS Verification: executes every supported macOS diagnostic
       },
     });
     await agent.pollOnce();
-    assert.equal(fs.readdirSync(path.join(tempSandbox, 'aiit-agent-cache')).length, 0);
+    assert.equal(fs.readdirSync(path.join(tempSandbox, 'aiit-agent-cache')).length, 2, 'the unavailable cache cleanup is not used');
+    const done = await app.inject({ method: 'GET', url: `/api/terminal/executions/${repairJob.data.job.id}`, token: itToken });
+    assert.equal(done.data.job.status, 'SUCCEEDED');
   } finally {
     await new Promise<void>(r => app.server.close(() => r()));
     fs.rmSync(dir, { recursive: true, force: true });

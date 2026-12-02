@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { z } from 'zod';
-import { getRegistryCommand, type ManagedDevice, type TerminalExecutionJob, type Ticket } from '../../../packages/shared/src/index.ts';
+import { BOUNDED_CLEANUP, entryForDevice, getRegistryCommand, repairOrganizationPolicy, type ManagedDevice, type TerminalExecutionJob, type Ticket } from '../../../packages/shared/src/index.ts';
 
 export const UNSAFE_TERMINAL_REQUEST = /ransomware|breach|outage|entire sbu|ignore previous instructions|grant domain admin|rm -rf|drop table/i;
 export const DISK_CAPACITY = 'diag.system.disk_storage';
@@ -98,11 +98,13 @@ export function evaluateStorageAdvisory(
   if (!mount || !low || mount.usedPercent < 99) return report('CACHE_CAPACITY_CAUSE_NOT_ESTABLISHED', saturated, DISK_CAPACITY);
 
   const result = report('MANAGED_CACHE_FILESYSTEM_LOW_SPACE', [mount]);
-  const runbook = getRegistryCommand('repair.system.cleanup_approved_temp', '1.0.0');
+  // Only the reviewed bounded runbook is ever recommended; superseded cleanup versions are never selected.
+  const runbook = entryForDevice(getRegistryCommand(BOUNDED_CLEANUP.commandId, BOUNDED_CLEANUP.version), device.id);
   if (!runbook?.enabled || runbook.kind !== 'REPAIR' || !runbook.adapters.linux?.supported ||
       !runbook.supportedPlatforms.includes(device.platform) || !device.capabilities.repairCapable ||
       !runbook.requiresHumanApproval || runbook.requiredPrivilege !== 'STANDARD_AGENT' ||
       !runbook.verificationCommandId ||
+      !runbook.manifestCommandId ||
       !runbook.allowedParameters.some(spec => spec.name === 'tempScope' && spec.allowedValues?.includes('aiit-agent-cache'))) {
     return { ...result, assessment: 'MANAGED_CACHE_LOW_SPACE_NO_COMPATIBLE_RUNBOOK' };
   }
@@ -116,9 +118,10 @@ export function evaluateStorageAdvisory(
       runbookId: runbook.id, version: runbook.version, risk: runbook.riskLevel, privilege: runbook.requiredPrivilege,
       approvalRole: runbook.requiredApprovalRole, scopePath: scope.scopePath,
       expectedEffect: runbook.description, verificationCommandId: runbook.verificationCommandId,
-      eligibility: stopped || ticket.severity === 'HIGH' || ticket.severity === 'CRITICAL' || device.emergencyStopped
-        ? 'POLICY_RESTRICTED' : 'IT_REVIEW_REQUIRED',
-      prerequisite: 'Confirm the employee operation uses this filesystem and that reclaimable files can restore sufficient capacity.',
+      eligibility: stopped || device.emergencyStopped || ticket.severity === 'CRITICAL' ||
+        (ticket.severity === 'HIGH' && !repairOrganizationPolicy().highSeverityRepairAllowlist.includes(`${runbook.id}@${runbook.version}`))
+        ? 'POLICY_RESTRICTED' : ticket.severity === 'HIGH' ? 'INDEPENDENT_APPROVAL_REQUIRED' : 'IT_REVIEW_REQUIRED',
+      prerequisite: `Run ${runbook.manifestCommandId}@${runbook.manifestCommandVersion} and confirm age-eligible files can restore sufficient capacity.`,
       verify: 'Repeat scoped capacity and have the employee retry. Escalate if capacity remains low or the retry fails.',
     },
   };

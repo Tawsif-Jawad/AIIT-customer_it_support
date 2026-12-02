@@ -55,7 +55,7 @@ import { NotificationQueueProcessor } from './queue.ts';
 import { TerminalExecutionService, verifyStorageEvidence } from './terminal-service.ts';
 import { revalidateRepairForDispatch, terminalBindingDigest } from './repair-authorization.ts';
 import { advanceIncidentRepair, latestManifestView, repairView } from './repair-lifecycle.ts';
-import { BOUNDED_CLEANUP, checkApproverIndependence, getRegistryCommand, parseCleanupReport, repairOrganizationPolicy } from '../../../packages/shared/src/index.ts';
+import { BOUNDED_CLEANUP, checkApproverIndependence, entryForDevice, getRegistryCommand, parseCleanupReport, repairOrganizationPolicy } from '../../../packages/shared/src/index.ts';
 import {EnterpriseAuthAdapter,JsonAuthenticationRepository,readEnterpriseSettings,cookieValue,sessionDigest,csrfForSession,secureEqual} from './enterprise-auth.ts';
 
 import { SessionPersistenceError, type AuthenticationRepository, type LoginFlowStore } from './enterprise-auth.ts';
@@ -2566,7 +2566,7 @@ export function createServer<Store extends RequestStore>(
                 sbuId: job.sbuId, ipAddress: clientIp, details: { code: independence.code, jobId: job.id } });
               sendError(res, 403, independence.code, independence.reason); return;
             }
-            const entry = getRegistryCommand(job.commandId, job.commandVersion);
+            const entry = entryForDevice(getRegistryCommand(job.commandId, job.commandVersion), job.deviceId);
             const check = entry ? revalidateRepairForDispatch(state, job, targetDevice, entry, terminalService.getPolicy(state),
               verifyStorageEvidence, Date.now(), { ...approval, status: 'APPROVED', approverId: currentUser.id }) : null;
             if (entry?.kind === 'REPAIR' && check && !check.ok) {

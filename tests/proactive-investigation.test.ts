@@ -15,7 +15,10 @@ function fixture(t: TestContext) {
   const priorHealth = process.env.AIIT_ENDPOINT_HEALTH;
   process.env[key] = 'unit-a';
   process.env.AIIT_ENDPOINT_HEALTH = '1';
+  const priorScoped = process.env.AIIT_SCOPED_RUNBOOK_ACTIVATION;
+  process.env.AIIT_SCOPED_RUNBOOK_ACTIVATION = 'repair.system.cleanup_approved_temp@1.3.0@endpoint';
   t.after(() => {
+    if (priorScoped === undefined) delete process.env.AIIT_SCOPED_RUNBOOK_ACTIVATION; else process.env.AIIT_SCOPED_RUNBOOK_ACTIVATION = priorScoped;
     if (prior === undefined) delete process.env[key];
     else process.env[key] = prior;
     if (priorHealth === undefined) delete process.env.AIIT_ENDPOINT_HEALTH;
@@ -55,7 +58,7 @@ test('queues one step at a time, correlates sealed evidence and routes one restr
   f.complete(scope);
   f.progress();
   f.progress();
-  assert.deepEqual(f.inspection()?.candidate,{runbookId:'repair.system.cleanup_approved_temp',version:'1.0.0',eligibility:'POLICY_RESTRICTED'});
+  assert.deepEqual(f.inspection()?.candidate,{runbookId:'repair.system.cleanup_approved_temp',version:'1.3.0',eligibility:'POLICY_RESTRICTED'});
   assert.equal(f.inspection()?.recipientId,'it');
   assert.equal(f.state.notifications.length,1);
   assert.equal(f.state.approvals.length,0);
@@ -67,8 +70,8 @@ test('the generic terminal route cannot queue or dispatch a repair restricted by
   f.progress(); f.complete(disk); f.progress(); f.complete(scope); f.progress();
   assert.equal(f.inspection()?.candidate?.eligibility,'POLICY_RESTRICTED');
   const it = {id:'it',roleName:'IT_ADMIN' as const,sbuId:'unit-a',displayName:'IT'};
-  const request = {deviceId:'endpoint',commandId:'repair.system.cleanup_approved_temp',commandVersion:'1.0.0',
-    executionMode:'MODE_B_IT_CONTROLLED' as const,idempotencyKey:'manual-cleanup',parameters:{tempScope:'aiit-agent-cache'}};
+  const request = {deviceId:'endpoint',commandId:'repair.system.cleanup_approved_temp',commandVersion:'1.3.0',
+    executionMode:'MODE_B_IT_CONTROLLED' as const,idempotencyKey:'manual-cleanup',parameters:{tempScope:'aiit-agent-cache',manifestDigest:'a'.repeat(64)}};
   assert.throws(() => f.terminal.createExecutionJob(f.state,it,request),
     (error: {errorCode?: string}) => error.errorCode === 'HIGH_SEVERITY_REPAIR_NOT_PERMITTED');
   assert.throws(() => f.terminal.createExecutionJob(f.state,{...it,roleName:'SYSTEM_SERVICE' as const},{...request,idempotencyKey:'auto-cleanup',executionMode:'MODE_A_AI_AUTOMATIC'}),
@@ -76,7 +79,7 @@ test('the generic terminal route cannot queue or dispatch a repair restricted by
   assert.equal(f.state.approvals.length,0);
   // A repair queued before the incident (legacy job) is blocked at dispatch by the same central policy.
   const prior = {...f.state.terminalExecutionJobs![0], id:'prior-repair', idempotencyKey:'manual-before-incident',
-    requestedByRole:'IT_ADMIN' as const, commandId:'repair.system.cleanup_approved_temp', status:'QUEUED' as const,
+    requestedByRole:'IT_ADMIN' as const, commandId:'repair.system.cleanup_approved_temp', commandVersion:'1.3.0', status:'QUEUED' as const,
     executionMode:'MODE_B_IT_CONTROLLED' as const, approvalId:null, createdAt:new Date(0).toISOString()};
   f.state.terminalExecutionJobs!.push(prior);
   assert.equal(f.terminal.claimNextJobForAgent(f.state,f.device,item => allowInvestigationClaim(f.state,f.device,item)),null);
@@ -181,4 +184,13 @@ test('claim rechecks active organization policy and exact incident job associati
   assert.equal(claim(),null);
   job.commandId = DISK_CAPACITY;
   assert.equal(claim()?.jobId,job.id);
+});
+
+test('without scoped activation no runbook is recommended and the confirmed diagnosis still routes to IT', t => {
+  const f = fixture(t);
+  delete process.env.AIIT_SCOPED_RUNBOOK_ACTIVATION;
+  f.progress(); f.complete(disk); f.progress(); f.complete(scope); f.progress();
+  assert.equal(f.inspection()?.candidate, undefined, 'superseded cleanup versions are never recommended');
+  assert.equal(f.inspection()?.assessment, 'MANAGED_CACHE_LOW_SPACE_NO_COMPATIBLE_RUNBOOK');
+  assert.equal(f.inspection()?.state, 'IT_REQUIRED');
 });

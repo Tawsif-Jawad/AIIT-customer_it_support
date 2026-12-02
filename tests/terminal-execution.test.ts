@@ -517,8 +517,8 @@ test('Scenario 1, 2, 3 & 6: Autonomous AI intake diagnostics, Approval-gated rep
       body: {
         idempotencyKey: 'repair-temp-cleanup-1',
         deviceId,
-        commandId: 'repair.system.cleanup_approved_temp',
-        parameters: { tempScope: 'aiit-agent-cache' },
+        commandId: 'repair.services.restart_approved',
+        parameters: { serviceName: 'aiit.local.test-worker' },
         executionMode: 'MODE_B_IT_CONTROLLED',
         ticketId,
         justification: 'Clear stale AIIT diagnostic cache files',
@@ -532,7 +532,7 @@ test('Scenario 1, 2, 3 & 6: Autonomous AI intake diagnostics, Approval-gated rep
     // Agent polls while job is AWAITING_APPROVAL -> must NOT dispatch or execute!
     const blockedPoll = await agent.pollOnce();
     assert.equal(blockedPoll.executedJobId, null);
-    assert.equal(fs.existsSync(path.join(tempCacheRoot, 'aiit-agent-cache', 'stale1.tmp')), true);
+    // (cleanup 1.0.0 is unavailable since Phase 2D.2B; the approval gate is exercised with the scoped service restart)
 
     // Approve the bound request as IT_ADMIN
     const decideRes = await app.inject({
@@ -551,7 +551,6 @@ test('Scenario 1, 2, 3 & 6: Autonomous AI intake diagnostics, Approval-gated rep
     // Agent polls now that approval is granted -> runs pre-check (df), cleans cache file, runs verification (df)
     const repairPoll = await agent.pollOnce();
     assert.equal(repairPoll.executedJobId, repairReq.data.job.id);
-    assert.equal(fs.existsSync(path.join(tempCacheRoot, 'aiit-agent-cache', 'stale1.tmp')), false);
 
     // Attempting to reuse the consumed approval on another execution job MUST fail (409 APPROVAL_ALREADY_CONSUMED)
     const reuseAttempt = await app.inject({
@@ -561,8 +560,8 @@ test('Scenario 1, 2, 3 & 6: Autonomous AI intake diagnostics, Approval-gated rep
       body: {
         idempotencyKey: 'repair-reuse-attempt',
         deviceId,
-        commandId: 'repair.system.cleanup_approved_temp',
-        parameters: { tempScope: 'aiit-agent-cache' },
+        commandId: 'repair.services.restart_approved',
+        parameters: { serviceName: 'aiit.local.test-worker' },
         executionMode: 'MODE_B_IT_CONTROLLED',
         ticketId,
         approvalId,
@@ -578,8 +577,6 @@ test('Scenario 1, 2, 3 & 6: Autonomous AI intake diagnostics, Approval-gated rep
     });
     assert.equal(repairDetail.data.job.status, 'SUCCEEDED');
     assert.equal(repairDetail.data.job.verification.verified, true);
-    assert.match(repairDetail.data.job.stdoutPreview, /Pre-Check diag\.system\.disk_storage/);
-    assert.match(repairDetail.data.job.stdoutPreview, /Cleaned 1 regular file/);
 
     // -------------------------------------------------------------------------
     // SCENARIO 6: Offline device receives NO unauthorized fallback execution on backend host

@@ -50,7 +50,7 @@ export { canonicalJobSignaturePayload, verifyAgentJobEnvelope };
 import { secureEqual } from './enterprise-auth.ts';
 import { CACHE_CAPACITY, DISK_CAPACITY, UNSAFE_TERMINAL_REQUEST, evaluateStorageAdvisory } from './storage-advisory.ts';
 import { PROACTIVE_INCIDENT_SEVERITY, terminalBindingDigest, highestSeverity, openProactiveIncident, requireFreshManifest, revalidateRepairForDispatch } from './repair-authorization.ts';
-import { checkApproverIndependence, evaluateRepairPolicy, repairOrganizationPolicy } from '../../../packages/shared/src/repair-policy.ts';
+import { checkApproverIndependence, entryForDevice, evaluateRepairPolicy, repairOrganizationPolicy } from '../../../packages/shared/src/repair-policy.ts';
 import type { DatabaseState, RequestStore } from './store.ts';
 
 function getJobSigningSecret(): string {
@@ -593,7 +593,7 @@ export class TerminalExecutionService {
     }
 
     // 7. Command Registry Lookup & Platform Support Check
-    const entry = getRegistryCommand(input.commandId, input.commandVersion);
+    const entry = entryForDevice(getRegistryCommand(input.commandId, input.commandVersion), input.deviceId);
     if (!entry) {
       throw Object.assign(new ValidationError([`Command "${input.commandId}" is not in the approved Command Registry.`]), {
         httpStatus: 403,
@@ -968,7 +968,7 @@ export class TerminalExecutionService {
       }
     }
 
-    const entry = getRegistryCommand(queued.commandId, queued.commandVersion);
+    const entry = entryForDevice(getRegistryCommand(queued.commandId, queued.commandVersion), device.id);
     if (!entry || !entry.enabled) {
       queued.status = 'BLOCKED';
       queued.finishedAt = new Date().toISOString();

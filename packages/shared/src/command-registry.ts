@@ -829,7 +829,9 @@ export const TERMINAL_COMMAND_REGISTRY: readonly CommandRegistryEntry[] = [
     preCheckCommandId: 'diag.system.disk_storage',
     verificationCommandId: 'diag.system.disk_storage',
     rollbackProcedure: 'Non-reversible cache eviction restricted exclusively to ephemeral AIIT cache files.',
-    enabled: true,
+    // Phase 2D.2B: unavailable. It removes every regular file in the scope with no count, byte, age or manifest
+    // bound. The reviewed replacement is 1.3.0 (quarantine-verified, manifest-bound).
+    enabled: false,
   },
   {
     id: 'repair.system.cleanup_approved_temp',

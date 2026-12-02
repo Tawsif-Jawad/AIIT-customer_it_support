@@ -30,17 +30,16 @@ function env(t: TestContext, values: Record<string, string | undefined>) {
   }
 }
 
-function activateBoundedRunbookForFixture(t: TestContext) {
-  const entry = getRegistryCommand('repair.system.cleanup_approved_temp', '1.3.0')!;
-  if (entry.enabled) return; // already activated earlier in this test
-  assert.equal(entry.enabled, false, 'the bounded runbook ships disabled');
-  entry.enabled = true;
-  t.after(() => { entry.enabled = false; });
+function activateBoundedRunbookForFixture(_t: TestContext) {
+  // Phase 2D.2B: no global activation. The fixture activates 1.3.0 for device 'endpoint' only through
+  // AIIT_SCOPED_RUNBOOK_ACTIVATION; the registry default must stay disabled.
+  assert.equal(getRegistryCommand('repair.system.cleanup_approved_temp', '1.3.0')!.enabled, false);
 }
 
 function fixture(t: TestContext, options: { allowlist?: boolean } = {}) {
   env(t, { AIIT_PROACTIVE_DIAGNOSTIC_SBUS: 'unit-a', AIIT_ENDPOINT_HEALTH: '1',
-    AIIT_HIGH_SEVERITY_REPAIR_ALLOWLIST: options.allowlist === false ? undefined : BOUNDED, AIIT_CROSS_UNIT_REPAIR_APPROVERS: undefined });
+    AIIT_HIGH_SEVERITY_REPAIR_ALLOWLIST: options.allowlist === false ? undefined : BOUNDED, AIIT_CROSS_UNIT_REPAIR_APPROVERS: undefined,
+    AIIT_SCOPED_RUNBOOK_ACTIVATION: 'repair.system.cleanup_approved_temp@1.3.0@endpoint' });
   const user = (id: string, roleName: User['roleName'], sbuId = 'unit-a') => ({ id, roleName, sbuId, isActive: true, email: id + '@example.test', displayName: id } as User);
   const incident: { id: string; openedAt: string; recoveredAt: string | null; investigation?: StorageInvestigation } =
     { id: 'incident-1', openedAt: new Date().toISOString(), recoveredAt: null };
@@ -66,7 +65,8 @@ function fixture(t: TestContext, options: { allowlist?: boolean } = {}) {
   advanceStorageInvestigation(state, terminal, device); complete(disk(100));
   advanceStorageInvestigation(state, terminal, device); complete(scope(4096));
   advanceStorageInvestigation(state, terminal, device);
-  assert.equal(incident.investigation?.candidate?.eligibility, 'POLICY_RESTRICTED');
+  assert.equal(incident.investigation?.candidate?.version, '1.3.0');
+  assert.equal(incident.investigation?.candidate?.eligibility, options.allowlist === false ? 'POLICY_RESTRICTED' : 'INDEPENDENT_APPROVAL_REQUIRED');
 
   // Disposable cache with two expired entries and a protected sentinel.
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'aiit-repair-')));
@@ -109,7 +109,7 @@ function fixture(t: TestContext, options: { allowlist?: boolean } = {}) {
 test('policy separates incident severity from action risk and defaults to denial', () => {
   const entry = (id: string, version: string) => getRegistryCommand(id, version);
   const base = { policy: { aiAutoLowRiskEnabled: true }, organization: { highSeverityRepairAllowlist: [], crossUnitApprovers: [] } };
-  const cleanup100 = entry('repair.system.cleanup_approved_temp', '1.0.0');
+  const cleanup100 = { ...entry('repair.system.cleanup_approved_temp', '1.3.0')!, enabled: true };
   const restart = entry('repair.services.restart_approved', '1.0.0');
   assert.equal(evaluateRepairPolicy({ ...base, entry: cleanup100, executionMode: 'MODE_B_IT_CONTROLLED', severity: 'MEDIUM' }).decision, 'HUMAN_APPROVAL');
   assert.equal(evaluateRepairPolicy({ ...base, entry: cleanup100, executionMode: 'MODE_A_AI_AUTOMATIC', severity: 'MEDIUM' }).decision, 'HUMAN_APPROVAL');
@@ -171,7 +171,7 @@ test('dispatch-time checks refuse self, under-authorized, expired, tampered and 
     ['CTO from another unit', (f, _j, a) => f.approve(a, 'cto-other-unit'), 'CROSS_UNIT_APPROVAL_DENIED'],
     ['approval expired before dispatch', (f, _j, a) => { f.approve(a, 'cto').expiresAt = new Date(Date.now() - 1).toISOString(); }, 'APPROVAL_EXPIRED'],
     ['parameters changed after approval', (f, j, a) => { f.approve(a, 'cto'); f.jobs().find(x => x.id === j)!.parameters.manifestDigest = 'c'.repeat(64); }, 'APPROVAL_BINDING_MISMATCH'],
-    ['runbook version changed after approval', (f, j, a) => { f.approve(a, 'cto'); f.jobs().find(x => x.id === j)!.commandVersion = '1.0.0'; }, 'HIGH_SEVERITY_REPAIR_NOT_PERMITTED'],
+    ['runbook version changed after approval', (f, j, a) => { f.approve(a, 'cto'); f.jobs().find(x => x.id === j)!.commandVersion = '1.0.0'; }, 'disabled prior to dispatch'],
     ['device changed after approval', (f, j, a) => {
       f.approve(a, 'cto');
       const approval = f.state.approvals.find(x => x.id === a)!;
@@ -400,3 +400,33 @@ test('interruption: revocation while queued stops dispatch; a stalled verificati
   assert.deepEqual(second.repair.history.map(h => h.state).slice(-2), ['RECOVERY_INCONCLUSIVE', 'IT_REQUIRED']);
   assert.equal(second.repairJobs().length, 1);
 });
+
+test('scoped activation: only 1.3.0, only the named device, never approval, never earlier versions', async t => {
+  const { isScopedActive, isAgentScopedActive } = await import('../packages/shared/src/index.ts');
+  const v = (version: string) => getRegistryCommand('repair.system.cleanup_approved_temp', version)!;
+  const env = { AIIT_SCOPED_RUNBOOK_ACTIVATION: ['1.0.0', '1.1.0', '1.2.0', '1.3.0'].map(x => `repair.system.cleanup_approved_temp@${x}@endpoint`).join(',') };
+  assert.deepEqual(['1.0.0', '1.1.0', '1.2.0', '1.3.0'].map(x => isScopedActive(v(x), 'endpoint', env)), [false, false, false, true]);
+  assert.equal(isScopedActive(v('1.3.0'), 'other-device', env), false);
+  assert.equal(isScopedActive(v('1.3.0'), 'endpoint', { AIIT_SCOPED_RUNBOOK_ACTIVATION: 'repair.system.cleanup_approved_temp@1.3.0@*' }), false);
+  assert.deepEqual(['1.0.0', '1.1.0', '1.3.0'].map(x => isAgentScopedActive(v(x), { AIIT_AGENT_SCOPED_ACTIVATION: `repair.system.cleanup_approved_temp@${x}` })), [false, false, true]);
+  assert.equal(v('1.3.0').enabled, false, 'the registry default stays disabled');
+
+  const f = fixture(t); // the fixture activates 1.3.0 for device 'endpoint' only, through the scoped mechanism
+  // A legacy queued job for an earlier version is still blocked, and activation dispatches nothing by itself.
+  const legacy = { ...f.jobs()[0], id: 'legacy', idempotencyKey: 'legacy', commandId: 'repair.system.cleanup_approved_temp', commandVersion: '1.1.0',
+    executionMode: 'MODE_B_IT_CONTROLLED' as const, status: 'QUEUED' as const, approvalId: null, requestedByRole: 'IT_ADMIN' as const,
+    createdAt: new Date(0).toISOString() };
+  f.jobs().push(legacy);
+  assert.equal(f.claim(), null);
+  assert.equal(legacy.status, 'BLOCKED');
+  const created = f.request(f.manifest());
+  assert.equal(created.job.status, 'AWAITING_APPROVAL', 'activation is not approval');
+  assert.equal(created.approval?.requiredRole, 'CTO');
+  assert.equal(f.claim(), null);
+  assert.throws(() => f.request(String(created.job.parameters.manifestDigest), { executionMode: 'MODE_A_AI_AUTOMATIC' }),
+    (e: { errorCode?: string }) => e.errorCode === 'HIGH_SEVERITY_AUTONOMOUS_REPAIR_DENIED');
+  f.approve(created.approval!.id, 'cto');
+  assert.equal(f.claim()?.commandVersion, '1.3.0', 'dispatchable only after independent approval, for this device');
+});
+
+function env_(t: TestContext, values: Record<string, string | undefined>) { env(t, values); }

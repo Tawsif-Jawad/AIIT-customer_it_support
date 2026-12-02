@@ -106,3 +106,31 @@ export function checkApproverIndependence(input: {
   }
   return { ok: true };
 }
+
+/**
+ * Scoped runbook activation. Only reviewed versions listed here can ever be activated outside the registry
+ * default, and only per device (server: `AIIT_SCOPED_RUNBOOK_ACTIVATION=id@version@deviceId,...`) or per sealed
+ * endpoint image (agent: `AIIT_AGENT_SCOPED_ACTIVATION=id@version`). Activation is not approval: every policy,
+ * approval and dispatch check still applies. Superseded versions (1.0.0 path cleanup, 1.1.0, 1.2.0) are never eligible.
+ */
+export const SCOPED_ACTIVATION_ELIGIBLE: ReadonlySet<string> = new Set(['repair.system.cleanup_approved_temp@1.3.0']);
+
+export function isScopedActive(entry: { id: string; version: string } | undefined, deviceId: string | null | undefined,
+  env: Record<string, string | undefined> = process.env) {
+  if (!entry || !deviceId) return false;
+  const key = `${entry.id}@${entry.version}`;
+  if (!SCOPED_ACTIVATION_ELIGIBLE.has(key)) return false;
+  return (env.AIIT_SCOPED_RUNBOOK_ACTIVATION ?? '').split(',').map(item => item.trim()).includes(`${key}@${deviceId}`);
+}
+
+export function isAgentScopedActive(entry: { id: string; version: string } | undefined, env: Record<string, string | undefined> = process.env) {
+  if (!entry) return false;
+  const key = `${entry.id}@${entry.version}`;
+  return SCOPED_ACTIVATION_ELIGIBLE.has(key) && (env.AIIT_AGENT_SCOPED_ACTIVATION ?? '').split(',').map(item => item.trim()).includes(key);
+}
+
+/** The registry entry as it applies to one device: enabled if globally enabled or scoped-active for that device. */
+export function entryForDevice<T extends { id: string; version: string; enabled: boolean }>(entry: T | undefined, deviceId: string | null | undefined): T | undefined {
+  if (!entry || entry.enabled || !isScopedActive(entry, deviceId)) return entry;
+  return { ...entry, enabled: true };
+}

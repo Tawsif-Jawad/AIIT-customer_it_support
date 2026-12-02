@@ -16,6 +16,13 @@
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import { runBoundedCleanup } from './bounded-cleanup.ts';
+import { isAgentScopedActive } from '../../../packages/shared/src/repair-policy.ts';
+import type { CommandRegistryEntry } from '../../../packages/shared/src/terminal-contracts.ts';
+
+/** Image-scoped activation of a reviewed runbook; never applies to superseded versions. */
+function agentEntry(entry: CommandRegistryEntry | undefined) {
+  return entry && !entry.enabled && isAgentScopedActive(entry) ? { ...entry, enabled: true } : entry;
+}
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -150,7 +157,7 @@ export async function executeStructuredRegistryCommand(
   }
 ): Promise<StructuredCommandResult> {
   const started = Date.now();
-  const entry = getRegistryCommand(commandId, commandVersion);
+  const entry = agentEntry(getRegistryCommand(commandId, commandVersion));
   if (!entry || !entry.enabled) {
     return {
       exitCode: 126,
@@ -945,7 +952,7 @@ export class DeviceAgentClient {
     this.seenNonces.set(envelope.nonce, expiryMs);
     this.persistStateIfConfigured();
 
-    const entry = getRegistryCommand(envelope.commandId, envelope.commandVersion);
+    const entry = agentEntry(getRegistryCommand(envelope.commandId, envelope.commandVersion));
     if (!entry || !entry.enabled || !entry.supportedPlatforms.includes(this.credentials.platform)) {
       await this.transport.request(
         'POST',

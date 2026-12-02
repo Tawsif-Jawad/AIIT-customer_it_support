@@ -140,6 +140,11 @@ export function advanceStorageInvestigation(state: DatabaseState, terminal: Term
     route('IT_REQUIRED');
     return;
   }
+  if (advisory.assessment === 'MANAGED_CACHE_LOW_SPACE_NO_COMPATIBLE_RUNBOOK') {
+    // Diagnosis confirmed but no reviewed runbook is active for this device: IT must act.
+    route('IT_REQUIRED');
+    return;
+  }
   if (next !== DISK_CAPACITY && next !== CACHE_CAPACITY) {
     route('INCONCLUSIVE');
     return;

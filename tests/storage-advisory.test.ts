@@ -41,32 +41,33 @@ function complete(commandId: string, stdout: string, id = commandId) {
 const evaluate = (jobs: TerminalExecutionJob[], options: { incident?: Ticket; endpoint?: ManagedDevice; now?: number } = {}) =>
   evaluateStorageAdvisory(options.incident ?? ticket, options.endpoint ?? device, jobs, verifyStorageEvidence, false, options.now);
 
-test('two sealed observations correlate storage pressure and select an exact non-executable candidate', () => {
+test('two sealed observations correlate storage pressure and select an exact non-executable candidate', t => {
+  const prior = process.env.AIIT_SCOPED_RUNBOOK_ACTIVATION;
+  process.env.AIIT_SCOPED_RUNBOOK_ACTIVATION = `repair.system.cleanup_approved_temp@1.3.0@${device.id}`;
+  t.after(() => { if (prior === undefined) delete process.env.AIIT_SCOPED_RUNBOOK_ACTIVATION; else process.env.AIIT_SCOPED_RUNBOOK_ACTIVATION = prior; });
   const jobs = [complete(DISK_CAPACITY, df(100)), complete(CACHE_CAPACITY, scope)];
   const result = evaluate(jobs);
   assert.equal(result.assessment, 'MANAGED_CACHE_FILESYSTEM_LOW_SPACE');
   assert.equal(result.candidate?.runbookId, 'repair.system.cleanup_approved_temp');
-  assert.equal(result.candidate?.version, '1.0.0');
+  assert.equal(result.candidate?.version, '1.3.0');
   assert.equal(result.candidate?.eligibility, 'POLICY_RESTRICTED');
-  assert.equal(result.candidate?.verificationCommandId, DISK_CAPACITY);
+  assert.equal(result.candidate?.verificationCommandId, CACHE_CAPACITY);
   assert.equal(result.dispatchAllowed, false);
   assert.equal(result.authorization, 'NOT_GRANTED');
   assert.deepEqual(result, evaluate(jobs));
   assert.equal(evaluate(jobs, { incident: { ...ticket, severity: 'MEDIUM' } }).candidate?.eligibility, 'IT_REVIEW_REQUIRED');
   assert.equal(evaluate(jobs, { endpoint: { ...device, capabilities: { ...device.capabilities, repairCapable: false } } }).candidate, null);
+  process.env.AIIT_HIGH_SEVERITY_REPAIR_ALLOWLIST = 'repair.system.cleanup_approved_temp@1.3.0';
+  try { assert.equal(evaluate(jobs).candidate?.eligibility, 'INDEPENDENT_APPROVAL_REQUIRED'); }
+  finally { delete process.env.AIIT_HIGH_SEVERITY_REPAIR_ALLOWLIST; }
+  assert.equal(evaluate(jobs, { endpoint: { ...device, id: 'another-device' } }).candidate, null, 'activation is scoped to one device');
 });
 
-test('candidate selection fails closed while the approved runbook is disabled', () => {
-  const runbook = getRegistryCommand('repair.system.cleanup_approved_temp', '1.0.0')!;
-  const original = runbook.enabled;
-  try {
-    runbook.enabled = false;
-    const result = evaluate([complete(DISK_CAPACITY, df(100)), complete(CACHE_CAPACITY, scope)]);
-    assert.equal(result.assessment, 'MANAGED_CACHE_LOW_SPACE_NO_COMPATIBLE_RUNBOOK');
-    assert.equal(result.candidate, null);
-  } finally {
-    runbook.enabled = original;
-  }
+test('candidate selection fails closed without scoped activation and never selects superseded versions', () => {
+  for (const version of ['1.0.0', '1.1.0', '1.2.0']) assert.equal(getRegistryCommand('repair.system.cleanup_approved_temp', version)!.enabled, false);
+  const result = evaluate([complete(DISK_CAPACITY, df(100)), complete(CACHE_CAPACITY, scope)]);
+  assert.equal(result.assessment, 'MANAGED_CACHE_LOW_SPACE_NO_COMPATIBLE_RUNBOOK');
+  assert.equal(result.candidate, null);
 });
 
 test('storage advisory abstains on healthy, missing, stale, conflicting, wrong-device and unsupported evidence', () => {
@@ -183,8 +184,8 @@ test('advisory API requires IT role and duplicate requests with autoExecute stil
     assert.equal((await agent.pollOnce()).executedJobId, queued.data.job.id);
   }
   const completed = await assess(it);
-  assert.equal(completed.data.advisory.assessment, 'MANAGED_CACHE_FILESYSTEM_LOW_SPACE');
-  assert.equal(completed.data.advisory.candidate.eligibility, 'POLICY_RESTRICTED');
+  assert.equal(completed.data.advisory.assessment, 'MANAGED_CACHE_LOW_SPACE_NO_COMPATIBLE_RUNBOOK');
+  assert.equal(completed.data.advisory.candidate, null, 'no runbook is active for this device');
   assert.deepEqual((await assess(it)).data, completed.data);
   const finalJobs = await app.inject({ method: 'GET', url: '/api/terminal/executions', token: it });
   assert.deepEqual(finalJobs.data.items.map((job: TerminalExecutionJob) => job.commandId).sort(),
