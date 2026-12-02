@@ -1,0 +1,13 @@
+
+Running 6 tests using 1 worker
+
+(node:81758) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  1 tests/e2e/network-automation.spec.ts:5:1 › employee sees fixture-backed diagnostic evidence and rejects a proposed recovery (4.3s)
+  ✓  2 tests/e2e/outlook-automation.spec.ts:5:1 › Outlook guidance shows its source and waits for employee confirmation (3.5s)
+  ✓  3 tests/e2e/printer-automation.spec.ts:5:1 › printer queue evidence shows recovery and allows the requester to ask for IT (2.8s)
+  ✓  4 tests/e2e/synthetic-mailbox.spec.ts:5:1 › employee requests fictional mailbox, IT approves the bound address and readback verifies it (3.2s)
+  ✓  5 tests/e2e/synthetic-unlock.spec.ts:5:1 › employee submits fictional unlock, scoped IT reviews exact action and verifies completion (3.0s)
+  ✓  6 tests/e2e/unlock-reconciliation.spec.ts:5:1 › fresh scoped IT review closes an unknown investigation without changing the outcome (3.5s)
+
+  6 passed (22.6s)

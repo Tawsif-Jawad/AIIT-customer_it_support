@@ -47,6 +47,14 @@ The isolated candidate combines the reviewed Claude repair architecture and Code
 
 The replacement Linux lab preserved its bounded ext4 fault and device/incident identity across a controlled restart. The cold checkpoint is retained pending legitimate file age and separate repair authorization. Added capability-aware corporate diagnostic suggestions, Windows evidence correlation and an integrity manifest for the Windows pilot. Live Gemini remains gated by current zero-spend verification. See the [Phase 4 roadmap](development-reports/9e-phase4/ROADMAP.md).
 
+## Milestone 9E Phase 5 — Cold restore and release candidate
+
+The isolated release candidate `m9e-phase5-rc.1` passed cold checkpoint relocation, application regression and Windows source bundle verification. Standalone ticket diagnostics now let same-unit IT request context-selected read-only endpoint evidence. Linux low-storage monitoring and deduplication were verified again on the restored device. The 10 December target is an isolated demonstration and review milestone. Native Windows, production runtime, enterprise integration, broader fleet monitoring and independent acceptance remain open.
+
+The next authorized Linux session requires a fresh eligible manifest after 3 December 2026 at 17:47:39.139 Bangladesh time, an independently provisioned same-unit CTO, approved scope and the owner's dispatch authorization. Live Gemini currently awaits same-project billing, quota and secret-binding verification. No native destructive repair ran.
+
+[Phase 5 validation](development-reports/9e-phase5/M9E_PHASE5_VALIDATION_REPORT.md) · [Final completion matrix](development-reports/9e-phase5/FINAL_PROJECT_COMPLETION_MATRIX.md)
+
 ## Revised sequence and acceptance
 
 | Stage | Status | Scope and intended deliverable | Acceptance evidence / outstanding gates |

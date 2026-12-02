@@ -1,0 +1,16 @@
+{
+  "notifications": [
+    "cd6241f8-3ca5-4f37-92b0-18492e5747be",
+    "health-it-cd6241f8-3ca5-4f37-92b0-18492e5747be"
+  ],
+  "incidentAuditIds": [
+    "dd1abac7-5424-421c-80ba-b3ff309eb006"
+  ],
+  "repairDispatches": 0,
+  "filesystemUuid": "e4250bd0abea4bf79044f41eed24af88",
+  "sameScopedPolicy": true,
+  "sameUnitActiveRoleCounts": {
+    "EMPLOYEE": 20,
+    "IT_ADMIN": 2
+  }
+}

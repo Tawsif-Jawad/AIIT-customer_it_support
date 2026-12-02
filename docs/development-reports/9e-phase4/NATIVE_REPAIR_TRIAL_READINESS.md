@@ -1,5 +1,7 @@
 # Replacement native repair trial readiness
 
+> Phase 5 verified the cold restore. Use the [updated native acceptance checklist](../9e-phase5/NATIVE_REPAIR_TRIAL_READINESS.md) for the next owner-initiated session.
+
 **Staged and preserved. Dispatch remains gated.** The replacement lab's measured candidate eligibility is **17:47:39.139 Bangladesh time on 3 December 2026**. Fresh clock, file and scope observations at trial time govern eligibility. The previous December 3 eligibility time from the stopped tmpfs lab is historical.
 
 1. Obtain separate owner authorization to resume the cold fixture and approve up to one scoped dispatch. Check the archive checksum if restoration is needed. Start the existing owner-bound database and gateway, verify the measured guest and same enrollment, and obtain fresh read-only diagnostics.

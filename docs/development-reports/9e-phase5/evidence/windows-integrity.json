@@ -1,0 +1,10 @@
+{
+  "verifiedFiles": 32,
+  "nodeMajor": 26,
+  "sourceCommit": "d48bd1070f78998dcd97d2e482e13974f0fdc6b7",
+  "architectures": [
+    "x64",
+    "arm64"
+  ],
+  "signing": "unsigned-source-pilot"
+}
