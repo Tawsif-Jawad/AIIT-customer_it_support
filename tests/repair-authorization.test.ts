@@ -324,3 +324,79 @@ test('awaiting approval: rejection cancels and an undecided approval expires', t
   advanceIncidentRepair(g.state, g.terminal, g.device);
   assert.equal(record.state, 'CANCELLED');
 });
+
+// Non-destructive interruption fixtures: no repair is ever re-dispatched after an uncertain outcome.
+function approvedRepair(t: TestContext) {
+  const f = fixture(t);
+  activateBoundedRunbookForFixture(t);
+  const digest = f.manifest();
+  const created = f.request(digest);
+  const repair = f.record(created.job.id, created.approval!.id, digest);
+  f.approve(created.approval!.id, 'cto');
+  return { f, created, repair, repairJobs: () => f.jobs().filter(j => j.commandId === 'repair.system.cleanup_approved_temp') };
+}
+
+test('interruption: API restart during a dispatched repair yields an uncertain outcome, read-only reconciliation and no retry', t => {
+  const { f, repair, repairJobs } = approvedRepair(t);
+  const envelope = f.claim()!;
+  advanceIncidentRepair(f.state, f.terminal, f.device);
+  assert.equal(repair.state, 'EXECUTING');
+  const restarted = new TerminalExecutionService({ getState: () => f.state, persist: () => undefined } as unknown as RequestStore);
+  assert.equal(restarted.reconcileInterruptedJobsOnStartup(), 1);
+  assert.equal(repairJobs()[0].status, 'INTERRUPTED_NEEDS_REVIEW');
+  advanceIncidentRepair(f.state, restarted, f.device);
+  assert.equal(repair.state, 'OUTCOME_UNCERTAIN');
+  // A late completion from the agent for the interrupted attempt is not accepted as a new result.
+  assert.doesNotThrow(() => restarted.completeAgentJob(f.state, f.device, envelope.jobId, { attemptNumber: envelope.attemptNumber,
+    nonce: envelope.nonce, stdout: '{}', stderr: '', durationMs: 1, exitCode: 0 }));
+  assert.equal(repairJobs()[0].status, 'INTERRUPTED_NEEDS_REVIEW', 'interrupted status is not overwritten by a late delivery');
+  // Only read-only verification is ever queued; the repair is never re-queued or re-claimed.
+  for (let i = 0; i < 3; i++) {
+    const next = restarted.claimNextJobForAgent(f.state, f.device, job => allowInvestigationClaim(f.state, f.device, job));
+    if (next) assert.notEqual(next.commandId, 'repair.system.cleanup_approved_temp');
+    if (next) restarted.completeAgentJob(f.state, f.device, next.jobId, { attemptNumber: next.attemptNumber, nonce: next.nonce,
+      stdout: next.commandId === 'diag.system.disk_storage' ? disk(60) : scope(1_500_000), stderr: '', durationMs: 1, exitCode: 0 });
+    advanceIncidentRepair(f.state, restarted, f.device);
+  }
+  assert.equal(repairJobs().length, 1);
+  assert.equal(repair.state, 'RECOVERY_VERIFIED', 'actual state is reconciled from independent evidence, not assumed');
+});
+
+test('interruption: duplicate and replayed result deliveries change nothing', t => {
+  const { f, repair } = approvedRepair(t);
+  const envelope = f.claim()!;
+  advanceIncidentRepair(f.state, f.terminal, f.device);
+  const result = { attemptNumber: envelope.attemptNumber, nonce: envelope.nonce, stderr: '', durationMs: 2, exitCode: 0,
+    stdout: JSON.stringify({ adapter: 'bounded-cleanup@1.3.0', mode: 'execute', outcome: 'COMPLETED', removed: ['entry-000.bin'], removedCount: 1, freedBytes: 512 }) + '\n' };
+  f.terminal.completeAgentJob(f.state, f.device, envelope.jobId, result);
+  f.terminal.completeAgentJob(f.state, f.device, envelope.jobId, result);
+  const before = JSON.stringify(f.jobs().find(j => j.id === envelope.jobId));
+  f.terminal.completeAgentJob(f.state, f.device, envelope.jobId, { ...result, nonce: 'forged', stdout: 'tampered' });
+  assert.equal(JSON.stringify(f.jobs().find(j => j.id === envelope.jobId)), before, 'a replayed or forged delivery after completion changes nothing');
+  advanceIncidentRepair(f.state, f.terminal, f.device);
+  advanceIncidentRepair(f.state, f.terminal, f.device);
+  assert.equal(repair.history.filter(h => h.state === 'AWAITING_VERIFICATION').length, 1);
+  assert.equal(repair.verificationJobIds.length, 1, 'one verification step at a time, not duplicated');
+});
+
+test('interruption: revocation while queued stops dispatch; a stalled verification result becomes inconclusive', t => {
+  const { f, created, repair } = approvedRepair(t);
+  const job = f.jobs().find(j => j.id === created.job.id)!;
+  job.cancelRequestedAt = new Date().toISOString(); // revoked between queueing and the agent's next claim
+  assert.equal(f.claim(), null);
+  assert.match(job.policyReason, /REPAIR_REVOKED/);
+  advanceIncidentRepair(f.state, f.terminal, f.device);
+  assert.equal(repair.state, 'IT_REQUIRED');
+  assert.equal(job.dispatchedEnvelope, null);
+
+  const second = approvedRepair(t);
+  const envelope = second.f.claim()!;
+  second.f.terminal.completeAgentJob(second.f.state, second.f.device, envelope.jobId, { attemptNumber: envelope.attemptNumber, nonce: envelope.nonce,
+    stdout: JSON.stringify({ adapter: 'bounded-cleanup@1.3.0', mode: 'execute', outcome: 'COMPLETED', removed: ['x'], removedCount: 1 }) + '\n',
+    stderr: '', durationMs: 1, exitCode: 0 });
+  advanceIncidentRepair(second.f.state, second.f.terminal, second.f.device);
+  assert.ok(second.f.claim(), 'verification diagnostic dispatched'); // and then the result never arrives
+  advanceIncidentRepair(second.f.state, second.f.terminal, second.f.device, Date.now() + 11 * 60_000);
+  assert.deepEqual(second.repair.history.map(h => h.state).slice(-2), ['RECOVERY_INCONCLUSIVE', 'IT_REQUIRED']);
+  assert.equal(second.repairJobs().length, 1);
+});
