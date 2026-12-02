@@ -13,7 +13,9 @@ if [ -e "$2" ]; then
   echo 'Output already exists' >&2
   exit 2
 fi
-git archive --format=zip --prefix=AIIT-Windows-Pilot/ --output="$2" "$commit" --   apps/worker/src/agent-cli.ts apps/worker/src/device-agent.ts packages/shared/src   scripts/windows package.json pnpm-lock.yaml
+git archive --format=zip --prefix=AIIT-Windows-Pilot/ --output="$2" "$commit" -- \
+  apps/worker/src/agent-cli.ts apps/worker/src/device-agent.ts apps/worker/src/bounded-cleanup.ts \
+  packages/shared/src scripts/windows package.json pnpm-lock.yaml
 python3 - "$2" "$commit" <<'PYZIP'
 import hashlib
 import json
