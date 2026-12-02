@@ -26,6 +26,8 @@ Phase 2D is **BLOCKED** with zero repair dispatches. The HIGH-severity incident 
 
 Phase 2D.1 hardened repair authorization. Self-approval is refused, and incident severity and repair risk are evaluated separately in one policy, again at dispatch. Approvals bind every nested parameter and can be revoked. A bounded, manifest-bound cleanup runbook (`1.2.0`) ships disabled, and a durable repair lifecycle tells command success apart from verified recovery. All 390 tests pass. There have been zero native repair dispatches, and the native trial is not ready. It needs runbook activation, a lab redeploy and a genuine independent approver. See the [Phase 2D.1 report](development-reports/9d-phase-2d1/PHASE_2D1_SECURITY_HARDENING_REPORT.md).
 
+Phase 2D.2A replaced path-based deletion with a quarantine-then-verify runbook (`1.3.0`, disabled), so a file swapped in at the last moment is never deleted. It integrated Milestone 9C on `claude/m9d-2d2a-integration` (424/424 tests); 9C's path-based pilot `1.1.0` ships disabled. Read-only manifests were validated on a new disposable endpoint built from that candidate. There have been zero native repair dispatches. The trial still needs activation, a genuine same-unit approver and a 24-hour file age. See the [Phase 2D.2A report](development-reports/9d-phase-2d2a/PHASE_2D2A_VALIDATION_REPORT.md).
+
 ## Revised sequence and acceptance
 
 | Stage | Status | Scope and intended deliverable | Acceptance evidence / outstanding gates |

@@ -1,0 +1,222 @@
+[
+ {
+  "at": "2026-12-02T08:37:57.218Z",
+  "stage": "image",
+  "bootId": "872f38e74dbcaaad2e8f27121e0602de",
+  "aiitCommit": "69524b5d2e4587acb1b2a11c3f3c2a15cb76edb1",
+  "treeSha256": "33ac0ba71d9268aed8dde0f1f01d366686160309ef0d0b95aa67236eaa794e90",
+  "kernelSha256": "4eb5c87867473f20f5ce5084c23f3dff587c84327f3fbba0cfe3157133c20c29",
+  "initramfsSha256": "e8d7486c5f42e070357e8a5dbe4c9bac4167a4a32c1e6e67e4e9b46e1200315c",
+  "network": "none",
+  "guestNode": "v24.22.3",
+  "cacheMount": {
+   "device": "0:26",
+   "fstype": "tmpfs",
+   "mountId": 28,
+   "options": "rw,nosuid,nodev,noexec,relatime",
+   "super": "rw,size=4096k,mode=750,uid=1500,gid=1502,inode64"
+  },
+  "bundleInGuest": "33ac0ba71d9268aed8dde0f1f01d366686160309ef0d0b95aa67236eaa794e90"
+ },
+ {
+  "at": "2026-12-02T08:37:58.508Z",
+  "stage": "enrolled",
+  "deviceId": "device-f319124d-9b23-41ab-a00e-06fdb11333e0",
+  "sbuId": "office-sbu-0",
+  "assignedUserId": "FIC-001",
+  "certUri": "urn:socc:endpoint:workstation-001:boot:872f38e74dbcaaad2e8f27121e0602de:initramfs:e8d7486c5f42e070357e8a5dbe4c9bac4167a4a32c1e6e67e4e9b46e1200315c"
+ },
+ {
+  "at": "2026-12-02T08:38:00.604Z",
+  "stage": "manifest-empty",
+  "jobId": "exec-016f90b2-d1b6-48f5-b263-fbd58e485299",
+  "status": "SUCCEEDED",
+  "exitCode": 0,
+  "verified": true,
+  "outcome": "NO_ELIGIBLE_FILES",
+  "files": 0,
+  "bytes": 0,
+  "excluded": {
+   "otherNames": 0,
+   "notRegular": 0,
+   "multiLink": 0,
+   "foreignOwner": 0,
+   "otherDevice": 0,
+   "tooRecent": 0,
+   "overLimit": 0,
+   "unreadable": 0
+  },
+  "scope": {
+   "rootDev": "26",
+   "rootIno": "1",
+   "rootUid": 1500,
+   "dirDev": "26",
+   "dirIno": "2",
+   "dirUid": 1501,
+   "fsType": "16914836"
+  },
+  "before": {
+   "freeBytes": 4177920,
+   "totalBytes": 4194304
+  },
+  "projection": {
+   "projectedFreeBytes": 4177920,
+   "projectedFreeRatio": 0.9961,
+   "meetsRecoveryCriterion": true
+  },
+  "limits": {
+   "maxFiles": 10,
+   "maxBytes": 1048576,
+   "minAgeSeconds": 86400,
+   "manifestTtlSeconds": 900
+  },
+  "manifestDigest": "8d9bd6b52f7bc3179637e753f9e04b803011cb4bd3abce20b3c4c1fc03501fa7"
+ },
+ {
+  "at": "2026-12-02T08:38:00.625Z",
+  "stage": "repair-refused-while-disabled",
+  "status": 403,
+  "code": "COMMAND_DISABLED_BY_POLICY"
+ },
+ {
+  "at": "2026-12-02T08:38:00.772Z",
+  "stage": "fault-staged",
+  "quotaBytes": 4194304,
+  "freeBytes": 4096,
+  "probe": "ENOSPC",
+  "entries": [
+   {
+    "name": "entry-001.bin",
+    "bytes": 524288,
+    "uid": 1501,
+    "nlink": 1
+   },
+   {
+    "name": "entry-002.bin",
+    "bytes": 524288,
+    "uid": 1501,
+    "nlink": 1
+   },
+   {
+    "name": "entry-003.bin",
+    "bytes": 524288,
+    "uid": 1501,
+    "nlink": 1
+   },
+   {
+    "name": "entry-004.bin",
+    "bytes": 524288,
+    "uid": 1501,
+    "nlink": 1
+   },
+   {
+    "name": "entry-005.bin",
+    "bytes": 524288,
+    "uid": 1501,
+    "nlink": 1
+   },
+   {
+    "name": "entry-006.bin",
+    "bytes": 524288,
+    "uid": 1501,
+    "nlink": 1
+   },
+   {
+    "name": "entry-007.bin",
+    "bytes": 524288,
+    "uid": 1501,
+    "nlink": 1
+   },
+   {
+    "name": "entry-008.bin",
+    "bytes": 503808,
+    "uid": 1501,
+    "nlink": 1
+   }
+  ],
+  "directory": {
+   "dev": 26,
+   "gid": 1502,
+   "ino": 2,
+   "mode": "0o2770",
+   "path": "/var/lib/aiit-agent/tmp/aiit-agent-cache",
+   "uid": 1501
+  }
+ },
+ {
+  "at": "2026-12-02T08:38:22.308Z",
+  "stage": "incident",
+  "incidentId": "e20afe60-785e-4e1f-9cc1-d7643135542e",
+  "status": "ACTIONABLE",
+  "candidate": {
+   "version": "1.0.0",
+   "runbookId": "repair.system.cleanup_approved_temp",
+   "eligibility": "POLICY_RESTRICTED"
+  },
+  "findings": [
+   {
+    "mount": "/var/lib/aiit-agent/tmp",
+    "usedPercent": 100
+   }
+  ],
+  "routing": "IT_ADMIN"
+ },
+ {
+  "at": "2026-12-02T08:38:24.461Z",
+  "stage": "manifest-fault",
+  "jobId": "exec-2782fd96-a3bf-4502-8926-be824f03da6b",
+  "status": "SUCCEEDED",
+  "exitCode": 0,
+  "verified": true,
+  "outcome": "NO_ELIGIBLE_FILES",
+  "files": 0,
+  "bytes": 0,
+  "excluded": {
+   "otherNames": 0,
+   "notRegular": 0,
+   "multiLink": 0,
+   "foreignOwner": 0,
+   "otherDevice": 0,
+   "tooRecent": 8,
+   "overLimit": 0,
+   "unreadable": 0
+  },
+  "scope": {
+   "rootDev": "26",
+   "rootIno": "1",
+   "rootUid": 1500,
+   "dirDev": "26",
+   "dirIno": "2",
+   "dirUid": 1501,
+   "fsType": "16914836"
+  },
+  "before": {
+   "freeBytes": 4096,
+   "totalBytes": 4194304
+  },
+  "projection": {
+   "projectedFreeBytes": 4096,
+   "projectedFreeRatio": 0.001,
+   "meetsRecoveryCriterion": false
+  },
+  "limits": {
+   "maxFiles": 10,
+   "maxBytes": 1048576,
+   "minAgeSeconds": 86400,
+   "manifestTtlSeconds": 900
+  },
+  "manifestDigest": "8d9bd6b52f7bc3179637e753f9e04b803011cb4bd3abce20b3c4c1fc03501fa7"
+ },
+ {
+  "at": "2026-12-02T08:38:24.490Z",
+  "stage": "incident-repair-request-refused",
+  "status": 403,
+  "code": "COMMAND_DISABLED_BY_POLICY"
+ },
+ {
+  "at": "2026-12-02T08:38:24.511Z",
+  "stage": "boundary",
+  "repairJobs": 0,
+  "repairDispatched": 0
+ }
+]
