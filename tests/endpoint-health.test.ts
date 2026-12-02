@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { observeEndpointHealth, endpointHealthPolicy } from '../apps/api/src/endpoint-health.ts';
 import { TerminalExecutionService } from '../apps/api/src/terminal-service.ts';
 import type { DatabaseState, RequestStore } from '../apps/api/src/store.ts';
@@ -17,7 +17,7 @@ function fixture() {
   return { device, state, sample, origin };
 }
 
-function enable(t: import('node:test').TestContext) {
+function enable(t: TestContext) {
   const priorEnabled = process.env.AIIT_ENDPOINT_HEALTH;
   const priorInterval = process.env.AIIT_ENDPOINT_HEALTH_INTERVAL_SECONDS;
   process.env.AIIT_ENDPOINT_HEALTH = '1';
