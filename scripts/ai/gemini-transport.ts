@@ -144,7 +144,7 @@ function parseProviderError(text: string | null) {
   } catch { return {}; }
 }
 
-export function geminiTransport(fetcher: typeof fetch = fetch) {
+export function geminiTransport(fetcher: typeof fetch = fetch, validateOutput = (value: unknown) => modelProposalSchema.safeParse(value).success) {
   return async (model: GeminiModel, expectedVersion: string, payload: string, key: string,
     deadlineMs: number, inputBound: number, caller?: AbortSignal): Promise<GeminiResponse> => {
     const start = performance.now();
@@ -205,7 +205,7 @@ export function geminiTransport(fetcher: typeof fetch = fetch) {
       let output: unknown;
       try { output = JSON.parse(text); }
       catch { return fail('INVALID_OUTPUT', { ...meta, text }); }
-      if (!modelProposalSchema.safeParse(output).success) return fail('LOCAL_SCHEMA_INVALID', { ...meta, text });
+      if (!validateOutput(output)) return fail('LOCAL_SCHEMA_INVALID', { ...meta, text });
       return { ...diagnostics, text, inferenceMs: elapsed(), ...meta };
     } catch (error) {
       const cause = error instanceof Error ? error.cause as { code?: string } | undefined : undefined;

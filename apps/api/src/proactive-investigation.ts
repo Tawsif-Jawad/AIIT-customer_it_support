@@ -1,6 +1,7 @@
+import { parseWindowsVolumes } from '../../../packages/shared/src/windows-storage.ts';
 import crypto from 'node:crypto';
 import {
-  getRegistryCommand, selectEscalationRecipient, type ManagedDevice, type StorageInvestigation, type TerminalExecutionJob,
+  WINDOWS_STORAGE, getRegistryCommand, selectEscalationRecipient, type ManagedDevice, type StorageInvestigation, type TerminalExecutionJob,
 } from '../../../packages/shared/src/index.ts';
 import { endpointHealthPolicy } from './endpoint-health.ts';
 import { isRepairVerificationJob } from './repair-lifecycle.ts';
@@ -30,7 +31,7 @@ function isAuthorizedDevice(state: DatabaseState, device: ManagedDevice) {
   const sample = device.capabilities.storageHealth;
   return Boolean(sample && sample.employeeId === device.assignedUserId && proactivePolicyAllows(device.sbuId) &&
     state.terminalPolicy?.aiAutoLowRiskEnabled && !state.terminalPolicy.emergencyStopActive && !device.emergencyStopped &&
-    device.status !== 'REVOKED' && device.platform === 'linux' && device.capabilities.diagnosticCategories.includes('SYSTEM') &&
+    device.status !== 'REVOKED' && ['linux', 'windows'].includes(device.platform) && device.capabilities.diagnosticCategories.includes('SYSTEM') &&
     device.capabilities.storageDiagnosticVersion === '1.0.0' &&
     state.users.some(user => user.id === sample.employeeId && user.sbuId === device.sbuId && user.isActive && user.roleName === 'EMPLOYEE'));
 }
@@ -39,7 +40,7 @@ export function allowInvestigationClaim(state: DatabaseState, device: ManagedDev
   if (!isProactiveJob(job)) return true;
   if (isRepairVerificationJob(device, job)) {
     const entry = getRegistryCommand(job.commandId, job.commandVersion);
-    return Boolean(device.status === 'ONLINE' && isAuthorizedDevice(state, device) && job.sbuId === device.sbuId &&
+    return Boolean(device.platform === 'linux' && device.status === 'ONLINE' && isAuthorizedDevice(state, device) && job.sbuId === device.sbuId &&
       job.commandVersion === '1.0.0' && entry?.kind === 'DIAGNOSTIC' && entry.enabled && entry.riskLevel === 'LOW' && !entry.requiresHumanApproval);
   }
   const incident = device.capabilities.storageHealth?.incident;
@@ -49,7 +50,7 @@ export function allowInvestigationClaim(state: DatabaseState, device: ManagedDev
     Date.now() - Date.parse(incident.openedAt) < MAX_AGE &&
     job.sbuId === device.sbuId && job.deviceId === device.id && job.ticketId === null &&
     job.executionMode === 'MODE_A_AI_AUTOMATIC' && job.approvalId === null &&
-    [DISK_CAPACITY,CACHE_CAPACITY].includes(job.commandId) && job.commandVersion === '1.0.0' &&
+    (device.platform === 'windows' ? job.commandId === WINDOWS_STORAGE : [DISK_CAPACITY, CACHE_CAPACITY].includes(job.commandId)) && job.commandVersion === '1.0.0' &&
     registryEntry?.kind === 'DIAGNOSTIC' && registryEntry.enabled && registryEntry.riskLevel === 'LOW' &&
     registryEntry.allowAiAutoSelection && !registryEntry.requiresHumanApproval && !registryEntry.networkDisruptionRisk);
 }
@@ -127,25 +128,40 @@ export function advanceStorageInvestigation(state: DatabaseState, terminal: Term
   const endpoint = terminal.computeEffectiveDeviceStatus(device, policy, now);
   if (endpoint.status !== 'ONLINE') return;
 
-  const advisory = evaluateStorageAdvisory({
+  const advisory = device.platform === 'windows' ? null : evaluateStorageAdvisory({
     id:incident.id, requesterId:sample.employeeId, sbuId:device.sbuId, title:'Managed cache storage pressure',
     description:'Sustained storage pressure reported by an enrolled endpoint.', severity:'HIGH',
   }, endpoint, jobs, verifyStorageEvidence, false, now, investigation.jobIds);
-  const next = advisory.followup;
-  investigation.assessment = advisory.assessment;
-  investigation.findings = advisory.findings;
-  if (advisory.candidate) {
+  const next = advisory ? advisory.followup : WINDOWS_STORAGE;
+  if (!advisory) {
+    const threshold = endpointHealthPolicy()?.lowPercent;
+    const sealed = jobs.find(job => job.commandId === WINDOWS_STORAGE && job.finishedAt &&
+      now >= Date.parse(job.finishedAt) && now - Date.parse(job.finishedAt) <= MAX_AGE &&
+      verifyStorageEvidence(job, device) === 'SEALED');
+    if (sealed) {
+      const volumes = parseWindowsVolumes(sealed.stdoutPreview);
+      investigation.findings = volumes.filter(row => threshold !== undefined && row.freePercent <= threshold)
+        .map(({ mount, usedPercent }) => ({ mount, usedPercent }));
+      const confirmed = investigation.findings.length > 0;
+      investigation.assessment = confirmed ? 'WINDOWS_VOLUME_LOW_SPACE' : 'CAPACITY_CAUSE_NOT_ESTABLISHED';
+      route(confirmed ? 'IT_REQUIRED' : 'INCONCLUSIVE');
+      return;
+    }
+  }
+  investigation.assessment = advisory?.assessment ?? 'INSUFFICIENT_DISK_EVIDENCE';
+  investigation.findings = advisory?.findings ?? [];
+  if (advisory?.candidate) {
     const {runbookId, version, eligibility} = advisory.candidate;
     investigation.candidate = {runbookId, version, eligibility};
     route('IT_REQUIRED');
     return;
   }
-  if (advisory.assessment === 'MANAGED_CACHE_LOW_SPACE_NO_COMPATIBLE_RUNBOOK') {
+  if (advisory?.assessment === 'MANAGED_CACHE_LOW_SPACE_NO_COMPATIBLE_RUNBOOK') {
     // Diagnosis confirmed but no reviewed runbook is active for this device: IT must act.
     route('IT_REQUIRED');
     return;
   }
-  if (next !== DISK_CAPACITY && next !== CACHE_CAPACITY) {
+  if (next !== DISK_CAPACITY && next !== CACHE_CAPACITY && next !== WINDOWS_STORAGE) {
     route('INCONCLUSIVE');
     return;
   }
@@ -153,7 +169,7 @@ export function advanceStorageInvestigation(state: DatabaseState, terminal: Term
   const prior = jobs.filter(job => job.commandId === next).sort((a,b) => a.createdAt.localeCompare(b.createdAt));
   const latest = prior.at(-1);
   if (!entry?.enabled || entry.kind !== 'DIAGNOSTIC' || entry.riskLevel !== 'LOW' || !entry.allowAiAutoSelection ||
-      !entry.adapters.linux?.supported || entry.adapters.linux.requiresElevation || entry.requiredPrivilege !== 'STANDARD_AGENT' ||
+      !entry.adapters[device.platform]?.supported || entry.adapters[device.platform]?.requiresElevation || entry.requiredPrivilege !== 'STANDARD_AGENT' ||
       entry.requiresHumanApproval || entry.networkDisruptionRisk ||
       prior.length >= 2 || (latest && !TRANSIENT.has(latest.status))) {
     route('INCONCLUSIVE');

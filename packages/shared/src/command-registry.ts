@@ -16,6 +16,8 @@ import {
 } from './terminal-contracts.ts';
 import { ValidationError } from './index.ts';
 
+export const WINDOWS_STORAGE = 'diag.windows.fixed_storage';
+
 export const TERMINAL_COMMAND_REGISTRY: readonly CommandRegistryEntry[] = [
   // ==========================================================================
   // 1. NETWORK DIAGNOSTICS (LOW RISK)
@@ -494,6 +496,35 @@ export const TERMINAL_COMMAND_REGISTRY: readonly CommandRegistryEntry[] = [
     idempotent: true,
     maxExecutionTimeMs: 8_000,
     expectedOutputSummary: 'Filesystem size, used bytes, available storage, and mount capacity percentage.',
+    enabled: true,
+  },
+  {
+    id: WINDOWS_STORAGE,
+    version: '1.0.0',
+    name: 'Windows Fixed Volume Capacity',
+    description: 'Reads local fixed drive capacity in MiB with a fixed CIM query.',
+    category: 'SYSTEM',
+    kind: 'DIAGNOSTIC',
+    supportedPlatforms: ['windows'],
+    adapters: {
+      windows: {
+        executable: 'powershell.exe',
+        argsTemplate: ['-NoProfile', '-NonInteractive', '-Command', '$ErrorActionPreference = "Stop"; $volumes = @(Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" | Select-Object DeviceID,@{Name="SizeMiB";Expression={[long][Math]::Floor($_.Size / 1MB)}},@{Name="FreeMiB";Expression={[long][Math]::Floor($_.FreeSpace / 1MB)}}); ConvertTo-Json -InputObject $volumes -Compress'],
+        shellFamily: 'powershell',
+        requiresElevation: false,
+        supported: true,
+      },
+    },
+    allowedParameters: [],
+    requiredPrivilege: 'STANDARD_AGENT',
+    riskLevel: 'LOW',
+    requiresHumanApproval: false,
+    requiredApprovalRole: null,
+    allowAiAutoSelection: true,
+    networkDisruptionRisk: false,
+    idempotent: true,
+    maxExecutionTimeMs: 8_000,
+    expectedOutputSummary: 'Fixed local drive letters, capacity and available space in MiB.',
     enabled: true,
   },
   {

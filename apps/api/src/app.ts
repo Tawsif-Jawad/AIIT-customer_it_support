@@ -738,7 +738,7 @@ export function createServer<Store extends RequestStore>(
           result.pendingJobCount = (state.terminalExecutionJobs ?? []).filter(job =>
             job.deviceId === agentDevice.id && job.status === 'QUEUED').length;
           store.persist();
-          sendJson(res, 200, { ...result, healthSampleIntervalMs: agentDevice.platform === 'linux' && !result.emergencyStop
+          sendJson(res, 200, { ...result, healthSampleIntervalMs: ['linux', 'windows'].includes(agentDevice.platform) && !result.emergencyStop
             ? endpointHealthPolicy()?.intervalMs ?? null : null });
           return;
         }
@@ -2957,7 +2957,8 @@ export function createServer<Store extends RequestStore>(
             incident: sample?.incident ? {
               id: sample.incident.id, openedAt: sample.incident.openedAt, recoveredAt: sample.incident.recoveredAt,
               investigation: investigationView(sample.incident.investigation, sample.incident.openedAt, view.status === 'ONLINE'),
-              diagnosisAvailable: Boolean(sample.incident.investigation?.candidate),
+              diagnosisAvailable: Boolean(sample.incident.investigation?.candidate ||
+                sample.incident.investigation?.assessment === 'WINDOWS_VOLUME_LOW_SPACE'),
               ...(currentUser.roleName !== 'EMPLOYEE' && sample.incident.investigation ? {
                 findings: sample.incident.investigation.findings,
                 candidate: sample.incident.investigation.candidate,

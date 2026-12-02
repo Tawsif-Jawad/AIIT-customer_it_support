@@ -16,6 +16,7 @@ import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import {
   DEFAULT_TERMINAL_POLICY,
+  WINDOWS_STORAGE,
   ValidationError,
   frameUntrustedTerminalOutputForAI,
   getRegistryCommand,
@@ -85,7 +86,7 @@ export function deriveDeviceVerificationKey(deviceId: string, credentialSecret: 
     .digest();
 }
 
-const SEALED_RESULT_COMMANDS = new Set([DISK_CAPACITY, CACHE_CAPACITY, 'diag.system.cleanup_manifest', 'repair.system.cleanup_approved_temp']);
+const SEALED_RESULT_COMMANDS = new Set([DISK_CAPACITY, CACHE_CAPACITY, WINDOWS_STORAGE, 'diag.system.cleanup_manifest', 'repair.system.cleanup_approved_temp']);
 
 function storageEvidenceSeal(job: TerminalExecutionJob, attempt: ExecutionAttemptRecord): string {
   return crypto.createHmac('sha256', getJobSigningSecret())
@@ -328,7 +329,7 @@ export class TerminalExecutionService {
     const capabilities: DeviceCapability = {
       shells: Array.isArray(input.capabilities?.shells) ? input.capabilities.shells.map(String).slice(0, 6) : [],
       diagnosticCategories: ['NETWORK', 'SYSTEM', 'SERVICES', 'ENTERPRISE'],
-      ...(input.platform === 'linux' && input.capabilities?.storageDiagnosticVersion === '1.0.0'
+      ...(['linux', 'windows'].includes(input.platform) && input.capabilities?.storageDiagnosticVersion === '1.0.0'
         ? { storageDiagnosticVersion: '1.0.0' } : {}),
       repairCapable: Boolean(input.capabilities?.repairCapable ?? true),
       elevatedHelperConfigured: Boolean(input.capabilities?.elevatedHelperConfigured ?? false),
@@ -455,7 +456,7 @@ export class TerminalExecutionService {
       device.osVersion = payload.osVersion.trim().slice(0, 128);
     }
     if (payload.capabilities && typeof payload.capabilities === 'object') {
-      if (device.platform === 'linux' && payload.capabilities.storageDiagnosticVersion === '1.0.0') {
+      if (['linux', 'windows'].includes(device.platform) && payload.capabilities.storageDiagnosticVersion === '1.0.0') {
         device.capabilities.storageDiagnosticVersion = '1.0.0';
       } else {
         delete device.capabilities.storageDiagnosticVersion;

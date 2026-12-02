@@ -19,6 +19,14 @@ async function main() {
   const statePath = path.resolve(process.env.AIIT_AGENT_STATE || path.join(process.cwd(), '.data', 'local-device-agent.json'));
   const enrollmentToken = process.env.AIIT_ENROLLMENT_TOKEN;
   const hostname = process.env.AIIT_AGENT_HOSTNAME || os.hostname();
+  const enrollOnly = process.argv.includes('--enroll-only');
+  if (enrollOnly && (!enrollmentToken || fs.existsSync(statePath))) {
+    throw new Error('Enrollment-only mode requires a token and a new state path.');
+  }
+  if (process.platform === 'win32' && (!process.env.AIIT_AGENT_STATE || new URL(apiBaseUrl).protocol !== 'https:')) {
+    throw new Error('Windows enrollment and service startup require HTTPS and an explicit protected state path.');
+  }
+
   const pollMs = Math.max(500, Number(process.env.AIIT_AGENT_POLL_MS || 1500));
 
   const tlsOptions: TlsTransportOptions = {
@@ -71,6 +79,7 @@ async function main() {
     return;
   }
 
+  if (enrollOnly) return;
   agent.startLoop(pollMs);
   console.log(
     JSON.stringify({

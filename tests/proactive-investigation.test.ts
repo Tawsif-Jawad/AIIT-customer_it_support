@@ -194,3 +194,19 @@ test('without scoped activation no runbook is recommended and the confirmed diag
   assert.equal(f.inspection()?.assessment, 'MANAGED_CACHE_LOW_SPACE_NO_COMPATIBLE_RUNBOOK');
   assert.equal(f.inspection()?.state, 'IT_REQUIRED');
 });
+
+test('Windows investigation confirms one signed fixed-volume reading, routes to IT, and offers no repair', t => {
+  const f = fixture(t);
+  f.device.platform = 'windows';
+  f.progress();
+  assert.equal(f.state.terminalExecutionJobs!.length, 1);
+  assert.equal(f.state.terminalExecutionJobs![0].commandId, 'diag.windows.fixed_storage');
+  f.complete('[{"DeviceID":"C:","SizeMiB":1000000,"FreeMiB":4000}]');
+  f.progress();
+  f.progress();
+  assert.equal(f.inspection()?.assessment, 'WINDOWS_VOLUME_LOW_SPACE');
+  assert.equal(f.inspection()?.recipientId, 'it');
+  assert.equal(f.inspection()?.candidate, undefined);
+  assert.equal(f.state.terminalExecutionJobs!.length, 1);
+  assert.equal(f.state.approvals.length, 0);
+});

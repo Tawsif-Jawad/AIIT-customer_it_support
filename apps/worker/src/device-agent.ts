@@ -31,6 +31,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   APPROVED_TEMP_SUBDIRS,
+  WINDOWS_STORAGE,
   TRUSTED_EXECUTABLE_DIRS,
   getRegistryCommand,
   resolvePlatformExecutionArgs,
@@ -79,7 +80,7 @@ export function detectHostCapabilities(platform = detectHostPlatform()): DeviceC
   return {
     shells,
     diagnosticCategories: ['NETWORK', 'SYSTEM', 'SERVICES', 'ENTERPRISE'],
-    ...(platform === 'linux' ? { storageDiagnosticVersion: '1.0.0' } : {}),
+    ...(['linux', 'windows'].includes(platform) ? { storageDiagnosticVersion: '1.0.0' } : {}),
     repairCapable: true,
     elevatedHelperConfigured: false,
     agentVersion: '1.1.0',
@@ -889,11 +890,21 @@ export class DeviceAgentClient {
     const capabilities = detectHostCapabilities(this.credentials.platform);
     const monotonicNow = performance.now();
     let healthSample;
-    if (this.credentials.platform === 'linux' && this.healthIntervalMs !== null &&
+    if (['linux', 'windows'].includes(this.credentials.platform) && this.healthIntervalMs !== null &&
         monotonicNow - this.lastHealthSampleMs >= this.healthIntervalMs) {
       this.lastHealthSampleMs = monotonicNow;
-      const scope = measureApprovedCache(this.tempRootDir);
-      healthSample = { at: Date.now(), freePercent: scope ? scope.freeBytes / scope.totalBytes * 100 : null };
+      let freePercent: number | null = null;
+      if (this.credentials.platform === 'windows') {
+        const { parseWindowsVolumes } = await import('../../../packages/shared/src/windows-storage.ts');
+        const measurement = await executeStructuredRegistryCommand(WINDOWS_STORAGE, '1.0.0', 'windows', {},
+          { timeoutMs: 8_000, maxOutputBytes: 8192 });
+        const volumes = measurement.exitCode === 0 ? parseWindowsVolumes(measurement.stdout) : [];
+        if (volumes.length) freePercent = Math.min(...volumes.map(volume => volume.freePercent));
+      } else {
+        const scope = measureApprovedCache(this.tempRootDir);
+        if (scope) freePercent = scope.freeBytes / scope.totalBytes * 100;
+      }
+      healthSample = { at: Date.now(), freePercent };
     }
     const hb = await this.transport.request(
       'POST',

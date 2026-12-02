@@ -26,7 +26,7 @@ export function endpointHealthPolicy() {
 export function observeEndpointHealth(state: DatabaseState, device: ManagedDevice, input: unknown, now = Date.now()) {
   const policy = endpointHealthPolicy();
   const parsed = sampleSchema.safeParse(input);
-  if (!policy || device.platform !== 'linux' || !parsed.success ||
+  if (!policy || !['linux', 'windows'].includes(device.platform) || !parsed.success ||
       device.status !== 'ONLINE' || device.emergencyStopped || state.terminalPolicy?.emergencyStopActive) return;
   const employee = state.users.find(user => user.id === device.assignedUserId && user.sbuId === device.sbuId &&
     user.isActive && user.roleName === 'EMPLOYEE');

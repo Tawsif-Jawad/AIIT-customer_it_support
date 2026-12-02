@@ -92,7 +92,7 @@ test('employee and organization assignment, platform and emergency stop fence he
   device.emergencyStopped = true;
   sample(20000, 1);
   device.emergencyStopped = false;
-  device.platform = 'windows';
+  device.platform = 'macos';
   sample(30000, 1);
   device.platform = 'linux';
   device.status = 'REVOKED';
