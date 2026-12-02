@@ -31,6 +31,8 @@ The local source pair now enforces the assigned synthetic workstation identity o
 
 [Current Stage 2 completion matrix and acceptance plan](development-reports/aiit-integrated-acceptance/STAGE_2.md)
 
+Phase 2D.2A replaced path-based deletion with a quarantine-then-verify runbook (`1.3.0`, disabled), so a file swapped in at the last moment is never deleted. It integrated Milestone 9C on `claude/m9d-2d2a-integration` (424/424 tests); 9C's path-based pilot `1.1.0` ships disabled. Read-only manifests were validated on a new disposable endpoint built from that candidate. There have been zero native repair dispatches. The trial still needs activation, a genuine same-unit approver and a 24-hour file age. See the [Phase 2D.2A report](development-reports/9d-phase-2d2a/PHASE_2D2A_VALIDATION_REPORT.md).
+
 ## Revised sequence and acceptance
 
 | Stage | Status | Scope and intended deliverable | Acceptance evidence / outstanding gates |
