@@ -19,7 +19,7 @@ export function planCorporateDiagnostics(description: string, platform: Supporte
   if (performance) for (const id of windows ? [WINDOWS_CPU_MEMORY,WINDOWS_UPTIME] : ['diag.system.cpu_memory','diag.system.hostname_uptime']) ids.add(id);
   if (application && windows) {
     ids.add(WINDOWS_APPLICATION_ERRORS);
-    if (/printer|spooler|service/i.test(text)) ids.add(WINDOWS_SERVICE_STATUS);
+    if (/printer|spooler/i.test(text)) ids.add(WINDOWS_SERVICE_STATUS);
   }
   return [...ids].flatMap(id => {
     const entry = getRegistryCommand(id,'1.0.0');

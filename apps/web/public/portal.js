@@ -912,6 +912,8 @@ function renderRichTicketDetail(detail) {
         '</div>'
       : '') +
     '<div style="display:flex;flex-wrap:wrap;gap:0.6rem;margin:1rem 0;">' + actionsHtml + '</div>' +
+    (isStaff ? '<details><summary>Device diagnostics</summary><button type="button" id="btn-review-ticket-evidence" class="btn-secondary">Review device findings</button>' +
+      '<p id="ticket-evidence-message" aria-live="polite"></p><div id="ticket-diagnostic-options"></div></details>' : '') +
     (detail.assigneeName !== undefined
       ? '<p style="font-size:0.88rem;color:var(--muted);">Assigned to ' +
         escapeHtml(detail.assigneeName || (t.assigneeId ? 'Unavailable administrator' : 'No administrator')) +
@@ -1112,6 +1114,40 @@ function renderRichTicketDetail(detail) {
       }
     };
   }
+
+  const reviewEvidence = document.getElementById('btn-review-ticket-evidence');
+  if (reviewEvidence) reviewEvidence.onclick = async () => {
+    const message = document.getElementById('ticket-evidence-message');
+    const options = document.getElementById('ticket-diagnostic-options');
+    const route = '/api/tickets/' + encodeURIComponent(t.id);
+    options.replaceChildren();
+    reviewEvidence.disabled = true;
+    try {
+      const { advisory } = await apiFetch(route+'/evidence-advisory',{method:'POST',body:'{}'});
+      message.textContent = (advisory.mode === 'GEMINI_VALIDATED' ? 'Gemini advisory: ' : '') + advisory.explanation;
+      for (const check of advisory.suggestedDiagnostics || []) {
+        const button = document.createElement('button');
+        button.className = 'btn-secondary';
+        button.type = 'button';
+        button.textContent = 'Run read-only check: ' + check.label;
+        button.onclick = async () => {
+          button.disabled = true;
+          try {
+            await apiFetch(route+'/diagnostic-check',{method:'POST',body:JSON.stringify({check:check.id})});
+            message.textContent = 'Diagnostic requested. Review the findings again after the endpoint reports.';
+          } catch (error) {
+            message.textContent = error.message;
+            button.disabled = false;
+          }
+        };
+        options.append(button);
+      }
+    } catch (error) {
+      message.textContent = error.message;
+    } finally {
+      reviewEvidence.disabled = false;
+    }
+  };
 
   const chatButton = document.getElementById('btn-ask-about-request');
   if (chatButton) chatButton.onclick = () => window.aiitAssistant?.adopt(t);

@@ -1598,6 +1598,52 @@ export function createServer<Store extends RequestStore>(
         return;
       }
 
+      const ticketCheckRoute = /^\/api\/tickets\/([a-z0-9-]{1,100})\/diagnostic-check$/.exec(pathname);
+      if (method === 'POST' && ticketCheckRoute) {
+        const state = store.getState();
+        const ticket = state.tickets.find(item => item.id === ticketCheckRoute[1] && item.sbuId === currentUser.sbuId);
+        const staff = ['IT_ADMIN','CTO'].includes(currentUser.roleName);
+        if (!staff || !ticket) {
+          sendError(res,404,'DIAGNOSTIC_SCOPE_NOT_FOUND','The diagnostic request is unavailable.');
+          return;
+        }
+        const assessment = terminalService.assessStorageEvidence(state,ticket.id);
+        const device = state.managedDevices?.find(item => item.id === assessment.deviceId);
+        const body = await readBody(req);
+        const suggestion = device && planCorporateDiagnostics(ticket.title+' '+ticket.description,device.platform)
+          .find(item => item.id === body.check);
+        if (!device || !suggestion) {
+          sendError(res,400,'DIAGNOSTIC_NOT_AVAILABLE','This read-only check is unavailable for the assigned endpoint and request.');
+          return;
+        }
+        const now = Date.now();
+        const interval = suggestion.id.endsWith('.cpu_memory') ? 60_000 : 15 * 60_000;
+        const recent = state.terminalExecutionJobs?.find(job =>
+          job.ticketId === ticket.id && job.deviceId === device.id && job.commandId === suggestion.id &&
+          now - Date.parse(job.createdAt) < interval);
+        if (recent) {
+          sendJson(res,200,{jobId:recent.id,status:recent.status});
+          return;
+        }
+        try {
+          const result = terminalService.createExecutionJob(state,currentUser,{
+            ticketId:ticket.id,deviceId:device.id,commandId:suggestion.id,commandVersion:suggestion.version,
+            parameters:{},executionMode:'MODE_B_IT_CONTROLLED',justification:'Read-only diagnostic for an employee support request.',
+            idempotencyKey:`corporate-check:${ticket.id}:${suggestion.id}:${Math.floor(now/interval)}`,
+          });
+          store.persist();
+          if (!result.idempotentReplay) recordAudit({actor:currentUser,action:'CORPORATE_DIAGNOSTIC_QUEUED',
+            resource:'TerminalExecutionJob',resourceId:result.job.id,sbuId:ticket.sbuId,ipAddress:clientIp,
+            details:{ticketId:ticket.id,commandId:suggestion.id}});
+          sendJson(res,result.idempotentReplay?200:201,{jobId:result.job.id,status:result.job.status});
+        } catch (error) {
+          const {httpStatus,errorCode} = error as {httpStatus?:number;errorCode?:string};
+          if (!httpStatus) throw error;
+          sendError(res,httpStatus,errorCode ?? 'DIAGNOSTIC_NOT_AVAILABLE','The diagnostic could not be queued. Check endpoint availability and existing jobs.');
+        }
+        return;
+      }
+
       const evidenceRoute = /^\/api\/(tickets|device-health)\/([a-z0-9-]{1,100})\/evidence-advisory$/.exec(pathname);
       if (method === 'POST' && evidenceRoute) {
         const [, scope, id] = evidenceRoute;
@@ -1626,7 +1672,8 @@ export function createServer<Store extends RequestStore>(
         });
         const recommendations = staff && ticket && device
           ? planCorporateDiagnostics(ticket.title + ' ' + ticket.description,device.platform)
-            .filter(item => !fresh.some(job => job.commandId === item.id))
+            .filter(item => !fresh.some(job => job.commandId === item.id &&
+              (!item.id.endsWith('.cpu_memory') || Date.now()-Date.parse(job.finishedAt ?? '')<60_000)))
           : [];
         const assessment = projection?.assessment ?? incident?.investigation?.assessment;
         const confirmedScope = assessment === 'MANAGED_CACHE_FILESYSTEM_LOW_SPACE' ||
