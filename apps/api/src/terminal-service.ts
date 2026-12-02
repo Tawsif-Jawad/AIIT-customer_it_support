@@ -456,7 +456,7 @@ export class TerminalExecutionService {
     }
     device.updatedAt = now;
 
-    const pendingJobCount = jobs.filter(j => j.deviceId === device.id && j.status === 'QUEUED' && allow(j)).length;
+    const pendingJobCount = jobs.filter(j => j.deviceId === device.id && j.status === 'QUEUED').length;
     const cancelJobIds = jobs
       .filter(j => j.deviceId === device.id && j.cancelRequestedAt && ['DISPATCHED', 'RUNNING', 'CANCELLED', 'TIMED_OUT'].includes(j.status))
       .map(j => j.id);
@@ -872,7 +872,7 @@ export class TerminalExecutionService {
 
     // Oldest queued job for this exact device
     const queued = jobs
-      .filter(j => j.deviceId === device.id && j.status === 'QUEUED')
+      .filter(j => j.deviceId === device.id && j.status === 'QUEUED' && allow(j))
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
 
     if (!queued) return null;
