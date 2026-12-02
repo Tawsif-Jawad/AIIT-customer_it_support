@@ -54,7 +54,7 @@ import { NotificationQueueProcessor } from './queue.ts';
 import { TerminalExecutionService, verifyStorageEvidence } from './terminal-service.ts';
 import { revalidateRepairForDispatch, terminalBindingDigest } from './repair-authorization.ts';
 import { advanceIncidentRepair, latestManifestView, repairView } from './repair-lifecycle.ts';
-import { checkApproverIndependence, getRegistryCommand, parseCleanupReport, repairOrganizationPolicy } from '../../../packages/shared/src/index.ts';
+import { BOUNDED_CLEANUP, checkApproverIndependence, getRegistryCommand, parseCleanupReport, repairOrganizationPolicy } from '../../../packages/shared/src/index.ts';
 import {EnterpriseAuthAdapter,JsonAuthenticationRepository,readEnterpriseSettings,cookieValue,sessionDigest,csrfForSession,secureEqual} from './enterprise-auth.ts';
 
 import { SessionPersistenceError, type AuthenticationRepository, type LoginFlowStore } from './enterprise-auth.ts';
@@ -3189,7 +3189,7 @@ export function createServer<Store extends RequestStore>(
             if (incidentAction[2] === 'cleanup-manifest') {
               const created = terminalService.createExecutionJob(state, currentUser, {
                 idempotencyKey: `manifest:${incidentAction[1]}:${crypto.randomUUID()}`, deviceId: device.id,
-                commandId: 'diag.system.cleanup_manifest', commandVersion: '1.0.0', parameters: { tempScope: 'aiit-agent-cache' },
+                commandId: BOUNDED_CLEANUP.manifestCommandId, commandVersion: BOUNDED_CLEANUP.manifestVersion, parameters: { tempScope: 'aiit-agent-cache' },
                 executionMode: 'MODE_B_IT_CONTROLLED', justification: 'Read-only cleanup manifest for incident review.',
               });
               store.persist();
@@ -3206,7 +3206,7 @@ export function createServer<Store extends RequestStore>(
             if (!justification) { sendError(res, 400, 'VALIDATION_ERROR', 'Justification is required.'); return; }
             const created = terminalService.createExecutionJob(state, currentUser, {
               idempotencyKey: `incident-repair:${incidentAction[1]}:${crypto.randomUUID()}`,
-              deviceId: device.id, commandId: 'repair.system.cleanup_approved_temp', commandVersion: '1.2.0',
+              deviceId: device.id, commandId: BOUNDED_CLEANUP.commandId, commandVersion: BOUNDED_CLEANUP.version,
               parameters: { tempScope: 'aiit-agent-cache', manifestDigest }, executionMode: 'MODE_B_IT_CONTROLLED',
               incidentId: incidentAction[1], justification,
             });

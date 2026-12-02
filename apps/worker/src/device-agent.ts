@@ -845,7 +845,7 @@ export class DeviceAgentClient {
 
     let preCheckNote = '';
     if (entry.kind === 'REPAIR' && entry.preCheckCommandId) {
-      const preEntry = getRegistryCommand(entry.preCheckCommandId);
+      const preEntry = getRegistryCommand(entry.preCheckCommandId, entry.preCheckCommandVersion);
       if (preEntry && preEntry.supportedPlatforms.includes(this.credentials.platform)) {
         const preRes = await executeStructuredRegistryCommand(
           preEntry.id,

@@ -48,7 +48,7 @@ export function requireFreshManifest(jobs: TerminalExecutionJob[], device: Manag
   digest: string, verify: Verify, now = Date.now()) {
   const latest = jobs
     .filter(job => job.deviceId === device.id && job.sbuId === device.sbuId && job.commandId === entry.manifestCommandId &&
-      job.commandVersion === '1.0.0' && job.status === 'SUCCEEDED')
+      job.commandVersion === (entry.manifestCommandVersion ?? '1.0.0') && job.status === 'SUCCEEDED')
     .sort((a, b) => (b.finishedAt ?? '').localeCompare(a.finishedAt ?? ''))[0];
   if (!latest) throw fail('MANIFEST_REQUIRED', 'Run the cleanup manifest dry run on this device first.');
   if (verify(latest, device) !== 'SEALED') throw fail('MANIFEST_UNSEALED', 'The latest manifest is not sealed signed evidence.');

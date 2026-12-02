@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 
 /**
- * Approved cache contracts for the bounded manifest cleanup (repair.system.cleanup_approved_temp@1.2.0).
+ * Approved cache contracts for the bounded quarantine cleanup (repair.system.cleanup_approved_temp@1.3.0).
  * A file inside the cache directory is not eligible merely by location: it must match the cache owner's
  * entry naming, be owned by the cache owner, be single-link, on the same filesystem, and be older than the
  * contract's minimum age.
@@ -35,7 +35,14 @@ export const APPROVED_CACHE_CONTRACTS: Readonly<Record<string, ApprovedCacheCont
   },
 };
 
-export const CLEANUP_ADAPTER = 'bounded-cleanup@1.2.0';
+export const CLEANUP_ADAPTER = 'bounded-cleanup@1.3.0';
+
+/** The reviewed bounded cleanup and its read-only manifest. Earlier versions are non-executable reservations. */
+export const BOUNDED_CLEANUP = {
+  commandId: 'repair.system.cleanup_approved_temp', version: '1.3.0',
+  manifestCommandId: 'diag.system.cleanup_manifest', manifestVersion: '1.1.0',
+  quarantineName: '.aiit-cleanup-quarantine',
+} as const;
 
 export type CleanupOutcome =
   | 'MANIFEST_READY' | 'NO_ELIGIBLE_FILES' | 'COMPLETED' | 'PARTIAL' | 'TIMED_OUT'
@@ -43,13 +50,13 @@ export type CleanupOutcome =
   | 'LEASE_HELD' | 'FILESYSTEM_ERROR' | 'OUTCOME_UNCERTAIN';
 
 export interface CleanupCandidate { name: string; ino: string; bytes: number; ctimeMs: number; sha256: string }
-export interface CleanupScopeIdentity { rootDev: string; dirDev: string; dirIno: string; dirUid: number; fsType: string }
+export interface CleanupScopeIdentity { rootDev: string; rootIno: string; rootUid: number; dirDev: string; dirIno: string; dirUid: number; fsType: string }
 
 /** Canonical digest over everything the approval reviews. Excludes time so the agent can re-derive it. */
 export function cleanupManifestDigest(contract: ApprovedCacheContract, scope: CleanupScopeIdentity, candidates: readonly CleanupCandidate[]) {
   const canonical = JSON.stringify({
     adapter: CLEANUP_ADAPTER, contract: contract.scope, maxFiles: contract.maxFiles, maxBytes: contract.maxBytes, minAgeMs: contract.minAgeMs,
-    scope: [scope.rootDev, scope.dirDev, scope.dirIno, scope.dirUid, scope.fsType],
+    scope: [scope.rootDev, scope.rootIno, scope.rootUid, scope.dirDev, scope.dirIno, scope.dirUid, scope.fsType],
     candidates: candidates.map(c => [c.name, c.ino, c.bytes, c.ctimeMs, c.sha256]),
   });
   return createHash('sha256').update(canonical).digest('hex');

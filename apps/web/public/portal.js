@@ -1243,10 +1243,12 @@ async function loadNotifications() {
       const bytes = value => value == null ? 'unknown' : Number(value).toLocaleString() + ' bytes';
       if (!repair) {
         if (incident.recoveredAt || !incident.candidate) return '';
-        return '<div class="repair-panel"><p><strong>Bounded cleanup</strong> (repair.system.cleanup_approved_temp@1.2.0). ' +
-          'Removes only files listed in a reviewed manifest: at most 10 files and 1 MiB, each older than 24 hours.</p>' +
+        return '<div class="repair-panel"><p><strong>Bounded cleanup</strong> (repair.system.cleanup_approved_temp@1.3.0). ' +
+          'Removes only files listed in a reviewed manifest, each verified in an agent-only quarantine first: at most 10 files and 1 MiB, each older than 24 hours.</p>' +
           (manifest ? '<p>' + escapeHtml('Latest manifest: ' + (manifest.outcome || manifest.status) + ' · ' + manifest.files + ' file(s) · ' +
-            bytes(manifest.bytes) + (manifest.finishedAt ? ' · ' + new Date(manifest.finishedAt).toLocaleString() : '')) + '</p>' : '') +
+            bytes(manifest.bytes) + (manifest.finishedAt ? ' · ' + new Date(manifest.finishedAt).toLocaleString() : '')) + '</p>' +
+            (manifest.projection ? '<p>' + escapeHtml('Projected free space after cleanup: ' + bytes(manifest.projection.projectedFreeBytes) +
+              (manifest.projection.meetsRecoveryCriterion ? ' (meets the recovery criterion)' : ' (would NOT meet the recovery criterion)')) + '</p>' : '') : '') +
           '<button type="button" class="btn-secondary btn-repair-manifest" data-incident-id="' + escapeHtml(incident.id) + '">Run read-only manifest</button> ' +
           (manifest && manifest.outcome === 'MANIFEST_READY' && manifest.manifestDigest
             ? '<button type="button" class="btn-secondary btn-repair-request" data-incident-id="' + escapeHtml(incident.id) +

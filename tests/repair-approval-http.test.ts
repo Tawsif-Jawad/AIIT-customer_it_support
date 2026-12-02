@@ -121,10 +121,10 @@ test('incident repair routes: read-only manifest runs, inactive runbook and rece
   const disabled = await f.app.inject({ method: 'POST', url: '/api/terminal/incidents/incident-http/repair-request', token: f.it,
     body: { manifestDigest: report.manifestDigest, justification: 'Fixture' } });
   assert.equal(disabled.status, 403, 'the bounded runbook is not activated');
-  const entry = getRegistryCommand('repair.system.cleanup_approved_temp', '1.2.0')!;
+  const entry = getRegistryCommand('repair.system.cleanup_approved_temp', '1.3.0')!;
   entry.enabled = true;
   t.after(() => { entry.enabled = false; });
-  process.env.AIIT_HIGH_SEVERITY_REPAIR_ALLOWLIST = 'repair.system.cleanup_approved_temp@1.2.0';
+  process.env.AIIT_HIGH_SEVERITY_REPAIR_ALLOWLIST = 'repair.system.cleanup_approved_temp@1.3.0';
   const empty = await f.app.inject({ method: 'POST', url: '/api/terminal/incidents/incident-http/repair-request', token: f.it,
     body: { manifestDigest: report.manifestDigest, justification: 'Fixture' } });
   assert.equal(empty.status, 409);

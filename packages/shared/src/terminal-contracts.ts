@@ -192,6 +192,9 @@ export interface CommandRegistryEntry {
   rollbackProcedure?: string;
   /** Read-only dry run whose sealed manifest digest must bind this repair. */
   manifestCommandId?: string;
+  manifestCommandVersion?: string;
+  /** Version of preCheckCommandId the agent runs; defaults to the first registered version. */
+  preCheckCommandVersion?: string;
   enabled: boolean;
 }
 

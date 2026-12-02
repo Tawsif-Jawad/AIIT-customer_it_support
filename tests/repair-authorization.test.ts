@@ -18,7 +18,7 @@ import {
  * Automated fixture approvals only. The ids `it-requester`, `it-peer` and `cto` are disposable test principals;
  * nothing here represents a genuine independent human approval for the native repair trial.
  */
-const BOUNDED = 'repair.system.cleanup_approved_temp@1.2.0';
+const BOUNDED = 'repair.system.cleanup_approved_temp@1.3.0';
 const disk = (pct: number) => `Filesystem Size Used Available Capacity Mounted on\ntmpfs 4M 4M 4K ${pct}% /srv/cache\n`;
 const scope = (free: number) => JSON.stringify({ scopePath: '/srv/cache/aiit-agent-cache', totalBytes: 4194304, freeBytes: free });
 
@@ -31,7 +31,7 @@ function env(t: TestContext, values: Record<string, string | undefined>) {
 }
 
 function activateBoundedRunbookForFixture(t: TestContext) {
-  const entry = getRegistryCommand('repair.system.cleanup_approved_temp', '1.2.0')!;
+  const entry = getRegistryCommand('repair.system.cleanup_approved_temp', '1.3.0')!;
   if (entry.enabled) return; // already activated earlier in this test
   assert.equal(entry.enabled, false, 'the bounded runbook ships disabled');
   entry.enabled = true;
@@ -79,7 +79,7 @@ function fixture(t: TestContext, options: { allowlist?: boolean } = {}) {
   const it = (id: string) => ({ ...state.users.find(u => u.id === id)!, displayName: id });
   const manifest = () => {
     terminal.createExecutionJob(state, it('it-requester'), { idempotencyKey: 'manifest-' + crypto.randomUUID(), deviceId: device.id,
-      commandId: 'diag.system.cleanup_manifest', commandVersion: '1.0.0', parameters: { tempScope: 'aiit-agent-cache' },
+      commandId: 'diag.system.cleanup_manifest', commandVersion: '1.1.0', parameters: { tempScope: 'aiit-agent-cache' },
       executionMode: 'MODE_B_IT_CONTROLLED' });
     const report = runBoundedCleanup({ scope: 'aiit-agent-cache', mode: 'dry_run', expectedDigest: 'none', tempRootDir: root, nowMs: agentNow }).report;
     const job = complete(JSON.stringify(report) + '\n');
@@ -88,11 +88,11 @@ function fixture(t: TestContext, options: { allowlist?: boolean } = {}) {
   };
   const request = (digest: string, overrides: Record<string, unknown> = {}) => terminal.createExecutionJob(state, it('it-requester'), {
     idempotencyKey: 'repair-' + crypto.randomUUID(), deviceId: device.id, commandId: 'repair.system.cleanup_approved_temp',
-    commandVersion: '1.2.0', parameters: { tempScope: 'aiit-agent-cache', manifestDigest: digest }, executionMode: 'MODE_B_IT_CONTROLLED',
+    commandVersion: '1.3.0', parameters: { tempScope: 'aiit-agent-cache', manifestDigest: digest }, executionMode: 'MODE_B_IT_CONTROLLED',
     incidentId: incident.id, justification: 'Fixture repair request', ...overrides });
   const record = (jobId: string, approvalId: string | null, digest: string) => {
     incident.investigation!.repair = { state: 'AWAITING_APPROVAL', jobId, approvalId, commandId: 'repair.system.cleanup_approved_temp',
-      commandVersion: '1.2.0', manifestDigest: digest, manifestFiles: 2, manifestBytes: 1024, requestedById: 'it-requester',
+      commandVersion: '1.3.0', manifestDigest: digest, manifestFiles: 2, manifestBytes: 1024, requestedById: 'it-requester',
       requestedAt: new Date().toISOString(), history: [], verificationJobIds: [], before: { freeBytes: 4096, totalBytes: 4194304 } };
     return incident.investigation!.repair;
   };
@@ -127,7 +127,7 @@ test('policy separates incident severity from action risk and defaults to denial
   for (const severity of [null, 'LOW', 'HIGH'] as const) {
     assert.equal(evaluateRepairPolicy({ ...noOverride, entry: prohibited, executionMode: 'MODE_B_IT_CONTROLLED', severity }).code, 'ACTION_PROHIBITED');
   }
-  assert.equal(evaluateRepairPolicy({ ...base, entry: entry('repair.system.cleanup_approved_temp', '1.2.0'), executionMode: 'MODE_B_IT_CONTROLLED', severity: null }).code, 'ACTION_PROHIBITED');
+  assert.equal(evaluateRepairPolicy({ ...base, entry: entry('repair.system.cleanup_approved_temp', '1.3.0'), executionMode: 'MODE_B_IT_CONTROLLED', severity: null }).code, 'ACTION_PROHIBITED');
   assert.deepEqual(repairOrganizationPolicy({}).highSeverityRepairAllowlist, []);
   assert.deepEqual(repairOrganizationPolicy({ AIIT_HIGH_SEVERITY_REPAIR_ALLOWLIST: 'bad entry,' + BOUNDED }).highSeverityRepairAllowlist, [BOUNDED]);
 });
@@ -214,7 +214,7 @@ test('legacy jobs and re-used approvals cannot bypass the new rules', t => {
   assert.equal(envelope?.jobId, created.job.id);
   assert.equal(f.claim(), null);
   assert.throws(() => f.terminal.createExecutionJob(f.state, f.it('it-requester'), { idempotencyKey: 'reuse-' + crypto.randomUUID(),
-    deviceId: f.device.id, commandId: 'repair.system.cleanup_approved_temp', commandVersion: '1.2.0', approvalId: created.approval!.id,
+    deviceId: f.device.id, commandId: 'repair.system.cleanup_approved_temp', commandVersion: '1.3.0', approvalId: created.approval!.id,
     parameters: { tempScope: 'aiit-agent-cache', manifestDigest: created.job.parameters.manifestDigest }, executionMode: 'MODE_B_IT_CONTROLLED',
     incidentId: 'incident-1' }), (e: { errorCode?: string }) => ['APPROVAL_ALREADY_CONSUMED', 'DEVICE_CONCURRENCY_LIMIT', 'APPROVAL_BINDING_MISMATCH'].includes(e.errorCode ?? ''));
 });
@@ -258,9 +258,9 @@ test('fixture lifecycle: approved bounded cleanup, independent verification, one
 
 test('fixture lifecycle: success without recovery, partial and uncertain outcomes route to IT without retry', t => {
   const cases: [string, Record<string, unknown> | null, string, number, string[]][] = [
-    ['command succeeded but storage still low', { adapter: 'bounded-cleanup@1.2.0', mode: 'execute', outcome: 'COMPLETED', removed: ['entry-000.bin'], removedCount: 1, freedBytes: 512 }, 'SUCCEEDED', 4096, ['VERIFICATION_FAILED', 'IT_REQUIRED']],
-    ['partial cleanup', { adapter: 'bounded-cleanup@1.2.0', mode: 'execute', outcome: 'PARTIAL', removed: ['entry-000.bin'], removedCount: 1, freedBytes: 512, stopCode: 'PERMISSION_DENIED' }, 'FAILED', 1_500_000, ['PARTIAL_EXECUTION', 'RECOVERY_VERIFIED']],
-    ['nothing removed', { adapter: 'bounded-cleanup@1.2.0', mode: 'execute', outcome: 'ELIGIBILITY_CHANGED', removed: [] }, 'FAILED', 4096, ['REPAIR_FAILED', 'IT_REQUIRED']],
+    ['command succeeded but storage still low', { adapter: 'bounded-cleanup@1.3.0', mode: 'execute', outcome: 'COMPLETED', removed: ['entry-000.bin'], removedCount: 1, freedBytes: 512 }, 'SUCCEEDED', 4096, ['VERIFICATION_FAILED', 'IT_REQUIRED']],
+    ['partial cleanup', { adapter: 'bounded-cleanup@1.3.0', mode: 'execute', outcome: 'PARTIAL', removed: ['entry-000.bin'], removedCount: 1, freedBytes: 512, stopCode: 'PERMISSION_DENIED' }, 'FAILED', 1_500_000, ['PARTIAL_EXECUTION', 'RECOVERY_VERIFIED']],
+    ['nothing removed', { adapter: 'bounded-cleanup@1.3.0', mode: 'execute', outcome: 'ELIGIBILITY_CHANGED', removed: [] }, 'FAILED', 4096, ['REPAIR_FAILED', 'IT_REQUIRED']],
     ['unparseable report', null, 'SUCCEEDED', 4096, ['OUTCOME_UNCERTAIN', 'VERIFICATION_FAILED', 'IT_REQUIRED']],
   ];
   for (const [name, report, status, free, expected] of cases) {
@@ -296,7 +296,7 @@ test('fixture lifecycle: endpoint offline during verification becomes inconclusi
   const envelope = f.claim()!;
   advanceIncidentRepair(f.state, f.terminal, f.device);
   f.terminal.completeAgentJob(f.state, f.device, envelope.jobId, { attemptNumber: envelope.attemptNumber, nonce: envelope.nonce,
-    stdout: JSON.stringify({ adapter: 'bounded-cleanup@1.2.0', mode: 'execute', outcome: 'COMPLETED', removed: ['a'], removedCount: 1 }) + '\n',
+    stdout: JSON.stringify({ adapter: 'bounded-cleanup@1.3.0', mode: 'execute', outcome: 'COMPLETED', removed: ['a'], removedCount: 1 }) + '\n',
     stderr: '', durationMs: 4, exitCode: 0 });
   f.device.status = 'OFFLINE';
   f.device.lastHeartbeatAt = new Date(0).toISOString();

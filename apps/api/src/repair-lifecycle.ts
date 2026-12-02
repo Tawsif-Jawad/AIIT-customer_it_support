@@ -206,11 +206,12 @@ export function repairView(repair: IncidentRepairRecord | undefined, state: Data
 
 /** Summary of the newest manifest dry run on a device: counts and digest only, no file names. */
 export function latestManifestView(state: DatabaseState, deviceId: string) {
-  const job = (state.terminalExecutionJobs ?? []).filter(item => item.deviceId === deviceId && item.commandId === 'diag.system.cleanup_manifest')
+  const job = (state.terminalExecutionJobs ?? []).filter(item => item.deviceId === deviceId && item.commandId === 'diag.system.cleanup_manifest' && item.commandVersion === '1.1.0')
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
   if (!job) return null;
   const report = parseCleanupReport(job.stdoutPreview);
   return { jobId: job.id, status: job.status, finishedAt: job.finishedAt, outcome: report?.outcome ?? null,
     manifestDigest: typeof report?.manifestDigest === 'string' ? report.manifestDigest : null,
-    files: Number(report?.files ?? 0), bytes: Number(report?.bytes ?? 0), excluded: report?.excluded ?? null, limits: report?.limits ?? null };
+    files: Number(report?.files ?? 0), bytes: Number(report?.bytes ?? 0), excluded: report?.excluded ?? null, limits: report?.limits ?? null,
+    projection: report?.projection ?? null };
 }
