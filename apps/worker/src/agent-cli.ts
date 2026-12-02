@@ -17,6 +17,9 @@ import {
 async function main() {
   const apiBaseUrl = process.env.AIIT_API_URL || 'http://127.0.0.1:4000';
   const statePath = path.resolve(process.env.AIIT_AGENT_STATE || path.join(process.cwd(), '.data', 'local-device-agent.json'));
+  const sessionAlertsDir = process.env.AIIT_AGENT_SESSION_ALERTS
+    ? path.resolve(process.env.AIIT_AGENT_SESSION_ALERTS)
+    : undefined;
   const enrollmentToken = process.env.AIIT_ENROLLMENT_TOKEN;
   const hostname = process.env.AIIT_AGENT_HOSTNAME || os.hostname();
   const enrollOnly = process.argv.includes('--enroll-only');
@@ -25,6 +28,16 @@ async function main() {
   }
   if (process.platform === 'win32' && (!process.env.AIIT_AGENT_STATE || new URL(apiBaseUrl).protocol !== 'https:')) {
     throw new Error('Windows enrollment and service startup require HTTPS and an explicit protected state path.');
+  }
+  if (sessionAlertsDir) {
+    const stateDir = path.dirname(statePath);
+    if (
+      sessionAlertsDir === stateDir ||
+      sessionAlertsDir.startsWith(stateDir + path.sep) ||
+      stateDir.startsWith(sessionAlertsDir + path.sep)
+    ) {
+      throw new Error('Session alerts directory must be isolated from the protected credential state directory.');
+    }
   }
 
   const pollMs = Math.max(500, Number(process.env.AIIT_AGENT_POLL_MS || 1500));
@@ -59,7 +72,7 @@ async function main() {
   } else if (fs.existsSync(statePath)) {
     const saved = loadAgentCredentialsFile(statePath);
     saved.apiBaseUrl = apiBaseUrl;
-    agent = new DeviceAgentClient(saved, undefined, undefined, statePath, tlsOptions);
+    agent = new DeviceAgentClient(saved, undefined, undefined, statePath, tlsOptions, sessionAlertsDir);
     console.log(
       JSON.stringify({
         event: 'DEVICE_AGENT_LOADED',

@@ -33,10 +33,13 @@ import {
   APPROVED_TEMP_SUBDIRS,
   WINDOWS_STORAGE,
   TRUSTED_EXECUTABLE_DIRS,
+  desktopAlertEnvelopeSchema,
+  desktopAlertItemSchema,
   getRegistryCommand,
   resolvePlatformExecutionArgs,
   sanitizeTerminalOutput,
   validateCommandParameters,
+  validateHttpsPortalOrigin,
   type DeviceCapability,
   type SignedAgentJobEnvelope,
   type SupportedPlatform,
@@ -155,6 +158,12 @@ export async function executeStructuredRegistryCommand(
     signal?: AbortSignal;
     onChunk?: (stream: 'stdout' | 'stderr', text: string) => void;
     tempRootDir?: string;
+    agentRuntimeMeta?: {
+      statePathConfigured: boolean;
+      httpsConfigured: boolean;
+      sessionAlertsConfigured: boolean;
+      replayLedgerEntries: number;
+    };
   }
 ): Promise<StructuredCommandResult> {
   const started = Date.now();
@@ -173,6 +182,33 @@ export async function executeStructuredRegistryCommand(
 
   const validatedParams = validateCommandParameters(entry, platform, rawParams);
   const resolved = resolvePlatformExecutionArgs(entry, platform, validatedParams);
+
+  if (resolved.executable === 'builtin:agent-health') {
+    const meta = options.agentRuntimeMeta;
+    const report = {
+      AgentVersion: detectHostCapabilities(platform).agentVersion,
+      Platform: platform,
+      Arch: os.arch(),
+      NodeVersion: process.version,
+      ProcessUptimeSeconds: Math.max(0, Math.floor(process.uptime())),
+      MemoryRssMiB: Number((process.memoryUsage.rss() / (1024 * 1024)).toFixed(2)),
+      StatePathConfigured: Boolean(meta?.statePathConfigured ?? Boolean(process.env.AIIT_AGENT_STATE)),
+      HttpsConfigured: Boolean(meta?.httpsConfigured ?? /^https:/i.test(process.env.AIIT_API_URL ?? '')),
+      SessionAlertsConfigured: Boolean(meta?.sessionAlertsConfigured ?? Boolean(process.env.AIIT_AGENT_SESSION_ALERTS)),
+      ReplayLedgerEntries: Math.max(0, meta?.replayLedgerEntries ?? 0),
+    };
+    const out = JSON.stringify(report) + '\n';
+    options.onChunk?.('stdout', out);
+    return {
+      exitCode: 0,
+      signal: null,
+      durationMs: Date.now() - started,
+      stdout: out,
+      stderr: '',
+      timedOut: false,
+      cancelled: false,
+    };
+  }
 
   if (resolved.executable === 'builtin:approved-cache-capacity') {
     const scope = measureApprovedCache(options.tempRootDir);
@@ -754,6 +790,57 @@ export function loadAgentCredentialsFile(filePath: string): AgentCredentials {
 }
 
 /**
+ * Atomically writes data-minimized desktop alerts to an ACL-isolated outbox directory for the
+ * interactive employee session. Rejects symbolic links/reparse points and requires HTTPS portal origin.
+ */
+export function writeSessionAlertsOutbox(
+  sessionAlertsDir: string,
+  portalOriginInput: string,
+  rawAlerts: unknown,
+): boolean {
+  const safeOrigin = validateHttpsPortalOrigin(portalOriginInput);
+  if (!safeOrigin) return false;
+  const parsedAlerts = Array.isArray(rawAlerts)
+    ? rawAlerts.flatMap(item => {
+        const res = desktopAlertItemSchema.safeParse(item);
+        return res.success ? [res.data] : [];
+      }).slice(0, 8)
+    : [];
+  const envelope = desktopAlertEnvelopeSchema.parse({
+    version: 1,
+    generatedAt: new Date().toISOString(),
+    portalOrigin: safeOrigin,
+    alerts: parsedAlerts,
+  });
+
+  const resolvedDir = path.resolve(sessionAlertsDir);
+  if (!fs.existsSync(resolvedDir)) return false;
+  const dirStat = fs.lstatSync(resolvedDir);
+  if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
+    return false;
+  }
+  const canonicalDir = fs.realpathSync(resolvedDir);
+
+  const targetFile = path.join(canonicalDir, 'alerts.json');
+  if (fs.existsSync(targetFile)) {
+    const existingStat = fs.lstatSync(targetFile);
+    if (existingStat.isSymbolicLink() || !existingStat.isFile()) {
+      return false;
+    }
+  }
+
+  const tmpFile = path.join(canonicalDir, `alerts.tmp.${crypto.randomUUID()}`);
+  try {
+    fs.writeFileSync(tmpFile, JSON.stringify(envelope, null, 2) + '\n', { mode: 0o640, flag: 'wx' });
+    fs.renameSync(tmpFile, targetFile);
+    return true;
+  } catch {
+    try { fs.rmSync(tmpFile, { force: true }); } catch { /* ignore */ }
+    return false;
+  }
+}
+
+/**
  * Stateful Device Agent instance capable of enrolling, sending heartbeats,
  * persisting replay nonces across restarts, claiming signed jobs, streaming sanitized output,
  * and handling cancellation/emergency stop.
@@ -765,6 +852,7 @@ export class DeviceAgentClient {
   private readonly activeAbortControllers = new Map<string, AbortController>();
   private readonly tempRootDir?: string;
   private readonly stateFilePath?: string;
+  private readonly sessionAlertsDir?: string;
   private timer: NodeJS.Timeout | null = null;
   private runningLoop = false;
 
@@ -773,12 +861,14 @@ export class DeviceAgentClient {
     transport?: AgentTransport,
     tempRootDir?: string,
     stateFilePath?: string,
-    tlsOptions?: TlsTransportOptions
+    tlsOptions?: TlsTransportOptions,
+    sessionAlertsDir?: string
   ) {
     this.credentials = credentials;
     this.transport = transport || new HttpLoopbackAgentTransport(credentials.apiBaseUrl, tlsOptions);
     this.tempRootDir = tempRootDir;
     this.stateFilePath = stateFilePath;
+    this.sessionAlertsDir = sessionAlertsDir;
 
     const now = Date.now();
     for (const item of credentials.seenNonces || []) {
@@ -920,6 +1010,14 @@ export class DeviceAgentClient {
     const interval = hb.data.healthSampleIntervalMs;
     this.healthIntervalMs = Number.isInteger(interval) && interval >= 10_000 && interval <= 3_600_000 ? interval : null;
 
+    if (this.sessionAlertsDir && Array.isArray(hb.data.desktopAlerts)) {
+      writeSessionAlertsOutbox(
+        this.sessionAlertsDir,
+        this.credentials.apiBaseUrl,
+        hb.data.emergencyStop ? [] : hb.data.desktopAlerts,
+      );
+    }
+
     if (hb.data.emergencyStop) {
       for (const controller of this.activeAbortControllers.values()) controller.abort();
       return { heartbeatOk: true, executedJobId: null };
@@ -1012,6 +1110,12 @@ export class DeviceAgentClient {
         maxOutputBytes: envelope.maxOutputBytes,
         signal: abortController.signal,
         tempRootDir: this.tempRootDir,
+        agentRuntimeMeta: {
+          statePathConfigured: Boolean(this.stateFilePath),
+          httpsConfigured: /^https:/i.test(this.credentials.apiBaseUrl),
+          sessionAlertsConfigured: Boolean(this.sessionAlertsDir),
+          replayLedgerEntries: this.seenNonces.size,
+        },
         onChunk: (stream, text) => {
           const p = this.transport
             .request(

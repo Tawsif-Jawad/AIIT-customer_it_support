@@ -4,7 +4,8 @@ param(
   [Parameter(Mandatory)] [ValidatePattern('^https://')] [string] $ApiUrl,
   [Parameter(Mandatory)] [string] $NodeExe,
   [Parameter(Mandatory)] [string] $AgentEntry,
-  [string] $StateDirectory = "$env:ProgramData\AIIT-Agent"
+  [string] $StateDirectory = "$env:ProgramData\AIIT-Agent",
+  [string] $AlertsDirectory = ''
 )
 $ErrorActionPreference = 'Stop'
 $task = 'AIIT Endpoint Agent'
@@ -15,12 +16,19 @@ function Quote-Literal([string] $value) { "'" + $value.Replace("'", "''") + "'" 
 $state = (Resolve-Path -LiteralPath (Join-Path $StateDirectory 'device.json')).Path
 $node = (Resolve-Path -LiteralPath $NodeExe).Path
 $entry = (Resolve-Path -LiteralPath $AgentEntry).Path
-$code = @(
+$lines = @(
   '$env:AIIT_API_URL = ' + (Quote-Literal $ApiUrl)
   '$env:AIIT_AGENT_STATE = ' + (Quote-Literal $state)
+)
+if ($AlertsDirectory) {
+  $alertsPath = (Resolve-Path -LiteralPath $AlertsDirectory).Path
+  $lines += '$env:AIIT_AGENT_SESSION_ALERTS = ' + (Quote-Literal $alertsPath)
+}
+$lines += @(
   '& ' + (Quote-Literal $node) + ' --use-system-ca ' + (Quote-Literal $entry)
   'exit $LASTEXITCODE'
-) -join [Environment]::NewLine
+)
+$code = $lines -join [Environment]::NewLine
 $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code))
 $action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -NonInteractive -EncodedCommand $encoded"
 $principal = New-ScheduledTaskPrincipal -UserId 'S-1-5-19' -LogonType ServiceAccount -RunLevel Limited

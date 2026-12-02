@@ -16,6 +16,7 @@ import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import {
   DEFAULT_TERMINAL_POLICY,
+  WINDOWS_QUALIFIED_DIAGNOSTIC_IDS,
   WINDOWS_STORAGE,
   ValidationError,
   frameUntrustedTerminalOutputForAI,
@@ -86,7 +87,13 @@ export function deriveDeviceVerificationKey(deviceId: string, credentialSecret: 
     .digest();
 }
 
-const SEALED_RESULT_COMMANDS = new Set([DISK_CAPACITY, CACHE_CAPACITY, WINDOWS_STORAGE, 'diag.system.cleanup_manifest', 'repair.system.cleanup_approved_temp']);
+const SEALED_RESULT_COMMANDS = new Set([
+  DISK_CAPACITY,
+  CACHE_CAPACITY,
+  ...WINDOWS_QUALIFIED_DIAGNOSTIC_IDS,
+  'diag.system.cleanup_manifest',
+  'repair.system.cleanup_approved_temp',
+]);
 
 function storageEvidenceSeal(job: TerminalExecutionJob, attempt: ExecutionAttemptRecord): string {
   return crypto.createHmac('sha256', getJobSigningSecret())

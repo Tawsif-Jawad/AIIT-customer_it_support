@@ -82,8 +82,30 @@ export function evaluateEvidenceAdvisory(context: Context, value: unknown) {
 export async function requestEvidenceAdvisory(context: Context, key: string, fetcher: typeof fetch) {
   const response = await geminiTransport(fetcher, value => schema.safeParse(value).success)(
     model, model, buildEvidencePayload(context), key, 15_000, 2500);
-  const advisory = evaluateEvidenceAdvisory(context, 'failure' in response ? null : JSON.parse(response.text));
-  // Only structured usage and failure metadata crosses this boundary. Model text stays local.
-  return { advisory, status: 'failure' in response ? response.failure : 'OK', usage: response.usage,
-    httpStatus: response.httpStatus, retryAfterMs: response.retryAfterMs };
+  let parsedOutput: unknown = null;
+  if (!('failure' in response)) {
+    try { parsedOutput = JSON.parse(response.text); } catch { parsedOutput = null; }
+  }
+  const validatedProposal = schema.safeParse(parsedOutput);
+  const advisory = evaluateEvidenceAdvisory(context, validatedProposal.success ? validatedProposal.data : null);
+  // Only structured usage, transport diagnostics, and strict enum/reference fields cross this boundary. Raw text stays local.
+  return {
+    advisory,
+    status: 'failure' in response ? response.failure : 'OK',
+    usage: response.usage,
+    reasoningTokens: response.reasoningTokens,
+    inferenceMs: response.inferenceMs,
+    modelVersion: response.modelVersion,
+    payloadSha256: response.payloadSha256,
+    schemaSha256: response.schemaSha256,
+    correlationId: response.correlationId,
+    providerCorrelationSha256: response.providerCorrelationSha256,
+    httpStatus: response.httpStatus,
+    retryAfterMs: response.retryAfterMs,
+    providerCode: response.providerCode,
+    providerStatus: response.providerStatus,
+    sanitizedProviderMessage: response.sanitizedProviderMessage,
+    networkCode: response.networkCode,
+    structuredProposal: validatedProposal.success ? validatedProposal.data : null,
+  };
 }

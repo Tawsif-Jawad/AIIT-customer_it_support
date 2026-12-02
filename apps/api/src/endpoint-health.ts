@@ -1,6 +1,11 @@
 import crypto from 'node:crypto';
 import { z } from 'zod';
-import type { ManagedDevice, EndpointStorageHealth } from '../../../packages/shared/src/index.ts';
+import {
+  createDesktopAlertItem,
+  type DesktopAlertItem,
+  type EndpointStorageHealth,
+  type ManagedDevice,
+} from '../../../packages/shared/src/index.ts';
 import type { DatabaseState } from './store.ts';
 
 const sampleSchema = z.strictObject({
@@ -71,6 +76,37 @@ export function observeEndpointHealth(state: DatabaseState, device: ManagedDevic
   state.auditLogs.unshift({
     id: crypto.randomUUID(), actorId: null, actorEmail: null, actorRole: null,
     sbuId: device.sbuId, action: event, resource: 'ManagedDevice', resourceId: device.id,
-    ipAddress: '', details: { incidentId: health.incident.id }, createdAt: stamp,
+    ipAddress: 'internal', details: { incidentId: health.incident.id }, createdAt: stamp,
   });
+}
+
+export function buildDesktopAlertsForDevice(state: DatabaseState, device: ManagedDevice): DesktopAlertItem[] {
+  const policy = endpointHealthPolicy();
+  if (
+    !policy ||
+    !['linux', 'windows'].includes(device.platform) ||
+    device.status !== 'ONLINE' ||
+    device.emergencyStopped ||
+    state.terminalPolicy?.emergencyStopActive
+  ) {
+    return [];
+  }
+  const employee = state.users.find(
+    user =>
+      user.id === device.assignedUserId &&
+      user.sbuId === device.sbuId &&
+      user.isActive &&
+      user.roleName === 'EMPLOYEE',
+  );
+  const sample = device.capabilities.storageHealth;
+  if (!employee || !sample || sample.employeeId !== employee.id || !sample.incident) {
+    return [];
+  }
+  const alerts: DesktopAlertItem[] = [
+    createDesktopAlertItem(sample.incident.id, 'INCIDENT_OPENED', sample.incident.openedAt),
+  ];
+  if (sample.incident.recoveredAt) {
+    alerts.push(createDesktopAlertItem(sample.incident.id, 'INCIDENT_RECOVERED', sample.incident.recoveredAt));
+  }
+  return alerts;
 }

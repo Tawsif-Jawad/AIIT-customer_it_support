@@ -50,7 +50,7 @@ import { localizeKnowledgeArticle } from './knowledge-localization.ts';
 import { EnterpriseDataStore, type RequestStore } from './store.ts';
 import { issueOIDCToken, verifyOIDCToken, isDevelopmentAuthEnabled } from './auth.ts';
 import { advanceStorageInvestigation, allowInvestigationClaim, investigationView, isProactiveJob, reconcileOfflineInvestigations } from './proactive-investigation.ts';
-import { endpointHealthPolicy, observeEndpointHealth } from './endpoint-health.ts';
+import { buildDesktopAlertsForDevice, endpointHealthPolicy, observeEndpointHealth } from './endpoint-health.ts';
 import { NotificationQueueProcessor } from './queue.ts';
 import { TerminalExecutionService, verifyStorageEvidence } from './terminal-service.ts';
 import { revalidateRepairForDispatch, terminalBindingDigest } from './repair-authorization.ts';
@@ -738,8 +738,15 @@ export function createServer<Store extends RequestStore>(
           result.pendingJobCount = (state.terminalExecutionJobs ?? []).filter(job =>
             job.deviceId === agentDevice.id && job.status === 'QUEUED').length;
           store.persist();
-          sendJson(res, 200, { ...result, healthSampleIntervalMs: ['linux', 'windows'].includes(agentDevice.platform) && !result.emergencyStop
-            ? endpointHealthPolicy()?.intervalMs ?? null : null });
+          sendJson(res, 200, {
+            ...result,
+            healthSampleIntervalMs: ['linux', 'windows'].includes(agentDevice.platform) && !result.emergencyStop
+              ? endpointHealthPolicy()?.intervalMs ?? null
+              : null,
+            ...(agentDevice.platform === 'windows'
+              ? { desktopAlerts: result.emergencyStop ? [] : buildDesktopAlertsForDevice(state, agentDevice) }
+              : {}),
+          });
           return;
         }
 
@@ -2971,6 +2978,25 @@ export function createServer<Store extends RequestStore>(
             } : null };
         });
         sendJson(res, 200, { monitoringEnabled: Boolean(monitoring), items });
+        return;
+      }
+
+      if (method === 'GET' && pathname === '/api/desktop-notifications') {
+        if (currentUser.roleName !== 'EMPLOYEE') {
+          sendError(res, 403, 'FORBIDDEN', 'Desktop session alerts are restricted to the assigned employee.');
+          return;
+        }
+        const state = store.getState();
+        const policy = terminalService.getPolicy(state);
+        const alerts = (state.managedDevices || [])
+          .filter(
+            device =>
+              device.assignedUserId === currentUser.id &&
+              device.sbuId === currentUser.sbuId &&
+              terminalService.computeEffectiveDeviceStatus(device, policy).status === 'ONLINE',
+          )
+          .flatMap(device => buildDesktopAlertsForDevice(state, device));
+        sendJson(res, 200, { alerts });
         return;
       }
 

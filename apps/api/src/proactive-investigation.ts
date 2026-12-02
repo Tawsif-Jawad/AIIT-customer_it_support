@@ -70,7 +70,7 @@ export function advanceStorageInvestigation(state: DatabaseState, terminal: Term
   function audit(action: string, details: object = {}) {
     state.auditLogs.unshift({
       id:crypto.randomUUID(),actorId:null,actorEmail:null,actorRole:'SYSTEM_SERVICE',sbuId:device.sbuId,
-      action,resource:'ManagedDevice',resourceId:device.id,ipAddress:'',
+      action,resource:'ManagedDevice',resourceId:device.id,ipAddress:'internal',
       details:{incidentId:incident!.id,...details},createdAt:stamp,
     });
   }

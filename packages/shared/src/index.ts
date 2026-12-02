@@ -502,4 +502,7 @@ export * from './terminal-contracts.ts';
 export * from './command-registry.ts';
 export * from './repair-policy.ts';
 export * from './cleanup-contract.ts';
+export * from './windows-storage.ts';
+export * from './windows-diagnostics.ts';
+export * from './windows-desktop-notifications.ts';
 
