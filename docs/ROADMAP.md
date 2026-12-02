@@ -55,6 +55,12 @@ The next authorized Linux session requires a fresh eligible manifest after 3 Dec
 
 [Phase 5 validation](development-reports/9e-phase5/M9E_PHASE5_VALIDATION_REPORT.md) · [Final completion matrix](development-reports/9e-phase5/FINAL_PROJECT_COMPLETION_MATRIX.md)
 
+## Milestone 10 — Final system acceptance
+
+The isolated candidate `m10-rc.1` passed standalone application, browser, PostgreSQL and native read-only Linux restore checks. The existing Phase 5 release tag is preserved. Same-unit diagnostic workflows have fixture acceptance and the unsigned Windows archive has integrity evidence. No native destructive repair or live Gemini calls occurred. The December 10 demonstration awaits the final timed stakeholder rehearsal. Corporate pilot requires an authorized host and named operators. Corporate production remains blocked on the guarded durable runtime, enterprise authorization and operational/security qualification.
+
+[Milestone 10 acceptance](development-reports/milestone-10/MILESTONE_10_ACCEPTANCE_REPORT.md) · [Completion matrix and remaining ownership](development-reports/milestone-10/FINAL_PROJECT_COMPLETION_MATRIX.md)
+
 ## Revised sequence and acceptance
 
 | Stage | Status | Scope and intended deliverable | Acceptance evidence / outstanding gates |
