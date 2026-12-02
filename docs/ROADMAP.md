@@ -39,6 +39,10 @@ Phase 2D.2B prepared the native trial on a fresh isolated lab built from `d46165
 
 Phase 1 (`9f04940`) added a read-only Windows storage monitoring and investigation path plus an offline Gemini evidence advisory. Phase 2 (`84b262f`) passed the owner-authorized bounded 2-request live Gemini Free Tier acceptance (`gemini-3.5-flash-lite`, `USD 0.00` spend, `0` retries, deterministic non-authorization preserved), validated standalone SOCC-disabled HTTPS Windows-to-AIIT connectivity and PostgreSQL persistence, implemented Session 0 (`LocalService`) to Session 1+ (`Interactive` `RunLevel Limited`) separation for Windows desktop notifications, and expanded sealed read-only Windows diagnostics across CPU/memory, uptime, network adapters, DNS, TCP/ICMP connectivity, SCM services, and built-in agent health (`102/102` Node/PostgreSQL and `1/1` Chromium OIDC tests passing). Native Windows 11 guest installation, bounded `D:` volume fault staging, and visible WinRT toast observation remain gated on provisioning an authorized Windows 11 host (`0` local Windows VMs/images on the 8 GiB RAM / 25 GiB free-disk development host). Continue native Windows 11 qualification, signed SCM service packaging, enterprise directory/mail/SMB read-only connectors, and independent repair verification. See the [Milestone 9E Phase 2 report](development-reports/9e-phase2/M9E_PHASE2_VALIDATION_REPORT.md) and [Milestone 9E roadmap](development-reports/9e-phase2/ROADMAP.md).
 
+## Milestone 9E Phase 3 — Unified candidate
+
+The isolated candidate combines the reviewed Claude repair architecture and Codex Windows and Gemini development. Normal application evidence review now supports a business-unit-scoped, default-off Gemini advisory. Priorities are owner-authorized Windows native acceptance, bounded live runtime validation, and a separately authorized replacement plan for the stopped Linux repair trial. See the [Phase 3 roadmap](development-reports/9e-phase3/ROADMAP.md).
+
 ## Revised sequence and acceptance
 
 | Stage | Status | Scope and intended deliverable | Acceptance evidence / outstanding gates |
