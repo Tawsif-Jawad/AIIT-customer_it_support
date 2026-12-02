@@ -596,6 +596,15 @@ export class TerminalExecutionService {
       );
     }
 
+    // 7b. Proactive incident severity guard: a repair named by an open policy-restricted incident
+    // cannot be queued through the generic terminal route.
+    if (entry.kind === 'REPAIR' && isRestrictedByOpenIncident(device, entry.id)) {
+      throw Object.assign(
+        new ValidationError([`Command "${entry.id}" is policy-restricted by an open HIGH-severity incident on this device; escalate instead.`]),
+        { httpStatus: 403, errorCode: 'INCIDENT_POLICY_RESTRICTED' }
+      );
+    }
+
     // 8. AI Mode Restrictions
     if (input.executionMode === 'MODE_A_AI_AUTOMATIC') {
       if (entry.id === CACHE_CAPACITY && (actor.roleName !== 'SYSTEM_SERVICE' || !idemKey.startsWith('health-storage:'))) {
@@ -1581,4 +1590,11 @@ export class TerminalExecutionService {
   public getCatalogue(includeDisabled = false) {
     return listRegistryCommands(includeDisabled);
   }
+}
+
+/** True while the device's open proactive incident restricts this repair runbook. */
+export function isRestrictedByOpenIncident(device: ManagedDevice, commandId: string) {
+  const incident = device.capabilities.storageHealth?.incident;
+  const candidate = incident?.investigation?.candidate;
+  return Boolean(incident && !incident.recoveredAt && candidate?.runbookId === commandId && candidate.eligibility === 'POLICY_RESTRICTED');
 }

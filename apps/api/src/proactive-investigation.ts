@@ -4,7 +4,7 @@ import {
 } from '../../../packages/shared/src/index.ts';
 import { endpointHealthPolicy } from './endpoint-health.ts';
 import { CACHE_CAPACITY, DISK_CAPACITY, evaluateStorageAdvisory } from './storage-advisory.ts';
-import { type TerminalExecutionService, verifyStorageEvidence } from './terminal-service.ts';
+import { isRestrictedByOpenIncident, type TerminalExecutionService, verifyStorageEvidence } from './terminal-service.ts';
 import type { DatabaseState } from './store.ts';
 
 const JOB_PREFIX = 'health-storage:';
@@ -35,7 +35,7 @@ function isAuthorizedDevice(state: DatabaseState, device: ManagedDevice) {
 }
 
 export function allowInvestigationClaim(state: DatabaseState, device: ManagedDevice, job: TerminalExecutionJob) {
-  if (!isProactiveJob(job)) return true;
+  if (!isProactiveJob(job)) return !isRestrictedByOpenIncident(device, job.commandId);
   const incident = device.capabilities.storageHealth?.incident;
   const registryEntry = getRegistryCommand(job.commandId, job.commandVersion);
   return Boolean(device.status === 'ONLINE' && isAuthorizedDevice(state,device) && incident && !incident.recoveredAt &&

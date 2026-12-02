@@ -62,6 +62,27 @@ test('queues one step at a time, correlates sealed evidence and routes one restr
   assert.equal(f.state.tickets.length,0);
 });
 
+test('the generic terminal route cannot queue or dispatch a repair restricted by an open HIGH-severity incident', t => {
+  const f = fixture(t);
+  f.progress(); f.complete(disk); f.progress(); f.complete(scope); f.progress();
+  assert.equal(f.inspection()?.candidate?.eligibility,'POLICY_RESTRICTED');
+  const it = {id:'it',roleName:'IT_ADMIN' as const,sbuId:'unit-a',displayName:'IT'};
+  const request = {deviceId:'endpoint',commandId:'repair.system.cleanup_approved_temp',commandVersion:'1.0.0',
+    executionMode:'MODE_B_IT_CONTROLLED' as const,idempotencyKey:'manual-cleanup',parameters:{tempScope:'aiit-agent-cache'}};
+  assert.throws(() => f.terminal.createExecutionJob(f.state,it,request),
+    (error: {errorCode?: string}) => error.errorCode === 'INCIDENT_POLICY_RESTRICTED');
+  assert.equal(f.state.approvals.length,0);
+  // A repair queued before the incident is held at the claim boundary while the restriction stands.
+  const prior = {...f.state.terminalExecutionJobs![0], id:'prior-repair', idempotencyKey:'manual-before-incident',
+    requestedByRole:'IT_ADMIN' as const, commandId:'repair.system.cleanup_approved_temp', status:'QUEUED' as const,
+    createdAt:new Date(0).toISOString()};
+  f.state.terminalExecutionJobs!.push(prior);
+  assert.equal(allowInvestigationClaim(f.state,f.device,prior),false);
+  assert.equal(f.terminal.claimNextJobForAgent(f.state,f.device,item => allowInvestigationClaim(f.state,f.device,item)),null);
+  f.incident.recoveredAt = new Date().toISOString();
+  assert.equal(allowInvestigationClaim(f.state,f.device,prior),true);
+});
+
 test('requires organization opt-in, assignment, scoped capability and existing terminal policy', t => {
   const f = fixture(t);
   process.env.AIIT_PROACTIVE_DIAGNOSTIC_SBUS='unit-b';
