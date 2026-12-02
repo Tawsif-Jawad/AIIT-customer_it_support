@@ -80,7 +80,7 @@ Evidence: [targeted runner](evidence/run-tests.sh), [targeted output](evidence/t
 - **Root-only cases not exercised.** Foreign-owner files and real mount crossings need root.
 - **Browser fixture on macOS.** Its verification ended `VERIFICATION_FAILED`, because the Linux disk diagnostic output does not parse on macOS. That outcome is correct behaviour, not a recovery.
 - **No native interruption tests.** I did not re-run API, agent or network interruption on the VM. The existing PostgreSQL restart, timeout and claim-recovery tests pass.
-- **Branch compatibility.** The 9C integration branch (`claude/m9c-integration`) has a different `1.1.0` pilot and autonomous authorizations. Merging it with this branch needs a reviewed reconciliation of `command-registry.ts`, `device-agent.ts`, `terminal-service.ts` and `app.ts`.
+- **Branch compatibility.** The 9C integration branch (`claude/m9c-integration`) has a different `1.1.0` pilot and autonomous authorizations. A trial merge (`git merge-tree`) conflicts in six files: `app.ts`, `postgres-store.ts`, `terminal-service.ts`, `device-agent.ts`, `command-registry.ts` and `ROADMAP.md`. These need a reviewed reconciliation before any merge.
 - **Earlier approvals must be reissued.** Terminal approvals created before this change use the old digest.
 - **External gates unchanged.** Live Gemini, Windows and native desktop notifications are still open.
 
@@ -98,7 +98,7 @@ All three health endpoints returned HTTP 200: loopback ports 13961, 13962 and 13
 |---|---|
 | Phase 2C.2 baseline | `a191912b66421e8c1145dacbf6b75bbb73439002` |
 | Phase 2D (blocked trial and first fix) | `675a336a8aa456ad38ee6a89d5e47d272d280074` |
-| Phase 2D.1 | The commit on `claude/project-thread-e0ozs6` that adds this report |
+| Phase 2D.1 implementation | `53388cdf2ad0bf0a875a61e11296dc660b4afd05` |
 
 **Changed files.**
 
