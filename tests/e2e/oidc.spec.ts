@@ -131,6 +131,33 @@ test("enterprise IT assignment requires the session's Origin and CSRF token", as
   await expect(page.locator("#global-feedback")).toContainText("Ticket already assigned");
 });
 
+test("standalone OIDC portal exposes employee guidance and scoped CTO views", async ({ page, oidc }) => {
+  await page.goto(oidc.publicUrl + "/app");
+  await page.click("#enterprise-login-btn");
+  await expect(page.getByTestId("active-user-badge")).toContainText("EMPLOYEE");
+  await page.click("#tab-btn-assistant");
+  await page.fill("#assistant-input", "I cannot sign in to a corporate app");
+  await page.click("#assistant-submit-btn");
+  await expect(page.locator("#assistant-messages")).toContainText("Identify where sign-in fails");
+  await expect(page.locator("#tab-btn-approvals")).toBeHidden();
+  await expect(page.locator("#tab-btn-terminal")).toBeHidden();
+  await page.click("#logout-btn");
+
+  oidc.chooseRole("CTO");
+  await page.click("#enterprise-login-btn");
+  await expect(page.getByTestId("active-user-badge")).toContainText("CTO");
+  for (const [tab, panel] of [
+    ["cto", "cto-executive-summary"],
+    ["sla", "sla-status-container"],
+    ["assets", "assets-container"],
+    ["approvals", "approvals-container"],
+  ]) {
+    await page.click("#tab-btn-" + tab);
+    await expect(page.locator("#" + panel)).toBeVisible();
+    await expect(page.locator("#" + panel)).not.toBeEmpty();
+  }
+});
+
 test("synthetic office sign-in supports three fictional roles at mobile width", async ({ browser }) => {
   test.skip(process.env.AIIT_E2E_POSTGRES !== 'true', 'Synthetic office requires disposable PostgreSQL');
   const { startOffice, demoPassword } = await import("../../scripts/synthetic/office.ts");

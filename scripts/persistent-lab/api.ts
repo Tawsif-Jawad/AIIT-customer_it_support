@@ -3,9 +3,13 @@ import path from 'node:path';
 import { startOffice } from '../synthetic/office.ts';
 import { disposablePostgres, localPostgres } from '../../tests/support/disposable-postgres.ts';
 
-const lab = path.resolve(process.argv[2] ?? '');
-if (!/^\/(?:private\/)?tmp\/aiit-persistent\.[A-Za-z0-9]+$/.test(lab) ||
-    !fs.existsSync(path.join(lab,'cache.raw'))) throw new Error('Dedicated fixture path required');
+const fixturePath = /^\/(?:private\/)?tmp\/aiit-persistent\.[A-Za-z0-9]+$/;
+const requestedLab = path.resolve(process.argv[2] ?? '');
+if (!fixturePath.test(requestedLab)) throw new Error('Dedicated fixture path required');
+const lab = fs.realpathSync(requestedLab);
+if (!fixturePath.test(lab) || !fs.existsSync(path.join(lab,'cache.raw'))) {
+  throw new Error('Dedicated fixture path required');
+}
 const file = path.join(lab,'database-owner.json');
 const policyPath = path.join(lab,'repair-policy.json');
 const saved = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file,'utf8')) : null;
