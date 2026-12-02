@@ -259,6 +259,12 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
         <input type="email" id="login-email-input" placeholder="e.g., employee@example.test" />
       </div>
       <a id="enterprise-login-btn" class="btn-primary" href="/api/auth/oidc/login" style="display:none;width:100%;text-align:center;">Sign in with Office Account ↗</a>
+      <details class="login-help">
+        <summary>Trouble signing in?</summary>
+        <p>Check whether the failure is on this portal, the organization’s sign-in page, or your Windows sign-in screen.</p>
+        <p>Use your organization’s approved help channel for lockout, expiry, MFA, or access-policy errors. Share the displayed error and whether the sign-in page loads. Keep passwords and verification codes private.</p>
+      </details>
+
       <button id="login-submit-btn" class="btn-primary" type="button" disabled>Sign in (Test Mode) ↗</button>
     </section>
 

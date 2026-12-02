@@ -3,6 +3,7 @@
 [CmdletBinding()]
 param(
   [Parameter(Mandatory)] [ValidatePattern('^https://')] [string] $PortalOrigin,
+  [Parameter(Mandatory)] [string] $AssignedUserSid,
   [string] $AlertsFile = "$env:ProgramData\AIIT-Agent-Alerts\alerts.json",
   [string] $LedgerFile = "$env:LOCALAPPDATA\AIIT\desktop-notifier-ledger.json",
   [string] $AppId = 'Windows.SystemToast.AIITSupport'
@@ -10,6 +11,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+if ($identity.User.Value -ne $AssignedUserSid) { throw 'Interactive Windows user does not match the provisioned SID.' }
 $principal = New-Object Security.Principal.WindowsPrincipal($identity)
 if ($identity.IsSystem -or $identity.User.Value -in @('S-1-5-18','S-1-5-19','S-1-5-20') -or
     $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
@@ -39,6 +41,8 @@ $item = Get-Item -LiteralPath $AlertsFile -Force
 if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint -or $item.Length -gt 16384) {
   throw 'Rejected untrusted or oversized alerts file.'
 }
+
+if ($item.LastWriteTimeUtc -lt [DateTime]::UtcNow.AddMinutes(-5) -or $item.LastWriteTimeUtc -gt [DateTime]::UtcNow.AddSeconds(30)) { return }
 
 $envelope = Get-Content -LiteralPath $AlertsFile -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($null -eq $envelope -or $envelope.version -ne 1 -or ($envelope.portalOrigin.TrimEnd('/')) -ne $expectedOrigin -or $null -eq $envelope.alerts) {

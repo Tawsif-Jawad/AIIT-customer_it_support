@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { APPROVED_DIAGNOSTIC_DESTINATIONS, APPROVED_SERVICE_NAMES } from './terminal-contracts.ts';
 
 export const WINDOWS_CPU_MEMORY = 'diag.windows.cpu_memory';
+export const WINDOWS_APPLICATION_ERRORS = 'diag.windows.application_errors';
 export const WINDOWS_UPTIME = 'diag.windows.uptime';
 export const WINDOWS_NETWORK_ADAPTERS = 'diag.windows.network_adapters';
 export const WINDOWS_DNS_RESOLUTION = 'diag.windows.dns_resolution';
@@ -13,6 +14,7 @@ export const WINDOWS_QUALIFIED_DIAGNOSTIC_IDS = [
   'diag.windows.fixed_storage',
   WINDOWS_CPU_MEMORY,
   WINDOWS_UPTIME,
+  WINDOWS_APPLICATION_ERRORS,
   WINDOWS_NETWORK_ADAPTERS,
   WINDOWS_DNS_RESOLUTION,
   WINDOWS_CONNECTIVITY_CHECK,
@@ -208,6 +210,17 @@ export function parseWindowsAgentHealth(stdout: string) {
       sessionAlertsConfigured: parsed.data.SessionAlertsConfigured,
       replayLedgerEntries: parsed.data.ReplayLedgerEntries,
     };
+  } catch {
+    return null;
+  }
+}
+
+const applicationErrorSchema = z.strictObject({ count: z.number().int().min(0).max(100), windowMinutes: z.literal(60) });
+
+export function parseWindowsApplicationErrors(stdout: string) {
+  try {
+    const result = applicationErrorSchema.safeParse(JSON.parse(stdout));
+    return result.success ? result.data : null;
   } catch {
     return null;
   }

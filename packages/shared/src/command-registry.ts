@@ -17,6 +17,7 @@ import {
 import { ValidationError } from './index.ts';
 import {
   WINDOWS_AGENT_HEALTH,
+  WINDOWS_APPLICATION_ERRORS,
   WINDOWS_CONNECTIVITY_CHECK,
   WINDOWS_CPU_MEMORY,
   WINDOWS_DNS_RESOLUTION,
@@ -778,6 +779,33 @@ export const TERMINAL_COMMAND_REGISTRY: readonly CommandRegistryEntry[] = [
     idempotent: true,
     maxExecutionTimeMs: 8_000,
     expectedOutputSummary: 'Structured JSON with service name, operational status, and start type.',
+    enabled: true,
+  },
+  {
+    id: WINDOWS_APPLICATION_ERRORS,
+    version: '1.0.0',
+    name: 'Recent Windows Application Errors',
+    description: 'Counts recent Windows Application Error events. Returns no event messages or application paths.',
+    category: 'SYSTEM',
+    kind: 'DIAGNOSTIC',
+    supportedPlatforms: ['windows'],
+    adapters: {
+      windows: {
+        executable: 'powershell.exe', shellFamily: 'powershell', requiresElevation: false, supported: true,
+        argsTemplate: ['-NoProfile','-NonInteractive','-Command',
+          '$ErrorActionPreference="Stop"; $count=0; try { $count=@(Get-WinEvent -FilterHashtable @{LogName="Application"; ProviderName="Application Error"; Id=1000; StartTime=(Get-Date).AddMinutes(-60)} -MaxEvents 100 -ErrorAction Stop).Count } catch { if ($_.FullyQualifiedErrorId -notlike "NoMatchingEventsFound,*") { throw } }; @{count=$count;windowMinutes=60} | ConvertTo-Json -Compress'],
+      },
+    },
+    allowedParameters: [],
+    requiredPrivilege: 'STANDARD_AGENT',
+    riskLevel: 'LOW',
+    requiresHumanApproval: false,
+    requiredApprovalRole: null,
+    allowAiAutoSelection: false,
+    networkDisruptionRisk: false,
+    idempotent: true,
+    maxExecutionTimeMs: 8_000,
+    expectedOutputSummary: 'Count capped at 100 over the last hour.',
     enabled: true,
   },
   {

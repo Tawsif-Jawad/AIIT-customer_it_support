@@ -1,3 +1,6 @@
+import { summarizeCorporateEvidence } from './corporate-evidence.ts';
+import { evaluateStorageAdvisory } from './storage-advisory.ts';
+import { createEvidenceRuntime } from './evidence-runtime.ts';
 import { verifyWorkstationContext, workstationApi, workstationCookie, workstationKey } from '../../../packages/shared/src/workstation-context.ts';
 import { resolutionAttribution } from './resolution-attribution.ts';
 import { approvalParamsForAction } from './functional-extension.ts';
@@ -89,8 +92,8 @@ function redactValue(value: unknown): any {
 /** Total attempts (first try plus replays) for a terminal write aborted by PostgreSQL serialization. */
 export const PERSISTENCE_RETRY_ATTEMPTS = 3;
 
-export function createApiServer(customStorePath?: string): AppInstance {
-  return createServer(() => new EnterpriseDataStore(customStorePath));
+export function createApiServer(customStorePath?: string, evidenceFetcher?: typeof fetch): AppInstance {
+  return createServer(() => new EnterpriseDataStore(customStorePath), undefined, undefined, undefined, undefined, evidenceFetcher);
 }
 
 export function createServer<Store extends RequestStore>(
@@ -99,6 +102,7 @@ export function createServer<Store extends RequestStore>(
   abuse: AbuseCounter = new LocalAbuseCounter(),
   loginFlows?: LoginFlowStore,
   automation?: { repository: AutomationRepository; transaction(): Prisma.TransactionClient; admit(input: AutomationAdmission): void },
+  evidenceFetcher: typeof fetch = fetch,
 ): AppInstance<Store> {
   if (process.env.MAIL_PROVIDER && process.env.MAIL_PROVIDER !== 'mock') throw new Error(durableAuth ? 'POSTGRES_REQUIRES_MOCK_MAIL' : 'JSON_MODE_REQUIRES_MOCK_MAIL');
   const ingress = authenticatedForwarders(process.env.API_TRUSTED_PROXY_IPS, process.env.API_PROXY_TOKEN);
@@ -132,6 +136,9 @@ export function createServer<Store extends RequestStore>(
   const mailboxProvisioner = new UnconfiguredMailboxProvisioningAdapter();
   const queueProcessor = new NotificationQueueProcessor(store, emailTransport, !!postgres);
   const terminalService = new TerminalExecutionService(store);
+  const evidenceRuntime = createEvidenceRuntime(process.env, evidenceFetcher);
+  const evidenceRequests = new WeakMap<http.IncomingMessage, () => ReturnType<typeof evidenceRuntime.advise>>();
+
   if (!postgres) terminalService.reconcileInterruptedJobsOnStartup();
 
 
@@ -1587,6 +1594,65 @@ export function createServer<Store extends RequestStore>(
         }
         append('SOCC_ENROLLMENT_CONSUMED',{recipient,attempt:previous.attempt,verified,followUp:verified?null:'it-reconciliation'});
         sendJson(res,verified?200:202,{verified,status:ticket.status});
+        return;
+      }
+
+      const evidenceRoute = /^\/api\/(tickets|device-health)\/([a-z0-9-]{1,100})\/evidence-advisory$/.exec(pathname);
+      if (method === 'POST' && evidenceRoute) {
+        const [, scope, id] = evidenceRoute;
+        const state = store.getState();
+        const staff = currentUser.roleName === 'IT_ADMIN' || currentUser.roleName === 'CTO';
+        const ticket = scope === 'tickets' ? state.tickets.find(item => item.id === id && item.sbuId === currentUser.sbuId &&
+          (staff || (currentUser.roleName === 'EMPLOYEE' && item.requesterId === currentUser.id))) : undefined;
+        const incidentDevice = scope === 'device-health' ? state.managedDevices?.find(device => device.sbuId === currentUser.sbuId &&
+          (staff || (currentUser.roleName === 'EMPLOYEE' && device.assignedUserId === currentUser.id)) &&
+          device.capabilities.storageHealth?.employeeId === device.assignedUserId &&
+          device.capabilities.storageHealth?.incident?.id === id) : undefined;
+        if (!ticket && !incidentDevice) {
+          sendError(res, 404, 'EVIDENCE_SCOPE_NOT_FOUND', 'This diagnostic evidence is unavailable.');
+          return;
+        }
+        const incident = incidentDevice?.capabilities.storageHealth?.incident;
+        const policy = terminalService.getPolicy(state);
+        const projection = ticket ? terminalService.assessStorageEvidence(state, ticket.id) : null;
+        const device = incidentDevice ?? state.managedDevices?.find(item => item.id === projection?.deviceId);
+        const jobs = state.terminalExecutionJobs?.filter(job => job.deviceId === device?.id &&
+          (ticket ? job.ticketId === ticket.id :
+            job.ticketId === null && incident?.investigation?.jobIds.includes(job.id))) ?? [];
+        const fresh = jobs.filter(job => {
+          const age = Date.now() - Date.parse(job.finishedAt ?? '');
+          return device && age >= 0 && age <= 15 * 60_000 && job.sbuId === device.sbuId && verifyStorageEvidence(job, device) === 'SEALED';
+        });
+        const assessment = projection?.assessment ?? incident?.investigation?.assessment;
+        const confirmedScope = assessment === 'MANAGED_CACHE_FILESYSTEM_LOW_SPACE' ||
+          assessment === 'MANAGED_CACHE_LOW_SPACE_NO_COMPATIBLE_RUNBOOK';
+        const confirmedVolume = confirmedScope || assessment === 'WINDOWS_VOLUME_LOW_SPACE' ||
+          assessment === 'FILESYSTEM_PRESSURE_CONFIRMED_AFFECTED_PATH_UNCONFIRMED';
+        if (evidenceRuntime.allows(currentUser.sbuId) && device && ['linux','windows'].includes(device.platform) && !incident?.recoveredAt &&
+          !policy.emergencyStopActive && !device.emergencyStopped && confirmedVolume && fresh.some(job => ['diag.system.disk_storage','diag.windows.fixed_storage'].includes(job.commandId)) &&
+          (!confirmedScope || (fresh.some(job => job.commandId === 'diag.system.disk_storage') &&
+            fresh.some(job => job.commandId === 'diag.system.approved_cache_capacity')))) {
+          const platform = device.platform as 'linux' | 'windows';
+          const currentIncidentProjection = incident && platform === 'linux'
+            ? evaluateStorageAdvisory({
+              id: incident.id, title: 'Managed cache storage pressure', description: 'Verified endpoint storage observations.',
+              requesterId: device.assignedUserId ?? '', severity: 'HIGH', sbuId: device.sbuId,
+            }, terminalService.computeEffectiveDeviceStatus(device, policy), fresh, verifyStorageEvidence,
+              policy.emergencyStopActive, Date.now(), incident.investigation?.jobIds ?? []) : null;
+          const eligibleCandidate = confirmedScope ? (projection ?? currentIncidentProjection)?.candidate : undefined;
+          evidenceRequests.set(req, async () => {
+            const advisory = await evidenceRuntime.advise(scope + ':' + id, {
+            platform, symptom: 'UNKNOWN',
+            observations: confirmedScope ? ['VOLUME_LOW','APPROVED_SCOPE_LOW'] : ['VOLUME_LOW'],
+            ...(eligibleCandidate ? { eligibleCandidate: { id:eligibleCandidate.runbookId,
+              version:eligibleCandidate.version } } : {}),
+            });
+            return staff ? advisory : { ...advisory, recommendation: null };
+          });
+        }
+        sendJson(res, 200, { advisory: { mode: 'DETERMINISTIC', explanation: confirmedVolume
+          ? 'Verified measurements indicate low storage. IT can help review this finding.'
+          : summarizeCorporateEvidence(fresh) ?? 'AIIT needs verified diagnostic evidence before it can confirm a cause.', authorization:'NOT_GRANTED' } });
         return;
       }
 
@@ -3894,6 +3960,12 @@ export function createServer<Store extends RequestStore>(
             await new Promise(resolve => setTimeout(resolve, 10 * attempt + Math.floor(Math.random() * 15)));
           }
         }
+      }
+      const evidenceRequest = evidenceRequests.get(req);
+      if (code === 200 && evidenceRequest) {
+        const advisory = await evidenceRequest();
+        output = JSON.stringify({ advisory });
+        logStructured('INFO', 'EVIDENCE_ADVISORY_COMPLETED', { mode: advisory.mode });
       }
       res.writeHead(code, headers); res.end(output);
     } catch (err) {

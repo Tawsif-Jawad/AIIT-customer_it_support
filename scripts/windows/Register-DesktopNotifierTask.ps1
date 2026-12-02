@@ -25,7 +25,8 @@ function Quote-Literal([string] $value) { "'" + $value.Replace("'", "''") + "'" 
 $code = @(
   '& ' + (Quote-Literal $scriptResolved) +
     ' -PortalOrigin ' + (Quote-Literal $PortalOrigin.TrimEnd('/')) +
-    ' -AlertsFile ' + (Quote-Literal $AlertsFile)
+    ' -AlertsFile ' + (Quote-Literal $AlertsFile) +
+    ' -AssignedUserSid ' + (Quote-Literal $AssignedUserSid)
   'exit $LASTEXITCODE'
 ) -join [Environment]::NewLine
 $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code))

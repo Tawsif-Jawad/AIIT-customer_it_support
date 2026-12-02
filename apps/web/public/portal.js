@@ -1288,7 +1288,8 @@ async function loadNotifications() {
       return '<details class="health-incident" style="margin-top:8px"><summary>' +
         escapeHtml(isBn ? 'ডিভাইসের অবস্থা' : 'Device health') + '</summary><p>' +
         escapeHtml(endpoint.displayName + ' · ' + new Date(incident.openedAt).toLocaleString()) + '</p><p>' +
-        escapeHtml(state) + '</p>' + (findings ? '<p>' + findings + '</p>' : '') + candidate + repairSection(incident) +
+        escapeHtml(state) + '</p><button type="button" class="btn-secondary btn-health-evidence" data-health-id="' +
+        escapeHtml(incident.id) + '">Review device findings</button><p class="health-evidence-result" aria-live="polite"></p>' + (findings ? '<p>' + findings + '</p>' : '') + candidate + repairSection(incident) +
         (staff ? '<p>' + escapeHtml(incident.routing === 'UNIT_QUEUE' ? 'Awaiting assignment in the business-unit queue' :
           incident.routing === 'CTO' ? 'Routed to the CTO' : incident.routing === 'IT_ADMIN' ? 'Routed to IT Support' : 'Routing pending') + '</p>' +
           (incident.acknowledgedAt ? '<p>IT acknowledged this incident.</p>' : incident.routing
@@ -1374,6 +1375,24 @@ async function loadNotifications() {
       const reason = window.prompt('Reason for revoking this repair before it runs:');
       if (!reason) return false;
       return apiFetch('/api/approvals/' + encodeURIComponent(button.dataset.approvalId) + '/revoke', { method: 'POST', body: JSON.stringify({ reason }) });
+    });
+    box.querySelectorAll('.btn-health-evidence').forEach(button => {
+      button.onclick = async () => {
+        button.disabled = true;
+        const result = button.parentElement.querySelector('.health-evidence-result');
+        try {
+          const {advisory} = await apiFetch('/api/device-health/' + encodeURIComponent(button.dataset.healthId) +
+            '/evidence-advisory', {method:'POST',body:'{}'});
+          result.textContent = (advisory.mode === 'GEMINI_VALIDATED' ? 'Gemini advisory: ' : '') + advisory.explanation;
+          if (advisory.recommendation?.uncertainty === 'RECLAIMABLE_DATA_UNVERIFIED') {
+            result.textContent += ' The amount of safely reclaimable data still needs verification.';
+          }
+        } catch {
+          result.textContent = 'Device findings are temporarily unavailable.';
+        } finally {
+          button.disabled = false;
+        }
+      };
     });
     box.querySelectorAll('.btn-health-ack').forEach(button => {
       button.onclick = async () => {

@@ -138,6 +138,12 @@
       summary.append(disclosure);
       buttons(disclosure, [[say('View request', 'অনুরোধটি দেখুন'), viewRequest]]);
       disclosure.querySelector('button').id = 'assistant-view-ticket';
+      buttons(disclosure, [[say('Review device findings', 'ডিভাইসের ফলাফল দেখুন'), () =>
+        work(say('Reviewing device findings…', 'ডিভাইসের ফলাফল দেখা হচ্ছে…'), async () => {
+          const result = await apiFetch(route(state.id) + '/evidence-advisory', {method:'POST',body:'{}'});
+          add((result.advisory.mode === 'GEMINI_VALIDATED' ? 'Gemini advisory: ' : '') + result.advisory.explanation);
+        })]]);
+
       if (ticket?.requesterId === owner && ticket.status !== 'CLOSED') {
         const picker = document.createElement('input');
         picker.type = 'file';
@@ -366,6 +372,10 @@
       if (preset.fields?.[key] !== undefined && state.category === preset.categoryId) state.fields[key] = preset.fields[key];
     }
     add(text, true);
+    if (/\b(?:sign[ -]?in|log[ -]?in|locked out|password expir|mfa)\b/i.test(text)) {
+      add(say('Identify where sign-in fails: the AIIT portal, a corporate app, or the Windows sign-in screen. Share the exact error and whether you can reach the official sign-in page. Keep passwords and verification codes private.',
+        'কোথায় সাইন ইন হচ্ছে না জানান: AIIT পোর্টাল, অফিস অ্যাপ, নাকি Windows। ত্রুটির বার্তা জানান। পাসওয়ার্ড বা কোড শেয়ার করবেন না।'));
+    }
     if(state.category==='cat-socc-windows-support'){
       add(say('Note your Windows or Outlook version and the exact error. Leave out passwords and codes.',
         'Windows বা Outlook-এর সংস্করণ ও ত্রুটির বার্তা লিখুন। পাসওয়ার্ড বা কোড দেবেন না।'));
