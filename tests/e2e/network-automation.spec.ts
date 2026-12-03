@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { openView, signOut } from '../support/navigation.ts';
 import { startOffice } from '../../scripts/synthetic/office.ts';
 import { officeLogin } from '../../scripts/synthetic/scenarios.ts';
 
@@ -12,7 +13,7 @@ test('employee sees fixture-backed diagnostic evidence and rejects a proposed re
     await context.addCookies([{ name: 'itsupport_session', value: cookie.slice('itsupport_session='.length), url: office.publicUrl, httpOnly: true }]);
     await page.goto(office.publicUrl + '/app');
     await expect(page.locator('#workspace-section')).toBeVisible();
-    await page.click('button[data-tab="create"]');
+    await openView(page, 'create');
     await page.selectOption('#ticket-category', 'cat-internet-conn');
     await page.selectOption('#ticket-service-connectionType', 'Wired Ethernet');
     await page.fill('#ticket-service-floorLocation', 'Fictional desk');

@@ -10,6 +10,8 @@ Powered by Upstra Communications Limited.
 
 Open [AIIT](http://localhost:3000/) for the public product page and [the workspace](http://localhost:3000/app) for development sign-in. The premium redesign includes the interactive dotted AIIT footer, responsive workspaces, API-backed assistant requests, comments, catalog and notifications. See [UI redesign evidence and limitations](docs/UI_REDESIGN.md).
 
+**December 2026 workspace redesign (branch `claude/project-thread-lqt1vk`, not yet merged):** role-based navigation (employees see Home, My requests, Device health and Notifications), an Ask AIIT-first employee home, truthful device-health states, a CTO executive overview from live data, a unified design system (`apps/web/public/app.css`) and a motion system with an in-app Reduce motion setting. See [the redesign reports](docs/ui-redesign-2026-12/01_EXECUTIVE_SUMMARY.md).
+
 ## Verified implementation
 
 The current local application runs a TypeScript Node HTTP frontend/proxy and API, with local JSON-file persistence, development HMAC tokens, role/SBU checks, ticket workflows, deterministic mock AI, and mock directory/mail adapters. Next.js, NestJS, Prisma, and BullMQ appear in manifests or scaffolding; their production integrations are not wired into the running application. Seed SBUs, policies, knowledge articles, and identities are demo fixtures, not confirmed company configuration.

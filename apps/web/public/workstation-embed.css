@@ -26,3 +26,16 @@ body.app-page.aiit-embed.authenticated .container,
 body.app-page.aiit-embed .container { padding: 8px 16px 16px !important; }
 body.app-page.aiit-embed .app-menu { display: none !important; }
 body.app-page.aiit-embed header { min-height: 0; }
+/* Redesigned shell (app.css): the sidebar becomes a plain row of the three embed views. */
+body.app-page.aiit-embed .topbar { position: static; backdrop-filter: none; }
+body.app-page.aiit-embed .conn { display: none !important; }
+body.app-page.aiit-embed #nav-indicator,
+body.app-page.aiit-embed #nav-secondary,
+body.app-page.aiit-embed .nav-scrim { display: none !important; }
+body.app-page.aiit-embed #nav-primary { display: contents; }
+body.app-page.aiit-embed #workspace-navigation { height: auto !important; inset: auto !important; }
+body.app-page.aiit-embed #workspace-navigation .tab-btn { width: auto; min-height: 40px; }
+body.app-page.aiit-embed #workspace-navigation .tab-btn.active { background: var(--accent-soft, #eef1fd); color: var(--accent-strong, #2a40ad); }
+body.app-page.aiit-embed .account-text { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+body.app-page.aiit-embed #workspace-navigation.tabs { width: 100% !important; border-right: 0; border-bottom: 1px solid var(--line, #e5e7eb); margin: 0 0 12px; padding: 0 16px 6px; }
+body.app-page.aiit-embed .nav-foot { display: none; }

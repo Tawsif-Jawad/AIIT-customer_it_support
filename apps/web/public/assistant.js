@@ -443,6 +443,24 @@
 
   window.aiitAssistant = {
     render, open,
+    /** Starts a conversation from the home composer or a suggestion; the normal send path still applies
+     *  (credential guard, follow-up questions, request creation). */
+    ask(text) {
+      load();
+      if (busy || owner !== currentUser?.id) return;
+      if (!state.submitting && (state.id || state.problem)) {
+        state = fresh();
+        ticket = null;
+        recoveryVerified = false;
+        officeReview = false;
+        feedback.textContent = '';
+      }
+      switchTab('assistant');
+      if (state.submitting) return;
+      input.value = state.draft = text;
+      save();
+      byId('assistant-form').requestSubmit();
+    },
     draftStorageHelp(requestIt = false) {
       load();
       if (busy || owner !== currentUser?.id) return;

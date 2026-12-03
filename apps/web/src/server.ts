@@ -16,6 +16,23 @@ import { getLandingHtml } from './landing.ts';
 const WEB_PORT = Number(process.env.WEB_PORT || 3000);
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:4000';
 
+/** Original AIIT assistant mark: a four-point spark inside an orbit. Decorative; callers keep it aria-hidden. */
+function brandGlyph(className: string): string {
+  return `<svg class="${className}" viewBox="0 0 64 64" aria-hidden="true" focusable="false">` +
+    '<rect x="4" y="4" width="56" height="56" rx="18" fill="#3550d4"/>' +
+    '<g class="glyph-orbit"><circle cx="32" cy="32" r="17" fill="none" stroke="#fff" stroke-opacity=".38" stroke-width="2" stroke-dasharray="3 6"/>' +
+    '<circle cx="49" cy="32" r="3.2" fill="#fff"/></g>' +
+    '<g class="glyph-core"><path d="M32 20.5l3.3 8.2 8.2 3.3-8.2 3.3L32 43.5l-3.3-8.2-8.2-3.3 8.2-3.3z" fill="#fff"/></g></svg>';
+}
+
+const SHELL_ICONS: Record<string, string> = {
+  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/>',
+};
+function icon(name: string): string {
+  return `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${SHELL_ICONS[name]}</svg>`;
+}
+
 export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false, embedParent?: string): string {
   const nonceAttribute = nonce ? ` nonce="${nonce}"` : '';
   const embedAttributes = embedParent ? ` data-embed="workstation" data-embed-parent="${embedParent}"` : '';
@@ -24,282 +41,110 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AIIT — Office IT Help &amp; Support</title>
+  <meta name="color-scheme" content="light" />
+  <title>AIIT — IT Support Assistant</title>
   <style${nonceAttribute}>
-    :root {
-      --bg-primary: #f5f4f0;
-      --bg-card: #ffffff;
-      --bg-elevated: #efedf7;
-      --border: #d5d5dc;
-      --text-main: #1d1e24;
-      --text-muted: #50515c;
-      --accent: #5d3ec9;
-      --accent-hover: #462ba6;
-      --success: #1f6853;
-      --warning: #7d5008;
-      --danger: #9e2f3e;
-      --critical: #8b2961;
-    }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background-color: var(--bg-primary);
-      color: var(--text-main);
-      line-height: 1.6;
-      min-height: 100vh;
-    }
-    header {
-      background: var(--bg-card);
-      border-bottom: 1px solid var(--border);
-      padding: 0.85rem 1.5rem;
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: center;
-      gap: 1rem;
-    }
-    .brand { display: flex; align-items: center; gap: 0.75rem; }
-    .brand-badge {
-      background: linear-gradient(135deg, #5d3ec9, #462ba6);
-      color: #fff;
-      font-weight: 800;
-      padding: 0.4rem 0.65rem;
-      border-radius: 8px;
-      font-size: 0.9rem;
-      letter-spacing: 0.04em;
-    }
-    .container { max-width: 1360px; margin: 0 auto; padding: 1.5rem; }
-    .banner-mock {
-      background: #eeeaf6;
-      border: 1px solid #d9d0ec;
-      color: #463566;
-      padding: 0.6rem 1rem;
-      border-radius: 8px;
-      font-size: 0.86rem;
-      margin-bottom: 1.15rem;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 0.5rem;
-    }
-    .grid-metrics {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-      gap: 1rem;
-      margin-bottom: 1.5rem;
-    }
-    .metric-card {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 1rem 1.25rem;
-    }
-    .metric-label { font-size: 0.82rem; color: var(--text-muted); font-weight: 600; }
-    .metric-value { font-size: 1.85rem; font-weight: 700; margin-top: 0.25rem; }
-    .tabs {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.5rem;
-      margin-bottom: 1.25rem;
-      border-bottom: 1px solid var(--border);
-      padding-bottom: 0.75rem;
-    }
-    button {
-      cursor: pointer;
-      font-family: inherit;
-      font-size: 0.88rem;
-      font-weight: 600;
-      border-radius: 7px;
-      border: 1px solid transparent;
-      padding: 0.5rem 0.95rem;
-      transition: background 0.15s ease, border-color 0.15s ease;
-    }
-    .btn-primary { background: var(--accent); color: #fff; }
-    .btn-primary:hover { background: var(--accent-hover); }
-    .btn-secondary { background: #fff; color: var(--text-main); border-color: var(--border); }
-    .btn-secondary:hover { background: var(--bg-elevated); }
-    .btn-success { background: #1f6853; color: #fff; }
-    .btn-danger { background: #9e2f3e; color: #fff; }
-    .btn-warning { background: #7d5008; color: #fff; }
-    .tab-btn { background: transparent; color: var(--text-muted); border: 1px solid transparent; }
-    .tab-btn.active { background: var(--bg-elevated); color: var(--accent-hover); border-color: var(--accent); }
-    .card {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 1.25rem;
-      margin-bottom: 1.25rem;
-    }
-    .card h2 { font-size: 1.2rem; margin-bottom: 0.75rem; }
-    .form-group { margin-bottom: 1rem; }
-    label { display: block; font-size: 0.88rem; font-weight: 600; margin-bottom: 0.35rem; color: var(--text-main); }
-    input, select, textarea {
-      width: 100%;
-      background: #fff;
-      border: 1px solid #b8b9c4;
-      color: var(--text-main);
-      padding: 0.6rem 0.75rem;
-      border-radius: 7px;
-      font-size: 0.92rem;
-    }
-    textarea { min-height: 96px; resize: vertical; }
-    .badge {
-      display: inline-block;
-      padding: 0.22rem 0.6rem;
-      font-size: 0.76rem;
-      font-weight: 600;
-      border-radius: 999px;
-    }
-    .badge-status { background: #ece7fa; color: #4e2f8e; }
-    .badge-resolved { background: #dff0e8; color: #1d5c45; }
-    .badge-cto { background: #f7e5ee; color: #7e224c; }
-    .badge-it { background: #f8eedb; color: #734b10; }
-    .layout-split {
-      display: grid;
-      grid-template-columns: 1fr 1.2fr;
-      gap: 1.25rem;
-    }
-    @media (max-width: 960px) { .layout-split { grid-template-columns: 1fr; } }
-    .ticket-row {
-      padding: 0.9rem;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      margin-bottom: 0.65rem;
-      background: #fff;
-      cursor: pointer;
-    }
-    .ticket-row:hover, .ticket-row.selected { border-color: var(--accent); background: #f6f3fd; }
-    .ai-box {
-      background: #f2eefb;
-      border-left: 4px solid var(--accent);
-      padding: 1rem;
-      border-radius: 8px;
-      margin: 0.85rem 0;
-      font-size: 0.92rem;
-      white-space: pre-wrap;
-    }
-    .timeline-item {
-      border-left: 2px solid #dcd6ec;
-      padding-left: 0.85rem;
-      margin-bottom: 0.7rem;
-      font-size: 0.86rem;
-    }
-    .alert-error {
-      background: #fbe9eb;
-      border: 1px solid #ebbec5;
-      color: #7e2531;
-      padding: 0.8rem 1rem;
-      border-radius: 8px;
-      margin-bottom: 1rem;
-    }
-    .alert-success {
-      background: #e6f3ec;
-      border: 1px solid #bdddc9;
-      color: #1f5c43;
-      padding: 0.8rem 1rem;
-      border-radius: 8px;
-      margin-bottom: 1rem;
-    }
-    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
-    th, td { text-align: left; padding: 0.7rem; border-bottom: 1px solid var(--border); }
-    th { color: var(--text-muted); font-weight: 600; }
+    /* First-paint guard: the full design system loads from /assets/app.css. */
+    [hidden] { display: none !important; }
+    body { margin: 0; background: #f7f7f8; color: #16181d; font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
   </style>
-  <link rel="stylesheet" href="/assets/design.css" />${embedParent ? '\n  <link rel="stylesheet" href="/assets/workstation-embed.css" />' : ''}
+  <link rel="stylesheet" href="/assets/app.css" />${embedParent ? '\n  <link rel="stylesheet" href="/assets/workstation-embed.css" />' : ''}
 </head>
 <body class="app-page">
   <a class="skip-link" id="skip-link-el" href="#workspace-section">Skip to main content</a>
-  <header role="banner">
+  <header role="banner" class="topbar">
     <div class="brand">
-      <button class="app-menu" id="app-menu" aria-label="Toggle workspace navigation" aria-expanded="false" aria-controls="workspace-navigation">☰ Menu</button>
-      <a href="/" aria-label="AIIT home"><span class="brand-badge">AIIT</span></a>
-      <div>
-        <h1 id="app-header-title" style="font-size: 1.05rem; font-weight: 700;">AIIT — Office IT Help &amp; Support</h1>
-        <p id="app-header-subtitle" style="font-size: 0.8rem; color: var(--text-muted);">Simple IT help when something stops working.</p>
+      <button class="app-menu icon-btn" id="app-menu" type="button" aria-label="Toggle workspace navigation" aria-expanded="false" aria-controls="workspace-navigation">${icon('menu')}</button>
+      <a class="brand-link" href="/" aria-label="AIIT home">${brandGlyph('brand-glyph')}<span class="brand-badge">AIIT</span></a>
+      <div class="brand-title">
+        <h1 id="app-header-title">AIIT</h1>
+        <p id="app-header-subtitle">Your IT support assistant</p>
       </div>
     </div>
-    <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
+    <div class="topbar-actions">
+      <div class="conn" id="conn-status" role="status">
+        <span id="support-safety-banner" class="sr-only">AIIT IT support assistant. IT Support staff are available whenever you need a person.</span>
+        <span id="health-pill" class="badge badge-status">Checking connection…</span>
+        <button id="retry-health" type="button">Retry health</button>
+      </div>
       <label class="lang-switcher" for="lang-select">
         <span id="lang-select-label">Language:</span>
+        ${icon('globe')}
         <select id="lang-select" aria-label="Choose language">
           <option value="en">English</option>
           <option value="bn">বাংলা</option>
         </select>
       </label>
-      <div id="user-header-controls" style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;"></div>
+      <div id="user-header-controls"></div>
     </div>
   </header>
 
-  <main class="container" role="main">
-    ${synthetic ? '<p class="banner-mock" id="synthetic-env-banner"><strong>SYNTHETIC ENVIRONMENT — FICTIONAL DATA</strong></p>' : ''}
-    <div class="banner-mock" role="status">
-      <span id="support-safety-banner">Office IT Support Assistant — Clear step-by-step help, with our IT Support team ready whenever you need a person.</span>
-      <div style="display:flex;gap:10px;align-items:center">
-        <span id="health-pill" class="badge badge-status">Checking connection…</span>
-        <button class="btn-secondary" id="retry-health" type="button" style="padding:6px 12px;min-height:36px;font-size:12px">Retry health</button>
-      </div>
+  <div class="nav-scrim" id="nav-scrim" aria-hidden="true"></div>
+  <nav class="tabs" id="workspace-navigation" aria-label="Main Support Menu">
+    <span class="nav-indicator" id="nav-indicator" aria-hidden="true"></span>
+    <div class="nav-section" id="nav-primary"></div>
+    <div class="nav-section" id="nav-secondary" hidden><div class="nav-section-label" id="nav-secondary-label"></div></div>
+    <div id="nav-parking" hidden>
+      <button class="tab-btn active" data-tab="dashboard" id="tab-btn-dashboard" type="button">Home</button>
+      <button class="tab-btn" data-tab="tickets" id="tab-btn-tickets" type="button">My Requests</button>
+      <button class="tab-btn" data-tab="assets" id="tab-btn-assets" type="button">Device Health</button>
+      <button class="tab-btn" data-tab="kb" id="tab-btn-kb" type="button">Help guides</button>
+      <button class="tab-btn" data-tab="notifications" id="tab-btn-notifications" type="button">Notifications</button>
+      <button class="tab-btn" data-tab="assistant" id="tab-btn-assistant" type="button">Ask AIIT</button>
+      <button class="tab-btn" data-tab="catalog" id="tab-btn-catalog" type="button">IT services</button>
+      <button class="tab-btn" data-tab="approvals" id="tab-btn-approvals" type="button">Approvals</button>
+      <button class="tab-btn" data-tab="terminal" id="tab-btn-terminal" type="button">Automation</button>
+      <button class="tab-btn" data-tab="sla" id="tab-btn-sla" type="button">Reports &amp; SLAs</button>
+      <button class="tab-btn" data-tab="cto" id="tab-btn-cto" type="button">Escalations</button>
+      <button class="tab-btn" data-tab="audit" id="tab-btn-audit" type="button">Audit &amp; system</button>
+      <button class="tab-btn" data-tab="profile" id="tab-btn-profile" type="button">Profile &amp; settings</button>
     </div>
+    <p class="nav-foot">Powered by Upstra Communications Limited</p>
+  </nav>
 
+  <main class="container" role="main" id="main">
+    ${synthetic ? '<p class="alert-info" id="synthetic-env-banner"><strong>SYNTHETIC ENVIRONMENT — FICTIONAL DATA</strong></p>' : ''}
     <div id="global-feedback" aria-live="polite"></div>
 
     <!-- SIGN-IN VIEW -->
-    <section id="login-section" class="card" style="max-width: 560px; margin: 2rem auto;">
-      <div class="login-art" aria-hidden="true">✧</div>
-      <div class="eyebrow" style="margin-bottom:14px">Office IT Support</div>
+    <section id="login-section" class="card" aria-labelledby="login-heading">
+      <div class="login-art" aria-hidden="true">${brandGlyph('login-glyph')}</div>
       <h2 id="login-heading">Sign in to get IT help</h2>
-      <p id="auth-mode-notice" style="color: var(--text-muted); font-size: 0.92rem; margin-bottom: 1.1rem;">
-        Checking sign-in options…
-      </p>
+      <p id="auth-mode-notice">Checking sign-in options…</p>
       <div class="form-group" id="dev-identity-group">
         <label for="login-identity-select" id="dev-identity-label">Test account (development mode)</label>
         <select id="login-identity-select" aria-label="Select Development Identity"></select>
       </div>
       <div class="form-group" id="dev-email-group">
         <label for="login-email-input" id="login-email-label">Work Email Address</label>
-        <input type="email" id="login-email-input" placeholder="e.g., employee@example.test" />
+        <input type="email" id="login-email-input" autocomplete="username" placeholder="e.g., employee@example.test" />
       </div>
-      <a id="enterprise-login-btn" class="btn-primary" href="/api/auth/oidc/login" style="display:none;width:100%;text-align:center;">Sign in with Office Account ↗</a>
+      <a id="enterprise-login-btn" class="btn-primary" href="/api/auth/oidc/login" style="display:none;">Sign in with Office Account ↗</a>
+      <button id="login-submit-btn" class="btn-primary" type="button" disabled>Sign in (Test Mode) ↗</button>
       <details class="login-help">
         <summary>Trouble signing in?</summary>
         <p>Check whether the failure is on this portal, the organization’s sign-in page, or your Windows sign-in screen.</p>
         <p>Use your organization’s approved help channel for lockout, expiry, MFA, or access-policy errors. Share the displayed error and whether the sign-in page loads. Keep passwords and verification codes private.</p>
       </details>
-
-      <button id="login-submit-btn" class="btn-primary" type="button" disabled>Sign in (Test Mode) ↗</button>
+      <p class="login-foot">Powered by Upstra Communications Limited</p>
     </section>
 
     <!-- AUTHENTICATED WORKSPACE -->
     <div id="workspace-section" style="display: none;">
+      <div class="workspace-inner">
       <div class="workspace-heading">
         <div>
           <div class="eyebrow" id="workspace-breadcrumb">Home</div>
           <h2 id="workspace-greeting">How can we help you today?</h2>
           <p id="workspace-context">Tell us your IT problem. We'll help you solve it.</p>
         </div>
-        <button class="btn-primary" id="quick-create" type="button">Get IT Help</button>
+        <button class="btn-primary" id="quick-create" data-tab="create" type="button">Get IT Help</button>
       </div>
 
       <div class="grid-metrics" id="metrics-container"></div>
 
-      <nav class="tabs" id="workspace-navigation" aria-label="Main Support Menu">
-        <button class="tab-btn active" data-tab="dashboard" id="tab-btn-dashboard" type="button">Home</button>
-        <button class="tab-btn" data-tab="create" id="tab-btn-create" type="button">Get IT Help</button>
-        <button class="tab-btn" data-tab="tickets" id="tab-btn-tickets" type="button">My Requests</button>
-        <button class="tab-btn" data-tab="assets" id="tab-btn-assets" type="button">My Equipment</button>
-        <button class="tab-btn" data-tab="kb" id="tab-btn-kb" type="button">Help and Solutions</button>
-        <button class="tab-btn" data-tab="notifications" id="tab-btn-notifications" type="button">Notifications</button>
-        <button class="tab-btn" data-tab="assistant" id="tab-btn-assistant" type="button">Ask AIIT</button>
-        <button class="tab-btn" data-tab="catalog" id="tab-btn-catalog" type="button">Common Services</button>
-        <button class="tab-btn" data-tab="approvals" id="tab-btn-approvals" type="button" style="display:none;">Waiting for Approval</button>
-        <button class="tab-btn" data-tab="terminal" id="tab-btn-terminal" type="button" style="display:none;">Terminal &amp; Automation</button>
-        <button class="tab-btn" data-tab="sla" id="tab-btn-sla" type="button" style="display:none;">Reports &amp; Support Targets</button>
-        <button class="tab-btn" data-tab="cto" id="tab-btn-cto" type="button" style="display:none;">CTO Review &amp; Critical Issues</button>
-        <button class="tab-btn" data-tab="audit" id="tab-btn-audit" type="button" style="display:none;">Activity History &amp; System Status</button>
-        <button class="tab-btn" data-tab="profile" id="tab-btn-profile" type="button">My Profile</button>
-      </nav>
-
       <!-- TAB: HOME / OVERVIEW -->
-      <section id="tab-dashboard" class="tab-panel" style="display:none">
+      <section id="tab-dashboard" class="tab-panel" style="display:none" aria-labelledby="workspace-greeting">
         <div id="employee-home-hero"></div>
         <div id="role-home-summary"></div>
         <div class="overview-grid" id="default-overview-grid">
@@ -316,9 +161,9 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
       </section>
 
       <section id="tab-assistant" class="tab-panel" style="display:none">
-        <div class="ask-aiit">
+        <div class="ask-aiit" id="ask-aiit">
           <div class="ask-header">
-            <span class="ask-avatar" aria-hidden="true">A</span>
+            <span class="ask-avatar" aria-hidden="true">${brandGlyph('ask-glyph')}</span>
             <div><h2 id="assistant-heading">Ask AIIT</h2><p id="assistant-subtitle">Your personal IT assistant</p></div>
             <div class="ask-actions">
               <button class="btn-secondary" id="assistant-new" type="button">New conversation</button>
@@ -330,7 +175,7 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
           <div id="assistant-feedback" role="status"></div>
           <form id="assistant-form" class="ask-form">
             <label class="sr-only" for="assistant-input" id="assistant-input-label">Your message</label>
-            <textarea id="assistant-input" rows="2" maxlength="5000" placeholder="Tell me what's wrong..."></textarea>
+            <textarea id="assistant-input" rows="1" maxlength="5000" placeholder="Tell me what's wrong..."></textarea>
             <button class="btn-primary" type="submit" id="assistant-submit-btn">Send</button>
           </form>
           <div class="ask-footer">
@@ -340,22 +185,22 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
         </div>
       </section>
 
-      <!-- TAB: COMMON SERVICES (CATALOG) -->
+      <!-- TAB: IT SERVICES (CATALOG) -->
       <section id="tab-catalog" class="tab-panel" style="display:none">
         <div class="card">
-          <h2 id="catalog-heading">Common IT Services</h2>
-          <p id="catalog-sub" style="font-size:13.5px;color:var(--muted);margin:10px 0 22px">Choose what you need help with below, and we will open the right form for you.</p>
-          <div id="catalog-grid" class="catalog-grid"></div>
+          <h2 id="catalog-heading" class="view-title">IT services</h2>
+          <p id="catalog-sub" class="muted" style="margin:6px 0 20px">Choose what you need help with below, and we will open the right form for you.</p>
+          <div id="catalog-grid" class="catalog-grid" data-stagger></div>
         </div>
       </section>
 
       <!-- TAB: NOTIFICATIONS -->
       <section id="tab-notifications" class="tab-panel" style="display:none">
         <div class="card">
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
+          <div class="section-title">
             <div>
-              <h2 id="notifications-heading" style="margin-bottom:4px;">Notifications</h2>
-              <p id="notifications-sub" style="font-size:13px;color:var(--muted);">Clear updates about your support requests and equipment.</p>
+              <h2 id="notifications-heading" class="view-title">Notifications</h2>
+              <p id="notifications-sub" class="muted">Clear updates about your support requests and equipment.</p>
             </div>
             <button class="btn-secondary" id="refresh-notifications" type="button">Check for New Updates</button>
           </div>
@@ -365,37 +210,38 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
 
       <!-- TAB: REQUESTS (TICKETS) -->
       <section id="tab-tickets" class="tab-panel">
+        <div class="section-title"><h2 id="tickets-view-title" class="view-title">Requests</h2></div>
         <div id="tickets-quick-views" class="queue-pills"></div>
-        <div class="card" style="padding: 0.9rem 1.25rem; display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center;">
-          <input type="search" id="filter-search" aria-label="Search support requests" placeholder="Search by request number or problem..." style="max-width: 280px;" />
-          <select id="filter-status" aria-label="Filter by request stage" style="max-width: 240px;">
-            <option value="">All Request Stages</option>
-            <option value="RESOLVED_PENDING_CONFIRMATION">Problem Solved — Needs Confirmation</option>
-            <option value="AI_HANDLING">AIIT is Checking</option>
-            <option value="ASSIGNED_TO_IT">IT Support Will Help</option>
-            <option value="IN_PROGRESS">IT Support is Working on It</option>
-            <option value="ESCALATED_TO_CTO">Sent to CTO for Review</option>
-            <option value="CLOSED">Completed</option>
-          </select>
-          <select id="filter-severity" aria-label="Filter by urgency" style="max-width:190px">
-            <option value="">All Urgency Levels</option>
-            <option value="LOW">Low Urgency</option>
-            <option value="MEDIUM">Normal</option>
-            <option value="HIGH">Urgent</option>
-            <option value="CRITICAL">Critical Office Issue</option>
-          </select>
-          <label id="assigned-to-me-filter" hidden style="display:inline-flex;align-items:center;gap:6px;margin:0;"><input type="checkbox" id="filter-assigned-to-me" style="width:auto;min-height:18px;" /> <span>Assigned to me</span></label>
-          <button id="refresh-tickets-btn" class="btn-secondary" type="button">Update List</button>
+        <div class="filter-bar" id="ticket-filters" role="search">
+            <input type="search" id="filter-search" aria-label="Search support requests" placeholder="Search by request number or problem..." />
+            <select id="filter-status" aria-label="Filter by request stage">
+              <option value="">All Request Stages</option>
+              <option value="RESOLVED_PENDING_CONFIRMATION">Problem Solved — Needs Confirmation</option>
+              <option value="AI_HANDLING">AIIT is Checking</option>
+              <option value="ASSIGNED_TO_IT">IT Support Will Help</option>
+              <option value="IN_PROGRESS">IT Support is Working on It</option>
+              <option value="ESCALATED_TO_CTO">Sent to CTO for Review</option>
+              <option value="CLOSED">Completed</option>
+            </select>
+            <select id="filter-severity" aria-label="Filter by urgency">
+              <option value="">All Urgency Levels</option>
+              <option value="LOW">Low Urgency</option>
+              <option value="MEDIUM">Normal</option>
+              <option value="HIGH">Urgent</option>
+              <option value="CRITICAL">Critical Office Issue</option>
+            </select>
+            <label id="assigned-to-me-filter" hidden style="display:inline-flex;align-items:center;gap:6px;margin:0;"><input type="checkbox" id="filter-assigned-to-me" /> <span>Assigned to me</span></label>
+            <button id="refresh-tickets-btn" class="btn-secondary" type="button">Update List</button>
         </div>
 
-        <div class="layout-split">
+        <div class="layout-split" style="margin-top:16px">
           <div class="card">
             <h2><span id="tickets-list-heading">My Support Requests</span> (<span id="ticket-count-label">0</span>)</h2>
             <div id="ticket-list-container"></div>
-            <div style="display:flex;gap:10px;align-items:center;margin-top:20px">
-              <button class="btn-secondary" id="previous-page" type="button">←</button>
+            <div style="display:flex;gap:10px;align-items:center;margin-top:16px">
+              <button class="btn-secondary btn-sm" id="previous-page" type="button">←</button>
               <span id="page-label" style="font-size:13px">Page 1</span>
-              <button class="btn-secondary" id="next-page" type="button">→</button>
+              <button class="btn-secondary btn-sm" id="next-page" type="button">→</button>
             </div>
           </div>
           <div class="card" id="ticket-detail-container">
@@ -404,11 +250,11 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
         </div>
       </section>
 
-      <!-- TAB: GET IT HELP (CREATE REQUEST) -->
+      <!-- TAB: REQUEST FORM (CREATE REQUEST) -->
       <section id="tab-create" class="tab-panel" style="display: none;">
-        <div class="card" style="max-width: 780px;">
-          <h2 id="create-form-heading">Get IT Help</h2>
-          <p id="create-form-sub" style="color:var(--text-muted);font-size:0.92rem;margin-bottom:1.15rem;">Fill in a few simple details below. AIIT will check if there is an instant fix, or connect you with IT Support.</p>
+        <div class="card" style="max-width: 760px;">
+          <h2 id="create-form-heading" class="view-title">Get IT Help</h2>
+          <p id="create-form-sub" class="muted" style="margin:6px 0 20px;">Fill in a few simple details below. AIIT will check if there is an instant fix, or connect you with IT Support.</p>
           <form id="create-ticket-form">
             <div class="form-group">
               <label for="ticket-category" id="ticket-cat-label">What kind of help do you need?</label>
@@ -430,7 +276,7 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
             </div>
             <div class="form-group">
               <label for="ticket-description" id="ticket-desc-label">Tell us what happened</label>
-              <p class="field-hint" id="ticket-desc-hint" style="margin-bottom:6px;">Share what you were doing and any message you saw on screen. For your safety, never enter passwords or one-time codes.</p>
+              <p class="field-hint" id="ticket-desc-hint" style="margin:0 0 6px;">Share what you were doing and any message you saw on screen. For your safety, never enter passwords or one-time codes.</p>
               <textarea id="ticket-description" required minlength="10" placeholder="Describe the problem in everyday words…"></textarea>
             </div>
             <button type="submit" class="btn-primary" id="submit-ticket-btn">Send Request &amp; Get Help</button>
@@ -438,50 +284,60 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
         </div>
       </section>
 
-      <!-- TAB: EQUIPMENT (ASSETS) -->
+      <!-- TAB: DEVICE HEALTH & EQUIPMENT (ASSETS) -->
       <section id="tab-assets" class="tab-panel" style="display: none;">
+        <section id="device-health-section" aria-labelledby="device-health-heading" class="card">
+          <div class="section-title">
+            <div>
+              <h2 id="device-health-heading" class="view-title">Device health</h2>
+              <p id="device-health-sub" class="muted">What AIIT currently knows about your managed devices.</p>
+            </div>
+            <button class="btn-secondary btn-sm" id="device-health-refresh" type="button">Check again</button>
+          </div>
+          <div id="device-health-container" aria-live="polite"></div>
+        </section>
         <div class="card">
           <h2 id="assets-heading">My Equipment</h2>
-          <p id="assets-sub" style="color:var(--text-muted);font-size:0.9rem;margin-bottom:1rem;">View office equipment assigned to you, confirm newly received items, or request changes.</p>
+          <p id="assets-sub" class="muted" style="margin:6px 0 16px;">View office equipment assigned to you, confirm newly received items, or request changes.</p>
           <div id="assets-quick-actions" class="equip-actions"></div>
           <div id="assets-container"></div>
         </div>
       </section>
 
-      <!-- TAB: HELP AND SOLUTIONS (KNOWLEDGE BASE) -->
+      <!-- TAB: HELP GUIDES (KNOWLEDGE BASE) -->
       <section id="tab-kb" class="tab-panel" style="display: none;">
         <div class="card">
-          <h2 id="kb-heading">Help and Solutions</h2>
-          <p id="kb-sub" style="color:var(--text-muted);font-size:0.9rem;margin-bottom:0.85rem;">Simple step-by-step guides for common office IT tasks.</p>
+          <h2 id="kb-heading" class="view-title">Help and Solutions</h2>
+          <p id="kb-sub" class="muted" style="margin:6px 0 16px;">Simple step-by-step guides for common office IT tasks.</p>
           <label for="kb-search" id="kb-search-label">Search help guides</label>
-          <input id="kb-search" type="search" placeholder="Type a topic such as Wi-Fi, Outlook, password, or equipment…" style="margin:8px 0 20px">
+          <input id="kb-search" type="search" placeholder="Type a topic such as Wi-Fi, Outlook, password, or equipment…" style="margin:4px 0 16px">
           <div id="kb-container"></div>
         </div>
       </section>
 
-      <!-- TAB: WAITING FOR APPROVAL -->
+      <!-- TAB: APPROVALS -->
       <section id="tab-approvals" class="tab-panel" style="display: none;">
         <div class="card">
-          <h2 id="approvals-heading">Requests Waiting for Approval</h2>
-          <p id="approvals-sub" style="color:var(--text-muted);font-size:0.9rem;margin-bottom:1rem;">Review sensitive account, email, or equipment actions before they are carried out.</p>
+          <h2 id="approvals-heading" class="view-title">Requests Waiting for Approval</h2>
+          <p id="approvals-sub" class="muted" style="margin:6px 0 16px;">Review sensitive account, email, or equipment actions before they are carried out.</p>
           <label for="approval-reason" id="approval-reason-label">Reason for your decision (required)</label>
           <textarea id="approval-reason" minlength="5" maxlength="1000" placeholder="Briefly explain why you are approving or declining this request…"></textarea>
           <div id="approvals-container" style="margin-top:22px"></div>
         </div>
       </section>
 
-      <!-- TAB: TERMINAL & AUTOMATION (IT_ADMIN & CTO ONLY) -->
+      <!-- TAB: AUTOMATION (TERMINAL; IT_ADMIN & CTO ONLY) -->
       <section id="tab-terminal" class="tab-panel" style="display: none;">
         <div class="card">
-          <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:1rem;margin-bottom:1rem;">
+          <div class="section-title" style="align-items:flex-start">
             <div>
-              <h2 id="terminal-heading">Terminal &amp; Automation</h2>
-              <p id="terminal-sub" style="color:var(--text-muted);font-size:0.9rem;">Policy-governed remote diagnostics, approved repair runbooks, real-time sanitized output, and managed device enrollment.</p>
+              <h2 id="terminal-heading" class="view-title">Terminal &amp; Automation</h2>
+              <p id="terminal-sub" class="muted">Policy-governed remote diagnostics, approved repair runbooks, real-time sanitized output, and managed device enrollment.</p>
             </div>
             <div style="display:flex;gap:0.6rem;flex-wrap:wrap;align-items:center;">
               <span id="terminal-estop-badge" class="badge badge-resolved">Execution Engine Active</span>
-              <button type="button" id="btn-terminal-refresh" class="btn-secondary">Refresh Devices &amp; Jobs</button>
-              <button type="button" id="btn-terminal-estop" class="btn-danger">Emergency Execution Stop</button>
+              <button type="button" id="btn-terminal-refresh" class="btn-secondary btn-sm">Refresh Devices &amp; Jobs</button>
+              <button type="button" id="btn-terminal-estop" class="btn-danger btn-sm">Emergency Execution Stop</button>
             </div>
           </div>
           <div id="terminal-workspace-root"></div>
@@ -491,18 +347,20 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
       <!-- TAB: SUPPORT TARGETS & REPORTS -->
       <section id="tab-sla" class="tab-panel" style="display: none;">
         <div class="card">
-          <h2 id="sla-heading">Support Time Targets &amp; Operational Reports</h2>
-          <button class="btn-secondary" id="sla-review-btn" type="button">Check Delayed Requests</button>
-          <div id="sla-status-container" style="margin-top:20px"></div>
+          <div class="section-title">
+            <h2 id="sla-heading" class="view-title">Support Time Targets &amp; Operational Reports</h2>
+            <button class="btn-secondary" id="sla-review-btn" type="button">Check Delayed Requests</button>
+          </div>
+          <div id="sla-status-container" style="margin-top:12px"></div>
           <div id="reports-container" style="margin-top:20px"></div>
         </div>
       </section>
 
-      <!-- TAB: CTO REVIEW -->
+      <!-- TAB: ESCALATIONS / CTO REVIEW -->
       <section id="tab-cto" class="tab-panel" style="display: none;">
         <div class="card">
-          <h2 id="cto-heading">CTO Review — Critical &amp; Escalated Problems <span class="sr-only">CTO Escalation Dashboard</span></h2>
-          <p id="cto-sub" style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 1rem;">
+          <h2 id="cto-heading" class="view-title">CTO Review — Critical &amp; Escalated Problems <span class="sr-only">CTO Escalation Dashboard</span></h2>
+          <p id="cto-sub" class="muted" style="margin:6px 0 16px;">
             High-impact office problems and requests sent to the CTO for executive review.
           </p>
           <div id="cto-executive-summary" style="margin-bottom:1.25rem;"></div>
@@ -510,30 +368,30 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
         </div>
       </section>
 
-      <!-- TAB: ACTIVITY HISTORY & SYSTEM STATUS -->
+      <!-- TAB: AUDIT & SYSTEM STATUS -->
       <section id="tab-audit" class="tab-panel" style="display: none;">
         <div class="card">
-          <h2 id="audit-heading">Activity History &amp; System Status</h2>
-          <p id="audit-sub" style="color:var(--text-muted);font-size:0.9rem;margin-bottom:1rem;">Authorized log of support actions and service connections.</p>
-          <details class="tech-disclosure" open style="margin-bottom:1.25rem;">
+          <h2 id="audit-heading" class="view-title">Activity History &amp; System Status</h2>
+          <p id="audit-sub" class="muted" style="margin:6px 0 16px;">Authorized log of support actions and service connections.</p>
+          <details class="tech-disclosure" style="margin-bottom:1.25rem;">
             <summary>Service Connection &amp; Adapter Details</summary>
             <div id="connector-health-box" style="margin-top:0.75rem;"></div>
           </details>
-          <h3 style="font-size:1rem;margin-bottom:0.5rem;">Recent Activity History</h3>
+          <h3 style="margin-bottom:0.5rem;">Recent Activity History</h3>
           <div id="audit-logs-container" style="margin-top: 0.75rem;"></div>
         </div>
       </section>
 
-      <!-- TAB: MY PROFILE -->
+      <!-- TAB: PROFILE & SETTINGS -->
       <section id="tab-profile" class="tab-panel" style="display: none;">
         <div class="card" style="max-width: 720px;">
-          <h2 id="profile-heading">My Profile &amp; Support Options</h2>
-          <p id="profile-sub" style="color:var(--text-muted);font-size:0.9rem;margin-bottom:1.25rem;">Your office details, language preference, and ways to reach IT Support.</p>
+          <h2 id="profile-heading" class="view-title">My Profile &amp; Support Options</h2>
+          <p id="profile-sub" class="muted" style="margin:6px 0 20px;">Your office details, language preference, and ways to reach IT Support.</p>
           <div id="profile-details-box"></div>
         </div>
       </section>
+      </div>
     </div>
-    <footer style="color:var(--text-muted);padding:1rem 0;font-size:0.82rem;">Powered by Upstra Communications Limited</footer>
   </main>
   <noscript>AIIT requires JavaScript. Enable JavaScript to sign in and get IT support.</noscript>
 
@@ -564,7 +422,7 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
     function showFeedback(message, type = 'success') {
       const box = document.getElementById('global-feedback');
       if (!box) return;
-      box.innerHTML = '<div class="' + (type === 'error' ? 'alert-error' : 'alert-success') + '" role="alert">' + escapeHtml(message) + '</div>';
+      box.innerHTML = '<div class="' + (type === 'error' ? 'alert-error' : 'alert-success') + '" role="' + (type === 'error' ? 'alert' : 'status') + '">' + escapeHtml(message) + '</div>';
       const shown = box.firstElementChild;
       setTimeout(() => { if (shown?.parentElement === box) shown.remove(); }, 7000);
     }
@@ -729,12 +587,13 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
       document.getElementById('login-section').style.display = 'none';
       document.getElementById('workspace-section').style.display = 'none';
 
+      // Role-specific navigation is arranged by ui.js. Backend authorization stays authoritative;
+      // staff-only views are additionally hidden for other roles here.
       const isAdminOrCto = currentUser.roleName === 'IT_ADMIN' || currentUser.roleName === 'CTO';
-      document.getElementById('tab-btn-approvals').style.display = isAdminOrCto ? 'inline-block' : 'none';
-      document.getElementById('tab-btn-terminal').style.display = isAdminOrCto ? 'inline-block' : 'none';
-      document.getElementById('tab-btn-sla').style.display = isAdminOrCto ? 'inline-block' : 'none';
-      document.getElementById('tab-btn-cto').style.display = isAdminOrCto ? 'inline-block' : 'none';
-      document.getElementById('tab-btn-audit').style.display = isAdminOrCto ? 'inline-block' : 'none';
+      for (const id of ['tab-btn-approvals', 'tab-btn-terminal', 'tab-btn-sla', 'tab-btn-cto', 'tab-btn-audit']) {
+        document.getElementById(id).hidden = !isAdminOrCto;
+      }
+      if (window.aiitShell) window.aiitShell.arrange(currentUser);
 
       const catRes = await apiFetch('/api/catalog');
       catalogCategories = catRes.categories;
@@ -775,10 +634,10 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
       if (isAdminOrCto) {
         const isBn = i18n()?.lang === 'bn';
         metricsBox.innerHTML =
-          '<div class="metric-card"><div class="metric-label">' + (isBn ? 'মোট সাপোর্ট অনুরোধ' : 'Total Support Requests') + '</div><div class="metric-value" data-testid="metric-total">' + summary.totalAccessibleTickets + '</div></div>' +
-          '<div class="metric-card"><div class="metric-label">' + (isBn ? 'ব্যবহারকারীর নিশ্চিতকরণের অপেক্ষায়' : 'Waiting for User Confirmation') + '</div><div class="metric-value">' + summary.aiResolvedPendingConfirmation + '</div></div>' +
-          '<div class="metric-card"><div class="metric-label">' + (isBn ? 'আইটি সাপোর্ট পরিচালনা করছে' : 'Handled by IT Support') + '</div><div class="metric-value">' + summary.assignedToIT + '</div></div>' +
-          '<div class="metric-card"><div class="metric-label">' + (isBn ? 'সিটিও পর্যালোচনায়' : 'Sent to CTO for Review') + '</div><div class="metric-value" style="color:var(--critical);">' + summary.escalatedToCTO + '</div></div>';
+          '<div class="metric-card"><div class="metric-label">' + (isBn ? 'মোট সাপোর্ট অনুরোধ' : 'All requests') + '</div><div class="metric-value" data-testid="metric-total">' + summary.totalAccessibleTickets + '</div></div>' +
+          '<div class="metric-card"><div class="metric-label">' + (isBn ? 'ব্যবহারকারীর নিশ্চিতকরণের অপেক্ষায়' : 'Waiting for the employee to confirm') + '</div><div class="metric-value">' + summary.aiResolvedPendingConfirmation + '</div></div>' +
+          '<div class="metric-card"><div class="metric-label">' + (isBn ? 'আইটি সাপোর্ট পরিচালনা করছে' : 'With IT support') + '</div><div class="metric-value">' + summary.assignedToIT + '</div></div>' +
+          '<div class="metric-card"><div class="metric-label">' + (isBn ? 'সিটিও পর্যালোচনায়' : 'Sent to the CTO') + '</div><div class="metric-value" style="color:var(--critical);">' + summary.escalatedToCTO + '</div></div>';
       } else {
         const isBn = i18n()?.lang === 'bn';
         const closedCount = summary.byStatus?.CLOSED || 0;
@@ -998,7 +857,8 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
   </script>
   <script src="/assets/portal.js"></script>
   <script src="/assets/assistant.js"></script>
-  <script src="/assets/terminal.js"></script>${embedParent ? '\n  <script src="/assets/workstation-embed.js"></script>' : ''}
+  <script src="/assets/terminal.js"></script>
+  <script src="/assets/ui.js"></script>${embedParent ? '\n  <script src="/assets/workstation-embed.js"></script>' : ''}
 </body>
 </html>`;
 }
@@ -1054,6 +914,8 @@ export function createWebServer(apiTargetUrl = API_URL, synthetic = false): http
 
     const assets: Record<string, [string, string]> = {
       '/assets/design.css': ['design.css', 'text/css'],
+      '/assets/app.css': ['app.css', 'text/css'],
+      '/assets/ui.js': ['ui.js', 'text/javascript'],
       '/assets/public.js': ['public.js', 'text/javascript'],
       '/assets/i18n.js': ['i18n.js', 'text/javascript'],
       '/assets/assistant.js': ['assistant.js', 'text/javascript'],

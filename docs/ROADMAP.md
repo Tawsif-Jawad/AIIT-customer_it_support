@@ -6,6 +6,24 @@
 >
 > **Owner restriction.** No agent, test, diagnostic, or deployment may contact or probe office servers, corporate networks, Active Directory, company email/SMTP, corporate data or real accounts (including read-only or certificate/trust tests) until the owner explicitly authorizes the **specific** integration. Continue with synthetic users, isolated endpoints, disposable stores and test mailboxes. See the [office infrastructure isolation policy](security/OFFICE_INFRASTRUCTURE_ISOLATION_POLICY.md).
 
+## Workspace UI/UX redesign and motion system — 3 December 2026 (in review)
+
+The redesign is complete on `claude/project-thread-lqt1vk`, based on the release-candidate line. It is not merged. It covers:
+- role-based navigation
+- an Ask AIIT-first employee home
+- a truthful Device health view
+- a CTO executive overview built from live data
+- a unified design system and motion system, with Reduce motion
+
+The browser suite is 37 passed and 7 skipped, and the unit results match the release candidate exactly. Evidence is in [docs/ui-redesign-2026-12](ui-redesign-2026-12/01_EXECUTIVE_SUMMARY.md).
+
+Next steps:
+1. Owner review and merge into the release-candidate line, after the 9B/9C and Phase 2D UI edits, re-running the browser suite.
+2. Usability testing with real employees (including Bangla-first readers), IT staff and the CTO.
+3. A screen-reader pass.
+4. Device-health verification on the pilot device with real samples.
+5. A backend time series, if executive trends are wanted.
+
 ## Core product requirement — Continuous Endpoint Health Monitoring and Proactive IT Support
 
 AIIT must detect actionable problems on authorized managed endpoints and notify employees or IT before an employee opens a ticket. The managed agent and AIIT service own this lifecycle. SOCC provides isolated validation. The browser is only a portal and may be closed while monitoring continues.
