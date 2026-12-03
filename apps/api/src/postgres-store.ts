@@ -91,7 +91,7 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
     detail ? tx.aIActionLog.findMany({ where: ticketFilter, orderBy: [...newest] }) : [],
     pathname === '/api/audit-logs' || pathname.startsWith('/api/terminal') ? tx.auditLog.findMany({ orderBy: [...newest], take: 100 })
       : pathname === '/api/reports/summary' ? tx.auditLog.findMany({ where: { action:'TICKET_STATUS_TRANSITION',details:{path:['toStatus'],equals:'RESOLVED_PENDING_CONFIRMATION'} } }) : [],
-    creating ? tx.knowledgeArticle.findMany({ where: { isApproved: true }, orderBy: [...oldest] }) : [],
+    [], // Article reads use the authenticated SBU after request authentication.
     developmentSessionDigest
       ? tx.authSession.findMany({ where: { id: developmentSessionDigest, kind: null } }) : [],
     creating ? tx.ticketCounter.findUniqueOrThrow({ where: { id: 'tickets' } }) : null,
@@ -484,9 +484,9 @@ export class PostgresRequestStore implements RequestStore {
     return { items: items.map(({ version, ...item }) => { void version; return item; }), total };
   }
 
-  async approvedKnowledgeItems() {
+  async approvedKnowledgeItems(sbuId:string) {
     const rows = await this.transactionClient.knowledgeArticle.findMany({
-      where: { isApproved: true },
+      where: { isApproved: true, OR:[{sbuId:null},{sbuId}] },
       orderBy: [...oldest],
     });
     return project<KnowledgeArticle[]>(rows);

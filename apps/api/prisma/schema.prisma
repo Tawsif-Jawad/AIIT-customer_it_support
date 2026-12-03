@@ -61,6 +61,7 @@ enum AssetStatus {
 }
 
 model SBU {
+  knowledgeArticles KnowledgeArticle[]
   id          String   @id @default(dbgenerated("(uuid_generate_v4())::text"))
   code        String   @unique
   name        String
@@ -338,6 +339,10 @@ model AuditLog {
 }
 
 model KnowledgeArticle {
+  sbuId       String?
+  sbu         SBU? @relation(fields: [sbuId], references: [id], onDelete: Restrict)
+
+  @@index([sbuId, isApproved])
   id          String   @id @default(dbgenerated("(uuid_generate_v4())::text"))
   slug        String   @unique
   title       String

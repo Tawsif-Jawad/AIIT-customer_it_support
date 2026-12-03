@@ -1892,6 +1892,7 @@ export class TerminalExecutionService {
         categorySlug: string;
         sbuCode: string;
         knowledgeBase: any[];
+        sbuId?: string;
       }) => {
         provider: string;
         modelName: string;
@@ -1942,6 +1943,7 @@ export class TerminalExecutionService {
           categorySlug: category?.slug || 'general',
           sbuCode: sbu?.code || 'UNKNOWN',
           knowledgeBase: state.knowledgeArticles || [],
+          sbuId:ticket.sbuId,
         })
       : null;
 

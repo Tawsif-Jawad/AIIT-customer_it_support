@@ -1,3 +1,4 @@
+import { knowledgeVisibleTo } from '../../../packages/shared/src/index.ts';
 import { parseWindowsVolumes } from '../../../packages/shared/src/windows-storage.ts';
 import { projectDiagnosticSession } from './diagnostic-shadow.ts';
 import { planCorporateDiagnostics } from './corporate-diagnostic-plan.ts';
@@ -1071,10 +1072,10 @@ export function createServer<Store extends RequestStore>(
 
       if (method === 'GET' && pathname === '/api/kb') {
         const knowledge = store.approvedKnowledgeItems
-          ? await store.approvedKnowledgeItems()
+          ? await store.approvedKnowledgeItems(currentUser.sbuId)
           : store.getState().knowledgeArticles;
         const q = (parsedUrl.searchParams.get('q') || '').trim().toLowerCase();
-        const approved = knowledge.filter(a => a.isApproved);
+        const approved = knowledge.filter(a => knowledgeVisibleTo(a,currentUser.sbuId));
         const translated = parsedUrl.searchParams.get('lang') === 'bn' ? approved.map(localizeKnowledgeArticle) : approved;
         const articles = translated.filter((a) => {
           if (!q) return true;
@@ -1320,7 +1321,7 @@ export function createServer<Store extends RequestStore>(
         const workflow = planTicketCreation(
           validInput, service && !waitForSocc ? {...category, aiEligible:false} : category, currentUser, state.users.filter(u => u.roleName === 'IT_ADMIN' && u.isActive)
             .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))[0],
-          automation ? [] : state.knowledgeArticles, aiOrchestrator, ticketNumberFor(category.slug, sequence, now), now,
+          automation ? [] : (await store.approvedKnowledgeItems?.(currentUser.sbuId) ?? state.knowledgeArticles), aiOrchestrator, ticketNumberFor(category.slug, sequence, now), now,
           !waitForSocc && currentUser.roleName === 'EMPLOYEE' && !!automation,
           !!actionRunbook && currentUser.roleName === 'EMPLOYEE' && !automation?.repository.recoveryOnly &&
             !!await automation?.repository.unlock?.canAdmit(currentUser.id, currentUser.sbuId, actionRunbook.id),
