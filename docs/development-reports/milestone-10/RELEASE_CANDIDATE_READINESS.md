@@ -42,3 +42,39 @@ The first sanitized runs omitted `LC_ALL` and hit the Homebrew PostgreSQL startu
 4. Designate platform, identity, DBA and independent security owners for production qualification and approve integration targets individually.
 
 Native destructive repair dispatches **0**. External Gemini requests **0**. Gemini retries **0**.
+
+## Candidate `m10-rc.3` — 3 December 2026
+
+The source commit is listed in the [production profile qualification](PRODUCTION_PROFILE_QUALIFICATION.md). This tag covers restricted production-mode operation on one host. The `m9e-phase5-rc.1`, `m10-rc.1` and `m10-rc.2` tags remain at their prior commits. Corporate production deployment and external integrations require separate approval and qualification.
+
+| Area | Verdict |
+| --- | --- |
+| A. Credentialed PostgreSQL | **Passed.** SCRAM fixture, separate migration and runtime roles, verified positive and negative credentials, and no runtime DDL or audit rewrites. |
+| B. Database certificate and hostname | **Passed.** Trusted CA and correct identity accepted, untrusted CA and wrong identity rejected. |
+| C. Mandatory OIDC | **Passed on isolated public PKCE client.** Positive mapped roles, negative token claims and signature, logout revocation, development login rejected. |
+| D. HTTPS ingress | **Passed on loopback.** Trusted edge, enforced proxy hops, CSP, HSTS, secure cookies and agent connectivity. |
+| E. Worker policy | **Passed for single-worker scope.** Duplicate startup refused, restart and database interruption recovery passed; existing lease and retry regression passed. |
+| F. Mail and notification policy | **Passed for explicit external mail disabled.** Portal and agent notifications retained. Authorized SMTP remains outside the production profile. |
+| G. Supported production-mode startup | **Passed on `single-host-v1`.** API, portal and worker ready without SOCC. |
+| H. Insecure configuration rejection | **Passed.** Includes legacy JSON, insecure OIDC, blocked certificates, proxy settings, mock/SMTP mail and live AI flags. |
+| I. Operational recovery | **Passed in isolation.** Verified migration state, separate restore with nine matching table digests, service and DB restart, and database credential and leaf certificate rotation. |
+| J. Standalone application acceptance | **Passed for exercised paths.** Production HTTPS workflow test and isolated browser regression. Identity and synthetic endpoint evidence came from fixtures. |
+| K. Native Linux repair | **Fresh read-only acceptance passed.** Actual repair remains pending. The new manifest still excluded both files for age; no recovery was projected. |
+| L. Gemini application acceptance | **Pending.** Same-project owner verification and separate authorization required. |
+| M. Windows pilot | **Package verified 32/32.** Native Windows 11 execution remains pending. |
+| N. Timed demonstration | **Technical rehearsal passed.** Stakeholder participation remains open. The native evidence was fresh this session. |
+| O. Integrated regression | **Passed.** Node/PostgreSQL 451 passed, 0 failed, 0 skipped. Default Chromium 16 passed, 0 failed, 1 expected skip. PostgreSQL Chromium 30 passed, 0 failed, 0 skipped. See the [execution summary](evidence/rc3-execution-summary.txt). |
+| P. Shared service availability | **AIIT and SOCC healthy on checked local endpoints.** Shared services were not restarted or reconfigured. |
+| Q. Functional corporate pilot | **Pending.** Requires named pilot participants and approved endpoint, ingress and identity scope. |
+| R. Corporate production | **Not authorized.** Enterprise integrations, broader operation and independent security review remain open. |
+
+An intermediate run had one failure because the old test expected to open the JSON API in production. The final candidate checks for refusal before any store opens, and the production HTTPS test verifies that development routes cannot sign in. The complete release rerun passed.
+
+### Minimum owner actions
+
+1. Name the pilot unit, employee, IT operator and independent CTO. Schedule the timed stakeholder walkthrough and authorize a Windows 11 endpoint or agree to a narrower scope.
+2. After **3 December 2026, 17:47:39.139 Bangladesh time**, require a fresh eligible signed manifest and verified recovery feasibility. Set the applicable HIGH allowlist and obtain independent same-unit CTO approval before separately authorizing any dispatch. Require independent post-repair verification.
+3. In AI Studio Projects confirm the intended project and billing tier. Verify the linked Cloud Billing state, then select the same project under Rate Limit and check current free-tier headroom for the approved model. In API Keys confirm the project association and restrictions against the approved secret reference without exposing the key. Keep live Gemini disabled until the owner separately authorizes the bounded procedure. [Billing](https://aistudio.google.com/docs/billing) · [Rate limits](https://aistudio.google.com/docs/rate-limits) · [API keys](https://aistudio.google.com/docs/api-key) · [Bounded application procedure](../9e-phase3/GEMINI_RUNTIME_ACCEPTANCE_PROCEDURE.md)
+4. Assign owners for operational and independent security acceptance. Approve corporate OIDC, mail and other enterprise targets individually.
+
+Native destructive repair dispatches **0**. External Gemini requests **0**. Gemini retries **0**.

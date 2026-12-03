@@ -21,3 +21,15 @@ The [Phase 5 capability-by-capability matrix](../9e-phase5/FINAL_PROJECT_COMPLET
 [Master roadmap](../../ROADMAP.md) · [Owner checklist](CORPORATE_PILOT_ACCEPTANCE_CHECKLIST.md)
 
 [Runtime qualification](PRODUCTION_RUNTIME_QUALIFICATION.md) · [Rehearsal report](FINAL_DEMONSTRATION_REHEARSAL_REPORT.md) · [Recovery evidence](POSTGRESQL_DURABILITY_AND_RECOVERY_EVIDENCE.md)
+
+## Restricted production profile, 3 December 2026
+
+| Workstream | Current evidence | Gate to wider use |
+| --- | --- | --- |
+| Runtime, TLS and recovery | `single-host-v1` starts in production mode with strict TLS, SCRAM fixture credentials, protected audit and migration records, mandatory verified OIDC and an authenticated HTTPS edge. Separate restore and restart passed. | Qualify operator-managed identity, ingress and database, complete rotation and capacity drills and obtain independent security approval. |
+| Standalone workflow | Three OIDC roles, support, SLA, endpoint enrollment, signed diagnostics, proactive fixture incidence, portal/desktop alerts and management reads exercised independently of SOCC. | Stakeholder sign-off and approved endpoint rollout scope. |
+| Repair | Fresh signed read-only Linux checkpoint readback passed. Repair dispatch is disabled in the restricted production profile. | Later native repair gate still requires fresh eligible manifest and recovery feasibility, applicable allowlist, independent same-unit CTO approval, owner authorization and independent verification. |
+| Mail and AI | Portal and endpoint alerts qualified. External SMTP and live Gemini remain disabled in the restricted profile. | Separately authorize SMTP integration and bounded Gemini application acceptance if required. |
+| Windows | Preserved and verified unsigned pilot archive. | Run the approved Windows 11 native checklist. |
+
+[Production qualification](PRODUCTION_PROFILE_QUALIFICATION.md) · [Final rehearsal](FINAL_DEMONSTRATION_REHEARSAL_REPORT.md)

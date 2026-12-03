@@ -1,48 +1,78 @@
 # Production deployment guide
 
-**Production deployment is blocked.** In sanitized subprocesses the API and worker refused PostgreSQL startup under `NODE_ENV=production` with `POSTGRES_REQUIRES_DEVELOPMENT_OR_TEST`. The existing API also restricts PostgreSQL to disposable destinations with mock mail. The follow-up candidate also rejects production JSON and implicit storage fallback. An isolated test or demonstration profile is supported today. See [runtime qualification](PRODUCTION_RUNTIME_QUALIFICATION.md). Procurement, external exposure and enterprise integrations need their own authorization.
+AIIT supports a restricted `single-host-v1` production-mode profile for isolated qualification. Use one API, one worker, one portal, one PostgreSQL database and an authenticated HTTPS edge. The allowed OIDC issuer and portal origin use literal loopback addresses. Local qualification exercises credentials, TLS and application behavior with synthetic identities and endpoint evidence. Corporate deployment requires wider ingress and identity qualification, approved enterprise integrations and independent security sign-off.
 
-## Reproducible isolated rehearsal
+## Build and verify the exact source
 
-1. Check out the local release tag. Use Node 26.8.1 and pnpm 9.15.0. Set `LC_ALL=C` for the Homebrew PostgreSQL fixture tooling on macOS. Run `pnpm install --frozen-lockfile`, `pnpm db:generate` and `pnpm build`. The clean offline build passed from an exported source tree.
-2. Provision an owner-controlled disposable loopback PostgreSQL database. Use `NODE_ENV=development` or `test`, `STORAGE_MODE=postgres`, `MAIL_PROVIDER=mock` and a secret-injected `DATABASE_URL`. Run `pnpm exec prisma migrate deploy --schema apps/api/prisma/schema.prisma` against that database. Runtime checks cover migration guards, ticket counter, auth and outbox tables.
-3. Use an independently controlled OIDC issuer and test tenant. Scope identities to explicit SBU roles. For the executable local OIDC rehearsal, use the standalone PostgreSQL browser suite in the acceptance report. This suite starts its own database, issuer, API and portal.
-4. For a supervised isolated profile start `pnpm start:api`, then `pnpm start:web` with `NEXT_PUBLIC_API_URL` targeting that loopback API. Launch `pnpm start:worker` with the same explicit disposable database and mock mail profile. Require `WORKER_READY` and review pending, failed and uncertain outbox counts. Check `/api/live`, `/api/ready`, portal and callback paths and role policy. Exercise a scoped one-use enrollment over trusted HTTPS before checking agent jobs.
-5. For the supported isolated topology, run one loopback API, one loopback portal and one PostgreSQL worker supervised as separate services. Keep the database separate from shared demonstrations. Do not overlap API instances during a restart. Stop intake and quiesce agent dispatch before stopping the worker, API and portal. Keep PostgreSQL online when taking a logical dump. Restart PostgreSQL first, then API, portal and worker. Review interrupted terminal jobs, worker backlog and uncertain deliveries before reopening intake. See the [measured restore and rollback drill](POSTGRESQL_DURABILITY_AND_RECOVERY_EVIDENCE.md).
+Use Node 26.8.1, pnpm 9.15.0 and a clean checkout of the candidate listed in [release readiness](RELEASE_CANDIDATE_READINESS.md). Run:
 
-## Target production environment template
+```sh
+corepack pnpm@9.15.0 install --frozen-lockfile
+corepack pnpm@9.15.0 db:generate
+corepack pnpm@9.15.0 build
+```
 
-This template records the **intended** guarded settings after the production runtime gate is implemented. An empty or placeholder value must fail deployment preflight. Do not copy values or seeded credentials from the development environment.
+Run the [production qualification test](PRODUCTION_PROFILE_QUALIFICATION.md) from a clean source export with no shared environment file. Keep production provisioning and test seeding separate.
+
+## PostgreSQL and identities
+
+Set up a dedicated database. Require PostgreSQL TLS and SCRAM password authentication at the server. Reject plaintext and trust-based network connections. Issue the server a certificate whose SAN matches the hostname in the credential reference. Use a server CA trusted by each Prisma client through `sslcert`. Provision separate migration owner and service login roles with independent secrets. Run `prisma migrate deploy --schema apps/api/prisma/schema.prisma` from the pinned source with the migration owner's TLS connection. Startup requires the exact applied migration ledger and the ticket and session runtime guards.
+
+The application role requires CONNECT, schema USAGE and the application table privileges described below. Restrict it to the designated database. Grant the API and worker no ownership, PostgreSQL administrative role, schema CREATE, or DDL rights. Keep audit records insert-only for the application role.
+
+```sql
+REVOKE ALL ON DATABASE aiit_runtime FROM PUBLIC;
+GRANT CONNECT ON DATABASE aiit_runtime TO aiit_app;
+GRANT USAGE ON SCHEMA public TO aiit_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO aiit_app;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON "_prisma_migrations" FROM aiit_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON "AuditLog" FROM aiit_app;
+```
+
+Repeat reviewed grants following migrations that add tables. Provision each authorized identity from the approved issuer and its subject to an explicitly authorized role and business unit. The restricted OIDC client uses public authorization-code flows with PKCE S256 and signed RS256 ID tokens. Do not set a client secret for this profile. Admit only the exact redirect URI `APP_PUBLIC_URL/api/auth/oidc/callback`. Review the identity binding and access paths before enabling sign-in.
+
+## Process configuration
+
+Inject values with the supervisor from the approved secret facility. Use a dedicated service account and one shared owner-only runtime directory for the API and worker locks. Keep migration credentials out of runtime service environments. Keep the API hop credential, edge hop credential and terminal signing key separate and randomly generated. The schema below describes the required values. A blank value is a placeholder for operator provisioning.
 
 ```dotenv
 NODE_ENV=production
-AUTH_MODE=oidc
+AIIT_PRODUCTION_PROFILE=single-host-v1
+AIIT_RUNTIME_DIR=
 STORAGE_MODE=postgres
 DATABASE_URL=
+AUTH_MODE=oidc
 OIDC_ISSUER_URL=
 OIDC_CLIENT_ID=
-OIDC_CLIENT_SECRET=
 APP_PUBLIC_URL=
 OIDC_ALLOW_INSECURE_LOOPBACK=false
 API_PUBLIC_ORIGIN=
-API_TRUSTED_PROXY_IPS=
+API_TRUSTED_PROXY_IPS=127.0.0.1
 API_PROXY_TOKEN=
-WEB_API_PROXY_TOKEN=
-WEB_TRUSTED_PROXY_IPS=
+WEB_TRUSTED_PROXY_IPS=127.0.0.1
 WEB_PROXY_TOKEN=
-AI_PROVIDER=
+WEB_API_PROXY_TOKEN=
+TERMINAL_SIGNING_SECRET=
+MAIL_PROVIDER=disabled
+NEXT_PUBLIC_API_URL=http://127.0.0.1:4000
+API_PORT=4000
+WEB_PORT=3000
+AI_PROVIDER=deterministic
 AIIT_GEMINI_ENABLED=0
-AIIT_SOCC_DIAGNOSTICS=0
-AIIT_SOCC_ASYNC_DIAGNOSTICS=0
-AIIT_SOCC_SCOPED_MAIL_REPAIR=0
-MAIL_PROVIDER=
-MAIL_ENABLED=false
-AD_ENABLED=false
-MAIL_PROVISIONING_ENABLED=false
 ```
 
-Production engineering must implement a supported explicit durable runtime, reject unapproved modes/destinations and fixture-only configuration, and qualify migrations and migrations rollback against a representative managed database. Keep unsupported outbound connectors and repair activation absent. Provision an organization’s identity-to-role bindings from authoritative sources. Build least-privilege API, migration and worker service identities. Protect secrets in the production secret manager and grant each process only its own keys. Qualify rotation and revocation.
+`DATABASE_URL` is a credentialed `postgresql://` URL. Percent-encode credentials and query values. Its mandatory parameters are `sslmode=require`, `sslaccept=strict`, an absolute `sslcert` CA path, and positive bounds for `connect_timeout` (at most 10 seconds), `pool_timeout` (at most 30 seconds), and `connection_limit` (at most 16 per pool). Budget capacity for both Prisma pools and operational connections. Supply the trusted issuer CA at Node launch when it uses a private CA. Treat current issuer, portal and database certificate renewal as separate operations and plan overlapping trust before switching certificates.
 
-Terminate HTTPS at the approved reverse proxy, preserve the configured external origin, use an exact trusted peer allowlist, sanitize forwarding headers and isolate the backend network. Keep the API/WEB hop token equal and out of logs. Validate cookie/CSP/CSRF behavior, readiness under database loss, access log redaction and audit correlation. Alert on auth errors, latency, worker lag, stuck jobs, enrollment failures, offline agents and incident volume. Schedule access-restricted, encrypted off-host backups at an interval approved by the data owner. Test restore on a separate database at a documented cadence and after schema or database-engine changes. Establish retention and measured RPO/RTO with the DBA. Cover N-1 rollback using snapshots and release-pinned binaries. Re-run advisory and image scanning using approved current databases. Historical synthetic image findings and independent security review remain open.
+Set `APP_PUBLIC_URL` and `API_PUBLIC_ORIGIN` to the same literal-loopback HTTPS origin and `WEB_API_PROXY_TOKEN` to the API's hop secret. Bind both backend listeners to loopback. The HTTPS edge must present a valid certificate, set HSTS, replace incoming forwarded headers, and inject its own distinct hop token only toward the portal. The portal sanitizes forwarding and authenticates its hop to the API. Do not expose raw listener ports; direct requests are denied in this profile.
 
-[Existing deployment runbook](../../DEPLOYMENT.md) · [Persistence recovery](../../architecture/PERSISTENCE_RECOVERY.md) · [Release readiness](RELEASE_CANDIDATE_READINESS.md)
+External email is disabled. Ticket and SLA notifications remain available in the portal, and enrolled agents can receive device alerts. The worker preserves existing portal notices from queued mail intents and records policy suppression. Previously uncertain transmissions go to review. Live AI, SOCC dependencies, scoped repair activation and native repair dispatch are excluded from this profile.
+
+## Start, monitor, restart and recover
+
+1. Verify certificates, database reachability and schema, publish the private HTTPS ingress configuration, and start `pnpm start:api`. Require `SERVER_LISTENING` after issuer discovery and terminal-job reconciliation. Start `pnpm start:web` and `pnpm start:worker` and require `WORKER_READY` with external mail disabled.
+2. Check `/api/live`, `/api/ready` and `/app` through the trusted edge. Monitor structured startup errors, auth denial, readiness failures, worker backlog and uncertain jobs. Check the worker resumes after database interruption. Monitor issuer, database and edge certificate expiry outside the application.
+3. Quiesce intake and endpoint claims before a scheduled full restart. Stop the worker, portal and API with SIGTERM. Start again after PostgreSQL is ready. A crash can leave a lock directory. Remove only the affected empty lock after proving the prior service is stopped and reviewing interrupted work. Keep all instances for the deployment on the same host and runtime directory.
+4. Use certificate-verified `pg_dump` with an operator credential and a private service reference. Restrict, checksum and encrypt retained archives. Restore into a separate database transactionally, reapply target grants and compare identity, ticket, approval, device, job and audit data before switching traffic. Restore the compatible prior app and verified snapshot together when rolling back. Reconcile sessions, enrollment tokens, credentials and uncertain jobs before reopening intake.
+5. For rotation, provision replacement credentials separately, test a deny of the old credential against the isolated instance, and coordinate API and worker restarts. Preserve incident and audit history. Set backup schedule, retention and recovery objectives with the DBA based on measured drills.
+
+[Runtime profile qualification](PRODUCTION_PROFILE_QUALIFICATION.md) · [Earlier isolated restore drill](POSTGRESQL_DURABILITY_AND_RECOVERY_EVIDENCE.md) · [Release readiness](RELEASE_CANDIDATE_READINESS.md)
