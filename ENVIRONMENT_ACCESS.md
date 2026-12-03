@@ -13,6 +13,10 @@ SOCC employee management is inside the operator dashboard. AIIT exposes one port
 
 Employee 01 is `FIC-001`, `employee1@example.test`, assigned to `workstation-001` in OFFICE-ALDER. IT and CTO fixture logins are `it1@example.test` and `cto@example.test`. The six additional SOCC Linux targets on segments 003–008 expose scoped infrastructure probes. The assigned signed desktop launch is for workstation 001.
 
+## Network safety hold
+
+Real-network acceptance and corporate deployment are on hold until further notice. Keep services on loopback. Corporate access, scans, network or firewall changes, office agent installs and fault injection outside isolated virtual environments are prohibited. Continue safe local development, confirmed bug fixes, security remediation, UI/UX, offline regression and documentation. The owner will conduct any separately authorized home-network testing. Network safety is a mandatory release gate. [Home-network acceptance procedure](docs/development-reports/milestone-10/HOME_NETWORK_ACCEPTANCE.md)
+
 ## Existing environments and why URLs differ
 
 Source descriptions distinguish an exact checkout or declared launcher export from the contents of a process that was started previously. The currently running historical processes lack sealed build measurements. An account count does not authorize use of those identities.
