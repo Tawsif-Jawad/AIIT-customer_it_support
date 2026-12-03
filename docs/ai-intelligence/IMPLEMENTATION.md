@@ -54,3 +54,7 @@ The CLI evaluates independent JSON using the same contract. A scored unit is an 
 ## Package 10 — requester feedback
 
 The staff report now counts distinct in-scope tickets with an explicit requester confirmation or reopening from pending confirmation. A ticket can appear in both counts over its lifetime. Other actors, job success, model prose and duplicate events cannot add a confirmation. English and Bangla report labels describe these counts. There is no automatic policy or prompt update. Feedback about hypothesis corrections and promotion through independent evaluation remain open.
+
+## Package 11 — provider observability
+
+The authorized staff report exposes counters for the caller's enabled business unit and the current API process. It counts actual advisory attempts, validated recommendations, fallback outcomes, local schema rejections, metered responses, tokens and cumulative transport milliseconds. Replaying the same scoped advisory does not spend another attempt. Payloads, credentials and provider prose are absent. Process restarts reset counts. These counts cannot establish organization-wide spend, a durable quota, pricing, cost per incident or a latency percentile.

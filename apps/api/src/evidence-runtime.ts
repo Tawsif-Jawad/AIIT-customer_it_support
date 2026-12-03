@@ -14,10 +14,14 @@ export function createEvidenceRuntime(env = process.env, fetcher = fetch, now = 
     Boolean(key) && Number.isInteger(cap) && cap > 0 && cap <= 100;
   const units = new Set((env.AIIT_GEMINI_SBUS ?? '').split(',').map(item => item.trim()).filter(Boolean));
   const attempts = new Map<string, Promise<ReturnType<typeof fallback>>>();
+  const emptyUsage = () => ({requests:0,validated:0,fallbacks:0,inputTokens:0,outputTokens:0,
+    meteredRequests:0,inferenceMs:0,schemaRejections:0});
+  const usageByUnit = new Map<string,ReturnType<typeof emptyUsage>>();
   let nextAt = 0;
   let busy = false;
   let consecutiveFailures = 0;
   return {
+    usageFor: (sbuId:string) => ({...usageByUnit.get(sbuId) ?? emptyUsage()}),
     allows: (sbuId: string) => enabled && units.has(sbuId),
     advise(sbuId: string, scope: string, evidence: Evidence, signal?: AbortSignal) {
       if (!enabled || !units.has(sbuId) || signal?.aborted) return Promise.resolve(fallback('DETERMINISTIC'));
@@ -29,11 +33,23 @@ export function createEvidenceRuntime(env = process.env, fetcher = fetch, now = 
       if (busy || attempts.size >= cap || now() < nextAt || consecutiveFailures >= 2) {
         return Promise.resolve(fallback('DETERMINISTIC_BUDGET'));
       }
+      const usage = usageByUnit.get(sbuId) ?? emptyUsage();
+      usageByUnit.set(sbuId,usage);
+      usage.requests++;
       busy = true;
       nextAt = now() + 6000;
       const result = Promise.resolve().then(async () => {
         try {
           const response = await requestEvidenceAdvisory(evidence, key!, fetcher, signal);
+          usage.inferenceMs += Math.round(response.inferenceMs);
+          if (response.usage && response.status !== 'TOKEN_LIMIT') {
+            usage.inputTokens += response.usage.inputTokens;
+            usage.outputTokens += response.usage.outputTokens;
+            usage.meteredRequests++;
+          }
+          if (response.status === 'LOCAL_SCHEMA_INVALID') usage.schemaRejections++;
+          if (response.advisory.mode === 'VALIDATED_PROVIDER_ADVISORY') usage.validated++;
+          else usage.fallbacks++;
           if (response.status === 'OK') consecutiveFailures = 0;
           else {
             consecutiveFailures++;
@@ -47,6 +63,7 @@ export function createEvidenceRuntime(env = process.env, fetcher = fetch, now = 
               evidence: response.advisory.evidence },
           };
         } catch {
+          usage.fallbacks++;
           consecutiveFailures++;
           return fallback('DETERMINISTIC_FALLBACK');
         } finally {

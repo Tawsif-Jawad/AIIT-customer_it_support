@@ -3220,6 +3220,9 @@ export function createServer<Store extends RequestStore>(
           assignedAssets: assets.filter((asset) => asset.assignedUserId).length,
           maintenanceAssets: assets.filter((asset) => asset.status === 'MAINTENANCE').length,
           retiredAssets: assets.filter((asset) => asset.status === 'RETIRED').length,
+          ...(evidenceRuntime.allows(currentUser.sbuId) ? {advisoryUsage:{
+            scope:'CURRENT_SBU_PROCESS_LIFETIME',...evidenceRuntime.usageFor(currentUser.sbuId),
+          }} : {}),
           requesterFeedback: requesterFeedback(tickets,state.ticketEvents),
           resolutionAttribution: resolutionAttribution(tickets,state.ticketEvents,state.auditLogs),
           attachmentCount: (state.ticketAttachments || []).filter((attachment) => ticketIds.has(attachment.ticketId)).length,

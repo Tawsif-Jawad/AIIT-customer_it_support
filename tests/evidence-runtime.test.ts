@@ -145,4 +145,12 @@ test('advisory dispatch enforces the unit allowlist and re-evaluates changed evi
   assert.equal(changed.mode,'DETERMINISTIC_FALLBACK');
   assert.equal(changed.authorization,'NOT_GRANTED');
   assert.equal(calls,2);
+  assert.equal(runtime.usageFor('denied').requests,0);
+  const usage = runtime.usageFor('allowed');
+  assert.equal(usage.requests,2);
+  assert.equal(usage.validated,1);
+  assert.equal(usage.fallbacks,1);
+  assert.equal(usage.inputTokens,240);
+  assert.equal(usage.outputTokens,40);
+  assert.equal(usage.meteredRequests,2);
 });
