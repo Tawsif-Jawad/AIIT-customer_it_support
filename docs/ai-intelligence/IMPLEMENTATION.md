@@ -25,3 +25,9 @@ The synthetic-enterprise image gates were last documented red. No current clean 
 ## Package 1 — advisory runtime
 
 The Gemini transport and storage advisory contract now live under packages/intelligence/gateway. Evaluation scripts retain their previous imports. Runtime dispatch checks the SBU allowlist, binds cached results to the SBU, incident, device, observations and current candidate, keeps the process request limit and accepts cancellation. Missing serving-model identity fails closed. Invalid advisory output yields up to eight field/code pairs with allowlisted field names and no rejected values. The existing approval grants zero automatic retries. Durable distributed budgeting, general task routing and current live compatibility remain open. The provider and storage regression run passed 30/30 mocked and local tests, and TypeScript passed. No database changes.
+
+## Packages 2–6 and 8–9 — scoped diagnostic review
+
+Staff ticket evidence responses optionally include diagnosticShadow under AIIT_DIAGNOSTIC_SHADOW=1 in test or development. The projection rebuilds from existing ticket and job records, recognizes overlapping English and Bangla symptom families, selects registry-filtered read-only diagnostics, waits on active jobs and stops at eight relevant jobs. It cannot enqueue a job. An unclear description produces CLARIFY. This is a deterministic shadow baseline for independent evaluation. Full semantic multilingual reasoning, multi-turn memory, a reviewed cause catalog and measured diagnostic accuracy remain open.
+
+The ordinary storage advisory now recomputes findings from fresh sealed evidence before reporting low capacity. Cached incident labels alone cannot justify a finding. Only the reviewed bounded cleanup alias is eligible, and a policy-restricted candidate is withheld from provider suggestions. No change to endpoint execution or approval semantics. The local diagnostic, proactive and repair regression group passed 39/39.

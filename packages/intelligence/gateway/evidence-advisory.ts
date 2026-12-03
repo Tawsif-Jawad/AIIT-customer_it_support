@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { WINDOWS_STORAGE, getRegistryCommand } from '../../shared/src/index.ts';
+import { BOUNDED_CLEANUP, WINDOWS_STORAGE, getRegistryCommand } from '../../shared/src/index.ts';
 import { createGeminiTransport } from './gemini.ts';
 
 export const model = 'gemini-3.5-flash-lite';
@@ -31,6 +31,7 @@ function evidenceContext(context: Context) {
 function registeredCandidate(context: Context) {
   const candidate = context.eligibleCandidate;
   const entry = candidate && getRegistryCommand(candidate.id,candidate.version);
+  if (candidate?.id !== BOUNDED_CLEANUP.commandId || candidate.version !== BOUNDED_CLEANUP.version) return undefined;
   return entry?.kind === 'REPAIR' && entry.supportedPlatforms.includes(context.platform) ? candidate : undefined;
 }
 

@@ -1,3 +1,5 @@
+import { parseWindowsVolumes } from '../../../packages/shared/src/windows-storage.ts';
+import { projectDiagnosticSession } from './diagnostic-shadow.ts';
 import { planCorporateDiagnostics } from './corporate-diagnostic-plan.ts';
 import { summarizeCorporateEvidence } from './corporate-evidence.ts';
 import { evaluateStorageAdvisory } from './storage-advisory.ts';
@@ -1678,23 +1680,35 @@ export function createServer<Store extends RequestStore>(
             .filter(item => !fresh.some(job => job.commandId === item.id &&
               (!item.id.endsWith('.cpu_memory') || Date.now()-Date.parse(job.finishedAt ?? '')<60_000)))
           : [];
-        const assessment = projection?.assessment ?? incident?.investigation?.assessment;
-        const confirmedScope = assessment === 'MANAGED_CACHE_FILESYSTEM_LOW_SPACE' ||
-          assessment === 'MANAGED_CACHE_LOW_SPACE_NO_COMPATIBLE_RUNBOOK';
-        const confirmedVolume = confirmedScope || assessment === 'WINDOWS_VOLUME_LOW_SPACE' ||
-          assessment === 'FILESYSTEM_PRESSURE_CONFIRMED_AFFECTED_PATH_UNCONFIRMED';
-        if (evidenceRuntime.allows(currentUser.sbuId) && device && ['linux','windows'].includes(device.platform) && !incident?.recoveredAt &&
-          !policy.emergencyStopActive && !device.emergencyStopped && confirmedVolume && fresh.some(job => ['diag.system.disk_storage','diag.windows.fixed_storage'].includes(job.commandId)) &&
-          (!confirmedScope || (fresh.some(job => job.commandId === 'diag.system.disk_storage') &&
-            fresh.some(job => job.commandId === 'diag.system.approved_cache_capacity')))) {
+        const shadowEnabled = process.env.AIIT_DIAGNOSTIC_SHADOW === '1' &&
+          ['test','development'].includes(process.env.NODE_ENV ?? '') && !process.env.AIIT_PRODUCTION_PROFILE;
+        const shadow = shadowEnabled && staff && ticket && device && !policy.emergencyStopActive
+          ? projectDiagnosticSession(ticket,terminalService.computeEffectiveDeviceStatus(device,policy),jobs,verifyStorageEvidence)
+          : undefined;
+        const evidenceTicket = ticket ?? (incident && device ? {
+          id:incident.id, title:'Managed cache storage pressure', description:'Verified endpoint storage observations.',
+          requesterId:device.assignedUserId ?? '', severity:'HIGH' as const, sbuId:device.sbuId,
+        } : null);
+        const current = device && evidenceTicket && device.platform === 'linux'
+          ? evaluateStorageAdvisory(evidenceTicket, terminalService.computeEffectiveDeviceStatus(device,policy),
+            fresh,verifyStorageEvidence,policy.emergencyStopActive,Date.now(),incident?.investigation?.jobIds)
+          : null;
+        const threshold = endpointHealthPolicy()?.lowPercent;
+        const windowsSamples = fresh.filter(job => job.commandId === 'diag.windows.fixed_storage' && job.commandVersion === '1.0.0')
+          .map(job => parseWindowsVolumes(job.stdoutPreview));
+        const lowWindowsVolume = device?.platform === 'windows' && incident && !incident.recoveredAt &&
+          terminalService.computeEffectiveDeviceStatus(device,policy).status === 'ONLINE' &&
+          incident.investigation?.assessment === 'WINDOWS_VOLUME_LOW_SPACE' && threshold !== undefined &&
+          windowsSamples[0]?.some(volume => windowsSamples.every(sample =>
+            sample.some(row => row.mount === volume.mount && row.freePercent <= threshold)));
+        const confirmedScope = current?.assessment === 'MANAGED_CACHE_FILESYSTEM_LOW_SPACE' ||
+          current?.assessment === 'MANAGED_CACHE_LOW_SPACE_NO_COMPATIBLE_RUNBOOK';
+        const confirmedVolume = confirmedScope || lowWindowsVolume ||
+          current?.assessment === 'FILESYSTEM_PRESSURE_CONFIRMED_AFFECTED_PATH_UNCONFIRMED';
+        if (evidenceRuntime.allows(currentUser.sbuId) && device && !incident?.recoveredAt &&
+          !policy.emergencyStopActive && !device.emergencyStopped && confirmedVolume) {
           const platform = device.platform as 'linux' | 'windows';
-          const currentIncidentProjection = incident && platform === 'linux'
-            ? evaluateStorageAdvisory({
-              id: incident.id, title: 'Managed cache storage pressure', description: 'Verified endpoint storage observations.',
-              requesterId: device.assignedUserId ?? '', severity: 'HIGH', sbuId: device.sbuId,
-            }, terminalService.computeEffectiveDeviceStatus(device, policy), fresh, verifyStorageEvidence,
-              policy.emergencyStopActive, Date.now(), incident.investigation?.jobIds ?? []) : null;
-          const eligibleCandidate = confirmedScope ? (projection ?? currentIncidentProjection)?.candidate : undefined;
+          const eligibleCandidate = current?.candidate?.eligibility === 'POLICY_RESTRICTED' ? null : current?.candidate;
           evidenceRequests.set(req, async () => {
             const advisory = await evidenceRuntime.advise(currentUser.sbuId, JSON.stringify([scope, id, device.id,
               fresh.map(job => [job.id, job.finishedAt]).sort()]), {
@@ -1703,7 +1717,7 @@ export function createServer<Store extends RequestStore>(
             ...(eligibleCandidate ? { eligibleCandidate: { id:eligibleCandidate.runbookId,
               version:eligibleCandidate.version } } : {}),
             });
-            return staff ? { ...advisory, suggestedDiagnostics: recommendations } : { ...advisory, recommendation: null };
+            return staff ? { ...advisory, suggestedDiagnostics: recommendations, ...(shadow ? {diagnosticShadow:shadow} : {}) } : { ...advisory, recommendation: null };
           });
         }
         sendJson(res, 200, { advisory: { mode: 'DETERMINISTIC', explanation: confirmedVolume

@@ -76,6 +76,10 @@ test('Ask AIIT ticket and proactive incident APIs invoke Gemini fixture only for
   assert.equal(proactive.status,200);
   assert.equal(proactive.data.advisory.mode,'GEMINI_VALIDATED');
   assert.equal((await ask('/api/device-health/foreign/evidence-advisory')).status,404);
+  now += 16 * 60_000;
+  const stale = await ask('/api/device-health/test-incident/evidence-advisory');
+  assert.equal(stale.data.advisory.mode,'DETERMINISTIC');
+  assert.doesNotMatch(stale.data.advisory.explanation,/indicate low storage/i);
   assert.equal(payloads.length,2);
   for(const payload of payloads) assert.doesNotMatch(payload,/private|srv\/cache|test-incident/);
   assert.ok(!app.store.getState().terminalExecutionJobs?.some(job=>job.commandId.startsWith('repair.')));
