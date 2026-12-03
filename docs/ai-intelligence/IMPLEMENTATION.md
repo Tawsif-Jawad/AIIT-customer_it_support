@@ -1,0 +1,23 @@
+# Advanced intelligence engineering record
+
+## Package 0 — source and dependencies
+
+The base for this work is PR 20 at 06a3d43b713da6a065e30f1614b903ca3127ce32. The independent architecture branch is claude/project-thread-u8btzx at d2ff327065415b1dfe1a27ebb10160fc7962b25c. Its parent matches the remote pull ref. The local release tag m10-rc.3 resolves to 39d1727c2d318d51d60f64467597aeec2951f6c8. PR 22's sign-in fix at 359f6fd2b29943fcfb68fbeacacfe26500a19687 is a separate change. PR 19 and the dependency override are already in the base.
+
+The local reconciliation branch 5377c496446f8e6fc7dfd863d05a4af11c951279 documents the existing manual pair, AIIT 1c0777b2f937dbfd7b78b6653e83ea83547eb5ab and SOCC 13e529fe0825f7be84fe4248a54cfe9a5b6f5ff7. Use its home acceptance procedure only with explicit authorization. This branch is a separate engineering candidate. The network hold applies to every package.
+
+| Capability | Existing integration | Baseline evidence and dependency |
+| --- | --- | --- |
+| Provider and diagnostics | evidence-runtime, gemini-transport, evidence-advisory, storage-advisory | PARTIAL. 24/24 local tests across evidence-runtime, storage-advisory and gemini-evaluation with Node 26.8.1. Historical Phase 2 ran two synthetic live requests. No current live authorization. |
+| Evidence planning and tools | corporate-diagnostic-plan, command-registry, terminal-service | PARTIAL. Registry filtering and signed results exist. No reviewed durable cross-domain hypothesis catalog. |
+| Monitoring and proactive incidents | device storage health, proactive investigation | PARTIAL. Storage monitoring exists. Broader signals and notice need owner approval. |
+| Repair and verification | repair-policy, signed envelopes, verified storage recheck | PARTIAL. Per-runbook approval and endpoint checkpoint remain necessary. |
+| Knowledge, conversation and role insights | existing knowledge articles, employee ticket context, IT and CTO portals | PARTIAL. No independent evidence of permission-aware enterprise retrieval or verified memory quality. |
+| Reliability and data | PostgreSQL, worker, notifications, audit events | PARTIAL. Cross-process inference budget and restart recovery require design and tests. |
+| Independent acceptance | Claude audit documents 18, 19 and 24 | BLOCKED pending evaluator-controlled cases. Historical Antigravity checkout f0fd3a1. No independent results for this candidate. |
+
+Claude's 00–29 audit set is available on its dedicated branch. Its decision register marks proposals explicitly. Deterministic production mode, independent execution policy, existing signing, SBU isolation and default-disabled provider use remain binding. SOCC separation overlaps active work. Monitoring expansion, cloud data classes, production model use, vector extensions and new autonomy require their listed approvals. Review-only changes can proceed in isolation. No schema migration or change to deployed configurations is part of this baseline.
+
+The earlier Gemini compatibility run retained HTTP status, usage and LOCAL_SCHEMA_INVALID. It did not retain the rejected model text. The comparative run's category code conflates an enum error and a cross-field mismatch. An exact cause cannot be reconstructed. The later two successful synthetic requests have a separate record in docs/development-reports/9e-phase2/LIVE_GEMINI_ACCEPTANCE_EVIDENCE.md. Google documents structured schema support and recommends application validation of semantic correctness. [Gemini structured outputs](https://ai.google.dev/gemini-api/docs/structured-output)
+
+The synthetic-enterprise image gates were last documented red. No current clean image-scan attestation is available in this workstream. Release verdict is NO-GO.
