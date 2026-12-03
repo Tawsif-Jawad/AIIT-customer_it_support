@@ -568,11 +568,11 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
       const select = document.getElementById('login-identity-select');
       const email = document.getElementById('login-email-input').value.trim().toLowerCase();
       if (!email) return;
-      const match = Array.from(select.options).find(option => option.value.toLowerCase() === email);
+      const match = Array.from(select.options || []).find(option => option.value.toLowerCase() === email);
       select.selectedIndex = match ? match.index : -1;
     }
-    document.getElementById('login-email-input').addEventListener('input', syncLoginIdentity);
-    document.getElementById('login-email-input').addEventListener('change', syncLoginIdentity);
+    document.getElementById('login-email-input').oninput = syncLoginIdentity;
+    document.getElementById('login-email-input').onchange = syncLoginIdentity;
     document.getElementById('login-submit-btn').onclick = async () => {
       const button = document.getElementById('login-submit-btn');
       button.disabled = true;
