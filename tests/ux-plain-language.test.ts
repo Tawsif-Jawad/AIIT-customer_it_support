@@ -138,11 +138,16 @@ test('friendlyError explains what happened and next steps in English and Bangla 
   assert.match(i18n.friendlyError('Backend API is unavailable.', 502), /temporarily unreachable/i);
   assert.match(i18n.friendlyError('Provider UNAVAILABLE', 503), /temporarily unavailable.*IT Support/i);
   assert.match(i18n.friendlyError('Description must be between 10 and 5000 characters', 400), /describe your problem/i);
+  // A rejected sign-in names the email problem instead of claiming a session was lost.
+  const rejected = i18n.friendlyError('No active user found for this corporate identity.', 401);
+  assert.match(rejected, /could not find an active account for that email/);
+  assert.doesNotMatch(rejected, /signed out/);
 
   i18n.setLang('bn');
   assert.match(i18n.friendlyError('Session expired or invalid', 401), /সাইন আউট করা হয়েছে/);
   assert.match(i18n.friendlyError('FORBIDDEN_RESOURCE', 403), /অনুমতি আপনার অ্যাকাউন্টে নেই/);
   assert.match(i18n.friendlyError('Backend API is unavailable.', 502), /সংযোগ করা যাচ্ছে না/);
+  assert.match(i18n.friendlyError('No active user found for this corporate identity.', 401), /সক্রিয় অ্যাকাউন্ট পাওয়া যায়নি/);
 });
 
 test('problem shortcuts and free-text inference understand English, Bangla, and Banglish descriptions', () => {

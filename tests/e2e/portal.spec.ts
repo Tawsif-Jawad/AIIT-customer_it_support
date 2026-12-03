@@ -2,6 +2,23 @@ import { test, expect } from '@playwright/test';
 import { openView, signOut } from '../support/navigation.ts';
 
 test.describe('Enterprise IT Support Portal Browser Workflows', () => {
+  test('a rejected sign-in names the email problem and a valid sign-in then succeeds', async ({ page }) => {
+    await page.goto('/app');
+    await page.fill('#login-email-input', 'not-a-user@example.test');
+    const rejected = page.waitForResponse(r => new URL(r.url()).pathname === '/api/auth/login');
+    await page.click('#login-submit-btn');
+    expect((await rejected).status()).toBe(401);
+    await expect(page.locator('#global-feedback')).toContainText('could not find an active account for that email');
+    await expect(page.locator('#global-feedback')).not.toContainText('signed out');
+    await expect(page.locator('body.authenticated')).toHaveCount(0);
+
+    await page.fill('#login-email-input', 'employee@example.test');
+    await page.click('#login-submit-btn');
+    await expect(page.getByTestId('active-user-badge')).toContainText('Synthetic Employee');
+    await page.reload();
+    await expect(page.getByTestId('active-user-badge')).toContainText('Synthetic Employee');
+  });
+
   test('Employee uses development sign-in, submits a ticket, and views mock AI guidance', async ({ page }) => {
     await page.goto('/app');
     await expect(page.locator('h1')).toContainText('AIIT');
