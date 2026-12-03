@@ -1,0 +1,26 @@
+Source: bb05ae8bdec42929b282c508f817c58977c87565
+Environment: isolated git archive, Node 26.8.1, pnpm 9.15.0, PostgreSQL 18.6, Chromium, LC_ALL=C.
+Offline frozen install, Prisma generation, TypeScript build, module verification and targeted ESLint: passed.
+✔ PostgreSQL migrations preserve IDs, match Prisma, import idempotently and roll back conflicts (19801.769ms)
+ℹ DAY5_RUNTIME_RESTORE {"ticketCount":21,"jobCount":28,"auditCount":95,"sessionCount":7,"relationshipsMatched":true}
+ℹ tests 450
+ℹ pass 450
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ duration_ms 199210.412417
+
+Default Chromium
+  1 skipped
+  16 passed (33.3s)
+
+PostgreSQL Chromium
+  30 passed (2.9m)
+
+Production API with PostgreSQL: exit 1, POSTGRES_REQUIRES_DEVELOPMENT_OR_TEST.
+Production worker with PostgreSQL: exit 1, POSTGRES_REQUIRES_DEVELOPMENT_OR_TEST.
+Production API with implicit storage: exit 1, PRODUCTION_REQUIRES_SUPPORTED_DURABLE_STORAGE.
+Production portal with missing HTTPS ingress: exit 1, PRODUCTION_REQUIRES_HTTPS_INGRESS.
+Injected reconciliation write failure: API creation rejected after one attempt.
+Windows archive: 32/32 files covered and matched, outer SHA-256 ba7665dc15ae22f0e5ace1bb32d1e1e8e6ed1ee43e0e21a29772b5343054f2b9.
+Shared read-only probes: AIIT API 13961 /api/ready 200, READY postgres. AIIT portal 13962 /app 200. SOCC 7070 /health returned ok=true. Historical endpoints 13963 and 13964 refused the connection.

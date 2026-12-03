@@ -6,6 +6,12 @@
 >
 > **Owner restriction.** No agent, test, diagnostic, or deployment may contact or probe office servers, corporate networks, Active Directory, company email/SMTP, corporate data or real accounts (including read-only or certificate/trust tests) until the owner explicitly authorizes the **specific** integration. Continue with synthetic users, isolated endpoints, disposable stores and test mailboxes. See the [office infrastructure isolation policy](security/OFFICE_INFRASTRUCTURE_ISOLATION_POLICY.md).
 
+## Milestone 10 follow-up — 3 December 2026
+
+The follow-up candidate retains the production PostgreSQL gate, closes implicit production JSON fallback and prevents startup when terminal interruption reconciliation fails. The isolated clean installation, migration, restore and restart evidence is recorded in the [runtime qualification](development-reports/milestone-10/PRODUCTION_RUNTIME_QUALIFICATION.md) and [recovery drill](development-reports/milestone-10/POSTGRESQL_DURABILITY_AND_RECOVERY_EVIDENCE.md).
+
+Platform and security closure requires a credentialed, certificate-verified PostgreSQL profile, mandatory OIDC and ingress validation, bounded service ownership, connector policy and independent review. Keep a timed stakeholder rehearsal, genuine Linux repair authorization, native Windows acceptance and live Gemini application acceptance as distinct gates. See the [completion matrix](development-reports/milestone-10/FINAL_PROJECT_COMPLETION_MATRIX.md).
+
 ## Core product requirement — Continuous Endpoint Health Monitoring and Proactive IT Support
 
 AIIT must detect actionable problems on authorized managed endpoints and notify employees or IT before an employee opens a ticket. The managed agent and AIIT service own this lifecycle. SOCC provides isolated validation. The browser is only a portal and may be closed while monitoring continues.
