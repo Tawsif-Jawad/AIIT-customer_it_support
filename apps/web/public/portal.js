@@ -485,10 +485,21 @@ function renderEmployeeOrCustomerHome(summary) {
   });
   roleBox.querySelectorAll('[data-go-view]').forEach(btn => { btn.onclick = () => switchTab(btn.dataset.goView); });
 
+  refreshHomeLive();
+}
+
+// Home's live panels (device summary and unread updates) follow continuous monitoring: they reload
+// whenever Home is shown and every minute while it stays visible, so a new sample, a stale device or a
+// proactive alert reaches the employee without a manual refresh.
+function refreshHomeLive() {
+  if (!currentUser || !['EMPLOYEE', 'CUSTOMER'].includes(currentUser.roleName)) return;
+  const bn = L()?.lang === 'bn';
+  const icon = name => (window.aiitShell ? window.aiitShell.icon(name) : '');
+  const isCustomer = currentUser.roleName === 'CUSTOMER';
   const request = ++homeRequest;
   const owner = currentUser.id;
   if (!isCustomer) {
-    overviewGet('/api/device-health').then(data => {
+    overviewGet('/api/device-health', 5000).then(data => {
       const box = document.getElementById('home-device-health');
       if (request !== homeRequest || currentUser?.id !== owner || !box) return;
       const top = summarizeDevices(data);
@@ -515,6 +526,13 @@ function renderEmployeeOrCustomerHome(summary) {
     panel.querySelectorAll('[data-go-view]').forEach(btn => { btn.onclick = () => switchTab(btn.dataset.goView); });
   }).catch(() => {});
 }
+
+const HOME_LIVE_MS = 60_000;
+setInterval(() => {
+  if (document.visibilityState !== 'visible' || document.body.dataset.view !== 'dashboard') return;
+  forgetOverviewReads();
+  refreshHomeLive();
+}, HOME_LIVE_MS);
 
 /** Horizontal bar list. Values are real counts; widths are relative to `max`. */
 function barList(rows, max) {
@@ -1441,6 +1459,7 @@ function updateWorkspaceBreadcrumb(name) {
 
 function onWorkspaceTab(name) {
   updateWorkspaceBreadcrumb(name);
+  if (name === 'dashboard') refreshHomeLive();
   if (name === 'assistant') window.aiitAssistant?.open();
   if (name === 'notifications') loadNotifications();
   if (name === 'sla') loadSlaStatus();
