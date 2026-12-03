@@ -140,6 +140,10 @@ async function workflow(app: API) {
 test('PostgreSQL explicit startup rejects missing, unavailable, production and unsupported mail configuration', async () => {
   assert.equal(storageMode({}), 'json');
   assert.equal(storageMode({ STORAGE_MODE: 'auto' }), 'json');
+  for (const mode of [undefined, 'auto', 'json']) {
+    assert.throws(() => storageMode({ STORAGE_MODE: mode, NODE_ENV: 'production' }),
+      /PRODUCTION_REQUIRES_SUPPORTED_DURABLE_STORAGE/);
+  }
   assert.throws(() => storageMode({ STORAGE_MODE: 'postgres', NODE_ENV: 'production' }), /POSTGRES_REQUIRES_DEVELOPMENT_OR_TEST/);
   await assert.rejects(connectPostgres(config), /POSTGRES_DATABASE_URL_REQUIRED/);
   await assert.rejects(connectPostgres({ ...config, MAIL_PROVIDER: 'smtp' }), /MOCK_MAIL_REQUIRED/);

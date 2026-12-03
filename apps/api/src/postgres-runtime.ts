@@ -25,13 +25,16 @@ export async function createPostgresApiServer(client: PrismaClient, fixture?: Sy
       rollbackStatus: 'NOT_REVERSIBLE',
       rollbackNotes: 'PostgreSQL API restarted while job was in-flight; automatic replay suppressed for safety.',
     },
-  }).catch(() => {});
+  });
   return app;
 }
 
 export function storageMode(env = process.env): 'json' | 'postgres' {
   const mode = env.STORAGE_MODE;
-  if (!mode || mode === 'auto' || mode === 'json') return 'json';
+  if (!mode || mode === 'auto' || mode === 'json') {
+    if (env.NODE_ENV === 'production') throw new Error('PRODUCTION_REQUIRES_SUPPORTED_DURABLE_STORAGE');
+    return 'json';
+  }
   if (mode !== 'postgres') throw new Error('INVALID_STORAGE_MODE');
   if (env.NODE_ENV !== 'test' && env.NODE_ENV !== 'development') {
     throw new Error('POSTGRES_REQUIRES_DEVELOPMENT_OR_TEST');
