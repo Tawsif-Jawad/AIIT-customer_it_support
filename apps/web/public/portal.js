@@ -162,6 +162,8 @@ function applyTranslationsAndRoleChrome() {
     csrfToken = '';
     sessionEpoch++;
     currentUser = null;
+    // Clear the previous person's tickets, selection and views so nothing of theirs stays in the page.
+    resetPrivateViews();
     await initAuth();
   };
 

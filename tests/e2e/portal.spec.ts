@@ -2,6 +2,42 @@ import { test, expect } from '@playwright/test';
 import { openView, signOut } from '../support/navigation.ts';
 
 test.describe('Enterprise IT Support Portal Browser Workflows', () => {
+  test('the test-account list always shows the account the email box will sign in', async ({ page }) => {
+    await page.goto('/app');
+    await expect(page.locator('#login-identity-select option')).not.toHaveCount(0);
+    await page.fill('#login-email-input', 'it@example.test');
+    await expect(page.locator('#login-identity-select')).toHaveValue('it@example.test');
+    await page.fill('#login-email-input', 'employee1@example.test');
+    expect(await page.locator('#login-identity-select').evaluate(select => (select as HTMLSelectElement).selectedIndex)).toBe(-1);
+  });
+
+  test('signing out clears the previous person\'s requests before the next person signs in', async ({ page }) => {
+    await page.goto('/app');
+    await page.fill('#login-email-input', 'employee@example.test');
+    await page.click('#login-submit-btn');
+    await expect(page.getByTestId('active-user-badge')).toContainText('Synthetic Employee');
+    await openView(page, 'create');
+    await page.selectOption('#ticket-category', 'cat-outlook-config');
+    await page.selectOption('#ticket-service-osPlatform', 'macOS');
+    await page.fill('#ticket-title', 'Private request that must not outlive sign-out');
+    await page.fill('#ticket-description', 'Please provide steps to configure IMAP 993 and SMTP 587 STARTTLS.');
+    await page.click('#submit-ticket-btn');
+    await expect(page.getByTestId('detail-ticket-status')).toBeVisible();
+
+    await signOut(page);
+    await expect(page.locator('#login-section')).toBeVisible();
+    expect(await page.evaluate('selectedTicketId')).toBeNull();
+    expect(await page.evaluate('currentTickets.length')).toBe(0);
+    await expect(page.locator('#ticket-detail-container')).not.toContainText('Private request');
+    await expect(page.locator('#ticket-list-container')).not.toContainText('Private request');
+
+    await page.fill('#login-email-input', 'customer@example.test');
+    await page.click('#login-submit-btn');
+    await expect(page.getByTestId('active-user-badge')).toContainText('Customer');
+    await expect(page.locator('body')).not.toContainText('Private request');
+    await expect(page.locator('body')).not.toContainText('Unable to load ticket');
+  });
+
   test('a rejected sign-in names the email problem and a valid sign-in then succeeds', async ({ page }) => {
     await page.goto('/app');
     await page.fill('#login-email-input', 'not-a-user@example.test');
