@@ -79,14 +79,17 @@ export function authenticatedForwarders(peers: string | undefined, token: string
   const secret = validateProxyToken(token);
   if (trusted.size && !secret) throw new Error('TRUSTED_PROXY_REQUIRES_TOKEN');
   const untrusted = new Set<string>();
+  function authenticated(remote: string | undefined, headers: IncomingHttpHeaders) {
+    const supplied = headers[proxyTokenHeader];
+    return !!remote && trusted.has(canonicalIp(remote)) && !!secret && typeof supplied === 'string' &&
+      Buffer.byteLength(supplied) === Buffer.byteLength(secret) &&
+      timingSafeEqual(Buffer.from(supplied), Buffer.from(secret));
+  }
   return {
     enabled: trusted.size > 0,
+    authenticated,
     resolve(remote: string | undefined, headers: IncomingHttpHeaders) {
-      const supplied = headers[proxyTokenHeader];
-      const authenticated = !!secret && typeof supplied === 'string' &&
-        Buffer.byteLength(supplied) === Buffer.byteLength(secret) &&
-        timingSafeEqual(Buffer.from(supplied), Buffer.from(secret));
-      return clientAddress(remote, headers, authenticated ? trusted : untrusted);
+      return clientAddress(remote, headers, authenticated(remote, headers) ? trusted : untrusted);
     },
   };
 }

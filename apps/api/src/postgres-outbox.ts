@@ -123,13 +123,13 @@ export class PostgresOutbox implements NotificationOutbox {
       await this.audit(tx,job,outcome);
     });
   }
-  async complete(id: string, token: string) {
-    await this.finish(id, token, true);
+  async complete(id: string, token: string, portalOnly = false) {
+    await this.finish(id, token, true, portalOnly);
   }
   async retry(id: string, token: string) {
     await this.finish(id, token, false);
   }
-  private async finish(id: string, token: string, success: boolean) {
+  private async finish(id: string, token: string, success: boolean, portalOnly = false) {
     await this.client.$transaction(async (tx) => {
       const rows = await tx.$queryRaw<
         NotificationJob[]
@@ -159,6 +159,7 @@ export class PostgresOutbox implements NotificationOutbox {
           ),
         },
       });
+      if (portalOnly) await this.audit(tx, job, "disabled_by_policy");
       if (state === "FAILED") {
         await tx.auditLog.create({
           data: {
@@ -172,6 +173,7 @@ export class PostgresOutbox implements NotificationOutbox {
       await tx.notification.update({
         where: { id: job.notificationId },
         data: {
+          ...(portalOnly ? { channel: "IN_APP_ONLY" as const } : {}),
           status: success ? "SENT" : state === "FAILED" ? "FAILED" : "QUEUED",
           sentAt: success ? new Date() : null,
           errorDetails: success ? null : "DELIVERY_FAILED",

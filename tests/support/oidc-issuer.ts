@@ -1,5 +1,6 @@
 /** Controlled synthetic OIDC fixture, not Keycloak or a production issuer. */
 import http from "node:http";
+import https from "node:https";
 import crypto from "node:crypto";
 export interface DemoIssuer {
   redirect: string;
@@ -8,7 +9,7 @@ export interface DemoIssuer {
   password: string;
 }
 
-export async function startTestIssuer(demo?: DemoIssuer) {
+export async function startTestIssuer(demo?: DemoIssuer, tls?: https.ServerOptions) {
   const demoCallback = demo ? new URL(demo.redirect) : undefined;
   if (demoCallback && (!["http:","https:"].includes(demoCallback.protocol) || demoCallback.hostname !== "127.0.0.1" ||
       !demoCallback.port || demoCallback.username || demoCallback.password ||
@@ -36,7 +37,7 @@ export async function startTestIssuer(demo?: DemoIssuer) {
     string,
     { nonce: string; challenge: string; redirect: string; clientId: string; subject: string }
   >();
-  const server = http.createServer(async (req, res) => {
+  const handle: http.RequestListener = async (req, res) => {
     const url = new URL(req.url || "/", issuer || "http://localhost");
     const json = (value: unknown, status = 200) => {
       res.writeHead(status, {
@@ -207,9 +208,10 @@ export async function startTestIssuer(demo?: DemoIssuer) {
       return;
     }
     json({ error: "not_found" }, 404);
-  });
+  };
+  const server = tls ? https.createServer(tls, handle) : http.createServer(handle);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  issuer = "http://127.0.0.1:" + (server.address() as { port: number }).port;
+  issuer = (tls ? "https" : "http") + "://127.0.0.1:" + (server.address() as { port: number }).port;
   return {
     issuer,
     server,

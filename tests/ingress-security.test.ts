@@ -110,24 +110,28 @@ test('OIDC discovery timeout leaves the API available and establishes no session
 test('production web requires configured TLS ingress and the TLS edge owns HSTS', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aiit-tls-edge-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const keys = ['NODE_ENV', 'APP_PUBLIC_URL', 'WEB_TRUSTED_PROXY_IPS', 'WEB_PROXY_TOKEN'];
+  const keys = ['NODE_ENV', 'AIIT_PRODUCTION_PROFILE', 'APP_PUBLIC_URL', 'WEB_TRUSTED_PROXY_IPS', 'WEB_PROXY_TOKEN', 'WEB_API_PROXY_TOKEN'];
   const original = keys.map(key => process.env[key]);
   t.after(() => keys.forEach((key, i) => {
     if (original[i] === undefined) delete process.env[key];
     else process.env[key] = original[i];
   }));
   Object.assign(process.env, {
-    NODE_ENV: 'production', APP_PUBLIC_URL: 'http://localhost',
+    NODE_ENV: 'production', AIIT_PRODUCTION_PROFILE: '', APP_PUBLIC_URL: 'http://127.0.0.1',
     WEB_TRUSTED_PROXY_IPS: '127.0.0.1', WEB_PROXY_TOKEN: randomBytes(32).toString('hex'),
+    WEB_API_PROXY_TOKEN: randomBytes(32).toString('hex'),
   });
+  assert.throws(() => createWebServer(), /PRODUCTION_WEB_PROFILE_REQUIRED/);
+  process.env.AIIT_PRODUCTION_PROFILE = 'single-host-v1';
   assert.throws(() => createWebServer(), /PRODUCTION_REQUIRES_HTTPS_INGRESS/);
-  process.env.APP_PUBLIC_URL = 'https://localhost';
+  process.env.APP_PUBLIC_URL = 'https://127.0.0.1';
   const web = createWebServer('http://127.0.0.1:9');
   await new Promise<void>(resolve => web.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise<void>(resolve => web.close(() => resolve())));
   const webPort = (web.address() as { port: number }).port;
   const direct = await fetch('http://127.0.0.1:' + webPort + '/app');
   await direct.text();
+  assert.equal(direct.status, 403);
   assert.equal(direct.headers.get('strict-transport-security'), null);
   const certPath = path.join(dir, 'cert.pem');
   const keyPath = path.join(dir, 'key.pem');
@@ -135,7 +139,9 @@ test('production web requires configured TLS ingress and the TLS edge owns HSTS'
     '-subj', '/CN=localhost', '-keyout', keyPath, '-out', certPath], { stdio: 'ignore' });
   const cert = fs.readFileSync(certPath);
   const edge = https.createServer({ cert, key: fs.readFileSync(keyPath) }, (_req, res) => {
-    http.get({ host: '127.0.0.1', port: webPort, path: '/app' }, upstream => {
+    http.get({ host: '127.0.0.1', port: webPort, path: '/app',
+      headers: { 'x-aiit-ingress-token': process.env.WEB_PROXY_TOKEN! },
+    }, upstream => {
       res.writeHead(upstream.statusCode!, { ...upstream.headers, 'strict-transport-security': 'max-age=300' });
       upstream.pipe(res);
     }).on('error', () => { res.writeHead(502); res.end(); });

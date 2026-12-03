@@ -21,6 +21,7 @@ export class NotificationQueueProcessor {
   private isProcessing = false;
   private simulateRedisOutage = false;
   private readonly durable: boolean;
+  private readonly portalOnly: boolean;
   private readonly store: RequestStore;
   private readonly emailTransport: DevelopmentEmailTransport;
 
@@ -28,8 +29,10 @@ export class NotificationQueueProcessor {
     store: RequestStore,
     emailTransport: DevelopmentEmailTransport,
     durable = false,
+    portalOnly = false,
   ) {
     this.durable = durable;
+    this.portalOnly = portalOnly;
     this.store = store;
     this.emailTransport = emailTransport;
   }
@@ -69,10 +72,10 @@ export class NotificationQueueProcessor {
       ticketId: params.ticketId,
       recipientId: params.recipientId,
       recipientEmail: params.recipientEmail,
-      channel: 'EMAIL_AND_IN_APP' as const,
+      channel: this.portalOnly ? 'IN_APP_ONLY' as const : 'EMAIL_AND_IN_APP' as const,
       subject: params.subject,
       body: params.body,
-      status: 'QUEUED' as const,
+      status: this.portalOnly ? 'SENT' as const : 'QUEUED' as const,
       errorDetails: null,
       readAt: null,
       sentAt: null,

@@ -179,7 +179,7 @@ export class DevelopmentEmailTransport implements EmailTransportAdapter {
   private readonly deliveredLog: Array<EmailMessagePayload & { messageId: string; sentAt: string }> = [];
   private simulateFailure = false;
   private readonly config: {
-    mode: 'mock' | 'mailpit';
+    mode: 'mock' | 'mailpit' | 'disabled';
     smtpHost: string;
     smtpPort: number;
     fromAddress: string;
@@ -187,14 +187,14 @@ export class DevelopmentEmailTransport implements EmailTransportAdapter {
   };
 
   constructor(config: {
-    mode: 'mock' | 'mailpit';
+    mode: 'mock' | 'mailpit' | 'disabled';
     smtpHost: string;
     smtpPort: number;
     fromAddress: string;
     retainMockMessages?: boolean;
   }) {
     this.config = config;
-    this.providerName = config.mode === 'mailpit' ? 'mailpit-smtp-transport' : 'in-memory-dev-mail-transport';
+    this.providerName = config.mode === 'disabled' ? 'external-mail-disabled' : config.mode === 'mailpit' ? 'mailpit-smtp-transport' : 'in-memory-dev-mail-transport';
   }
 
   public setSimulateFailure(fail: boolean) {
@@ -202,6 +202,7 @@ export class DevelopmentEmailTransport implements EmailTransportAdapter {
   }
 
   async getHealth() {
+    if (this.config.mode === 'disabled') return { status: 'UNAVAILABLE' as const, details: 'External email disabled by deployment policy.' };
     if (this.simulateFailure) {
       return {
         status: 'UNAVAILABLE' as const,
@@ -216,6 +217,8 @@ export class DevelopmentEmailTransport implements EmailTransportAdapter {
   }
 
   async sendEmail(message: EmailMessagePayload) {
+    if (this.config.mode === 'disabled') return { outcome: 'permanent_rejection' as const, delivered: false,
+      messageId: '', transport: this.providerName, error: 'External email disabled by deployment policy.' };
     if (this.config.mode === 'mailpit') return {outcome: 'permanent_rejection' as const, delivered: false, messageId: '', transport: this.providerName, error: 'Mailpit SMTP delivery is not implemented. No message was sent.'};
     if (this.simulateFailure) {
       return {

@@ -66,6 +66,7 @@ import { SessionPersistenceError, type AuthenticationRepository, type LoginFlowS
 
 export interface AppInstance<Store extends RequestStore = EnterpriseDataStore> {
   server: http.Server;
+  prepareAuthentication(): Promise<void>;
   handleRequest: (req: http.IncomingMessage, res: http.ServerResponse) => Promise<void>;
   inject: (options: {
     method: string;
@@ -105,7 +106,9 @@ export function createServer<Store extends RequestStore>(
   automation?: { repository: AutomationRepository; transaction(): Prisma.TransactionClient; admit(input: AutomationAdmission): void },
   evidenceFetcher: typeof fetch = fetch,
 ): AppInstance<Store> {
-  if (process.env.MAIL_PROVIDER && process.env.MAIL_PROVIDER !== 'mock') throw new Error(durableAuth ? 'POSTGRES_REQUIRES_MOCK_MAIL' : 'JSON_MODE_REQUIRES_MOCK_MAIL');
+  const production = process.env.NODE_ENV === 'production';
+  if (production && (!durableAuth || process.env.AUTH_MODE !== 'oidc' || process.env.MAIL_PROVIDER !== 'disabled')) throw new Error('PRODUCTION_API_PROFILE_REQUIRED');
+  if (!production && process.env.MAIL_PROVIDER && process.env.MAIL_PROVIDER !== 'mock') throw new Error(durableAuth ? 'POSTGRES_REQUIRES_MOCK_MAIL' : 'JSON_MODE_REQUIRES_MOCK_MAIL');
   const ingress = authenticatedForwarders(process.env.API_TRUSTED_PROXY_IPS, process.env.API_PROXY_TOKEN);
   const publicOrigin = configuredOrigin(process.env.API_PUBLIC_ORIGIN);
   if (ingress.enabled && !publicOrigin) throw new Error('TRUSTED_PROXY_REQUIRES_PUBLIC_ORIGIN');
@@ -118,7 +121,7 @@ export function createServer<Store extends RequestStore>(
   // Configuration is captured per server; a failure never enables dev fallback.
   let enterpriseAuth: EnterpriseAuthAdapter | undefined;
   if(process.env.AUTH_MODE==='oidc') {
-    try {enterpriseAuth=new EnterpriseAuthAdapter(readEnterpriseSettings(), loginFlows);} catch { /* public config reports unconfigured */ }
+    try {enterpriseAuth=new EnterpriseAuthAdapter(readEnterpriseSettings(), loginFlows);} catch (error) { if (production) throw error; }
   }
 
   function canViewUnlock(user: User, requesterId: string, sbuId: string) {
@@ -129,13 +132,13 @@ export function createServer<Store extends RequestStore>(
   const aiOrchestrator = new DeterministicMockAIOrchestrator();
   const adAdapter = new MockActiveDirectoryAdapter();
   const emailTransport = new DevelopmentEmailTransport({
-    mode: (process.env.MAIL_PROVIDER as 'mock' | 'mailpit') || 'mock',
+    mode: production ? 'disabled' : 'mock',
     smtpHost: '127.0.0.1',
     smtpPort: 1025,
     fromAddress: 'noreply@example.test',
   });
   const mailboxProvisioner = new UnconfiguredMailboxProvisioningAdapter();
-  const queueProcessor = new NotificationQueueProcessor(store, emailTransport, !!postgres);
+  const queueProcessor = new NotificationQueueProcessor(store, emailTransport, !!postgres, production);
   const terminalService = new TerminalExecutionService(store);
   const evidenceRuntime = createEvidenceRuntime(process.env, evidenceFetcher);
   const evidenceRequests = new WeakMap<http.IncomingMessage, () => ReturnType<typeof evidenceRuntime.advise>>();
@@ -418,12 +421,12 @@ export function createServer<Store extends RequestStore>(
       if (method === 'GET' && pathname === '/api/health') {
         const dbHealthy = await store.isHealthy();
         const queueHealth = queueProcessor.getQueueHealth();
-        const adHealth = await adAdapter.getHealth();
+        const adHealth = production ? { status: 'DISABLED' } : await adAdapter.getHealth();
         const mailHealth = await emailTransport.getHealth();
 
         const status = dbHealthy ? 200 : 503;
         sendJson(res, status, {
-          status: dbHealthy ? 'MOCK MODE' : 'DEGRADED',
+          status: dbHealthy ? (production ? 'CONNECTED' : 'MOCK MODE') : 'DEGRADED',
           service: 'it-support-api',
           version: '1.0.0-milestone1',
           components: {
@@ -3237,7 +3240,7 @@ export function createServer<Store extends RequestStore>(
         return;
       }
 
-      if (method === 'GET' && pathname === '/api/connectors/ad/lookup') {
+      if (method === 'GET' && pathname === '/api/connectors/ad/lookup' && !production) {
         if (!['IT_ADMIN', 'CTO'].includes(currentUser.roleName)) {
           sendError(res, 403, 'FORBIDDEN', 'Only IT Administrators and the CTO may query directory records.');
           return;
@@ -3782,6 +3785,10 @@ export function createServer<Store extends RequestStore>(
       req.url = rawTarget;
     }
     const pathname = new URL(rawTarget, 'http://localhost').pathname;
+    if (production && !ingress.authenticated(req.socket?.remoteAddress, req.headers)) {
+      sendError(res, 403, 'INGRESS_REQUIRED', 'Access through the configured HTTPS ingress.');
+      return;
+    }
     if (method === 'GET' && pathname === '/api/live') {
       sendJson(res, 200, { status: 'ALIVE', storageMode: postgres ? 'postgres' : 'json', environment: process.env.NODE_ENV || 'unset' });
       return;
@@ -4115,6 +4122,9 @@ export function createServer<Store extends RequestStore>(
 
   return {
     server,
+    async prepareAuthentication() {
+      if (production) await enterpriseAuth!.prepare();
+    },
     handleRequest,
     inject,
     store,
