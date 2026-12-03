@@ -10,7 +10,7 @@
    Record task success, time on task and wording confusion.
 2. **No screen-reader pass yet.** The automated sweep is clean, but an NVDA or VoiceOver pass by an assistive-technology user is still needed.
 3. **Employees cannot start a device repair.** By design, Device health offers "Ask AIIT about this" and "Ask IT support", and there is no "Fix this" button. Repairs stay approval-gated for IT through the existing incident and approval flows. If a self-service fix is wanted later, it needs a new, approved backend capability first.
-4. **Device health has only been seen with "Monitoring unavailable" and "No managed device".** The test harness has no enrolled agent that reports storage samples. The other states map API values one to one, but they have not been rendered with real samples. Verify them on the pilot device before rollout.
+4. **Device health incident states have not been rendered with real samples.** A browser test now covers real monitoring end to end: a real local agent's sample shows "Everything looks good", and a stale sample stops showing as healthy. The incident states ("Needs attention", "Checking your device", "Fix in progress" and "IT support is required") need a genuinely low disk. They map API values one to one. Verify them on the pilot device before rollout.
 5. **No historical trends on the executive overview.** The reporting service returns current figures only. The overview states this instead of inventing trend lines. Trends need a stored time series in the backend.
 6. **Light theme only.** No dark theme ships in this pass. The tokens are structured so a dark set can be added in one block.
 7. **The public landing page (`/`) was not redesigned.** It keeps `design.css` and its existing look.

@@ -1,5 +1,7 @@
 # 08 — Regression and test report
 
+> **Update, 3 December 2026 (afternoon):** after merging the latest release candidate and the dependency fix, the integrated head was re-tested with PostgreSQL 16. The results are 448 / 451 unit tests passing, with only the 2 host-dependent terminal tests failing, as on the base. The browser suite has 38 passing, PostgreSQL and OIDC browser mode 24 / 24, reconciliation 1 / 1, and the audit is clean. See [12](12_INTEGRATION_AND_RELEASE_REPORT.md). The tables below are the first-pass results.
+
 Environment:
 - an isolated cloud container with Node 26.8.1 (the version `package.json` requires) and pnpm 9.15.0 (`--frozen-lockfile`)
 - Playwright 1.65 with Chromium

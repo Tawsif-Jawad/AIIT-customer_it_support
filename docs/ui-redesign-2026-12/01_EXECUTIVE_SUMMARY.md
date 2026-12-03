@@ -41,6 +41,7 @@ The AIIT workspace (`/app`) has a new role-based interface, a unified design sys
 8. [09 Performance assessment](09_PERFORMANCE_ASSESSMENT.md)
 9. [10 Known limitations](10_KNOWN_LIMITATIONS.md), including pending usability testing
 10. [11 Preview and startup instructions](11_PREVIEW_AND_STARTUP.md)
+11. [12 Dependency fix, integration and release-readiness report](12_INTEGRATION_AND_RELEASE_REPORT.md): latest results, commits and verdict
 
 ## Branch
 
