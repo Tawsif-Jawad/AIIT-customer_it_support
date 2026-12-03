@@ -6,7 +6,7 @@ import { summarizeCorporateEvidence } from './corporate-evidence.ts';
 import { evaluateStorageAdvisory } from './storage-advisory.ts';
 import { createEvidenceRuntime } from './evidence-runtime.ts';
 import { verifyWorkstationContext, workstationApi, workstationCookie, workstationKey } from '../../../packages/shared/src/workstation-context.ts';
-import { resolutionAttribution } from './resolution-attribution.ts';
+import { requesterFeedback, resolutionAttribution } from './resolution-attribution.ts';
 import { approvalParamsForAction } from './functional-extension.ts';
 import { diagnoseWorkstation, humanReviewCategories, readSystemHealth, readVpnHealth } from './socc-system-health.ts';
 import { enrollmentApply, issueEnrollment, matchesEnrollment } from './socc-enrollment.ts';
@@ -3220,6 +3220,7 @@ export function createServer<Store extends RequestStore>(
           assignedAssets: assets.filter((asset) => asset.assignedUserId).length,
           maintenanceAssets: assets.filter((asset) => asset.status === 'MAINTENANCE').length,
           retiredAssets: assets.filter((asset) => asset.status === 'RETIRED').length,
+          requesterFeedback: requesterFeedback(tickets,state.ticketEvents),
           resolutionAttribution: resolutionAttribution(tickets,state.ticketEvents,state.auditLogs),
           attachmentCount: (state.ticketAttachments || []).filter((attachment) => ticketIds.has(attachment.ticketId)).length,
           generatedAt: new Date().toISOString(),

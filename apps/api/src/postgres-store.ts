@@ -79,7 +79,7 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
       where: ticketWhere ?? (approvalId ? { approvals: { some: { id: approvalId } } } : undefined), orderBy: [...newest],
     }) : [],
     detail || assigning || pathname.startsWith('/api/terminal') || (method === 'POST' && ticketDetail?.[2] === 'socc-recovery') ? tx.ticketEvent.findMany({ where: ticketFilter, orderBy: [...oldest] })
-      : pathname === '/api/reports/summary' ? tx.ticketEvent.findMany({ where: { toStatus: { in: ['RESOLVED_PENDING_CONFIRMATION','REOPENED'] } }, orderBy: [...oldest] }) : [],
+      : pathname === '/api/reports/summary' ? tx.ticketEvent.findMany({ where: { toStatus: { in: ['RESOLVED_PENDING_CONFIRMATION','REOPENED','CLOSED'] } }, orderBy: [...oldest] }) : [],
     detail ? tx.ticketComment.findMany({ where: ticketFilter, orderBy: [...oldest] }) : [],
     ticketKey ? tx.ticketAttachment.findMany({ where: { ticketId: ticketKey }, orderBy: [...oldest] }) : pathname === '/api/reports/summary' ? tx.ticketAttachment.findMany({ orderBy: [...oldest] }) : [],
     assetId ? tx.asset.findMany({ where: { id: assetId } }) : ['/api/assets','/api/reports/summary'].includes(pathname) || pathname.startsWith('/api/terminal') ? tx.asset.findMany({ orderBy: [...oldest] }) : [],

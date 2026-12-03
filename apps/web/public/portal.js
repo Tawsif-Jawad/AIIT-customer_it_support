@@ -2008,6 +2008,8 @@ async function renderRichSlaAndReports() {
       '<div class="metric-card"><div class="metric-label">' + (isBn ? 'চলমান অনুরোধ' : 'Open Support Requests') + '</div><div class="metric-value">' + report.openTickets + '</div></div>' +
       '<div class="metric-card"><div class="metric-label">' + (isBn ? 'বিলম্বিত অনুরোধ' : 'Delayed Requests') + '</div><div class="metric-value">' + report.slaBreaches + '</div></div>' +
       '<div class="metric-card"><div class="metric-label">' + (isBn ? 'অনুমোদনের অপেক্ষায়' : 'Waiting for Approval') + '</div><div class="metric-value">' + report.pendingApprovals + '</div></div>' +
+      (report.requesterFeedback ? '<div class="metric-card"><div class="metric-label">' + (isBn ? 'অনুরোধকারী সমাধান নিশ্চিত করেছেন' : 'Requests confirmed resolved by requester') + '</div><div class="metric-value">' + escapeHtml(String(report.requesterFeedback.confirmed)) + '</div></div>' +
+      '<div class="metric-card"><div class="metric-label">' + (isBn ? 'অনুরোধকারী পুনরায় খুলেছেন' : 'Requests reopened by requester') + '</div><div class="metric-value">' + escapeHtml(String(report.requesterFeedback.reopened)) + '</div></div>' : '') +
       '<div class="metric-card"><div class="metric-label">' + (isBn ? 'বরাদ্দকৃত সরঞ্জাম' : 'Assigned Office Equipment') + '</div><div class="metric-value">' + report.assignedAssets + ' / ' + report.assetTotal + '</div></div>' +
     '</div>';
 }

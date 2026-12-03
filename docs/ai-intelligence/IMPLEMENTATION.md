@@ -50,3 +50,7 @@ node --test tests/resource-pressure.test.ts
 ```
 
 The CLI evaluates independent JSON using the same contract. A scored unit is an exact (trace, timestamp, resource, transition) tuple. Precision is correct / emitted, recall is correct / expected; zero denominators yield null. Four developer-authored traces yielded three matching transitions, zero extra and zero missed. Three separate regression tests passed, including duplicate replay, unordered delivery, invalid samples and interrupted observations. These small constructed cases support contract behavior only. Production thresholds, independent precision, false positives per device-hour, buffering on actual agents, notification latency, employee notice and device overhead remain unverified.
+
+## Package 10 — requester feedback
+
+The staff report now counts distinct in-scope tickets with an explicit requester confirmation or reopening from pending confirmation. A ticket can appear in both counts over its lifetime. Other actors, job success, model prose and duplicate events cannot add a confirmation. English and Bangla report labels describe these counts. There is no automatic policy or prompt update. Feedback about hypothesis corrections and promotion through independent evaluation remain open.
