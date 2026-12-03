@@ -37,3 +37,16 @@ The ordinary storage advisory now recomputes findings from fresh sealed evidence
 Approved legacy articles retain organization-wide visibility. An optional KnowledgeArticle.sbuId restricts a row to a single business unit. The migration adds an indexed foreign key with restricted deletion. Authenticated portal queries and PostgreSQL ticket creation filter before returning articles. The deterministic ticket evaluator filters before ranking and emits at most two citations. Ticket audits retain the source ID and content-version digest. No article body enters a provider request. This adds a lexical retrieval baseline. Document ingestion, version history, semantic retrieval, employee-role ACLs beyond SBU, and model-versus-retrieval evaluation remain open.
 
 Migration rollout is additive. Before introducing any scoped content, upgrade all readers. To revert to an older reader, keep it offline until scoped rows are archived with authorization or all readers retain the visibility predicate. An older binary treats every approved row as global. Do not remove the column with scoped rows present. Tested only on disposable PostgreSQL 18.6. Database migrations, source import, restore, JSON/PostgreSQL HTTP parity, foreign-unit exclusion, worker recovery and scoped retrieval passed 59/59. First run needed LC_ALL=C for macOS PostgreSQL startup. A subsequent parity test exposed timestamps differing between independently seeded stores. Audit source versions now use a deterministic content digest.
+
+## Packages 5–6 and 12 — CPU and memory evaluation design
+
+Owner scope is CPU and memory design for isolated evaluation. scripts/ai/monitoring/resource-pressure.ts consumes one synthetic device trace per invocation. Inputs are elapsed milliseconds and two percentages. No endpoint collector, scheduler, identifier, socket, alert sender or live agent is involved. A gap over 90 seconds resets consecutive observation windows. High pressure (at least 90% for two minutes) opens one episode per resource. At most 75% for one minute closes it. These are development thresholds. A gap neither opens nor resolves an incident. Exact duplicate samples deduplicate, conflicting samples at the same timestamp invalidate the trace. Buffered traces may arrive out of order.
+
+Run from repository root:
+
+```sh
+node --permission --allow-fs-read='*' scripts/ai/monitoring/evaluate.ts < fixtures/ai/resource-pressure-dev.json
+node --test tests/resource-pressure.test.ts
+```
+
+The CLI evaluates independent JSON using the same contract. A scored unit is an exact (trace, timestamp, resource, transition) tuple. Precision is correct / emitted, recall is correct / expected; zero denominators yield null. Four developer-authored traces yielded three matching transitions, zero extra and zero missed. Three separate regression tests passed, including duplicate replay, unordered delivery, invalid samples and interrupted observations. These small constructed cases support contract behavior only. Production thresholds, independent precision, false positives per device-hour, buffering on actual agents, notification latency, employee notice and device overhead remain unverified.

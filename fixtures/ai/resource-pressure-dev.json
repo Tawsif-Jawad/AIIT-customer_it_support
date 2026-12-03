@@ -1,0 +1,138 @@
+[
+  {
+    "id": "spike",
+    "samples": [
+      {
+        "at": 0,
+        "cpu": 20,
+        "memory": 55
+      },
+      {
+        "at": 60000,
+        "cpu": 99,
+        "memory": 55
+      },
+      {
+        "at": 120000,
+        "cpu": 40,
+        "memory": 55
+      },
+      {
+        "at": 180000,
+        "cpu": 35,
+        "memory": 55
+      }
+    ],
+    "expected": []
+  },
+  {
+    "id": "sustained-cpu",
+    "samples": [
+      {
+        "at": 0,
+        "cpu": 93,
+        "memory": 50
+      },
+      {
+        "at": 60000,
+        "cpu": 96,
+        "memory": 50
+      },
+      {
+        "at": 120000,
+        "cpu": 99,
+        "memory": 50
+      },
+      {
+        "at": 180000,
+        "cpu": 95,
+        "memory": 50
+      },
+      {
+        "at": 240000,
+        "cpu": 74,
+        "memory": 50
+      },
+      {
+        "at": 300000,
+        "cpu": 70,
+        "memory": 50
+      }
+    ],
+    "expected": [
+      {
+        "at": 120000,
+        "resource": "cpu",
+        "transition": "OPEN"
+      },
+      {
+        "at": 300000,
+        "resource": "cpu",
+        "transition": "RECOVERED"
+      }
+    ]
+  },
+  {
+    "id": "memory-only",
+    "samples": [
+      {
+        "at": 0,
+        "cpu": 19,
+        "memory": 95
+      },
+      {
+        "at": 60000,
+        "cpu": 19,
+        "memory": 96
+      },
+      {
+        "at": 120000,
+        "cpu": 19,
+        "memory": 97
+      },
+      {
+        "at": 180000,
+        "cpu": 19,
+        "memory": 89
+      },
+      {
+        "at": 240000,
+        "cpu": 19,
+        "memory": 88
+      }
+    ],
+    "expected": [
+      {
+        "at": 120000,
+        "resource": "memory",
+        "transition": "OPEN"
+      }
+    ]
+  },
+  {
+    "id": "alternating-signals",
+    "samples": [
+      {
+        "at": 0,
+        "cpu": 95,
+        "memory": 30
+      },
+      {
+        "at": 60000,
+        "cpu": 40,
+        "memory": 98
+      },
+      {
+        "at": 120000,
+        "cpu": 96,
+        "memory": 40
+      },
+      {
+        "at": 180000,
+        "cpu": 40,
+        "memory": 99
+      }
+    ],
+    "expected": []
+  }
+]
