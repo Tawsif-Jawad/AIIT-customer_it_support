@@ -1,0 +1,3 @@
+{"name":"outOfEnumCategory","success":false,"evaluatorCode":"INVALID_CATEGORY","issues":[{"path":"category","message":"Invalid option: expected one of \"internet-connectivity\"|\"outlook-configuration\"|\"printer-queue-diagnostic\"|\"synthetic-account-unlock\"|\"synthetic-mailbox-provision\"|\"equipment-handover\"|\"hardware-incident\"|\"ad-account-request\"|\"email-provisioning\""}]}
+{"name":"runbookCategoryMismatch","success":false,"evaluatorCode":"INVALID_CATEGORY","issues":[{"path":"category","message":"RUNBOOK_CATEGORY_MISMATCH"}]}
+{"name":"valid","success":true,"evaluatorCode":"VALID","issues":[]}
