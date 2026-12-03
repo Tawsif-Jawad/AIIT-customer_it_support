@@ -1,4 +1,5 @@
 import { test as base, expect } from "@playwright/test";
+import { openView, signOut } from '../support/navigation.ts';
 import { connectPostgres } from "../../apps/api/src/postgres-runtime.ts";
 import { disposablePostgres } from "../support/disposable-postgres.ts";
 import { startOidcApplication } from "../support/oidc-application.ts";
@@ -55,7 +56,7 @@ test("enterprise sign-in restores a cookie session, creates an authorized reques
   ).not.toContain("SYNTHETIC_ACCESS");
   await page.reload();
   await expect(page.locator("#workspace-section")).toBeVisible();
-  await page.click('button[data-tab="create"]');
+  await openView(page, 'create');
   await page.selectOption("#ticket-category", "cat-outlook-config");
     await page.selectOption('#ticket-service-osPlatform', 'macOS');
   await page.fill("#ticket-title", "OIDC browser isolated request");
@@ -67,7 +68,7 @@ test("enterprise sign-in restores a cookie session, creates an authorized reques
   await expect(page.getByTestId("detail-ticket-status")).toHaveText(
     "RESOLVED_PENDING_CONFIRMATION",
   );
-  await page.click("#logout-btn");
+  await signOut(page);
   await expect(page.locator("#login-section")).toBeVisible();
   await page.reload();
   await expect(page.locator("#workspace-section")).toBeHidden();
@@ -135,13 +136,13 @@ test("standalone OIDC portal exposes employee guidance and scoped CTO views", as
   await page.goto(oidc.publicUrl + "/app");
   await page.click("#enterprise-login-btn");
   await expect(page.getByTestId("active-user-badge")).toContainText("EMPLOYEE");
-  await page.click("#tab-btn-assistant");
+  await openView(page, 'assistant');
   await page.fill("#assistant-input", "I cannot sign in to a corporate app");
   await page.click("#assistant-submit-btn");
   await expect(page.locator("#assistant-messages")).toContainText("Identify where sign-in fails");
   await expect(page.locator("#tab-btn-approvals")).toBeHidden();
   await expect(page.locator("#tab-btn-terminal")).toBeHidden();
-  await page.click("#logout-btn");
+  await signOut(page);
 
   oidc.chooseRole("CTO");
   await page.click("#enterprise-login-btn");

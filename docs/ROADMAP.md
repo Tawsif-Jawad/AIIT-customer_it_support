@@ -12,6 +12,24 @@ The follow-up candidate retains the production PostgreSQL gate, closes implicit 
 
 Platform and security closure requires a credentialed, certificate-verified PostgreSQL profile, mandatory OIDC and ingress validation, bounded service ownership, connector policy and independent review. Keep a timed stakeholder rehearsal, genuine Linux repair authorization, native Windows acceptance and live Gemini application acceptance as distinct gates. See the [completion matrix](development-reports/milestone-10/FINAL_PROJECT_COMPLETION_MATRIX.md).
 
+## Workspace UI/UX redesign and motion system — 3 December 2026 (in review)
+
+The redesign is complete on `claude/project-thread-lqt1vk`, based on the release-candidate line. It is not merged. It covers:
+- role-based navigation
+- an Ask AIIT-first employee home
+- a truthful Device health view
+- a CTO executive overview built from live data
+- a unified design system and motion system, with Reduce motion
+
+The browser suite is 37 passed and 7 skipped, and the unit results match the release candidate exactly. Evidence is in [docs/ui-redesign-2026-12](ui-redesign-2026-12/01_EXECUTIVE_SUMMARY.md).
+
+Next steps:
+1. Owner review and merge into the release-candidate line, after the 9B/9C and Phase 2D UI edits, re-running the browser suite.
+2. Usability testing with real employees (including Bangla-first readers), IT staff and the CTO.
+3. A screen-reader pass.
+4. Device-health verification on the pilot device with real samples.
+5. A backend time series, if executive trends are wanted.
+
 ## Core product requirement — Continuous Endpoint Health Monitoring and Proactive IT Support
 
 AIIT must detect actionable problems on authorized managed endpoints and notify employees or IT before an employee opens a ticket. The managed agent and AIIT service own this lifecycle. SOCC provides isolated validation. The browser is only a portal and may be closed while monitoring continues.

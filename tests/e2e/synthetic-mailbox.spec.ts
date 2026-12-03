@@ -1,4 +1,5 @@
 import { test, expect, type BrowserContext } from '@playwright/test';
+import { openView, signOut } from '../support/navigation.ts';
 import { startOffice } from '../../scripts/synthetic/office.ts';
 import { officeLogin } from '../../scripts/synthetic/scenarios.ts';
 
@@ -19,7 +20,7 @@ test('employee requests fictional mailbox, IT approves the bound address and rea
       return page;
     }
     const employee = await signIn('employee1@example.test');
-    await employee.click('button[data-tab="create"]');
+    await openView(employee, 'create');
     await employee.selectOption('#ticket-category', 'cat-synthetic-mailbox');
     await employee.fill('#ticket-title', 'Provision a fictional mailbox');
     await employee.fill('#ticket-description', 'I need a mailbox in this fictional office.');

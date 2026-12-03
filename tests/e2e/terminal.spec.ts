@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { openView, signOut } from '../support/navigation.ts';
 import { DeviceAgentClient, detectHostPlatform, type AgentTransport } from '../../apps/worker/src/device-agent.ts';
 
 test.describe('Terminal & Automation Dashboard End-to-End Browser Slice', () => {
@@ -13,7 +14,7 @@ test.describe('Terminal & Automation Dashboard End-to-End Browser Slice', () => 
     await page.click('#login-submit-btn');
     await expect(page.getByTestId('active-user-badge')).toContainText('Synthetic Employee');
     await expect(page.locator('#tab-btn-terminal')).toBeHidden();
-    await page.click('#logout-btn');
+    await signOut(page);
 
     // 2. Sign in as IT Administrator
     await page.fill('#login-email-input', 'it@example.test');

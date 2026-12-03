@@ -64,9 +64,8 @@ function applyTranslationsAndRoleChrome() {
   setText('support-safety-banner', mod.t('safeSupportBanner'));
   setText('retry-health', mod.t('retryHealth'));
   window.aiitAssistant?.render();
-  setText('app-menu', isBn ? '☰ মেনু' : '☰ Menu');
   document.getElementById('app-menu').setAttribute('aria-label', isBn ? 'মূল মেনু খুলুন বা বন্ধ করুন' : 'Toggle workspace navigation');
-  document.getElementById('workspace-navigation').setAttribute('aria-label', isBn ? 'সহায়তার মূল মেনু' : 'Main Support Menu');
+  document.getElementById('workspace-navigation').setAttribute('aria-label', isBn ? 'মূল মেনু' : 'Main navigation');
   setText('recent-requests-heading', isBn ? 'সাম্প্রতিক অনুরোধ' : 'Recent Support Requests');
   setText('btn-view-all-requests', mod.t('viewAllRequests'));
   setText('login-heading', mod.t('signInHeading'));
@@ -140,18 +139,16 @@ function applyTranslationsAndRoleChrome() {
   const friendlyRole = mod.t('role_' + role);
   const isStaff = role === 'IT_ADMIN' || role === 'CTO';
 
-  // Header badge: clean human-friendly role + hidden raw role code for automated E2E verification
-  document.getElementById('user-header-controls').innerHTML =
-    '<span data-testid="active-user-badge" style="font-size:0.85rem;"><strong>' +
-    escapeHtml(currentUser.displayName) +
-    '</strong> (' +
-    escapeHtml(friendlyRole) +
-    '<span class="sr-only"> ' + escapeHtml(role) + '</span> • ' +
-    escapeHtml(currentUser.sbuCode) +
-    ')</span>' +
-    '<button id="logout-btn" class="btn-secondary" type="button">' +
-    escapeHtml(mod.t('signOut')) +
-    '</button>';
+  // Account menu (name, role, profile, help, services, motion setting and sign out) is drawn by ui.js.
+  // The active-user badge keeps the raw role code in screen-reader text for automated verification.
+  if (window.aiitShell) {
+    window.aiitShell.renderAccount();
+  } else {
+    document.getElementById('user-header-controls').innerHTML =
+      '<span data-testid="active-user-badge"><strong>' + escapeHtml(currentUser.displayName) + '</strong> (' +
+      escapeHtml(friendlyRole) + '<span class="sr-only"> ' + escapeHtml(role) + '</span> • ' + escapeHtml(currentUser.sbuCode) + ')</span>' +
+      '<button id="logout-btn" class="btn-secondary" type="button">' + escapeHtml(mod.t('signOut')) + '</button>';
+  }
 
   document.getElementById('logout-btn').onclick = async () => {
     try {
@@ -171,7 +168,7 @@ function applyTranslationsAndRoleChrome() {
   // Role-tailored heading & navigation labels
   if (role === 'CTO') {
     setText('workspace-greeting', mod.t('ctoGreeting'));
-    setText('workspace-context', mod.t('ctoSub'));
+    setText('workspace-context', mod.t('ctoHomeSub'));
   } else if (role === 'IT_ADMIN') {
     setText('workspace-greeting', mod.t('itGreeting'));
     setText('workspace-context', mod.t('itSub'));
@@ -183,20 +180,7 @@ function applyTranslationsAndRoleChrome() {
     setText('workspace-context', mod.t('empSub'));
   }
 
-  setText('tab-btn-dashboard', isStaff ? (isBn ? 'সাপোর্ট সারসংক্ষেপ' : 'Support Overview') : mod.t('navHome'));
-  setText('tab-btn-create', mod.t('navGetHelp'));
-  setText('tab-btn-tickets', role === 'CTO' ? mod.t('navAllRequests') : isStaff ? mod.t('navSupportRequests') : mod.t('navMyRequests'));
-  setText('tab-btn-assets', isStaff ? mod.t('navEquipmentMgmt') : role === 'CUSTOMER' ? mod.t('navCustomerEquipment') : mod.t('navMyEquipment'));
-  setText('tab-btn-kb', mod.t('navHelpSolutions'));
-  setText('tab-btn-notifications', mod.t('navNotifications'));
-  setText('tab-btn-assistant', mod.t('navAskAiit'));
-  setText('tab-btn-catalog', mod.t('navCommonServices'));
-  setText('tab-btn-approvals', mod.t('navApprovals'));
-  setText('tab-btn-terminal', mod.t('navTerminal'));
-  setText('tab-btn-sla', mod.t('navReports'));
-  setText('tab-btn-cto', mod.t('navCtoReview'));
-  setText('tab-btn-audit', mod.t('navActivityHistory'));
-  setText('tab-btn-profile', mod.t('navProfile'));
+  if (window.aiitShell) window.aiitShell.labelNav();
   updateWorkspaceBreadcrumb(document.querySelector('.tab-btn.active')?.dataset.tab || 'dashboard');
 
   setText('tickets-list-heading', isStaff ? mod.t('requestsListHeadingIt') : mod.t('requestsListHeadingEmp'));
@@ -229,45 +213,215 @@ function applyShortcutToForm(shortcutKey) {
   document.getElementById('ticket-description').focus();
 }
 
+/* ── Device health: human-readable states derived only from /api/device-health ──
+ * Never reports "healthy" without a fresh monitoring sample: the API already returns UNKNOWN when the
+ * newest sample is stale, the device is offline, or execution is stopped. */
+const DEVICE_COPY = {
+  ok: ['Everything looks good', 'সব ঠিক আছে'],
+  watching: ['Needs attention', 'মনোযোগ প্রয়োজন'],
+  storageLow: ['Your computer is running low on storage', 'আপনার কম্পিউটারে স্টোরেজ কমে গেছে'],
+  checking: ['Checking your device', 'আপনার ডিভাইস পরীক্ষা করা হচ্ছে'],
+  fixing: ['Fix in progress', 'সমাধান চলছে'],
+  approval: ['Fix waiting for IT approval', 'সমাধান আইটি অনুমোদনের অপেক্ষায়'],
+  itRequired: ['IT support is required', 'আইটি সাপোর্টের সাহায্য প্রয়োজন'],
+  offline: ['Device connection unavailable', 'ডিভাইসের সংযোগ পাওয়া যাচ্ছে না'],
+  unavailable: ['Monitoring unavailable', 'পর্যবেক্ষণ উপলব্ধ নয়'],
+  none: ['No managed device yet', 'এখনও কোনো পরিচালিত ডিভাইস নেই'],
+};
+
+function deviceHealthState(endpoint, monitoringEnabled) {
+  const bn = L()?.lang === 'bn';
+  const pick = pair => (bn ? pair[1] : pair[0]);
+  const when = endpoint.lastObservedAt ? new Date(endpoint.lastObservedAt).toLocaleString() : null;
+  const checked = when ? (bn ? 'সর্বশেষ পরীক্ষা: ' : 'Last checked ') + when : '';
+  const incident = endpoint.incident;
+  const repair = incident?.repair?.state;
+  const investigation = incident?.investigation;
+  const state = (key, tone, sub, extra = {}) => ({ key, tone, title: pick(DEVICE_COPY[key]), sub, ...extra });
+  if (!monitoringEnabled) {
+    return state('unavailable', 'off', bn ? 'এই পরিবেশে নিয়মিত ডিভাইস পর্যবেক্ষণ চালু নেই, তাই AIIT ডিভাইসের অবস্থা নিশ্চিত করতে পারছে না।'
+      : 'Continuous device monitoring is not switched on here, so AIIT cannot confirm your device’s health.', { icon: 'off' });
+  }
+  switch (endpoint.status) {
+    case 'HEALTHY':
+      return state('ok', 'ok', (bn ? 'AIIT নিয়মিত আপনার ডিভাইস পরীক্ষা করছে। ' : 'AIIT is checking your device regularly. ') + checked, { icon: 'ok', live: true });
+    case 'RECOVERED':
+      return state('ok', 'ok', (bn ? 'স্টোরেজ আবার স্বাভাবিক হয়েছে। ' : 'Storage is back to normal. ') + checked, { icon: 'ok', live: true });
+    case 'WATCHING':
+      return state('watching', 'warn', (bn ? 'সাম্প্রতিক পরীক্ষায় স্টোরেজ কম দেখা গেছে। AIIT নজর রাখছে; এখন আপনার কিছু করতে হবে না। ' :
+        'A recent check found storage running low. AIIT is keeping an eye on it — you don’t need to do anything yet. ') + checked, { icon: 'warn', live: true });
+    case 'ACTIONABLE': {
+      if (['APPROVED', 'QUEUED', 'EXECUTING', 'AWAITING_VERIFICATION', 'PARTIAL_EXECUTION', 'OUTCOME_UNCERTAIN'].includes(repair)) {
+        return state('fixing', 'info', bn ? 'একটি অনুমোদিত সমাধান চলছে বা যাচাই করা হচ্ছে। যাচাই শেষ না হওয়া পর্যন্ত AIIT সমাধান সম্পন্ন বলবে না।'
+          : 'An approved fix is running or being verified. AIIT will only report success after it confirms the result.', { icon: 'sync', busy: true });
+      }
+      if (repair === 'AWAITING_APPROVAL') {
+        return state('approval', 'warn', bn ? 'একটি নিরাপদ পরিষ্কার-করণ প্রস্তুত, তবে চালানোর আগে আইটি কর্মীর অনুমোদন লাগবে।'
+          : 'A safe clean-up is ready, but an IT staff member must approve it before it runs.', { icon: 'check' });
+      }
+      if (['VERIFICATION_FAILED', 'RECOVERY_INCONCLUSIVE', 'REPAIR_FAILED', 'IT_REQUIRED'].includes(repair) || ['IT_REQUIRED', 'INCONCLUSIVE'].includes(investigation)) {
+        return state('itRequired', 'bad', bn ? 'স্বয়ংক্রিয়ভাবে সমাধান নিশ্চিত করা যায়নি। আইটি সাপোর্ট বিষয়টি দেখবে।'
+          : 'AIIT could not confirm an automatic fix. IT support will look at this for you.', { icon: 'people' });
+      }
+      if (investigation === 'PENDING' || investigation === 'DIAGNOSTICS_RUNNING') {
+        return state('checking', 'info', bn ? 'AIIT স্টোরেজ কম থাকার কারণ পরীক্ষা করছে। এখন আপনার কিছু করতে হবে না।'
+          : 'AIIT is looking into why storage is low. You don’t need to do anything right now.', { icon: 'sync', busy: true });
+      }
+      if (investigation === 'AWAITING_ENDPOINT') {
+        return state('checking', 'off', bn ? 'ডিভাইসটি আবার সংযুক্ত হলে AIIT পরীক্ষা চালিয়ে যাবে।' : 'AIIT will continue checking when your device reconnects.', { icon: 'off' });
+      }
+      return state('storageLow', 'warn', bn ? 'কিছু অ্যাপ ধীর হতে পারে বা ফাইল সংরক্ষণে সমস্যা হতে পারে।' : 'Some applications may become slower or fail to save files.', { icon: 'warn' });
+    }
+    case 'OFFLINE':
+      return state('offline', 'off', bn ? 'আপনার ডিভাইস সাম্প্রতিক সময়ে সংযুক্ত হয়নি। সংযুক্ত না হওয়া পর্যন্ত AIIT এটি পরীক্ষা করতে পারবে না।'
+        : 'Your device hasn’t connected recently. AIIT can’t check it until it reconnects.', { icon: 'off' });
+    case 'REVOKED':
+      return state('unavailable', 'off', bn ? 'এই ডিভাইসটি আর AIIT দ্বারা পরিচালিত নয়।' : 'This device is no longer managed by AIIT.', { icon: 'off' });
+    default:
+      return state('unavailable', 'off', bn ? 'এই ডিভাইস থেকে সাম্প্রতিক কোনো পরীক্ষার তথ্য নেই, তাই AIIT এর অবস্থা নিশ্চিত করতে পারছে না।'
+        : 'AIIT has no recent check from this device, so it can’t confirm its health.', { icon: 'off' });
+  }
+}
+
+function deviceOrb(st) {
+  const ico = window.aiitShell ? window.aiitShell.icon(st.icon || 'device') : '';
+  return '<span class="dh-orb" data-tone="' + st.tone + '"' + (st.live ? ' data-live="true"' : '') + (st.busy ? ' data-busy="true"' : '') + ' aria-hidden="true">' + ico + '</span>';
+}
+
+/** Worst state first, so the home summary never hides a problem behind a healthy device. */
+function summarizeDevices(data) {
+  const items = data?.items || [];
+  if (!items.length) return null;
+  const rank = { bad: 0, warn: 1, info: 2, off: 3, ok: 4 };
+  return items.map(item => ({ item, st: deviceHealthState(item, data.monitoringEnabled) }))
+    .sort((a, b) => rank[a.st.tone] - rank[b.st.tone])[0];
+}
+
+let deviceHealthRequest = 0;
+async function loadDeviceHealth() {
+  const box = document.getElementById('device-health-container');
+  const section = document.getElementById('device-health-section');
+  if (!box || !currentUser) return;
+  const bn = L()?.lang === 'bn';
+  const staff = ['IT_ADMIN', 'CTO'].includes(currentUser.roleName);
+  setText('device-health-heading', staff ? (bn ? 'ডিভাইসের অবস্থা' : 'Device health') : (bn ? 'ডিভাইসের অবস্থা' : 'Device health'));
+  setText('device-health-sub', staff
+    ? (bn ? 'আপনার বিভাগের পরিচালিত ডিভাইস ও সাম্প্রতিক পর্যবেক্ষণ।' : 'Managed devices in your business unit and their latest monitoring result.')
+    : (bn ? 'AIIT আপনার পরিচালিত ডিভাইস সম্পর্কে এখন যা জানে।' : 'What AIIT currently knows about your managed devices.'));
+  setText('device-health-refresh', bn ? 'আবার দেখুন' : 'Check again');
+  if (currentUser.roleName === 'CUSTOMER') { section.hidden = true; return; }
+  section.hidden = false;
+  const request = ++deviceHealthRequest;
+  box.innerHTML = '<p class="loading-note" role="status">Loading…</p>';
+  forgetOverviewReads();
+  let data;
+  try {
+    data = await apiFetch('/api/device-health');
+  } catch (error) {
+    if (request !== deviceHealthRequest) return;
+    box.innerHTML = '<div class="dh-summary">' + deviceOrb({ tone: 'off', icon: 'off' }) + '<div><div class="dh-title">' +
+      escapeHtml(bn ? DEVICE_COPY.unavailable[1] : DEVICE_COPY.unavailable[0]) + '</div><div class="dh-sub">' + escapeHtml(error.message) + '</div></div></div>';
+    return;
+  }
+  if (request !== deviceHealthRequest) return;
+  if (!data.items.length) {
+    box.innerHTML = '<div class="dh-summary">' + deviceOrb({ tone: 'off', icon: 'device' }) + '<div><div class="dh-title">' +
+      escapeHtml(bn ? DEVICE_COPY.none[1] : DEVICE_COPY.none[0]) + '</div><div class="dh-sub">' +
+      escapeHtml(staff ? (bn ? 'এই বিভাগে কোনো ডিভাইস নিবন্ধিত নেই। অটোমেশন থেকে ডিভাইস নিবন্ধন করা যায়।' : 'No devices are enrolled in this business unit. Devices can be enrolled from Automation.')
+        : (bn ? 'আপনার নামে কোনো ডিভাইস AIIT পর্যবেক্ষণে নিবন্ধিত নেই, তাই ডিভাইসের অবস্থা দেখানো যাচ্ছে না।' : 'No device assigned to you is enrolled in AIIT monitoring, so there is no health information to show.')) +
+      '</div></div></div>';
+    return;
+  }
+  const stages = st => {
+    if (!['checking', 'fixing', 'approval'].includes(st.key)) return '';
+    const steps = bn ? ['সমস্যা শনাক্ত', 'পরীক্ষা', 'সমাধান', 'যাচাই'] : ['Problem found', 'Checking', 'Fixing', 'Verifying'];
+    const current = st.key === 'checking' ? 1 : 2;
+    return '<ol class="dh-stages" aria-label="' + escapeHtml(bn ? 'অগ্রগতি' : 'Progress') + '">' + steps.map((label, i) =>
+      '<li class="' + (i < current ? 'done' : i === current ? 'current' : '') + '"' + (i === current ? ' aria-current="step"' : '') + '>' + escapeHtml(label) + '</li>').join('') + '</ol>';
+  };
+  box.innerHTML = data.items.map(item => {
+    const st = deviceHealthState(item, data.monitoringEnabled);
+    const affects = { ok: bn ? 'না' : 'No', warn: bn ? 'হতে পারে' : 'It may', bad: bn ? 'হ্যাঁ, হতে পারে' : 'It may, yes', info: bn ? 'সম্ভবত না' : 'Probably not', off: bn ? 'অজানা' : 'Unknown' }[st.tone];
+    const youDo = st.key === 'itRequired' ? (bn ? 'চাইলে আইটি সাপোর্টের সাথে কথা বলুন।' : 'Nothing required. You can contact IT support if it’s urgent.')
+      : st.key === 'storageLow' ? (bn ? 'দরকার না হলে বড় ফাইল মুছে বা সরিয়ে রাখতে পারেন।' : 'Optional: remove or move large files you no longer need.')
+      : st.key === 'offline' ? (bn ? 'ডিভাইসটি চালু করে অফিসের নেটওয়ার্কে যুক্ত করুন।' : 'Turn the device on and connect it to the office network.')
+      : (bn ? 'কিছু করতে হবে না।' : 'Nothing right now.');
+    const aiitDoing = st.busy ? st.sub : st.live ? (bn ? 'নিয়মিত পরীক্ষা চালিয়ে যাচ্ছে।' : 'Continuing regular checks.')
+      : st.key === 'approval' ? (bn ? 'আইটি অনুমোদনের অপেক্ষায়।' : 'Waiting for IT approval.')
+      : st.key === 'itRequired' ? (bn ? 'আইটি সাপোর্টকে জানানো হয়েছে।' : 'IT support has been told.')
+      : (bn ? 'পরীক্ষার জন্য নতুন তথ্যের অপেক্ষায়।' : 'Waiting for new information to check.');
+    const technical = staff && item.incident ? '<details class="tech-disclosure" style="margin-top:12px"><summary>' + escapeHtml(bn ? 'প্রযুক্তিগত বিবরণ' : 'Technical details') + '</summary><pre>' +
+      escapeHtml(JSON.stringify({ deviceId: item.deviceId, status: item.status, lastObservedAt: item.lastObservedAt, incident: item.incident }, null, 2)) + '</pre></details>' : '';
+    const actions = !staff && item.incident && !item.incident.recoveredAt
+      ? '<div class="dh-actions"><button type="button" class="btn-secondary btn-sm dh-ask">' + escapeHtml(bn ? 'AIIT-কে জিজ্ঞেস করুন' : 'Ask AIIT about this') + '</button>' +
+        '<button type="button" class="btn-secondary btn-sm dh-it">' + escapeHtml(bn ? 'আইটি সাপোর্টের সাহায্য চাই' : 'Ask IT support') + '</button></div>' : '';
+    return '<article class="dh-device">' +
+      '<div class="dh-summary">' + deviceOrb(st) + '<div><div class="dh-title">' + escapeHtml(st.title) + '</div><div class="dh-sub">' +
+        escapeHtml(item.displayName) + '</div></div></div>' +
+      '<p style="margin-top:12px">' + escapeHtml(st.sub) + '</p>' + stages(st) +
+      (item.incident || st.tone !== 'ok' ? '<div class="dh-facts">' +
+        '<div class="dh-fact"><strong>' + escapeHtml(bn ? 'আপনার কাজে প্রভাব পড়বে?' : 'Does it affect you?') + '</strong>' + escapeHtml(affects) + '</div>' +
+        '<div class="dh-fact"><strong>' + escapeHtml(bn ? 'AIIT কী করছে' : 'What AIIT is doing') + '</strong>' + escapeHtml(aiitDoing) + '</div>' +
+        '<div class="dh-fact"><strong>' + escapeHtml(bn ? 'আপনার করণীয়' : 'Do you need to act?') + '</strong>' + escapeHtml(youDo) + '</div></div>' : '') +
+      actions + technical + '</article>';
+  }).join('');
+  box.querySelectorAll('.dh-ask').forEach(b => { b.onclick = () => window.aiitAssistant?.draftStorageHelp(); });
+  box.querySelectorAll('.dh-it').forEach(b => { b.onclick = () => window.aiitAssistant?.draftStorageHelp(true); });
+}
+document.getElementById('device-health-refresh')?.addEventListener('click', () => loadDeviceHealth());
+
+/* Starting a request in a form remains available for people who prefer it (and for richer service fields). */
+function openFormFromText(raw) {
+  const mod = L();
+  const inferred = mod.inferCategoryFromFreeText(raw, catalogCategories);
+  const catSelect = document.getElementById('ticket-category');
+  if (catalogCategories.some(c => c.id === inferred.categoryId)) catSelect.value = inferred.categoryId;
+  renderServiceFields('ticket');
+  for (const [k, v] of Object.entries(inferred.fields || {})) {
+    const fieldEl = document.getElementById('ticket-service-' + k);
+    if (fieldEl && !fieldEl.value) fieldEl.value = v;
+  }
+  if (raw) {
+    document.getElementById('ticket-title').value = raw.slice(0, 90);
+    document.getElementById('ticket-description').value = raw.length >= 10 ? raw : raw + ' — Please help me resolve this issue.';
+  }
+  switchTab('create');
+  const firstMissing = document.querySelector('#ticket-service-fields :invalid');
+  (firstMissing || document.getElementById('ticket-title')).focus();
+}
+
+const HOME_SUGGESTIONS = ['sug_signin', 'sug_internet', 'sug_slow', 'sug_other'];
+let homeRequest = 0;
+
 function renderEmployeeOrCustomerHome(summary) {
   const mod = L();
+  const bn = mod.lang === 'bn';
   const isCustomer = currentUser.roleName === 'CUSTOMER';
   const heroBox = document.getElementById('employee-home-hero');
   const draftInput = heroBox.querySelector('#quick-help-input');
   const draftHadFocus = draftInput && document.activeElement === draftInput;
   const roleBox = document.getElementById('role-home-summary');
-  const secondaryCard = document.getElementById('overview-secondary-card');
-
-  const visibleShortcuts = isCustomer
-    ? SHORTCUT_ITEMS.filter(([key]) => !['request-equipment', 'return-equipment'].includes(key))
-    : SHORTCUT_ITEMS;
+  const icon = name => (window.aiitShell ? window.aiitShell.icon(name) : '');
+  document.getElementById('default-overview-grid').hidden = true;
 
   heroBox.innerHTML =
-    '<div class="card quick-help-card">' +
-    '<h2>' + escapeHtml(mod.t('quickBoxTitle')) + '</h2>' +
-    '<p style="color:var(--muted);font-size:13px;">' + escapeHtml(mod.t('quickBoxHint')) + '</p>' +
-    '<form id="quick-help-form" class="quick-help-row">' +
-      '<label class="sr-only" for="quick-help-input">' + escapeHtml(mod.t('quickBoxTitle')) + '</label>' +
-      '<input id="quick-help-input" type="text" minlength="5" maxlength="500" placeholder="' + escapeHtml(mod.t('quickBoxPlaceholder')) + '" required />' +
-      '<button type="submit" class="btn-primary" id="quick-help-submit">' + escapeHtml(mod.t('quickBoxBtn')) + '</button>' +
-    '</form>' +
-    '<h3 style="font-size:14px;margin-top:20px;color:var(--muted);">' + escapeHtml(mod.t('shortcutsTitle')) + '</h3>' +
-    '<div class="shortcut-grid">' +
-      visibleShortcuts
-        .map(
-          ([key, icon, titleKey, descKey]) =>
-            '<button type="button" class="shortcut-tile" data-shortcut="' + escapeHtml(key) + '">' +
-              '<strong><span aria-hidden="true">' + icon + '</span> ' + escapeHtml(mod.t(titleKey)) + '</strong>' +
-              '<span>' + escapeHtml(mod.t(descKey)) + '</span>' +
-            '</button>'
-        )
-        .join('') +
-    '</div>' +
+    '<div class="home-hero">' +
+      '<form id="quick-help-form" class="composer" aria-label="' + escapeHtml(mod.t('quickBoxTitle')) + '">' +
+        '<label class="sr-only" for="quick-help-input">' + escapeHtml(mod.t('quickBoxTitle')) + '</label>' +
+        '<textarea id="quick-help-input" rows="1" minlength="5" maxlength="500" placeholder="' + escapeHtml(mod.t('quickBoxPlaceholder')) + '" required></textarea>' +
+        '<div class="composer-row">' +
+          '<span class="composer-hint">' + icon('shield') + escapeHtml(mod.t('quickBoxHint')) + '</span>' +
+          '<button type="submit" class="btn-primary send-btn" id="quick-help-submit" aria-label="' + escapeHtml(mod.t('quickBoxBtn')) + '" title="' + escapeHtml(mod.t('quickBoxBtn')) + '">' + icon('send') + '</button>' +
+        '</div>' +
+      '</form>' +
+      '<div class="suggestions" role="group" aria-label="' + escapeHtml(mod.t('homeSuggestions')) + '" data-stagger>' +
+        HOME_SUGGESTIONS.map(key => '<button type="button" class="suggestion" data-suggest="' + key + '">' + escapeHtml(mod.t(key)) + '</button>').join('') +
+      '</div>' +
+      '<div class="home-alt">' +
+        '<button type="button" class="btn-ghost btn-sm" id="home-open-chat">' + icon('spark') + escapeHtml(mod.t('quickBoxOpenChat')) + '</button>' +
+        '<button type="button" class="btn-ghost btn-sm" id="quick-help-form-link">' + icon('requests') + escapeHtml(mod.t('quickBoxFormLink')) + '</button>' +
+      '</div>' +
     '</div>';
-
-  heroBox.querySelectorAll('[data-shortcut]').forEach(btn => {
-    btn.onclick = () => applyShortcutToForm(btn.getAttribute('data-shortcut'));
-  });
 
   if (draftInput) {
     const newInput = document.getElementById('quick-help-input');
@@ -275,56 +429,52 @@ function renderEmployeeOrCustomerHome(summary) {
     newInput.replaceWith(draftInput);
     if (draftHadFocus) draftInput.focus({ preventScroll: true });
   }
-
+  const input = document.getElementById('quick-help-input');
+  window.aiitShell?.autoGrow(input);
+  input.onkeydown = event => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); document.getElementById('quick-help-form').requestSubmit(); }
+  };
+  const askAiit = text => {
+    if (window.aiitAssistant?.ask) window.aiitAssistant.ask(text);
+    else openFormFromText(text);
+  };
   document.getElementById('quick-help-form').onsubmit = e => {
     e.preventDefault();
-    const raw = document.getElementById('quick-help-input').value.trim();
+    const raw = input.value.trim();
     if (!raw) return;
-    const inferred = mod.inferCategoryFromFreeText(raw, catalogCategories);
-    const catSelect = document.getElementById('ticket-category');
-    if (catalogCategories.some(c => c.id === inferred.categoryId)) {
-      catSelect.value = inferred.categoryId;
-    }
-    renderServiceFields('ticket');
-    for (const [k, v] of Object.entries(inferred.fields || {})) {
-      const fieldEl = document.getElementById('ticket-service-' + k);
-      if (fieldEl && !fieldEl.value) fieldEl.value = v;
-    }
-    document.getElementById('ticket-title').value = raw.slice(0, 90);
-    document.getElementById('ticket-description').value = raw.length >= 10 ? raw : raw + ' — Please help me resolve this issue.';
-    document.getElementById('quick-help-input').value = '';
-    switchTab('create');
-    const firstMissing = document.querySelector('#ticket-service-fields :invalid');
-    (firstMissing || document.getElementById('ticket-title')).focus();
+    input.value = '';
+    askAiit(raw);
+  };
+  heroBox.querySelectorAll('[data-suggest]').forEach(btn => {
+    btn.onclick = () => askAiit(btn.textContent.trim());
+  });
+  document.getElementById('home-open-chat').onclick = () => switchTab('assistant');
+  document.getElementById('quick-help-form-link').onclick = () => {
+    const raw = input.value.trim();
+    input.value = '';
+    openFormFromText(raw);
   };
 
-  // Bucket user's current tickets into clear human categories
-  const needsReply = currentTickets.filter(t => t.status === 'RESOLVED_PENDING_CONFIRMATION' || t.status === 'AWAITING_USER');
-  const beingHandled = currentTickets.filter(t => !['RESOLVED_PENDING_CONFIRMATION', 'AWAITING_USER', 'CLOSED'].includes(t.status));
-  const recentlySolved = currentTickets.filter(t => t.status === 'CLOSED');
-
-  const renderMiniRows = (items, emptyText) =>
-    items.length
-      ? items
-          .slice(0, 3)
-          .map(t => {
-            const st = mod.statusInfo(t.status);
-            return (
-              '<div class="activity-row" style="align-items:center;">' +
-              '<div><strong>' + escapeHtml(t.ticketNumber) + '</strong><p style="margin-top:3px;color:var(--ink);">' + escapeHtml(t.title) + '</p></div>' +
-              '<button type="button" class="btn-secondary btn-open-req" data-open-ticket="' + escapeHtml(t.id) + '" style="padding:6px 12px;min-height:36px;font-size:12px;">' +
-              escapeHtml(st.label) +
-              '</button></div>'
-            );
-          })
-          .join('')
-      : '<p class="empty-state" style="padding:18px 8px;">' + escapeHtml(emptyText) + '</p>';
+  // Requests the employee should know about: waiting on them first, then active ones.
+  const order = { RESOLVED_PENDING_CONFIRMATION: 0, AWAITING_USER: 0 };
+  const open = currentTickets.filter(t => t.status !== 'CLOSED').sort((a, b) => (order[a.status] ?? 1) - (order[b.status] ?? 1)).slice(0, 4);
+  const requestRows = open.length
+    ? open.map(t => {
+        const st = mod.statusInfo(t.status);
+        return '<button type="button" class="req-item" data-open-ticket="' + escapeHtml(t.id) + '">' +
+          '<span class="req-main"><span class="req-title">' + escapeHtml(t.title) + '</span><span class="req-sub">' + escapeHtml(t.ticketNumber) + ' · ' + escapeHtml(mod.formatWaitingTime(t.createdAt)) + '</span></span>' +
+          '<span class="badge ' + st.badge + '"><span aria-hidden="true">' + escapeHtml(st.icon) + '</span>' + escapeHtml(st.label) + '</span></button>';
+      }).join('')
+    : '<div class="all-clear">' + icon('ok') + '<span>' + escapeHtml(currentTickets.length ? mod.t('homeAllClear') : mod.t('homeRequestsEmpty')) + '</span></div>';
 
   roleBox.innerHTML =
-    '<div class="home-columns">' +
-      '<div class="card"><h2>' + escapeHtml(mod.t('needAttentionTitle')) + ' (' + needsReply.length + ')</h2>' + renderMiniRows(needsReply, mod.t('needAttentionEmpty')) + '</div>' +
-      '<div class="card"><h2>' + escapeHtml(mod.t('inProgressTitle')) + ' (' + beingHandled.length + ')</h2>' + renderMiniRows(beingHandled, mod.t('inProgressEmpty')) + '</div>' +
-      '<div class="card"><h2>' + escapeHtml(mod.t('recentlySolvedTitle')) + ' (' + recentlySolved.length + ')</h2>' + renderMiniRows(recentlySolved, mod.t('recentlySolvedEmpty')) + '</div>' +
+    '<div class="home-grid" data-stagger>' +
+      (isCustomer ? '' : '<section class="home-panel" aria-labelledby="home-device-title"><h3 id="home-device-title">' + escapeHtml(mod.t('homeDeviceTitle')) +
+        '<button type="button" class="btn-ghost btn-sm" data-go-view="assets">' + escapeHtml(mod.t('homeSeeAll')) + '</button></h3><div id="home-device-health"><span class="skeleton" style="height:44px"></span></div></section>') +
+      '<section class="home-panel" aria-labelledby="home-requests-title"><h3 id="home-requests-title">' + escapeHtml(mod.t('homeRequestsTitle')) +
+        '<button type="button" class="btn-ghost btn-sm" data-go-view="tickets">' + escapeHtml(mod.t('homeSeeAll')) + '</button></h3>' + requestRows + '</section>' +
+      '<section class="home-panel" id="home-notifications-panel" aria-labelledby="home-notes-title" hidden><h3 id="home-notes-title">' + escapeHtml(mod.t('homeNotificationsTitle')) +
+        '<button type="button" class="btn-ghost btn-sm" data-go-view="notifications">' + escapeHtml(mod.t('homeSeeAll')) + '</button></h3><div id="home-notifications"></div></section>' +
     '</div>';
 
   roleBox.querySelectorAll('[data-open-ticket]').forEach(btn => {
@@ -333,79 +483,94 @@ function renderEmployeeOrCustomerHome(summary) {
       inspectTicket(btn.getAttribute('data-open-ticket')).catch(err => showFeedback(err.message, 'error'));
     };
   });
+  roleBox.querySelectorAll('[data-go-view]').forEach(btn => { btn.onclick = () => switchTab(btn.dataset.goView); });
 
-  if (isCustomer) {
-    secondaryCard.style.display = 'none';
-  } else {
-    secondaryCard.style.display = 'block';
-    setText('overview-secondary-heading', mod.t('myEquipmentSummaryTitle'));
-    apiFetch('/api/assets')
-      .then(data => {
-        cachedEmployeeAssets = data.items || [];
-        const dist = document.getElementById('overview-distribution');
-        if (!dist || !currentUser || currentUser.roleName !== 'EMPLOYEE') return;
-        dist.innerHTML = cachedEmployeeAssets.length
-          ? cachedEmployeeAssets
-              .slice(0, 4)
-              .map(
-                a =>
-                  '<div class="activity-row"><div><strong>' +
-                  escapeHtml(a.category + ' · ' + a.modelName) +
-                  '</strong><p style="font-size:12px;color:var(--muted);">' +
-                  escapeHtml(a.assetTag) +
-                  '</p></div><span class="badge ' +
-                  (a.handoverAckStatus === 'PENDING_EMPLOYEE_ACK' ? 'badge-it' : 'badge-resolved') +
-                  '">' +
-                  escapeHtml(a.handoverAckStatus === 'PENDING_EMPLOYEE_ACK' ? mod.t('pendingConfirmBadge') : mod.t('confirmedBadge')) +
-                  '</span></div>'
-              )
-              .join('') +
-            '<button type="button" class="btn-secondary" id="home-goto-assets" style="margin-top:12px;">' +
-            escapeHtml(mod.t('viewMyEquipment')) +
-            '</button>'
-          : '<p class="empty-state">' + escapeHtml(mod.t('myEquipmentSummaryEmpty')) + '</p>';
-        const goAssets = document.getElementById('home-goto-assets');
-        if (goAssets) goAssets.onclick = () => switchTab('assets');
-      })
-      .catch(() => {});
-  }
+  refreshHomeLive();
 }
+
+// Home's live panels (device summary and unread updates) follow continuous monitoring: they reload
+// whenever Home is shown and every minute while it stays visible, so a new sample, a stale device or a
+// proactive alert reaches the employee without a manual refresh.
+function refreshHomeLive() {
+  if (!currentUser || !['EMPLOYEE', 'CUSTOMER'].includes(currentUser.roleName)) return;
+  const bn = L()?.lang === 'bn';
+  const icon = name => (window.aiitShell ? window.aiitShell.icon(name) : '');
+  const isCustomer = currentUser.roleName === 'CUSTOMER';
+  const request = ++homeRequest;
+  const owner = currentUser.id;
+  if (!isCustomer) {
+    overviewGet('/api/device-health', 5000).then(data => {
+      const box = document.getElementById('home-device-health');
+      if (request !== homeRequest || currentUser?.id !== owner || !box) return;
+      const top = summarizeDevices(data);
+      const st = top ? top.st : { tone: 'off', icon: 'device', title: bn ? DEVICE_COPY.none[1] : DEVICE_COPY.none[0],
+        sub: bn ? 'আপনার কোনো ডিভাইস AIIT পর্যবেক্ষণে নিবন্ধিত নেই।' : 'No device assigned to you is enrolled in AIIT monitoring.' };
+      box.innerHTML = '<div class="dh-summary">' + deviceOrb(st) + '<div><div class="dh-title">' + escapeHtml(st.title) + '</div><div class="dh-sub">' +
+        escapeHtml(st.sub) + '</div></div></div>';
+    }).catch(() => {
+      const box = document.getElementById('home-device-health');
+      if (request !== homeRequest || !box) return;
+      box.innerHTML = '<div class="dh-summary">' + deviceOrb({ tone: 'off', icon: 'off' }) + '<div><div class="dh-title">' +
+        escapeHtml(bn ? DEVICE_COPY.unavailable[1] : DEVICE_COPY.unavailable[0]) + '</div><div class="dh-sub">' +
+        escapeHtml(bn ? 'এখন ডিভাইসের তথ্য আনা যাচ্ছে না।' : 'Device information can’t be loaded right now.') + '</div></div></div>';
+    });
+  }
+  overviewGet('/api/notifications', 5000).then(data => {
+    const panel = document.getElementById('home-notifications-panel');
+    if (request !== homeRequest || currentUser?.id !== owner || !panel) return;
+    const unread = (data.items || []).filter(n => !n.readAt && n.recipientId === owner).slice(0, 3);
+    panel.hidden = !unread.length;
+    document.getElementById('home-notifications').innerHTML = unread.map(n =>
+      '<button type="button" class="req-item" data-go-view="notifications"><span class="req-main"><span class="req-title">' + escapeHtml(n.subject) +
+      '</span><span class="req-sub">' + escapeHtml(new Date(n.createdAt).toLocaleString()) + '</span></span>' + icon('chevron') + '</button>').join('');
+    panel.querySelectorAll('[data-go-view]').forEach(btn => { btn.onclick = () => switchTab(btn.dataset.goView); });
+  }).catch(() => {});
+}
+
+const HOME_LIVE_MS = 60_000;
+setInterval(() => {
+  if (document.visibilityState !== 'visible' || document.body.dataset.view !== 'dashboard') return;
+  forgetOverviewReads();
+  refreshHomeLive();
+}, HOME_LIVE_MS);
+
+/** Horizontal bar list. Values are real counts; widths are relative to `max`. */
+function barList(rows, max) {
+  const top = Math.max(1, max ?? Math.max(0, ...rows.map(r => r.value)));
+  return '<div class="bar-list">' + rows.map(r =>
+    '<div class="bar-row"><span class="bar-label">' + escapeHtml(r.label) + '</span><span class="bar-value">' + escapeHtml(String(r.value)) + '</span>' +
+    '<span class="bar-track" aria-hidden="true"><span class="bar-fill grow" data-tone="' + (r.tone || '') + '" style="--v:' + (r.value / top).toFixed(4) + '"></span></span></div>').join('') + '</div>';
+}
+
+const STAGE_TONE = { CLOSED: 'ok', RESOLVED_PENDING_CONFIRMATION: 'ok', ESCALATED_TO_CTO: 'bad', FAILED_RETRY: 'bad', AWAITING_APPROVAL: 'warn', AWAITING_USER: 'warn' };
 
 function renderStaffOverview(summary) {
   const mod = L();
   const isBn = mod.lang === 'bn';
   const isCto = currentUser.roleName === 'CTO';
   document.getElementById('employee-home-hero').innerHTML = '';
+  const grid = document.getElementById('default-overview-grid');
+  grid.hidden = isCto;
   const secondaryCard = document.getElementById('overview-secondary-card');
   secondaryCard.style.display = 'block';
-  setText('overview-secondary-heading', isBn ? 'অবস্থা অনুযায়ী অনুরোধের বিভাজন' : 'Support Requests by Stage');
+  setText('overview-secondary-heading', isBn ? 'অবস্থা অনুযায়ী অনুরোধ' : 'Requests by stage');
+  setText('recent-requests-heading', isBn ? 'সাম্প্রতিক অনুরোধ' : 'Recent requests');
+  setText('btn-view-all-requests', isBn ? 'সব অনুরোধ দেখুন' : 'Open the request queue');
 
   const roleBox = document.getElementById('role-home-summary');
   if (isCto) {
-    roleBox.innerHTML =
-      '<div class="card">' +
-      '<h2>' + (isBn ? 'নির্বাহী অগ্রাধিকার ক্ষেত্রসমূহ' : 'Executive Priority Areas') + '</h2>' +
-      '<div class="queue-pills" style="margin-top:10px;">' +
-        '<button type="button" class="btn-primary" data-cto-jump="cto">' + (isBn ? 'সিটিওর পর্যালোচনা প্রয়োজন (' + summary.escalatedToCTO + ')' : 'Problems Requiring CTO Attention (' + summary.escalatedToCTO + ')') + '</button>' +
-        '<button type="button" class="btn-secondary" data-cto-jump="approvals">' + (isBn ? 'অনুমোদনের অপেক্ষায় (' + summary.pendingApprovals + ')' : 'Waiting for Approval (' + summary.pendingApprovals + ')') + '</button>' +
-        '<button type="button" class="btn-secondary" data-cto-jump="sla">' + (isBn ? 'বিলম্বিত ও প্রতিবেদন দেখুন' : 'Delayed Requests & Reports') + '</button>' +
-        '<button type="button" class="btn-secondary" data-cto-jump="assets">' + (isBn ? 'সরঞ্জাম সারসংক্ষেপ' : 'Equipment Overview') + '</button>' +
-        '<button type="button" class="btn-secondary" data-cto-jump="audit">' + (isBn ? 'নিরাপত্তা ও কার্যক্রম ইতিহাস' : 'Security & Activity History') + '</button>' +
-      '</div></div>';
-    roleBox.querySelectorAll('[data-cto-jump]').forEach(btn => {
-      btn.onclick = () => switchTab(btn.getAttribute('data-cto-jump'));
+    renderExecutiveOverview(summary).catch(error => {
+      roleBox.innerHTML = '<div class="alert-error" role="alert">' + escapeHtml(error.message) + '</div>';
     });
   } else {
     roleBox.innerHTML =
-      '<div class="card">' +
-      '<h2>' + (isBn ? 'দ্রুত কিউ ফিল্টার (আইটি সাপোর্ট)' : 'Quick Work Views (IT Support)') + '</h2>' +
-      '<div class="queue-pills" style="margin-top:10px;">' +
-        '<button type="button" class="btn-primary" data-it-filter="ASSIGNED_TO_IT">' + (isBn ? 'নতুন অনুরোধ' : 'New Requests') + '</button>' +
-        '<button type="button" class="btn-secondary" data-it-filter="MINE">' + (isBn ? 'আমার দায়িত্বপ্রাপ্ত অনুরোধ' : 'Requests Assigned to Me') + '</button>' +
-        '<button type="button" class="btn-secondary" data-it-filter="HIGH">' + (isBn ? 'জরুরি মনোযোগ প্রয়োজন' : 'Requests Needing Attention') + '</button>' +
-        '<button type="button" class="btn-secondary" data-it-jump="approvals">' + (isBn ? 'অনুমোদনের অপেক্ষায় (' + summary.pendingApprovals + ')' : 'Waiting for Approval (' + summary.pendingApprovals + ')') + '</button>' +
-        '<button type="button" class="btn-secondary" data-it-filter="CLOSED">' + (isBn ? 'সম্পন্ন অনুরোধ' : 'Completed Requests') + '</button>' +
-      '</div></div>';
+      '<div class="queue-pills" role="group" aria-label="' + (isBn ? 'দ্রুত কাজের তালিকা' : 'Work queues') + '" data-stagger>' +
+        '<button type="button" class="queue-pill" data-it-filter="ASSIGNED_TO_IT">' + (isBn ? 'নতুন অনুরোধ' : 'New requests') + ' · ' + (summary.assignedToIT ?? 0) + '</button>' +
+        '<button type="button" class="queue-pill" data-it-filter="MINE">' + (isBn ? 'আমার দায়িত্বপ্রাপ্ত' : 'Assigned to me') + '</button>' +
+        '<button type="button" class="queue-pill" data-it-filter="HIGH">' + (isBn ? 'জরুরি' : 'Urgent') + '</button>' +
+        '<button type="button" class="queue-pill" data-it-jump="approvals">' + (isBn ? 'অনুমোদনের অপেক্ষায়' : 'Waiting for approval') + ' · ' + summary.pendingApprovals + '</button>' +
+        '<button type="button" class="queue-pill" data-it-filter="CLOSED">' + (isBn ? 'সম্পন্ন' : 'Completed') + '</button>' +
+      '</div>';
     roleBox.querySelectorAll('[data-it-filter]').forEach(btn => {
       btn.onclick = () => {
         const f = btn.getAttribute('data-it-filter');
@@ -425,28 +590,99 @@ function renderStaffOverview(summary) {
     });
   }
 
-  const groups = Object.entries(summary.byStatus || {});
-  document.getElementById('overview-distribution').innerHTML =
-    groups
-      .map(([status, count]) => {
-        const st = mod.statusInfo(status);
-        return (
-          '<div style="margin-bottom:10px;"><div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:6px"><span>' +
-          escapeHtml(st.label) +
-          '</span><strong>' +
-          count +
-          '</strong></div><meter style="width:100%;height:12px;accent-color:var(--violet)" min="0" max="' +
-          Math.max(1, summary.totalAccessibleTickets) +
-          '" value="' +
-          count +
-          '" aria-label="' +
-          escapeHtml(st.label) +
-          '">' +
-          count +
-          '</meter></div>'
-        );
-      })
-      .join('') || '<p class="empty-state">' + (isBn ? 'এখনও কোনো সাপোর্ট অনুরোধ নেই।' : 'No support requests yet.') + '</p>';
+  const groups = Object.entries(summary.byStatus || {}).sort((a, b) => b[1] - a[1]);
+  document.getElementById('overview-distribution').innerHTML = groups.length
+    ? barList(groups.map(([status, count]) => ({ label: mod.statusInfo(status).label, value: count, tone: STAGE_TONE[status] })), summary.totalAccessibleTickets)
+    : '<p class="empty-state">' + (isBn ? 'এখনও কোনো সাপোর্ট অনুরোধ নেই।' : 'No support requests yet.') + '</p>';
+}
+
+/* CTO overview: decisions first, then performance. Only figures returned by the reporting APIs are shown;
+ * there is no historical series in the API yet, so no trend lines are drawn. */
+let executiveRequest = 0;
+async function renderExecutiveOverview(summary) {
+  const roleBox = document.getElementById('role-home-summary');
+  const bn = L()?.lang === 'bn';
+  const icon = name => (window.aiitShell ? window.aiitShell.icon(name) : '');
+  const request = ++executiveRequest;
+  if (!roleBox.querySelector('.exec-headline')) {
+    roleBox.innerHTML = '<div class="exec-headline"><span class="skeleton" style="width:44px;height:44px;border-radius:50%"></span><div style="flex:1"><span class="skeleton" style="height:18px;width:50%"></span><span class="skeleton" style="height:14px;width:70%;margin-top:8px"></span></div></div>';
+  }
+  const [report, health] = await Promise.all([
+    overviewGet('/api/reports/summary'),
+    overviewGet('/api/device-health').catch(() => null),
+  ]);
+  if (request !== executiveRequest || currentUser?.roleName !== 'CTO') return;
+  const t = (en, bnText) => (bn ? bnText : en);
+  const decisions = report.escalatedTickets + report.pendingApprovals;
+  const tone = report.escalatedTickets || report.slaBreaches ? (report.escalatedTickets ? 'bad' : 'warn') : 'ok';
+  const headline = tone === 'ok'
+    ? t('IT operations are on track', 'আইটি কার্যক্রম স্বাভাবিক আছে')
+    : t(decisions + ' item' + (decisions === 1 ? '' : 's') + ' need' + (decisions === 1 ? 's' : '') + ' a decision', decisions + 'টি বিষয়ে সিদ্ধান্ত প্রয়োজন');
+  const detail = t(report.escalatedTickets + ' escalated, ' + report.slaBreaches + ' past their support target, ' + report.pendingApprovals + ' waiting for approval.',
+    report.escalatedTickets + 'টি এসকেলেটেড, ' + report.slaBreaches + 'টি সময়সীমা পেরিয়েছে, ' + report.pendingApprovals + 'টি অনুমোদনের অপেক্ষায়।');
+  const kpi = (label, value, view, note) => '<button type="button" class="metric-card" data-jump="' + view + '" style="text-align:left;cursor:pointer">' +
+    '<div class="metric-label">' + escapeHtml(label) + '</div><div class="metric-value">' + escapeHtml(String(value)) + '</div>' +
+    (note ? '<div class="metric-note">' + escapeHtml(note) + '</div>' : '') + '</button>';
+  const attribution = report.resolutionAttribution || {};
+  const resolvedTotal = ['aiit', 'it', 'cto', 'unattributed'].reduce((sum, key) => sum + (attribution[key] || 0), 0);
+  const aiitShare = resolvedTotal ? Math.round((attribution.aiit || 0) / resolvedTotal * 100) : null;
+  const stageEntries = Object.entries(summary.byStatus || {}).sort((a, b) => b[1] - a[1]);
+  const stageTotal = stageEntries.reduce((sum, [, n]) => sum + n, 0);
+  const palette = { ok: '#17734f', bad: '#b42335', warn: '#c47f12', '': '#3550d4' };
+  const stacked = stageTotal ? '<div class="stacked" role="img" aria-label="' + escapeHtml(stageEntries.map(([s, n]) => L().statusInfo(s).label + ': ' + n).join(', ')) + '">' +
+    stageEntries.map(([s, n], i) => '<span style="width:' + (n / stageTotal * 100).toFixed(2) + '%;background:' + palette[STAGE_TONE[s] || ''] + ';opacity:' + (1 - i * 0.08).toFixed(2) + ';animation-delay:' + (i * 60) + 'ms"></span>').join('') + '</div>' +
+    '<ul class="legend">' + stageEntries.map(([s, n], i) => '<li><i style="background:' + palette[STAGE_TONE[s] || ''] + ';opacity:' + (1 - i * 0.08).toFixed(2) + '"></i>' + escapeHtml(L().statusInfo(s).label) + ' · ' + n + '</li>').join('') + '</ul>' : '';
+  const devices = health?.items || [];
+  const deviceGroups = {};
+  for (const item of devices) {
+    const st = deviceHealthState(item, health.monitoringEnabled);
+    deviceGroups[st.title] = deviceGroups[st.title] || { label: st.title, value: 0, tone: st.tone === 'info' ? '' : st.tone };
+    deviceGroups[st.title].value++;
+  }
+  const sbuEntries = Object.entries(summary.bySbu || {}).sort((a, b) => b[1] - a[1]);
+  roleBox.innerHTML =
+    '<section class="exec-headline" aria-live="polite">' + deviceOrb({ tone, icon: tone === 'ok' ? 'ok' : 'alert' }) +
+      '<div style="flex:1;min-width:0"><h3>' + escapeHtml(headline) + '</h3><p>' + escapeHtml(detail) + '</p></div>' +
+      (report.escalatedTickets ? '<button type="button" class="btn-primary" data-jump="cto">' + escapeHtml(t('Review escalations', 'এসকেলেশন দেখুন')) + '</button>' : '') +
+    '</section>' +
+    '<div class="grid-metrics" data-stagger>' +
+      kpi(t('Open requests', 'চলমান অনুরোধ'), report.openTickets, 'tickets', t('of ' + report.ticketTotal + ' total', 'মোট ' + report.ticketTotal + 'টির মধ্যে')) +
+      kpi(t('Escalated to you', 'আপনার কাছে এসকেলেটেড'), report.escalatedTickets, 'cto') +
+      kpi(t('Past support target', 'সময়সীমা পেরিয়েছে'), report.slaBreaches, 'sla') +
+      kpi(t('Waiting for approval', 'অনুমোদনের অপেক্ষায়'), report.pendingApprovals, 'approvals') +
+    '</div>' +
+    '<div class="exec-grid" data-stagger>' +
+      '<section class="card" style="margin:0"><h3>' + escapeHtml(t('Resolution pipeline', 'সমাধানের ধাপ')) + '</h3>' +
+        (stacked || '<p class="empty-state">' + escapeHtml(t('No requests yet.', 'এখনও কোনো অনুরোধ নেই।')) + '</p>') +
+        '<p class="metric-explain">' + escapeHtml(t('Where every request you can see is right now.', 'আপনার দেখা প্রতিটি অনুরোধ এখন কোন ধাপে আছে।')) + '</p></section>' +
+      '<section class="card" style="margin:0"><h3>' + escapeHtml(t('Automation effectiveness', 'অটোমেশনের কার্যকারিতা')) + '</h3>' +
+        (resolvedTotal ? '<div class="metric-value" style="margin-bottom:12px"><span data-count>' + aiitShare + '</span>%</div>' +
+          barList([
+            { label: t('Resolved with AIIT', 'AIIT-এর সহায়তায়'), value: attribution.aiit || 0, tone: 'ok' },
+            { label: t('Resolved by IT staff', 'আইটি কর্মীদের সমাধান'), value: attribution.it || 0 },
+            { label: t('Resolved by CTO', 'সিটিওর সমাধান'), value: attribution.cto || 0, tone: 'warn' },
+            { label: t('Not attributed', 'অজানা'), value: attribution.unattributed || 0, tone: 'off' },
+          ], resolvedTotal)
+          : '<p class="empty-state">' + escapeHtml(t('No resolved requests to measure yet.', 'মাপার মতো কোনো সমাধান হওয়া অনুরোধ নেই।')) + '</p>') +
+        '<p class="metric-explain">' + escapeHtml(t('Share of resolved requests where AIIT guidance or automation led to the fix, from audit and ticket history.', 'অডিট ও অনুরোধের ইতিহাস অনুযায়ী যেসব সমাধানে AIIT-এর ভূমিকা ছিল।')) + '</p></section>' +
+      '<section class="card" style="margin:0"><h3>' + escapeHtml(t('Employee impact by division', 'বিভাগভিত্তিক প্রভাব')) + '</h3>' +
+        (sbuEntries.length ? barList(sbuEntries.map(([code, n]) => ({ label: code, value: n }))) : '<p class="empty-state">' + escapeHtml(t('No requests yet.', 'এখনও কোনো অনুরোধ নেই।')) + '</p>') +
+        '<p class="metric-explain">' + escapeHtml(t('Requests raised per business unit.', 'প্রতিটি বিভাগ থেকে আসা অনুরোধ।')) + '</p></section>' +
+      '<section class="card" style="margin:0"><h3>' + escapeHtml(t('Device health', 'ডিভাইসের অবস্থা')) + '</h3>' +
+        (health ? (devices.length ? barList(Object.values(deviceGroups), devices.length) : '<p class="empty-state">' + escapeHtml(t('No managed devices are enrolled in your business unit.', 'আপনার বিভাগে কোনো পরিচালিত ডিভাইস নিবন্ধিত নেই।')) + '</p>')
+          : '<p class="empty-state">' + escapeHtml(t('Device monitoring data is unavailable.', 'ডিভাইস পর্যবেক্ষণের তথ্য পাওয়া যাচ্ছে না।')) + '</p>') +
+        '<p class="metric-explain">' + escapeHtml(t('Managed devices in ' + currentUser.sbuCode + '. Devices without a fresh check are counted as unavailable, never as healthy.', currentUser.sbuCode + ' বিভাগের ডিভাইস। সাম্প্রতিক পরীক্ষা না থাকলে "উপলব্ধ নয়" হিসেবে গণ্য।')) + '</p></section>' +
+      '<section class="card" style="margin:0"><h3>' + escapeHtml(t('Equipment', 'সরঞ্জাম')) + '</h3>' +
+        barList([
+          { label: t('Assigned to people', 'ব্যবহারকারীর কাছে'), value: report.assignedAssets },
+          { label: t('In maintenance', 'রক্ষণাবেক্ষণে'), value: report.maintenanceAssets, tone: 'warn' },
+          { label: t('Retired', 'বাতিল'), value: report.retiredAssets, tone: 'off' },
+        ], report.assetTotal) +
+        '<p class="metric-explain">' + escapeHtml(t(report.assetTotal + ' assets in inventory.', 'মোট ' + report.assetTotal + 'টি সরঞ্জাম।')) + '</p></section>' +
+    '</div>' +
+    '<p class="metric-explain" style="margin-top:16px">' + icon('chart') + ' ' + escapeHtml(t('Current figures as of ' + new Date(report.generatedAt).toLocaleString() + '. Historical trends are not recorded by the reporting service yet.',
+      new Date(report.generatedAt).toLocaleString() + ' অনুযায়ী বর্তমান তথ্য। ঐতিহাসিক প্রবণতা এখনও সংরক্ষিত হয় না।')) + '</p>';
+  roleBox.querySelectorAll('[data-jump]').forEach(btn => { btn.onclick = () => switchTab(btn.dataset.jump); });
 }
 
 function renderOverview(summary) {
@@ -1223,10 +1459,12 @@ function updateWorkspaceBreadcrumb(name) {
 
 function onWorkspaceTab(name) {
   updateWorkspaceBreadcrumb(name);
+  if (name === 'dashboard') refreshHomeLive();
   if (name === 'assistant') window.aiitAssistant?.open();
   if (name === 'notifications') loadNotifications();
   if (name === 'sla') loadSlaStatus();
   if (name === 'profile') renderProfileTab();
+  if (name === 'assets') loadDeviceHealth();
 }
 
 async function loadNotifications() {
@@ -1234,6 +1472,7 @@ async function loadNotifications() {
   const isBn = mod?.lang === 'bn';
   const box = document.getElementById('notifications-list');
   box.innerHTML = '<p class="loading-note">' + (isBn ? 'আপডেট লোড হচ্ছে…' : 'Loading your notifications…') + '</p>';
+  forgetOverviewReads();
   try {
     const [data, health] = await Promise.all([
       apiFetch('/api/notifications'),
@@ -1557,20 +1796,20 @@ async function renderRichAssetsTab() {
         '<form id="asset-register-form" class="card" style="margin-top:12px">' +
         '<h3>' + (isBn ? 'নতুন সরঞ্জাম যোগ করুন' : 'Add Equipment to Inventory') + '</h3>' +
         '<div class="catalog-grid" style="margin-top:10px;">' +
-        '<input name="assetTag" required placeholder="Equipment tag (e.g. ASSET-500)" />' +
-        '<input name="serialNumber" required placeholder="Serial number" />' +
-        '<input name="category" required placeholder="Type (Laptop, Monitor...)" />' +
-        '<input name="modelName" required placeholder="Model name" />' +
-        '<input name="location" placeholder="Office / Floor location" />' +
+        '<input name="assetTag" required aria-label="Equipment tag" placeholder="Equipment tag (e.g. ASSET-500)" />' +
+        '<input name="serialNumber" required aria-label="Serial number" placeholder="Serial number" />' +
+        '<input name="category" required aria-label="Equipment type" placeholder="Type (Laptop, Monitor...)" />' +
+        '<input name="modelName" required aria-label="Model name" placeholder="Model name" />' +
+        '<input name="location" aria-label="Office or floor location" placeholder="Office / Floor location" />' +
         '</div>' +
         '<button class="btn-primary" type="submit" style="margin-top:12px;">' + (isBn ? 'সরঞ্জাম নিবন্ধন করুন' : 'Register Equipment') + '</button></form>' +
         '<form id="asset-lifecycle-form" class="card" style="margin-top:12px">' +
         '<h3>' + (isBn ? 'সরঞ্জাম হস্তান্তর, ফেরত বা রক্ষণাবেক্ষণ' : 'Assign, Hand Over, Return, or Maintain Equipment') + '</h3>' +
         '<div class="catalog-grid" style="margin-top:10px;">' +
-        '<select name="assetId" required>' +
+        '<select name="assetId" required aria-label="Equipment">' +
         data.items.map(asset => '<option value="' + escapeHtml(asset.id) + '">' + escapeHtml(asset.assetTag) + ' — ' + escapeHtml(asset.modelName) + '</option>').join('') +
         '</select>' +
-        '<select name="action" required>' +
+        '<select name="action" required aria-label="Change to make">' +
         '<option value="assign">Assign to Employee</option>' +
         '<option value="reassign">Reassign to Another Employee</option>' +
         '<option value="handover">Prepare Equipment Handover</option>' +
@@ -1579,8 +1818,8 @@ async function renderRichAssetsTab() {
         '<option value="maintenance">Send to Maintenance</option>' +
         '<option value="retire">Retire Equipment</option>' +
         '</select>' +
-        '<input name="assigneeId" placeholder="Employee ID (when assigning)" />' +
-        '<input name="notes" placeholder="Short note" />' +
+        '<input name="assigneeId" aria-label="Employee ID" placeholder="Employee ID (when assigning)" />' +
+        '<input name="notes" aria-label="Short note" placeholder="Short note" />' +
         '</div>' +
         '<button class="btn-secondary" type="submit" style="margin-top:12px;">' + (isBn ? 'পরিবর্তন সংরক্ষণ করুন' : 'Update Equipment Status') + '</button></form></details>'
     );
@@ -1781,11 +2020,19 @@ async function renderRichCtoDashboard() {
 
   const [escData, report, summary] = await Promise.all([
     apiFetch('/api/tickets?status=ESCALATED_TO_CTO&pageSize=100'),
-    apiFetch('/api/reports/summary').catch(() => null),
+    overviewGet('/api/reports/summary').catch(() => null),
     Promise.resolve(lastSummary || apiFetch('/api/analytics/summary').catch(() => null)),
   ]);
 
-  if (execSummary && report && summary) {
+  // The CTO sees the full picture on the executive overview; here only the figures behind these decisions.
+  if (execSummary && report && currentUser.roleName === 'CTO') {
+    execSummary.innerHTML = '<div class="grid-metrics">' +
+      '<div class="metric-card"><div class="metric-label">' + (isBn ? 'সিটিওর মনোযোগ প্রয়োজন' : 'Requiring CTO attention') + '</div><div class="metric-value">' + report.escalatedTickets + '</div></div>' +
+      '<div class="metric-card"><div class="metric-label">' + (isBn ? 'অনুমোদনের অপেক্ষায়' : 'Waiting for approval') + '</div><div class="metric-value">' + report.pendingApprovals + '</div></div>' +
+      '<div class="metric-card"><div class="metric-label">' + (isBn ? 'সময়সীমা পেরিয়েছে' : 'Past support target') + '</div><div class="metric-value">' + report.slaBreaches + '</div></div>' +
+    '</div>';
+  }
+  if (execSummary && report && summary && currentUser.roleName !== 'CTO') {
     const sbuEntries = Object.entries(summary.bySbu || {});
     const closedOrAwaitingConfirmation = summary.aiResolvedPendingConfirmation + (summary.byStatus?.CLOSED || 0);
     const attribution = report.resolutionAttribution;
@@ -2250,7 +2497,9 @@ async function sendRequestAttachment(ticketId, file) {
 const mobileNavigation = matchMedia('(max-width: 767px)');
 function syncNavigation() {
   const isMobile = mobileNavigation.matches;
-  const open = isMobile ? document.body.classList.contains('nav-open') : !document.body.classList.contains('nav-collapsed');
+  // The workstation embed shows its three views as a fixed row, never as a drawer.
+  const open = document.body.classList.contains('aiit-embed') ||
+    (isMobile ? document.body.classList.contains('nav-open') : !document.body.classList.contains('nav-collapsed'));
   document.getElementById('workspace-navigation').inert = !open;
   document.getElementById('app-menu').setAttribute('aria-expanded', String(open));
 }
@@ -2268,7 +2517,23 @@ onWorkspaceTab = name => {
 };
 document.getElementById('kb-search').oninput = () => loadKbTab().catch(error => showFeedback(error.message, 'error'));
 
+// Overview panels read the same summaries when people move between views. Share one in-flight
+// request and reuse its answer for a few seconds so navigation stays light on the API budget.
+// Entries are keyed by user and session, cleared on sign-out, and dropped whenever a full view loads fresh data.
+const overviewReads = new Map();
+function overviewGet(path, ttlMs = 15000) {
+  const key = (currentUser?.id || '') + '|' + (typeof sessionEpoch === 'number' ? sessionEpoch : '') + '|' + path;
+  const hit = overviewReads.get(key);
+  if (hit && Date.now() - hit.at < ttlMs) return hit.promise;
+  const promise = apiFetch(path);
+  overviewReads.set(key, { at: Date.now(), promise });
+  promise.catch(() => { if (overviewReads.get(key)?.promise === promise) overviewReads.delete(key); });
+  return promise;
+}
+function forgetOverviewReads() { overviewReads.clear(); }
+
 function resetPrivateViews() {
+  forgetOverviewReads();
   window.aiitAssistant?.reset();
   window.aiitTerminal?.reset();
   currentTickets = [];
@@ -2297,6 +2562,7 @@ function resetPrivateViews() {
     'assistant-context',
     'ticket-service-fields',
     'profile-details-box',
+    'device-health-container',
   ]) {
     const el = document.getElementById(id);
     if (el) el.replaceChildren();

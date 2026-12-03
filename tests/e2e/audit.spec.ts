@@ -1,4 +1,5 @@
 import {test as baseTest,expect,type Page} from '@playwright/test';
+import { openView, signOut } from '../support/navigation.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -49,8 +50,7 @@ async function signIn(page:Page,email=employee){
  await page.fill('#login-email-input',email);await page.click('#login-submit-btn');await expect(page.locator('#workspace-section')).toBeVisible();
 }
 async function tab(page:Page,name:string){
- if(await page.locator('body').evaluate(el=>innerWidth<768&&!el.classList.contains('nav-open')))await page.click('#app-menu');
- await page.click(`button[data-tab="${name}"]`);await expect(page.locator('#tab-'+name)).toBeVisible();
+ await openView(page,name);
 }
 async function shot(page:Page,name:string){if(process.env.AIIT_AUDIT_EVIDENCE_DIR){const dir=path.resolve(process.env.AIIT_AUDIT_EVIDENCE_DIR,'screenshots');fs.mkdirSync(dir,{recursive:true});await page.screenshot({path:path.join(dir,name+'.png'),fullPage:true});}}
 async function create(page:Page,title:string,category='cat-outlook-config'){
@@ -81,7 +81,7 @@ test('browser employee full lifecycle, comments, assets, KB, notifications and s
  await tab(page,'assets');const ack=page.getByRole('button',{name:'Acknowledge Custody'});if(await ack.count()){await ack.first().click();await expect(page.locator('#assets-container')).toContainText('ACKNOWLEDGED');}
  await tab(page,'kb');await page.fill('#kb-search','Outlook');await expect(page.locator('#kb-container')).toContainText('Outlook');
  await tab(page,'notifications');await page.click('#refresh-notifications');await expect(page.locator('#notifications-list')).toContainText(ticket.ticketNumber);
- await shot(page,'employee-desktop');await page.click('#logout-btn');await expect(page.locator('#login-section')).toBeVisible();expect(errors).toEqual([]);
+ await shot(page,'employee-desktop');await signOut(page);await expect(page.locator('#login-section')).toBeVisible();expect(errors).toEqual([]);
 });
 test('ticket details show an error after a failed load and can be retried', async ({ page }) => {
   await signIn(page);
@@ -102,24 +102,25 @@ test('ticket details show an error after a failed load and can be retried', asyn
 });
 
 test('browser customer creates and rejects mock resolution without IT privileges',async({page})=>{
- await signIn(page,customer);await tab(page,'assets');await expect(page.locator('#assets-container')).toContainText('This account has no office equipment');await create(page,'Customer audit Outlook question');await page.click('#btn-reopen-it');await expect(page.getByTestId('detail-ticket-status')).toHaveText('ASSIGNED_TO_IT');
+ await signIn(page,customer);await expect(page.locator('#tab-btn-assets')).toBeHidden();// customers have no managed equipment view
+ await create(page,'Customer audit Outlook question');await page.click('#btn-reopen-it');await expect(page.getByTestId('detail-ticket-status')).toHaveText('ASSIGNED_TO_IT');
  await expect(page.locator('#btn-start-progress')).toHaveCount(0);await expect(page.locator('#tab-btn-approvals')).toBeHidden();await shot(page,'customer-desktop');
 });
 test('browser IT approval/internal note/escalation and CTO review share persisted ticket',async({page})=>{
- await signIn(page);const ticket=await create(page,'Browser audit AD approval','cat-ad-account');await page.click('#logout-btn');await expect(page.locator('#login-section')).toBeVisible();
+ await signIn(page);const ticket=await create(page,'Browser audit AD approval','cat-ad-account');await signOut(page);await expect(page.locator('#login-section')).toBeVisible();
  await page.fill('#login-email-input',admin);await page.click('#login-submit-btn');await expect(page.locator('#workspace-section')).toBeVisible();
  await tab(page,'tickets');await page.fill('#filter-search',ticket.ticketNumber);await page.click('#refresh-tickets-btn');await page.locator('#ticket-list-container [role="button"]').first().click();
  await page.click('#btn-start-progress');await expect(page.getByTestId('detail-ticket-status')).toHaveText('IN_PROGRESS');
  await page.fill('#ticket-comment','Private audit note for IT');await page.check('#comment-internal');await page.locator('#ticket-comment-form button').click();await expect(page.locator('#ticket-detail-container')).toContainText('INTERNAL NOTE');
  await tab(page,'approvals');await page.fill('#approval-reason','Reviewed synthetic audit request');const row=page.locator('#approvals-container tr').filter({hasText:ticket.ticketNumber});await row.getByRole('button',{name:'Approve',exact:true}).click();await expect(row).toContainText('APPROVED');
  await tab(page,'tickets');await page.click('#btn-escalate-cto');await expect(page.getByTestId('detail-ticket-status')).toHaveText('ESCALATED_TO_CTO');await shot(page,'it-escalation');
- await page.click('#logout-btn');await expect(page.locator('#login-section')).toBeVisible();await page.fill('#login-email-input',cto);await page.click('#login-submit-btn');await expect(page.locator('#workspace-section')).toBeVisible();
+ await signOut(page);await expect(page.locator('#login-section')).toBeVisible();await page.fill('#login-email-input',cto);await page.click('#login-submit-btn');await expect(page.locator('#workspace-section')).toBeVisible();
  await tab(page,'cto');await expect(page.getByTestId('cto-escalated-row').filter({hasText:ticket.ticketNumber})).toBeVisible();await tab(page,'tickets');await page.fill('#filter-search',ticket.ticketNumber);await page.click('#refresh-tickets-btn');await page.locator('#ticket-list-container [role="button"]').first().click();await page.click('#btn-cto-resolve');await expect(page.getByTestId('detail-ticket-status')).toHaveText('RESOLVED_PENDING_CONFIRMATION');
  await tab(page,'audit');await expect(page.locator('#audit-logs-container')).toContainText('TICKET_ESCALATED_TO_CTO');await expect(page.locator('#connector-health-box')).toContainText('MOCK');await shot(page,'cto-audit');
 });
 test('AU08 logout failure remains signed in and shows retry feedback',async({page})=>{
  await signIn(page);await page.route('**/api/auth/logout',route=>route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:{message:'Synthetic storage outage'}})}));
- await page.click('#logout-btn');await expect(page.locator('#global-feedback')).toContainText('Your session is still active');await expect(page.getByTestId('active-user-badge')).toContainText(fixtureIdentities[0].name);await shot(page,'logout-failure');await page.unroute('**/api/auth/logout');await page.click('#logout-btn');await expect(page.locator('#login-section')).toBeVisible();
+ await signOut(page);await expect(page.locator('#global-feedback')).toContainText('Your session is still active');await expect(page.getByTestId('active-user-badge')).toContainText(fixtureIdentities[0].name);await shot(page,'logout-failure');await page.unroute('**/api/auth/logout');await signOut(page);await expect(page.locator('#login-section')).toBeVisible();
 });
 test('assistant creates a mock request; catalog start and recoverable panel errors work',async({page})=>{
  await signIn(page);await tab(page,'catalog');await page.locator('[data-service="cat-outlook-config"]').click();await expect(page.locator('#tab-create')).toBeVisible();
@@ -156,7 +157,7 @@ test('assistant creates a mock request; catalog start and recoverable panel erro
  const stale = page.waitForResponse(r=>r.url().endsWith('/transition')&&r.request().method()==='POST');
  await pending.click();
  expect((await stale).status()).toBe(409);
- await expect(page.locator('#assistant-context')).toContainText('IT Support Will Help You');
+ await expect(page.locator('#assistant-context')).toContainText('Waiting for IT support');
  await page.click('#assistant-view-ticket');
  await expect(page.locator('#ticket-detail-container')).toContainText('Outlook');
  await page.route('**/api/assets',route=>route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:{message:'Synthetic panel outage'}})}));await tab(page,'assets');await expect(page.locator('#assets-container')).toContainText('Synthetic panel outage');await page.unroute('**/api/assets');await page.getByRole('button',{name:'Try again',exact:true}).click();await expect(page.locator('#assets-container table')).toBeVisible();
@@ -233,7 +234,7 @@ test('IT can reassign, refresh a stale assignment and see the recipient update',
   await expect(detail).toContainText('Assigned to Browser Second Admin');
   await expect(detail).toContainText(reason);
   await expect(detail.locator('img')).toHaveCount(0);
-  await page.click('#logout-btn');
+  await signOut(page);
   await expect(page.locator('#login-section')).toBeVisible();
   await signIn(page, 'browser-second-admin@example.test');
   await tab(page, 'notifications');
@@ -271,7 +272,7 @@ test('Support retries authentication after a temporary API outage', async ({ pag
   await page.getByRole('link', { name: /^Get support/ }).click();
   await expect(page.locator('#auth-mode-notice')).toContainText('Sign-in is temporarily unavailable');
   await expect(page.locator('#login-submit-btn')).toBeHidden();
-  await page.getByRole('button', { name: 'Retry health' }).click();
+  await page.getByRole('button', { name: 'Retry connection' }).click();
   await expect(page.locator('#login-submit-btn')).toBeEnabled();
   await page.locator('#login-email-input').fill(employee);
   await page.locator('#login-submit-btn').click();

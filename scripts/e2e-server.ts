@@ -5,6 +5,9 @@ import path from 'node:path';
 import {createApiServer} from '../apps/api/src/app.ts';
 import {createWebServer} from '../apps/web/src/server.ts';
 process.env.NODE_ENV='test';process.env.AUTH_MODE='dev_oidc';process.env.MAIL_PROVIDER='mock';
+// Every browser journey shares this one loopback address, so the per-address budget covers the whole suite
+// rather than one person. Production keeps its own API_RATE_LIMIT; abuse-control tests cover the limiter.
+process.env.API_RATE_LIMIT??='1000';
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'aiit-e2e-'));
 const app=createApiServer(path.join(dir,'db.json'));
 await new Promise<void>(resolve=>app.server.listen(0,'127.0.0.1',resolve));

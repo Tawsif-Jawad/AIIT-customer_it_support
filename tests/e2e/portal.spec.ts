@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { openView, signOut } from '../support/navigation.ts';
 
 test.describe('Enterprise IT Support Portal Browser Workflows', () => {
   test('Employee uses development sign-in, submits a ticket, and views mock AI guidance', async ({ page }) => {
@@ -12,7 +13,7 @@ test.describe('Enterprise IT Support Portal Browser Workflows', () => {
     await expect(page.getByTestId('active-user-badge')).toContainText('Synthetic Employee');
 
     // Submit a new Outlook configuration ticket
-    await page.click('button[data-tab="create"]');
+    await openView(page, 'create');
     await page.selectOption('#ticket-category', 'cat-outlook-config');
     await page.selectOption('#ticket-service-osPlatform', 'macOS');
     await page.fill('#ticket-title', 'Outlook STARTTLS setup prompt on macOS');
@@ -37,7 +38,9 @@ for(const [email,label,privileged] of [
  await expect(page.getByTestId('active-user-badge')).toContainText(label);
  if(privileged){await page.click('#tab-btn-approvals');await expect(page.locator('#approvals-container')).toBeVisible();}
  else await expect(page.locator('#tab-btn-approvals')).toBeHidden();
- for(const tab of ['catalog','notifications','assets','kb']) {await page.click(`button[data-tab="${tab}"]`);await expect(page.locator('#tab-'+tab)).toBeVisible();}
+ // Customers have no managed equipment or devices, so that view is not offered to them.
+ for(const tab of privileged?['catalog','notifications','assets','kb']:['catalog','notifications','kb']) await openView(page,tab);
+ if(!privileged) await expect(page.locator('#tab-btn-assets')).toBeHidden();
  if(email==='cto@example.test') {await page.click('#tab-btn-cto');await expect(page.locator('#tab-cto')).toBeVisible();await page.click('#tab-btn-audit');await expect(page.locator('#tab-audit')).toBeVisible();}
  await page.reload();await expect(page.getByTestId('active-user-badge')).toContainText(label);
  expect(await page.evaluate(()=>localStorage.getItem('itsupport_token'))).toBeNull();
@@ -54,7 +57,7 @@ test('slow initial data cannot reset an early support-form navigation',async({pa
  // remain unavailable until initialization can no longer switch the user's tab.
  await expect(page.locator('#workspace-section')).toBeHidden();
  release();await expect(page.locator('#workspace-section')).toBeVisible();
- await page.click('button[data-tab="create"]');await page.fill('#ticket-title','Form survives initialization');
+ await openView(page,'create');await page.fill('#ticket-title','Form survives initialization');
  await expect(page.locator('#tab-create')).toBeVisible();await expect(page.locator('#ticket-title')).toHaveValue('Form survives initialization');
 });
 
@@ -65,7 +68,7 @@ for (const width of [390, 1280]) {
     await page.fill('#login-email-input', 'employee@example.test');
     await page.click('#login-submit-btn');
     await expect(page.getByTestId('active-user-badge')).toBeVisible();
-    await page.click('#quick-create');
+    await openView(page, 'create');
     const form = page.locator('#create-ticket-form');
     const category = form.locator('#ticket-category');
     await category.selectOption('cat-outlook-config');
@@ -134,7 +137,7 @@ test('the initial identity stays in the selector and can sign in with an empty e
 });
 
 
-test('home review keeps the employee’s draft when the dashboard refreshes in another language', async ({ page }) => {
+test('home composer keeps the employee’s draft when the dashboard refreshes in another language', async ({ page }) => {
   await page.goto('/app');
   await page.locator('#login-email-input').fill('employee@example.test');
   await page.locator('#login-submit-btn').click();
@@ -145,8 +148,53 @@ test('home review keeps the employee’s draft when the dashboard refreshes in a
   await page.locator('#lang-select').selectOption('bn');
   expect((await refresh).ok()).toBe(true);
   await expect(draft).toHaveValue(text);
-  await page.locator('#quick-help-submit').click();
+  // The optional form keeps the same category inference as before the redesign.
+  await page.locator('#quick-help-form-link').click();
   await expect(page.locator('#ticket-description')).toHaveValue(text);
   await expect(page.locator('#ticket-category')).toHaveValue('cat-outlook-config');
   await expect(page.locator('#ticket-service-osPlatform')).toHaveValue('');
+});
+
+test('the home composer starts an Ask AIIT conversation that asks one follow-up question at a time', async ({ page }) => {
+  await page.goto('/app');
+  await page.locator('#login-email-input').fill('employee@example.test');
+  await page.locator('#login-submit-btn').click();
+  await expect(page.locator('#workspace-greeting')).toHaveText('How can we help you today?');
+  await expect(page.locator('#metrics-container')).toBeHidden();
+  await expect(page.locator('#workspace-navigation .tab-btn:visible')).toHaveCount(4);
+  await page.locator('#quick-help-input').fill('My internet is not working at my desk');
+  await page.locator('#quick-help-input').press('Enter');
+  await expect(page.locator('#tab-assistant')).toBeVisible();
+  await expect(page.locator('#assistant-messages')).toContainText('My internet is not working at my desk');
+  await expect(page.getByRole('button', { name: 'Wi-Fi', exact: true })).toBeVisible();
+  await expect(page.locator('#assistant-messages .ask-replies')).toHaveCount(1);
+});
+
+test('device health never reports a healthy device without monitoring data', async ({ page }) => {
+  await page.goto('/app');
+  await page.locator('#login-email-input').fill('employee@example.test');
+  await page.locator('#login-submit-btn').click();
+  await expect(page.locator('#home-device-health')).not.toContainText('Everything looks good');
+  await openView(page, 'assets');
+  await expect(page.locator('#device-health-container')).toBeVisible();
+  await expect(page.locator('#device-health-container')).not.toContainText('Everything looks good');
+  await expect(page.locator('#assets-container table')).toBeVisible();
+});
+
+test('reduce motion is a persistent account setting and the account menu closes with Escape', async ({ page }) => {
+  await page.goto('/app');
+  await page.locator('#login-email-input').fill('it@example.test');
+  await page.locator('#login-submit-btn').click();
+  await page.click('#account-menu-btn');
+  await expect(page.locator('#account-menu')).toBeVisible();
+  const toggle = page.locator('#motion-toggle');
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  expect(await page.evaluate(() => document.documentElement.dataset.motion)).toBe('reduced');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#account-menu')).toBeHidden();
+  await expect(page.locator('#account-menu-btn')).toBeFocused();
+  await page.reload();
+  expect(await page.evaluate(() => document.documentElement.dataset.motion)).toBe('reduced');
 });

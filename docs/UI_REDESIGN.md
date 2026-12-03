@@ -1,5 +1,8 @@
 # AIIT UI redesign — 8 November 2026
 
+> **Superseded for the workspace (3 December 2026).** The authenticated workspace (`/app`) now uses `apps/web/public/app.css` and `ui.js`, with role-based navigation and a motion system. This document still describes the public landing page and the November baseline. See [docs/ui-redesign-2026-12](ui-redesign-2026-12/01_EXECUTIVE_SUMMARY.md).
+
+
 ## UI assessment and direction
 
 The existing runtime is a Node HTTP server that produces HTML and browser JavaScript; the Next.js page is an unused scaffold. The earlier blank-page syntax defect was already repaired. The remaining interface used a dense dark header, top tabs, inconsistent inline colors, sparse empty states, and had no public product page or signature footer.

@@ -1,4 +1,5 @@
 import { test, expect, type BrowserContext } from '@playwright/test';
+import { openView, signOut } from '../support/navigation.ts';
 import { startOffice } from '../../scripts/synthetic/office.ts';
 import { officeLogin } from '../../scripts/synthetic/scenarios.ts';
 
@@ -19,7 +20,7 @@ test('employee submits fictional unlock, scoped IT reviews exact action and veri
       return page;
     }
     const employee = await signIn('employee1@example.test');
-    await employee.click('button[data-tab="create"]');
+    await openView(employee, 'create');
     await employee.selectOption('#ticket-category', 'cat-synthetic-self-unlock');
     await employee.fill('#ticket-title', 'Unlock my fictional account');
     await employee.fill('#ticket-description', 'My synthetic fixture account is locked.');
