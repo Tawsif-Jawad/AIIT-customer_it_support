@@ -898,18 +898,27 @@ export function createWebServer(apiTargetUrl = API_URL, synthetic = false): http
   const target = new URL(apiTargetUrl);
   const upstream = authenticatedForwarders(process.env.WEB_TRUSTED_PROXY_IPS, process.env.WEB_PROXY_TOKEN);
   const apiProxyToken = validateProxyToken(process.env.WEB_API_PROXY_TOKEN);
-  if (process.env.NODE_ENV === 'production') {
+  const production = process.env.NODE_ENV === 'production';
+  if (production) {
+    if (process.env.AIIT_PRODUCTION_PROFILE !== 'single-host-v1') throw new Error('PRODUCTION_WEB_PROFILE_REQUIRED');
     const origin = configuredOrigin(process.env.APP_PUBLIC_URL);
-    if (!origin?.startsWith('https://') || !upstream.enabled) throw new Error('PRODUCTION_REQUIRES_HTTPS_INGRESS');
+    if (!origin?.startsWith('https://') || !isLoopbackDestination(new URL(origin)) || !upstream.enabled) throw new Error('PRODUCTION_REQUIRES_HTTPS_INGRESS');
   }
   if (!['http:', 'https:'].includes(target.protocol)) throw new Error('Unsupported API proxy protocol');
   if (!isLoopbackDestination(target) || target.pathname !== '/' || target.search || target.hash) {
     throw new Error('WEB_API_DESTINATION_DENIED');
   }
 
+  if (production && (!apiProxyToken || process.env.WEB_TRUSTED_PROXY_IPS !== '127.0.0.1' ||
+    apiProxyToken === process.env.WEB_PROXY_TOKEN)) throw new Error('PRODUCTION_WEB_PROXY_CONFIG_INVALID');
+
   const launchEpoch = randomBytes(32);
   const consumedLaunches = new Map<string, number>();
   return http.createServer((req, res) => {
+    if (production && !upstream.authenticated(req.socket.remoteAddress, req.headers)) {
+      res.writeHead(403).end();
+      return;
+    }
     const url = req.url || '/';
 
     const assets: Record<string, [string, string]> = {
@@ -1054,6 +1063,9 @@ export function createWebServer(apiTargetUrl = API_URL, synthetic = false): http
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const server = createWebServer();
+  const stop = () => server.close();
+  process.once('SIGTERM', stop);
+  process.once('SIGINT', stop);
   server.listen(WEB_PORT, '127.0.0.1', () => {
     console.log(
       JSON.stringify({

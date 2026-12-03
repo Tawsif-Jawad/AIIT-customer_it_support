@@ -977,11 +977,12 @@ export class TerminalExecutionService {
     }
 
     const entry = entryForDevice(getRegistryCommand(queued.commandId, queued.commandVersion), device.id);
-    if (!entry || !entry.enabled) {
+    const repairDisabled = process.env.NODE_ENV === 'production' && entry?.kind === 'REPAIR';
+    if (!entry || !entry.enabled || repairDisabled) {
       queued.status = 'BLOCKED';
       queued.finishedAt = new Date().toISOString();
       queued.updatedAt = queued.finishedAt;
-      queued.policyReason = 'Command was disabled prior to dispatch.';
+      queued.policyReason = repairDisabled ? 'This deployment profile permits read-only diagnostics only.' : 'Command was disabled prior to dispatch.';
       return null;
     }
     if (entry.kind === 'REPAIR') {

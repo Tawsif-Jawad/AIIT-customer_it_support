@@ -166,6 +166,7 @@ export class EnterpriseAuthAdapter {
   get secureCookies() {
     return this.settings.publicUrl.startsWith("https:");
   }
+  async prepare() { await this.config(); }
   private async config() {
     if (!this.configuration)
       this.configuration = this.discover().catch((error) => {

@@ -6,6 +6,12 @@
 >
 > **Owner restriction.** No agent, test, diagnostic, or deployment may contact or probe office servers, corporate networks, Active Directory, company email/SMTP, corporate data or real accounts (including read-only or certificate/trust tests) until the owner explicitly authorizes the **specific** integration. Continue with synthetic users, isolated endpoints, disposable stores and test mailboxes. See the [office infrastructure isolation policy](security/OFFICE_INFRASTRUCTURE_ISOLATION_POLICY.md).
 
+## Milestone 10 follow-up — 3 December 2026
+
+The follow-up candidate retains the production PostgreSQL gate, closes implicit production JSON fallback and prevents startup when terminal interruption reconciliation fails. The isolated clean installation, migration, restore and restart evidence is recorded in the [runtime qualification](development-reports/milestone-10/PRODUCTION_RUNTIME_QUALIFICATION.md) and [recovery drill](development-reports/milestone-10/POSTGRESQL_DURABILITY_AND_RECOVERY_EVIDENCE.md).
+
+Platform and security closure requires a credentialed, certificate-verified PostgreSQL profile, mandatory OIDC and ingress validation, bounded service ownership, connector policy and independent review. Keep a timed stakeholder rehearsal, genuine Linux repair authorization, native Windows acceptance and live Gemini application acceptance as distinct gates. See the [completion matrix](development-reports/milestone-10/FINAL_PROJECT_COMPLETION_MATRIX.md).
+
 ## Workspace UI/UX redesign and motion system — 3 December 2026 (in review)
 
 The redesign is complete on `claude/project-thread-lqt1vk`, based on the release-candidate line. It is not merged. It covers:
@@ -203,3 +209,9 @@ For the 10 December 2026 planning target, sequence independent review and the pr
   - Controlled Employee 01 synthetic mailbox maintenance (`100 → 0` `@office.test` messages) and single dependency-ordered office restart with zero data loss and zero duplicate records across PostgreSQL (`129` users, `6` SBUs, `180` assets, `14` tickets) and peer mailboxes (`employee-003` `47`, `employee-005` `1`).
   - Durable 21-scenario real fault injection and external verification engine (`21/21` wizard mapping checks passed; `FAULT-WIN-OUTLOOK-001` truthfully `UNSUPPORTED`), real Samba **My Files** (`6/6`), bilingual accessibility/responsive UI (`6/6`), desktop visual layout (`5/5`), embedded AIIT workstation support (`12/12`), standalone/vendored SOCC unit suites (`50/50` + `50/50`), and full email journey (`REQ-2026-1014` `CLOSED`, `AIIT_APPROVAL_ASSISTED_REPAIR`, `3/3` `SENT` email notifications).
 - **Handover & Remaining Steps to 10 December 2026 Target**: Milestone 9B native terminal integration dependencies documented for Claude ([MILESTONE_9B_TERMINAL_DEPENDENCIES.md](development-reports/socc-3.0-milestone-closure/MILESTONE_9B_TERMINAL_DEPENDENCIES.md)); loopback `API_RATE_LIMIT` bridge/browser contention transferred to Codex ([CODEX_API_RATE_LIMIT_HANDOFF.md](development-reports/socc-3.0-milestone-closure/CODEX_API_RATE_LIMIT_HANDOFF.md)); complete handover in [SOCC_3.0_HANDOVER_REPORT.md](development-reports/socc-3.0-milestone-closure/SOCC_3.0_HANDOVER_REPORT.md). See [16_UPDATED_PROJECT_ROADMAP.md](development-reports/socc-3.0/16_UPDATED_PROJECT_ROADMAP.md).
+
+## Milestone 10 production profile, 3 December 2026
+
+Candidate `m10-rc.3` adds a restricted single-host production mode with certificate-verified PostgreSQL, explicit least-privilege roles, mandatory OIDC discovery, authenticated HTTPS ingress, one worker, portal and endpoint alerts, and verified recovery. See the [qualification report](development-reports/milestone-10/PRODUCTION_PROFILE_QUALIFICATION.md) and [release readiness](development-reports/milestone-10/RELEASE_CANDIDATE_READINESS.md). The fresh native Linux clone retained the original incident and produced signed read-only evidence. The original archive remains cold and hash-identical.
+
+Next acceptance gates are a timed stakeholder walkthrough with the named pilot participants, authorized native Windows execution or a narrowed pilot, separately authorized Linux repair after legitimate eligibility and fresh evidence, and the bounded live Gemini workflow if approved. Production deployment requires authorized enterprise infrastructure and independent security review.

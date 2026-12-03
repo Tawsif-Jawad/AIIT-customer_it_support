@@ -6,11 +6,11 @@ import crypto from 'node:crypto';
 export class NotificationWorker {
   private readonly outbox: PostgresOutbox;
   private readonly client: PrismaClient;
-  private readonly transport: Pick<EmailTransportAdapter, 'sendEmail' | 'reconcileEmail'>;
+  private readonly transport: Pick<EmailTransportAdapter, 'sendEmail' | 'reconcileEmail'> | null;
 
   constructor(
     client: PrismaClient,
-    transport: Pick<EmailTransportAdapter, 'sendEmail' | 'reconcileEmail'>,
+    transport: Pick<EmailTransportAdapter, 'sendEmail' | 'reconcileEmail'> | null,
   ) {
     this.client = client;
     this.transport = transport;
@@ -26,7 +26,7 @@ export class NotificationWorker {
       const message = await this.messageFor(pending);
       let verified = false;
       try {
-        verified = await this.transport.reconcileEmail?.(message) === true;
+        verified = await this.transport?.reconcileEmail?.(message) === true;
       } catch {
         // An unavailable receipt witness proves neither acceptance nor rejection.
       }
@@ -37,6 +37,10 @@ export class NotificationWorker {
     const notice = await this.client.notification.findUniqueOrThrow({ where: { id: job.notificationId } });
     if (notice.channel !== 'EMAIL_AND_IN_APP') {
       await this.outbox.complete(job.id, job.leaseToken);
+      return true;
+    }
+    if (!this.transport) {
+      await this.outbox.complete(job.id, job.leaseToken, true);
       return true;
     }
     const message = this.emailMessage(job.id, notice);
@@ -126,14 +130,14 @@ export class NotificationWorker {
             ticketId: ticket.id,
             recipientId: recipient.id,
             recipientEmail: recipient.email,
-            channel: 'EMAIL_AND_IN_APP',
+            channel: this.transport ? 'EMAIL_AND_IN_APP' : 'IN_APP_ONLY',
             subject: `[${ticket.ticketNumber}] ${recipient.preferredLanguage === 'bn' ? 'সহায়তায় দেরি হচ্ছে' : 'Support is taking longer than expected'}`,
             body: recipient.preferredLanguage === 'bn'
               ? `সহায়তার অনুরোধ ${ticket.ticketNumber} সমাধানে দেরি হচ্ছে। অনুরোধটি সিটিওর পর্যালোচনার জন্য পাঠানো হয়েছে।`
               : `Support request ${ticket.ticketNumber} is taking longer than its support time target and has been sent to the CTO for review.`,
-            status: 'QUEUED',
+            status: this.transport ? 'QUEUED' : 'SENT',
             createdAt: now,
-            job: { create: { id: crypto.randomUUID() } },
+            ...(this.transport ? { job: { create: { id: crypto.randomUUID() } } } : {}),
           },
         });
       }
