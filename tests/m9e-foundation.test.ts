@@ -61,3 +61,23 @@ test('Windows fixed-volume adapter has no caller parameters and rejects invalid 
     assert.deepEqual(parseWindowsVolumes(invalid),[]);
   }
 });
+
+test('schema diagnostics retain only reviewed field names and issue codes', async () => {
+  const privateValue = 'private-device-name';
+  const result = await requestEvidenceAdvisory(context,'fixture',async () => Response.json({
+    modelVersion:model,usageMetadata:{promptTokenCount:20,candidatesTokenCount:12},
+    candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify({...valid,cause:privateValue,[privateValue]:true})}]}}],
+  }));
+  assert.equal(result.status,'LOCAL_SCHEMA_INVALID');
+  assert.deepEqual(result.schemaIssues,[{field:'cause',code:'invalid_value'},{field:'proposal',code:'unrecognized_keys'}]);
+  assert.ok(!JSON.stringify(result).includes(privateValue));
+});
+
+test('an unreported serving version cannot satisfy model pinning', async () => {
+  const result = await requestEvidenceAdvisory(context,'fixture',async () => Response.json({
+    usageMetadata:{promptTokenCount:20,candidatesTokenCount:12},
+    candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify(valid)}]}}],
+  }));
+  assert.equal(result.status,'MODEL_VERSION_MISMATCH');
+  assert.equal(result.structuredProposal,null);
+});

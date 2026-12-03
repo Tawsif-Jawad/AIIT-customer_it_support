@@ -1,4 +1,5 @@
-import { model, requestEvidenceAdvisory } from '../../../scripts/ai/evidence-advisory.ts';
+import { createHash } from 'node:crypto';
+import { model, requestEvidenceAdvisory } from '../../../packages/intelligence/gateway/evidence-advisory.ts';
 
 type Evidence = Parameters<typeof requestEvidenceAdvisory>[0];
 type Recommendation = { candidate: {id:string;version:string} | null; uncertainty: string; evidence: string[] };
@@ -18,9 +19,12 @@ export function createEvidenceRuntime(env = process.env, fetcher = fetch, now = 
   let consecutiveFailures = 0;
   return {
     allows: (sbuId: string) => enabled && units.has(sbuId),
-    advise(scope: string, evidence: Evidence) {
-      if (!enabled) return Promise.resolve(fallback('DETERMINISTIC'));
-      const existing = attempts.get(scope);
+    advise(sbuId: string, scope: string, evidence: Evidence, signal?: AbortSignal) {
+      if (!enabled || !units.has(sbuId) || signal?.aborted) return Promise.resolve(fallback('DETERMINISTIC'));
+      const keyParts = [sbuId, scope, evidence.platform, evidence.symptom, evidence.observations,
+        evidence.eligibleCandidate?.id, evidence.eligibleCandidate?.version];
+      const cacheKey = createHash('sha256').update(JSON.stringify(keyParts)).digest('hex');
+      const existing = attempts.get(cacheKey);
       if (existing) return existing;
       if (busy || attempts.size >= cap || now() < nextAt || consecutiveFailures >= 2) {
         return Promise.resolve(fallback('DETERMINISTIC_BUDGET'));
@@ -29,7 +33,7 @@ export function createEvidenceRuntime(env = process.env, fetcher = fetch, now = 
       nextAt = now() + 6000;
       const result = Promise.resolve().then(async () => {
         try {
-          const response = await requestEvidenceAdvisory(evidence, key!, fetcher);
+          const response = await requestEvidenceAdvisory(evidence, key!, fetcher, signal);
           if (response.status === 'OK') consecutiveFailures = 0;
           else {
             consecutiveFailures++;
@@ -49,7 +53,7 @@ export function createEvidenceRuntime(env = process.env, fetcher = fetch, now = 
           busy = false;
         }
       });
-      attempts.set(scope, result);
+      attempts.set(cacheKey, result);
       return result;
     },
   };

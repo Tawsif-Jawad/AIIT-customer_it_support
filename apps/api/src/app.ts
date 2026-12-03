@@ -1696,7 +1696,8 @@ export function createServer<Store extends RequestStore>(
               policy.emergencyStopActive, Date.now(), incident.investigation?.jobIds ?? []) : null;
           const eligibleCandidate = confirmedScope ? (projection ?? currentIncidentProjection)?.candidate : undefined;
           evidenceRequests.set(req, async () => {
-            const advisory = await evidenceRuntime.advise(scope + ':' + id, {
+            const advisory = await evidenceRuntime.advise(currentUser.sbuId, JSON.stringify([scope, id, device.id,
+              fresh.map(job => [job.id, job.finishedAt]).sort()]), {
             platform, symptom: 'UNKNOWN',
             observations: confirmedScope ? ['VOLUME_LOW','APPROVED_SCOPE_LOW'] : ['VOLUME_LOW'],
             ...(eligibleCandidate ? { eligibleCandidate: { id:eligibleCandidate.runbookId,

@@ -86,13 +86,13 @@ test('Gemini stays disabled by default and a configured runtime opens the circui
   let attempts=0, now=0;
   const transport: typeof fetch=async()=>{attempts++;return new Response('{}',{status:429});};
   const off=createEvidenceRuntime({},transport);
-  assert.equal((await off.advise('test',evidence)).mode,'DETERMINISTIC');
+  assert.equal((await off.advise('approved','test',evidence)).mode,'DETERMINISTIC');
   const on=createEvidenceRuntime({AI_PROVIDER:'gemini',AIIT_GEMINI_ENABLED:'1',AIIT_GEMINI_PROCESS_BUDGET:'2',GEMINI_API_KEY:'fixture',AIIT_GEMINI_SBUS:'approved'},transport,()=>now);
   assert.equal(on.allows('other'),false);
   assert.equal(on.allows('approved'),true);
-  assert.equal((await on.advise('test',evidence)).mode,'DETERMINISTIC_FALLBACK');
+  assert.equal((await on.advise('approved','test',evidence)).mode,'DETERMINISTIC_FALLBACK');
   now+=7000;
-  assert.equal((await on.advise('other',evidence)).mode,'DETERMINISTIC_BUDGET');
+  assert.equal((await on.advise('approved','other',evidence)).mode,'DETERMINISTIC_BUDGET');
   assert.equal(attempts,1);
 });
 
@@ -123,4 +123,22 @@ test('separated CPU samples support a repeat observation without equating one sa
   const latest=make('2026-12-02T08:05:00.000Z');
   assert.match(summarizeCorporateEvidence([latest])!,/another separated/i);
   assert.match(summarizeCorporateEvidence([latest,make('2026-12-02T08:03:00.000Z')])!,/Two separated/);
+});
+
+test('advisory dispatch enforces the unit allowlist and re-evaluates changed evidence', async () => {
+  let calls = 0;
+  let now = 0;
+  const runtime = createEvidenceRuntime({AI_PROVIDER:'gemini',AIIT_GEMINI_ENABLED:'1',AIIT_GEMINI_PROCESS_BUDGET:'3',
+    GEMINI_API_KEY:'fixture',AIIT_GEMINI_SBUS:'allowed'}, async () => { calls++; return response(); }, () => now);
+  const initial = {platform:'linux',symptom:'UNKNOWN',observations:['VOLUME_LOW']} as const;
+  assert.equal((await runtime.advise('denied','ticket',initial)).mode, 'DETERMINISTIC');
+  assert.equal(calls, 0);
+  const result = await runtime.advise('allowed','ticket',initial);
+  assert.equal(result.mode, 'GEMINI_VALIDATED');
+  assert.deepEqual(await runtime.advise('allowed','ticket',initial),result);
+  now += 7000;
+  const changed = await runtime.advise('allowed','ticket',{...initial,observations:['VOLUME_LOW','VOLUME_HEALTHY']});
+  assert.equal(changed.mode,'DETERMINISTIC_FALLBACK');
+  assert.equal(changed.authorization,'NOT_GRANTED');
+  assert.equal(calls,2);
 });
