@@ -1,0 +1,7 @@
+# Handover baseline
+
+AIIT workspace `/Users/tawsifjawad/Documents/Work/Cutomer_IT_Support_System`, branch `development`, clean tracked files at entry, 26 commits ahead of its local origin tracking ref. Starting commit `187ee3d02b1d6294241f12caad0503f772fd87b3`; parent `5f8e16aac733f69ac15d493580841a35ab5adc5f`. Existing untracked screenshots, audits and security exception notes were preserved. Git points at the reported GitHub repository. The tracking ref was read locally.
+
+SOCC workspace `/Users/tawsifjawad/Documents/Work/synthetic-office-control-center` is a source directory without Git metadata. Its bridge permits the exact AIIT starting SHA and rejects modified tracked files. Both default HTTP endpoints answered successfully and the control script reported a healthy clean-manual bridge in PostgreSQL test mode. The saved SOCC state showed automatic fault generation disabled.
+
+Reviewed the roadmap, redesign and UX milestone reports, the SOCC architecture, remaining-work, integration and security records, the existing test configuration and environment setup. No credentials were displayed. `git ls-files -- '*env*'` returned only `.env.example`; `git check-ignore .env` confirmed the active local file is ignored. The Antigravity UX implementation and artifacts are present. The earlier PASS claims for localization and synthetic integration had narrower evidence than their labels. The named standalone Scenario 20 verifier was not found in tracked source or in the SOCC bridge directory.

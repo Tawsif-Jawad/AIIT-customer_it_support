@@ -1,0 +1,32 @@
+
+Running 23 tests using 1 worker
+
+(node:78348) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   1 tests/e2e/audit.spec.ts:61:1 › portal CSP blocks an injected inline script while the application signs in (3.0s)
+  ✓   2 tests/e2e/audit.spec.ts:72:1 › browser employee full lifecycle, comments, assets, KB, notifications and signout (5.7s)
+  ✓   3 tests/e2e/audit.spec.ts:86:1 › ticket details show an error after a failed load and can be retried (4.0s)
+  ✓   4 tests/e2e/audit.spec.ts:104:1 › browser customer creates and rejects mock resolution without IT privileges (3.4s)
+  ✓   5 tests/e2e/audit.spec.ts:108:1 › browser IT approval/internal note/escalation and CTO review share persisted ticket (6.3s)
+  ✓   6 tests/e2e/audit.spec.ts:120:1 › AU08 logout failure remains signed in and shows retry feedback (3.6s)
+  ✓   7 tests/e2e/audit.spec.ts:124:1 › assistant creates a mock request; catalog start and recoverable panel errors work (3.3s)
+  ✓   8 tests/e2e/audit.spec.ts:164:39 › responsive landing/workspace, menu and keyboard at 320px (3.3s)
+  ✓   9 tests/e2e/audit.spec.ts:164:39 › responsive landing/workspace, menu and keyboard at 390px (5.4s)
+  ✓  10 tests/e2e/audit.spec.ts:164:39 › responsive landing/workspace, menu and keyboard at 768px (4.2s)
+  ✓  11 tests/e2e/audit.spec.ts:164:39 › responsive landing/workspace, menu and keyboard at 1440px (3.2s)
+  ✓  12 tests/e2e/audit.spec.ts:172:1 › AU09 a delayed older detail response cannot replace the selected ticket (3.6s)
+  ✓  13 tests/e2e/audit.spec.ts:183:1 › ticket filters, pagination, keyboard activation and required form fields work (2.8s)
+  ✓  14 tests/e2e/audit.spec.ts:195:1 › sampled text contrast is measured without assuming whole-app accessibility (2.2s)
+  ✓  15 tests/e2e/audit.spec.ts:208:1 › IT can reassign, refresh a stale assignment and see the recipient update (4.0s)
+  ✓  16 tests/e2e/audit.spec.ts:248:2 › inactive assignment › IT sees an inactive assignee and can replace them with an active administrator (4.4s)
+  ✓  17 tests/e2e/audit.spec.ts:266:1 › Support retries authentication after a temporary API outage (2.8s)
+  ✓  18 tests/e2e/audit.spec.ts:281:1 › a stale detail confirmation refreshes the assigned request without closing it (3.6s)
+(node:80192) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  19 tests/e2e/oidc.spec.ts:29:1 › enterprise sign-in restores a cookie session, creates an authorized request and logs out (3.0s)
+  ✓  20 tests/e2e/oidc.spec.ts:76:1 › enterprise provider failure stays fail-closed and never offers development identity selection (2.1s)
+  ✓  21 tests/e2e/oidc.spec.ts:89:1 › expired enterprise session clears private workspace and gives sign-in feedback (3.0s)
+  ✓  22 tests/e2e/oidc.spec.ts:107:1 › enterprise IT assignment requires the session's Origin and CSRF token (3.1s)
+  ✓  23 tests/e2e/oidc.spec.ts:134:1 › synthetic office sign-in supports three fictional roles at mobile width (6.8s)
+
+  23 passed (1.5m)

@@ -1,13 +1,33 @@
 /* Original, dependency-free public interactions and demand-driven dot renderer. */
 (() => {
+  const pageUrl = new URL(location.href);
+  const requestedLanguage = pageUrl.searchParams.get('lang');
+  try {
+    if (requestedLanguage === 'bn' || requestedLanguage === 'en') {
+      localStorage.setItem('aiit_lang', requestedLanguage);
+    } else if (localStorage.getItem('aiit_lang') === 'bn') {
+      pageUrl.searchParams.set('lang', 'bn');
+      location.replace(pageUrl);
+      return;
+    }
+  } catch { /* The language URL still works when storage is unavailable. */ }
+  const bangla = document.documentElement.lang === 'bn';
   const menu = document.querySelector('.menu-toggle');
   const links = document.querySelector('.public-links');
   menu?.addEventListener('click', () => { const open = menu.getAttribute('aria-expanded') !== 'true'; menu.setAttribute('aria-expanded', String(open)); links.classList.toggle('open', open); });
   links?.addEventListener('click', e => { if (e.target.closest('a')) { links.classList.remove('open'); menu.setAttribute('aria-expanded','false'); } });
   document.addEventListener('keydown', e => { if(e.key === 'Escape' && links?.classList.contains('open')) {links.classList.remove('open');menu.setAttribute('aria-expanded','false');menu.focus();} });
-  const demos = [ ['EMPLOYEE REQUEST', '“My Outlook isn’t connecting. Can you help me get back to work?”'], ['AI RECOMMENDATION', 'Find approved Outlook configuration guidance. Check TLS settings, then ask the requester to verify.'], ['POLICY & HANDOFF', 'No mailbox access performed. If the steps don’t resolve the issue, route the request to an IT engineer.'] ];
+  const demos = bangla ? [
+    ['কর্মীর অনুরোধ', '“আমার Outlook সংযোগ পাচ্ছে না। কীভাবে ঠিক করব?”'],
+    ['AIIT-এর পরামর্শ', 'Outlook-এর অনুমোদিত সহায়িকা দেখে TLS সেটিংস যাচাই করুন। তারপর সংযোগ কাজ করছে কি না জানান।'],
+    ['আইটি সাপোর্টের সাহায্য', 'ধাপগুলো কাজে না এলে, অনুরোধ আইটি সাপোর্টে পাঠান।'],
+  ] : [ ['EMPLOYEE REQUEST', '“My Outlook isn’t connecting. Can you help me get back to work?”'], ['AI RECOMMENDATION', 'Find approved Outlook configuration guidance. Check TLS settings, then ask the requester to verify.'], ['POLICY & HANDOFF', 'No mailbox access performed. If the steps don’t resolve the issue, route the request to an IT engineer.'] ];
   document.querySelectorAll('[data-demo]').forEach(button => button.addEventListener('click', () => { document.querySelectorAll('[data-demo]').forEach(b => {b.classList.toggle('active',b===button);b.setAttribute('aria-pressed',String(b===button));}); const demo=demos[Number(button.dataset.demo)];document.querySelector('#demo-label').textContent=demo[0];document.querySelector('#demo-text').textContent=demo[1]; }));
-  const portals={employee:['Get back to what you do best.','Create requests, follow progress and get guided support without losing context.',['Personal support queue','AI-guided troubleshooting','Equipment & knowledge']],it:['Less chasing. More resolving.','Work the authorized queue, investigate recommendations and keep every handoff accountable.',['Scoped ticket operations','Approval center','Assets, audit & service health']],cto:['Clarity for the decisions that matter.','Review escalations, assess critical requests and oversee approvals within your authority.',['Executive escalation queue','Critical request review','Cross-SBU operational summary']]};
+  const portals = bangla ? {
+    employee: ['সহায়তা নিয়ে কাজে ফিরুন।', 'অনুরোধ পাঠান, অগ্রগতি দেখুন ও সমাধানের ধাপ অনুসরণ করুন।', ['আমার সহায়তার অনুরোধ', 'AIIT-এর নির্দেশনা', 'সরঞ্জাম ও সহায়িকা']],
+    it: ['সহায়তার অনুরোধ দেখুন', 'আপনার জন্য নির্ধারিত অনুরোধ, সমাধানের পরামর্শ ও কাজের অগ্রগতি দেখুন।', ['সহায়তার অনুরোধ', 'অনুমোদন', 'সরঞ্জাম ও কাজের রেকর্ড']],
+    cto: ['গুরুত্বপূর্ণ সিদ্ধান্ত নিন', 'পাঠানো অনুরোধ, ব্যবসার ওপর প্রভাব ও আপনার অনুমোদনের অপেক্ষায় থাকা কাজ দেখুন।', ['পর্যালোচনার অনুরোধ', 'জরুরি সমস্যা', 'বিভাগগুলোর কাজের সারাংশ']],
+  } : {employee:['Get back to what you do best.','Create requests, follow progress and get guided support without losing context.',['Personal support queue','AI-guided troubleshooting','Equipment & knowledge']],it:['Less chasing. More resolving.','Work the authorized queue, investigate recommendations and keep every handoff accountable.',['Scoped ticket operations','Approval center','Assets, audit & service health']],cto:['Clarity for the decisions that matter.','Review escalations, assess critical requests and oversee approvals within your authority.',['Executive escalation queue','Critical request review','Cross-SBU operational summary']]};
   const portalButtons = [...document.querySelectorAll('[data-portal]')];
   portalButtons.forEach((button,index) => {button.addEventListener('click',()=>{portalButtons.forEach(b=>{b.setAttribute('aria-selected',String(b===button));b.tabIndex=b===button?0:-1;});const [title,copy,modules]=portals[button.dataset.portal];document.querySelector('#portal-title').textContent=title;document.querySelector('#portal-description').textContent=copy;document.querySelector('#portal-modules').replaceChildren(...modules.map(text=>{const span=document.createElement('span');span.textContent=text;return span;}));document.querySelector('#portal-story').setAttribute('aria-labelledby',button.id);});button.addEventListener('keydown',e=>{let next;if(e.key==='ArrowRight')next=(index+1)%portalButtons.length;if(e.key==='ArrowLeft')next=(index+portalButtons.length-1)%portalButtons.length;if(e.key==='Home')next=0;if(e.key==='End')next=portalButtons.length-1;if(next!==undefined){e.preventDefault();portalButtons[next].click();portalButtons[next].focus();}});});
   document.querySelectorAll('[data-year]').forEach(el => el.textContent=String(new Date().getFullYear()));

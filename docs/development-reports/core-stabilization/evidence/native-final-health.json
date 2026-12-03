@@ -1,0 +1,47 @@
+{
+  "measuredAt": "2026-11-30T08:14:45.618Z",
+  "probeDurationMs": 1375,
+  "postgres": "postgres",
+  "bridge": "connected",
+  "router": true,
+  "activeFaults": 0,
+  "vmReady": [
+    true,
+    true
+  ],
+  "healthyNamespaces": 6,
+  "mail": {
+    "employee-003": {
+      "smtp": true,
+      "imap": true,
+      "smtpAuth": true,
+      "imapAuth": true
+    },
+    "employee-005": {
+      "smtp": true,
+      "imap": true,
+      "smtpAuth": true,
+      "imapAuth": true
+    }
+  },
+  "directoryAuthenticated": true,
+  "smb": {
+    "employeeId": "employee-003",
+    "segment": "Business unit 2",
+    "departmentId": "dept-2-1",
+    "source": "guest-enterprise-probe",
+    "service": "files",
+    "data": {
+      "ownAccess": "readable",
+      "otherAccess": "denied"
+    },
+    "measuredAt": "2026-11-30T08:14:46.007629+00:00",
+    "epoch": "4edb8560-3e04-4a99-9b4d-3da735e445e5"
+  },
+  "mailboxEmployee01": 100,
+  "jobStates": {
+    "COMPLETED": 2
+  },
+  "memory": "System-wide memory free percentage: 27%",
+  "diskAvailable": "38Gi"
+}

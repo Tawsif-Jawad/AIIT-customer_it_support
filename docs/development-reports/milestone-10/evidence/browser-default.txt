@@ -1,0 +1,29 @@
+[WebServer] (node:87287) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+Running 17 tests using 1 worker
+
+(node:87288) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   1 tests/e2e/oidc.spec.ts:29:1 › enterprise sign-in restores a cookie session, creates an authorized request and logs out (1.4s)
+  ✓   2 tests/e2e/oidc.spec.ts:76:1 › enterprise provider failure stays fail-closed and never offers development identity selection (336ms)
+  ✓   3 tests/e2e/oidc.spec.ts:89:1 › expired enterprise session clears private workspace and gives sign-in feedback (444ms)
+  ✓   4 tests/e2e/oidc.spec.ts:107:1 › enterprise IT assignment requires the session's Origin and CSRF token (1.4s)
+  ✓   5 tests/e2e/oidc.spec.ts:134:1 › standalone OIDC portal exposes employee guidance and scoped CTO views (665ms)
+  -   6 tests/e2e/oidc.spec.ts:161:1 › synthetic office sign-in supports three fictional roles at mobile width
+(node:87351) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   7 tests/e2e/portal.spec.ts:4:3 › Enterprise IT Support Portal Browser Workflows › Employee uses development sign-in, submits a ticket, and views mock AI guidance (792ms)
+  ✓   8 tests/e2e/portal.spec.ts:34:13 › Synthetic Customer dashboard, navigation and session restoration (472ms)
+  ✓   9 tests/e2e/portal.spec.ts:34:13 › Synthetic IT Administrator dashboard, navigation and session restoration (512ms)
+  ✓  10 tests/e2e/portal.spec.ts:34:13 › Synthetic CTO dashboard, navigation and session restoration (526ms)
+  ✓  11 tests/e2e/portal.spec.ts:47:1 › slow initial data cannot reset an early support-form navigation (351ms)
+  ✓  12 tests/e2e/portal.spec.ts:62:3 › M1 catalog fields validate and retain unrelated input at 390px (1.7s)
+  ✓  13 tests/e2e/portal.spec.ts:62:3 › M1 catalog fields validate and retain unrelated input at 1280px (875ms)
+  ✓  14 tests/e2e/portal.spec.ts:105:1 › development sign-in waits for initialization and keeps the entered identity (330ms)
+  ✓  15 tests/e2e/portal.spec.ts:126:1 › the initial identity stays in the selector and can sign in with an empty email field (398ms)
+  ✓  16 tests/e2e/portal.spec.ts:137:1 › home review keeps the employee’s draft when the dashboard refreshes in another language (395ms)
+  ✓  17 tests/e2e/terminal.spec.ts:5:3 › Terminal & Automation Dashboard End-to-End Browser Slice › Employee has no terminal tab; IT Admin enrolls local test agent, runs real diagnostic command, and views genuine output + audit record (1.5s)
+
+  1 skipped
+  16 passed (15.0s)

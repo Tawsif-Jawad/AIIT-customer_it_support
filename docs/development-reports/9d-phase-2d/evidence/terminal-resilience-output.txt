@@ -1,0 +1,45 @@
+✔ AU01 retired/unassigned assets cannot be resurrected through acknowledgement (38.037542ms)
+✔ AU02 repeated custody acknowledgement does not duplicate custody or audit history (13.88475ms)
+✔ AU03 read-only health/catalog/ticket requests never replace the persisted dataset (12.262375ms)
+✔ AU04 unsupported Mailpit transport cannot claim delivery or expose a ready state (0.102542ms)
+✔ AU05 local mock processing retries a failed notification after recovery (28.837834ms)
+✔ AU06 invalid pagination is rejected instead of returning null metadata (9.859292ms)
+✔ API inventory: public routes, authentication errors, protected resources and missing routes (34.541917ms)
+✔ API inventory: category/KB filtering and authorized mock AD lookup (21.160417ms)
+✔ API inventory: ticket creation rejects malformed fields and uses trusted actor scope (22.616334ms)
+✔ API inventory: search/filter/page boundaries return only authorized records (46.952167ms)
+✔ API inventory: requester/IT/CTO lifecycle, comments, immutable approvals and restart (128.738ms)
+✔ API inventory: supported exceptional states enforce state graph and persist events (50.313209ms)
+✔ AU10 malformed cookie logout clears safely instead of generating server error (8.889458ms)
+✔ API rate limiter rejects excess requests and recovers after its window (109.540333ms)
+✔ AU11 requester notification metrics never expose another user mock-delivery count (94.303042ms)
+✔ API mutation negatives reject missing fields, bad notes and unauthorized ownership (79.111792ms)
+✔ approval cannot enable real AD/mail writes and unsafe transport mode stays rejected (4.760875ms)
+▶ Day 1-9 functional completion
+  ✔ authenticates synthetic roles (19.388959ms)
+  ✔ reviews overdue SLA tickets once and exposes breach status (25.214792ms)
+  ✔ registers, assigns and retires assets without double assignment (48.596708ms)
+  ✔ binds approval parameters, expires approvals and consumes decisions once (60.659125ms)
+  ✔ uploads, lists and hashes synthetic ticket attachments (16.316917ms)
+  ✔ provides authorized operational reporting and SLA policy visibility (22.430916ms)
+✔ Day 1-9 functional completion (214.654833ms)
+✔ Command Registry & Parameter Validation: rejects unregistered commands, shell injection, path traversal, and non-allowlisted hosts (1.385ms)
+✔ Sanitization & Prompt-Injection Defense: strips ANSI OSC/CSI escape sequences, redacts secrets, and frames untrusted terminal output (0.86575ms)
+✔ Scenario 4 & Security: Unauthorized Employee/Customer terminal access, token reuse, spoofing, and cross-device access are denied and audited (196.850792ms)
+✔ Scenario 5 & Live SSE Streaming: IT Admin executes genuine local OS diagnostics, streams output over SSE, and records audit trail (215.128917ms)
+✔ Scenario 1, 2, 3 & 6: Autonomous AI intake diagnostics, Approval-gated repairs (with replay/expiry protection), IT/CTO Escalation, and Offline Device non-fallback (161.627958ms)
+✔ Reliability: Timeouts, Process-Tree Termination, Emergency Stop, Server Restart Recovery, and Database Outage Fail-Closed (176.430375ms)
+✔ enrollment rechecks business-unit scope and fences duplicate tokens for one hostname (35.009792ms)
+✔ Phase 2 Hardening: absolute executable paths, malicious PATH immunity, symlink escape defense, split-chunk secret redaction, credential file 0600 & durable replay nonces, cross-SBU & cross-user device guards (126.07425ms)
+✔ Phase 3 Live macOS Verification: executes every supported macOS diagnostic genuinely and verifies disposable repair pre/post-conditions (1904.309292ms)
+✔ Phase 5 HTTPS/TLS & mTLS Agent Security: verifies server CA, rejects wrong CA & wrong SAN hostname, enforces mTLS client certs, expires credentials, and survives connection drops (230.900125ms)
+✔ Phase 6 Adversarial AI Verification: blocks prompt injection in tickets & output, prevents cross-user device selection, blocks repair approval bypass, and prevents premature closure (68.167416ms)
+✔ Phase 7 PostgreSQL Terminal Persistence: concurrent agent claims, concurrent approvals, duplicate requests, emergency stop persistence, and server restart recovery (2074.877959ms)
+ℹ tests 35
+ℹ suites 1
+ℹ pass 35
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6890.5955

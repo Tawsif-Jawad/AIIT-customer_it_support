@@ -1,0 +1,7 @@
+Read-only live listener sampling.
+127.0.0.1:3000 HTTP 000
+curl exit 7
+127.0.0.1:4000 HTTP 000
+curl exit 7
+127.0.0.1:8080 HTTP 000
+curl exit 7

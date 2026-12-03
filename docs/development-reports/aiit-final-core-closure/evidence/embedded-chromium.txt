@@ -1,0 +1,7 @@
+PASS signed SOCC iframe launch and assigned employee OIDC popup
+PASS employee request history in the frame
+PASS frame CSP restricts fetch to the workstation API
+PASS sign-out returns to embedded sign-in
+PASS staff session refusal appears without rendering a staff workspace
+PASS standalone and workstation pages reject an unapproved frame
+[["GET /api/workstation/api/health 200",4],["GET /api/workstation/api/auth/config 200",4],["GET /api/workstation/api/auth/me 401",3],["GET /api/workstation/api/auth/me 200",2],["GET /api/workstation/api/catalog 200",1],["GET /api/workstation/api/analytics/summary 200",1],["GET /api/workstation/api/tickets 200",1],["GET /api/workstation/api/assets 200",1],["GET /api/workstation/api/tickets/office-ticket-0 200",1],["GET /api/workstation/api/tickets/office-ticket-0/attachments 200",1],["POST /api/workstation/api/auth/logout 200",1]]

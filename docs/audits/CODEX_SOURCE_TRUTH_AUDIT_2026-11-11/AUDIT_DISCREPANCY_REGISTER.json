@@ -1,0 +1,248 @@
+{
+  "auditedSha": "5d42b59ce0484512c851ee78c0ee24f0b77c3ad8",
+  "materialClaims": [
+    {
+      "claim": "Correct head and no tracked changes or named remediation branch",
+      "classification": "VERIFIED",
+      "finding": "Read-only git ls-remote and local refs confirm. No broad claim about all activity in other clones or deleted refs."
+    },
+    {
+      "claim": "HEAD subject, recent history, local-only branches and sample untracked names",
+      "classification": "INCORRECT",
+      "finding": "See evidence/git.txt. The real subject is docs: record dependent Day 4 draft PR and hosted CI billing block. Six local branches each have matching names on origin. Local main is behind two."
+    },
+    {
+      "claim": "Express, React and Vite execution, JsonRepository and Repository interface",
+      "classification": "INCORRECT",
+      "finding": "Native HTTP, server templates and browser JS. No matching top-level source paths or framework runtime."
+    },
+    {
+      "claim": "Exact eight missing operations",
+      "classification": "INCORRECT",
+      "finding": "The route list includes unsupported routes and omits others. The corrected endpoint matrix uses actual dispatch."
+    },
+    {
+      "claim": "OPEN and PENDING_APPROVAL and mandatory unredacted descriptions",
+      "classification": "INCORRECT",
+      "finding": "Current states and paired observations are NEW versus ASSIGNED_TO_IT for the privileged fixture. AWAITING_APPROVAL exists. Raw-description retention is a policy decision."
+    },
+    {
+      "claim": "Requester escalation intent",
+      "classification": "PARTIALLY VERIFIED",
+      "finding": "Recipient and channel verified. Model is Notification plus NotificationJob. SLA breach and delivery were not measured."
+    },
+    {
+      "claim": "Global subject uniqueness",
+      "classification": "VERIFIED",
+      "finding": "Confirmed DB constraint. Multi-issuer requirement and vulnerability claims lack support."
+    },
+    {
+      "claim": "User deletion cascades protected history",
+      "classification": "INCORRECT",
+      "finding": "Actual FK actions and history triggers block the tested parent deletions. The bundled recheck evidence itself shows blocked ticket deletion."
+    },
+    {
+      "claim": "Unbounded pending OIDC map",
+      "classification": "INCORRECT",
+      "finding": "Cap 1024, five-minute TTL and pruning on initiation. The recheck evidence itself describes the cap."
+    },
+    {
+      "claim": "Inline React initial state and Express Helmet",
+      "classification": "INCORRECT",
+      "finding": "Inline vanilla behavior and external assets. Missing CSP separately verified."
+    },
+    {
+      "claim": "DEF-009, DEF-011, DEF-012 and DEF-013 definitions",
+      "classification": "INCORRECT",
+      "finding": "Port confusion, metadata parsing, mock AI and live AD are substituted for four original findings."
+    },
+    {
+      "claim": "Ten local passing command results and numerical counts",
+      "classification": "PARTIALLY VERIFIED",
+      "finding": "Independent rerun reproduced the counts and passing audit. Recheck commands, named unit suites, package/build details and platform narrative do not match the repository."
+    },
+    {
+      "claim": "Recheck raw log provenance and all 13 reproduced",
+      "classification": "UNSUPPORTED",
+      "finding": "Named raw logs are absent from the recheck folder. The two supplied probe scripts are byte-identical and address only seven behaviors. The bundled JSON has real-state terminology but does not prove author execution."
+    },
+    {
+      "claim": "Day 5 cutover no-go and hosted billing blocker",
+      "classification": "VERIFIED",
+      "finding": "Correct gates independently supported. Corrected prerequisites and safe local work are separate decisions."
+    },
+    {
+      "claim": "No regressions or new defects",
+      "classification": "UNSUPPORTED",
+      "finding": "Same SHA proves no committed delta between the stated baselines. Passing coverage cannot establish absence of latent defects."
+    },
+    {
+      "claim": "Attribution to wrong repository or fabrication",
+      "classification": "UNSUPPORTED",
+      "finding": "Nonexistent references and incompatible claims are demonstrable. Their provenance and author intent cannot be inferred from available evidence."
+    }
+  ],
+  "perDefect": [
+    {
+      "id": "DEF-001",
+      "recheck": "Unwired JsonRepository singleton and exactly eight missing interface methods",
+      "truth": "Documented Day 3/4 boundary. Native API binds JSON directly, no runtime storage selector, no PostgreSQL session adapter and standalone worker exits. See full endpoint matrix."
+    },
+    {
+      "id": "DEF-002",
+      "recheck": "PostgreSQL OPEN versus JSON PENDING_APPROVAL, raw description mandated",
+      "truth": "PostgreSQL NEW with one event, no AI or approval, requested LOW. JSON ASSIGNED_TO_IT with a pending approval and classifier escalation for synthetic privileged input. Neither validates category-specific keys. PostgreSQL redacts description, JSON retains it and redacts AI prompt."
+    },
+    {
+      "id": "DEF-003",
+      "recheck": "Requester-only OutboxNotification with catastrophic SLA claim",
+      "truth": "PostgreSQL correctly transitions to CRITICAL and records escalation history but creates requester IN_APP_ONLY Notification and queued NotificationJob. JSON creates CTO EMAIL_AND_IN_APP intent under mock transport."
+    },
+    {
+      "id": "DEF-004",
+      "recheck": "Global uniqueness collision, possible multi-IdP DoS",
+      "truth": "P2002 with distinct issuer and same subject. Day 4 intentionally retains global subject uniqueness and resolves an exact issuer/subject pair. No account takeover shown."
+    },
+    {
+      "id": "DEF-005",
+      "recheck": "Cascade deletes tickets/history on user deletion",
+      "truth": "Ticket cascades to protected history are rejected. Audit actor SET NULL is rejected by the audit UPDATE guard. Ticket, events and audit actor remain intact."
+    },
+    {
+      "id": "DEF-006",
+      "recheck": "Static React TicketSubmission ignores JSON Schema",
+      "truth": "Native ticket and assistant forms omit category-specific fields. Direct POST with empty AD payload returns 201. Catalog schema is an array of typed fields."
+    },
+    {
+      "id": "DEF-007",
+      "recheck": "Express req.ip and trust proxy",
+      "truth": "Native API keys on socket peer and does not consume X-Forwarded-For. With real loopback web proxy, distinct forwarded header values share one 250/minute bucket. Limiter retains seen keys."
+    },
+    {
+      "id": "DEF-008",
+      "recheck": "Unbounded pendingStates map and passive expiry only",
+      "truth": "1,024 slots, five-minute expiry with pruning on begin. Actual login endpoint returns 503 at request 1,025 with simulated time windows, then accepts after expiry."
+    },
+    {
+      "id": "DEF-009",
+      "recheck": "Port confusion involving Vite and Express",
+      "truth": "No listeners on default ports 3000/4000 at inspection. Historical stale-process observation remains historical."
+    },
+    {
+      "id": "DEF-010",
+      "recheck": "React window.__INITIAL_STATE__ hydration requires Helmet nonce",
+      "truth": "Native inline script and separate portal.js coexist. HTTP /app has no CSP or HSTS and has DENY and nosniff. No exploit demonstrated."
+    },
+    {
+      "id": "DEF-011",
+      "recheck": "Untyped Prisma metadata",
+      "truth": "Native start commands do not invoke Nest, Next, React, Redis/BullMQ or Tailwind. Next scaffold remains tracked."
+    },
+    {
+      "id": "DEF-012",
+      "recheck": "Mock AI and missing live model integration",
+      "truth": "Compose mounts older realm with direct access grants enabled, wildcard redirect and no PKCE S256 setting. Local Day 4 realm hardens these settings."
+    },
+    {
+      "id": "DEF-013",
+      "recheck": "Missing live AD sync",
+      "truth": "Network recommendation explicitly labels simulation and dryRun is true, while nested tool output lacks simulated marker. JSON year hardcodes 2026. Sparse valid legacy numbers collide, returning 500 and rolling back."
+    }
+  ],
+  "absentPaths": {
+    "prisma/migrations/": [
+      "03_ALL_13_DEFECTS_STATUS.md:28"
+    ],
+    "prisma/schema.prisma": [
+      "03_ALL_13_DEFECTS_STATUS.md:27",
+      "03_ALL_13_DEFECTS_STATUS.md:28",
+      "06_DATABASE_WORKFLOW_RECHECK.md:82",
+      "10_REMAINING_MODIFICATIONS.md:64",
+      "10_REMAINING_MODIFICATIONS.md:83"
+    ],
+    "src/ai/mock-ai-engine.ts": [
+      "03_ALL_13_DEFECTS_STATUS.md:35"
+    ],
+    "src/auth/__tests__/ad-authenticator.test.ts": [
+      "05_SECURITY_RECHECK.md:21"
+    ],
+    "src/auth/__tests__/jwt.test.ts": [
+      "05_SECURITY_RECHECK.md:18"
+    ],
+    "src/auth/__tests__/oidc-client.test.ts": [
+      "05_SECURITY_RECHECK.md:20"
+    ],
+    "src/auth/__tests__/rate-limiter.test.ts": [
+      "05_SECURITY_RECHECK.md:19"
+    ],
+    "src/auth/__tests__/rbac.test.ts": [
+      "05_SECURITY_RECHECK.md:22"
+    ],
+    "src/auth/__tests__/session-token.test.ts": [
+      "05_SECURITY_RECHECK.md:17"
+    ],
+    "src/auth/oidc-client.ts": [
+      "03_ALL_13_DEFECTS_STATUS.md:31",
+      "04_CODE_CHANGE_REVIEW.md:53",
+      "05_SECURITY_RECHECK.md:77",
+      "10_REMAINING_MODIFICATIONS.md:110"
+    ],
+    "src/auth/rate-limiter.ts": [
+      "03_ALL_13_DEFECTS_STATUS.md:30",
+      "04_CODE_CHANGE_REVIEW.md:49",
+      "05_SECURITY_RECHECK.md:70",
+      "10_REMAINING_MODIFICATIONS.md:101"
+    ],
+    "src/components/TicketSubmission.tsx": [
+      "03_ALL_13_DEFECTS_STATUS.md:29",
+      "04_CODE_CHANGE_REVIEW.md:57",
+      "07_FRONTEND_FUNCTIONAL_RECHECK.md:34",
+      "10_REMAINING_MODIFICATIONS.md:92"
+    ],
+    "src/db/__tests__/postgres-outbox.test.ts": [
+      "06_DATABASE_WORKFLOW_RECHECK.md:18"
+    ],
+    "src/db/__tests__/postgres-repository.test.ts": [
+      "06_DATABASE_WORKFLOW_RECHECK.md:17"
+    ],
+    "src/db/__tests__/triggers.test.ts": [
+      "06_DATABASE_WORKFLOW_RECHECK.md:19"
+    ],
+    "src/db/postgres-repository.ts": [
+      "03_ALL_13_DEFECTS_STATUS.md:24",
+      "03_ALL_13_DEFECTS_STATUS.md:25",
+      "03_ALL_13_DEFECTS_STATUS.md:26",
+      "03_ALL_13_DEFECTS_STATUS.md:27",
+      "03_ALL_13_DEFECTS_STATUS.md:34",
+      "04_CODE_CHANGE_REVIEW.md:39",
+      "05_SECURITY_RECHECK.md:38",
+      "10_REMAINING_MODIFICATIONS.md:18",
+      "10_REMAINING_MODIFICATIONS.md:35",
+      "10_REMAINING_MODIFICATIONS.md:50"
+    ],
+    "src/db/repository.ts": [
+      "03_ALL_13_DEFECTS_STATUS.md:24"
+    ],
+    "src/integrations/ad-sync.ts": [
+      "03_ALL_13_DEFECTS_STATUS.md:36"
+    ],
+    "src/server.ts": [
+      "03_ALL_13_DEFECTS_STATUS.md:24",
+      "03_ALL_13_DEFECTS_STATUS.md:32",
+      "03_ALL_13_DEFECTS_STATUS.md:33",
+      "04_CODE_CHANGE_REVIEW.md:45",
+      "05_SECURITY_RECHECK.md:84",
+      "06_DATABASE_WORKFLOW_RECHECK.md:24",
+      "06_DATABASE_WORKFLOW_RECHECK.md:31",
+      "06_DATABASE_WORKFLOW_RECHECK.md:33",
+      "07_FRONTEND_FUNCTIONAL_RECHECK.md:53",
+      "07_FRONTEND_FUNCTIONAL_RECHECK.md:65",
+      "10_REMAINING_MODIFICATIONS.md:101",
+      "10_REMAINING_MODIFICATIONS.md:119"
+    ],
+    "src/types/": [
+      "04_CODE_CHANGE_REVIEW.md:75",
+      "07_FRONTEND_FUNCTIONAL_RECHECK.md:36"
+    ]
+  }
+}

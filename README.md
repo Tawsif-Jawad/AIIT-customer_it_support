@@ -10,13 +10,15 @@ Powered by Upstra Communications Limited.
 
 Open [AIIT](http://localhost:3000/) for the public product page and [the workspace](http://localhost:3000/app) for development sign-in. The premium redesign includes the interactive dotted AIIT footer, responsive workspaces, API-backed assistant requests, comments, catalog and notifications. See [UI redesign evidence and limitations](docs/UI_REDESIGN.md).
 
+**December 2026 workspace redesign (branch `claude/project-thread-lqt1vk`, not yet merged):** role-based navigation (employees see Home, My requests, Device health and Notifications), an Ask AIIT-first employee home, truthful device-health states, a CTO executive overview from live data, a unified design system (`apps/web/public/app.css`) and a motion system with an in-app Reduce motion setting. See [the redesign reports](docs/ui-redesign-2026-12/01_EXECUTIVE_SUMMARY.md).
+
 ## Verified implementation
 
 The current local application runs a TypeScript Node HTTP frontend/proxy and API, with local JSON-file persistence, development HMAC tokens, role/SBU checks, ticket workflows, deterministic mock AI, and mock directory/mail adapters. Next.js, NestJS, Prisma, and BullMQ appear in manifests or scaffolding; their production integrations are not wired into the running application. Seed SBUs, policies, knowledge articles, and identities are demo fixtures, not confirmed company configuration.
 
 Recovery fixed a generated browser-script syntax error that prevented login, dashboard rendering, and health initialization. Requests now have deadlines and health identifies mock or unverified dependencies. Development identity enumeration, email-only login, and development token verification are disabled in production or non-development authentication modes. Live OIDC is not yet implemented.
 
-See [implementation status](docs/IMPLEMENTATION_STATUS.md) for evidence and release blockers. `npm run build` checks module imports and generated browser-script syntax; it is not a TypeScript compiler or production bundle.
+See [implementation status](docs/IMPLEMENTATION_STATUS.md) for evidence and release blockers. `npm run build` now runs real TypeScript checking followed by native module/browser-script smoke verification. It produces no framework bundle because the executing application uses native Node TypeScript. `npm run lint` now runs ESLint.
 
 ## Repository Structure
 ```text
@@ -29,6 +31,7 @@ See [implementation status](docs/IMPLEMENTATION_STATUS.md) for evidence and rele
 │   ├── shared/       # Shared Domain Types, State Machine, RBAC Policies, Input Validation, Redaction
 │   └── connectors/   # AD Adapter, Email Transport, Mailbox Provisioning Interface, AI Orchestrator
 ├── infra/            # Docker Compose (PostgreSQL, Redis, Keycloak, Mailpit) & Keycloak Realm JSON
+├── socc/             # Synthetic Office Control Center, workstation UI & VM guest source
 ├── docs/             # SRS, Architecture, AD/Email Integration, Security, Roadmap, Test Report, ADRs
 ├── tests/            # Unit, Full-Stack Integration, and Playwright E2E Browser Tests
 ├── .env.example      # Environment variable template (no hardcoded secrets)
@@ -37,19 +40,32 @@ See [implementation status](docs/IMPLEMENTATION_STATUS.md) for evidence and rele
 
 ---
 
+## SOCC and workstation
+
+See the [SOCC 3.0 setup guide](docs/development-reports/socc-3.0/09_INSTALLATION_AND_STARTUP_GUIDE.md) for the native virtual office and workstation, the [SOCC 3.0 Final Milestone Closure & Handover Report](docs/development-reports/socc-3.0-milestone-closure/SOCC_3.0_HANDOVER_REPORT.md) (**Milestone Verdict: `PASS`**; Native Terminal Integration: **`PARTIAL`**; Phase: **Stabilization & Maintenance**), and the [SOCC README](socc/README.md) for the standalone simulator.
+
 ## Quick Start Commands
 
 ### 1. Local runtime
-Use Node 26.8.1 (`.node-version`). The running native modules require no installed third-party packages. The declared pnpm toolchain and dependency lockfile still need reconciliation before a production build.
+Use Node 26.8.1 (`.node-version`) and pnpm 9.15.0 (`packageManager`). The runtime now uses Zod for full persisted-record validation. Install the locked toolchain before starting:
 
 ```bash
-npm test
-npm run build
+npm exec --yes --package=pnpm@9.15.0 -- pnpm install --frozen-lockfile --ignore-scripts
+npm exec --yes --package=pnpm@9.15.0 -- pnpm db:generate
+npm exec --yes --package=pnpm@9.15.0 -- pnpm typecheck
+npm exec --yes --package=pnpm@9.15.0 -- pnpm lint
+npm exec --yes --package=pnpm@9.15.0 -- pnpm test
+npm exec --yes --package=pnpm@9.15.0 -- pnpm build
+# Chromium E2E uses disposable loopback servers and data:
+npm exec --yes --package=pnpm@9.15.0 -- pnpm exec playwright install chromium
+npm exec --yes --package=pnpm@9.15.0 -- pnpm test:e2e
 # Explicit local demo opt-in; .env is not loaded automatically.
 NODE_ENV=development AUTH_MODE=dev_oidc MAIL_PROVIDER=mock npm run start:api
 # In another terminal:
 npm run start:web
 ```
+
+Database tests create and remove a synthetic local PostgreSQL cluster when initdb/pg_ctl/psql/pg_dump are available; they never use an external DATABASE_URL. Set DB_REQUIRED=true and PG_BINDIR to require the database gate. Current import/migration verification does not switch runtime storage.
 
 A missing local JSON file initializes demo fixtures. Existing files are never reset: `db:seed` now refuses destructive reset. Do not start the standalone worker in JSON mode; notifications run within the API transaction. Development sign-in requires both explicit environment settings above. Enterprise authentication remains unavailable and fails closed.
 
@@ -75,3 +91,11 @@ Development only: use the quick-selector on the login screen (`http://localhost:
 | `farhana.ahmed@upstra.local` | `CTO` | `SBU-CORP` | Review CTO Escalation Queue, approve critical changes, inspect Audit Logs |
 
 > **Important Security Note**: `tawsif.zawad@upstra.com` is used strictly as a seeded user identity record. No real emails are sent to this address, and no SMTP/AD server parameters are assumed.
+
+## No-cloud-cost verification fallback
+
+Run `node scripts/verify-local.ts` to execute all ten mandatory checks and save actual logs/exit codes in a temporary evidence directory. PostgreSQL binaries and Chromium prerequisites must be installed; missing prerequisites fail the run. This is local development verification, not hosted CI acceptance. See [no-cost recovery and CircleCI preparation](docs/ci/NO_COST_VERIFICATION.md) and the [prepared GitHub Support request](docs/ci/GITHUB_SUPPORT_REQUEST.md). CircleCI is not connected; existing GitHub checks/protection remain required.
+
+## Two-Branch Git Policy (`main` + `development`)
+
+All ongoing engineering and verification work by Antigravity and Codex occurs on the permanent `development` branch; `main` remains the protected, stable baseline updated only via reviewed and CI-verified release promotions (`development -> PR -> review -> CI -> main`). Do not create separate permanent branches for individual development days. See the [Two-Branch Policy and Migration Reports](docs/development-reports/git-two-branch-migration/TWO_BRANCH_POLICY.md).

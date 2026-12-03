@@ -1,0 +1,9 @@
+# Fictional mailbox provisioning
+
+`synthetic.mailbox.provision` v1.0.0 is a PRIVILEGED_WRITE, SYNTHETIC_ONLY runbook. The isolated office adds catalog ID `cat-synthetic-mailbox` and the approval-only selector `synthetic_mailbox_provision`. To enable it in a disposable local harness, use `pnpm synthetic:up --enable-synthetic-unlock --enable-synthetic-mailbox`. An ordinary harness startup leaves both privileged capabilities disabled.
+
+An active employee without a fixture mailbox can request their own fictional mailbox. The server accepts no address, owner, target, SBU override or server configuration from the request. The only address derivation maps the authoritative `FIC-NNN` identifier to lowercase `fic-NNN@example.test`. Existing mailboxes and unsupported mailbox changes stay with IT. Critical and high-severity requests use existing human handling.
+
+The proposal selects the first eligible fixture IT reviewer in the requester's SBU and binds that identity. The reviewer must also retain active same-SBU IT authority when deciding and when dispatching. The canonical SHA-256 binding covers ticket, run, approval, runbook and policy versions, action, requester and owner, fixture epoch, SBU, designated reviewer, expected absent mailbox and revision, derived address, and expiry. The existing human decision endpoint requires the reviewed digest and version. The existing durable claim remains single-use.
+
+The simulated adapter assigns a stable mailbox ID and writes the account state, operation key and witness in one transaction. The worker separately reads the keyed operation and authoritative mailbox state. Successful verification requires the identical employee, SBU, address, mailbox ID and revision. The ticket stays with IT and receives an in-app status. This workflow uses no mail delivery or live mail connector.

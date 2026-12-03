@@ -1,0 +1,21 @@
+{
+  "commit": "187ee3d02b1d6294241f12caad0503f772fd87b3",
+  "automaticDns": true,
+  "pendingRequesterConfirmation": true,
+  "employeeClosed": true,
+  "duplicateReceiptSuppressed": true,
+  "unauthorizedSourceRejected": true,
+  "unrelatedRequestRejected": true,
+  "unverifiedResultRejected": true,
+  "bridgeRestartedWithPersistedReceipt": true,
+  "soccRestartedWithPersistedReceipt": true,
+  "repairCount": 1,
+  "humanEscalationToCto": true,
+  "supersededVersionRejected": true,
+  "englishSuccessNotice": true,
+  "englishFailureNotice": true,
+  "banglaSuccessNotice": true,
+  "banglaFailureNotice": true,
+  "employeeRejectionRoutedToIT": true,
+  "privilegedDnsPathRejected": true
+}

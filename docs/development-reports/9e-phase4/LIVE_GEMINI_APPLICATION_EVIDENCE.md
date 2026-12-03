@@ -1,0 +1,7 @@
+# Live Gemini application evidence
+
+**Both authorized application requests remained unspent.** The historical Phase 2 artifact records Free Tier and disabled billing for a completed run. It supplies no current project billing, key binding, or remaining quota verification for Phase 4. Current zero-spend eligibility could not be established. No provider call, exploratory request, or retry was made. Actual Phase 4 expenditure was USD 0.
+
+The unified candidate's application integration was exercised through the real Ask AIIT ticket and proactive incident API routes with an injected transport. Tests confirmed current sealed evidence, business-unit opt-in and ownership, budget, deduplication, quota breaker, safe output and absence of employee or raw terminal fields in the provider payload. The Windows and Linux diagnostics lab forced the mock setting. Shared demonstrations were untouched.
+
+Once the owner supplies current authenticated project evidence of disabled billing, key-to-project binding, model eligibility and enough free-tier quota, use the existing [two-request application procedure](../9e-phase3/GEMINI_RUNTIME_ACCEPTANCE_PROCEDURE.md). Run the reactive request first and evaluate the stop conditions before the proactive request. Keep the same two-request maximum, zero retries, isolated process, test SBU and normalized evidence scope. The authorization in this milestone depends on those conditions.

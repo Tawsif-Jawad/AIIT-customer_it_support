@@ -1,4 +1,26 @@
+> **Day 1–6 remediation update.** Use the consolidated Day 1–6 feature matrix for current status. The historical matrices below retain the evidence and limitations at their original milestones. [Current evidence](development-reports/DAY1_DAY6_AUDIT_REMEDIATION_2026-11-18/14_REMAINING_RELEASE_BLOCKERS.md)
+
+> Day 4 local update (implemented 2026-11-10 for the 2026-11-11 milestone): optional enterprise Code+PKCE authentication now uses validated discovery/JWKS and opaque sessions; controlled-issuer HTTP/browser tests pass. Real Keycloak/AD and hosted acceptance remain pending. JSON stays the default store. See [authentication contract](security/ENTERPRISE_AUTHENTICATION.md) and [Day 4 report](development-reports/DAY4_DEVELOPMENT_REPORT_2026-11-11.md). Older implementation statements below are historical.
+
+> Day 3 update (2026-11-10): A tested isolated PostgreSQL repository/outbox slice now exists; the application still runs on JSON. See [repository contract](architecture/POSTGRES_REPOSITORY.md) and [Day 3 acceptance](development-reports/DAY3_ACCEPTANCE_2026-11-10.md). Earlier statuses below are historical. Hosted checks, independent review, prerequisite integrations and production cutover remain gates.
+
+> Final Day 2 status (2026-11-09): local compiler/ESLint/locked install, 54 native tests, 4 Chromium E2E cases and disposable PostgreSQL migration/import/restore verification pass. Hosted Actions is blocked by its explicit account payment/spending-limit diagnostic. See [final acceptance](development-reports/DAY2_FINAL_ACCEPTANCE_2026-11-09.md). Historical statuses below must be read with this update; production integrations and runtime database cutover remain incomplete.
+
 > Day 2 delta: JSON request transactions, cross-process lease/stale-write rejection, one-time reasoned approvals, CTO escalation protection, persisted development sessions/logout, transition-note redaction and reset denial are implemented. Standalone JSON worker/non-mock mail are disabled. Expanded SBU assignment scope, real IdP/database/queue and production verification remain incomplete. See development-reports/DAY2_REPORT_2026-11-09.md.
+
+## Workspace UI/UX redesign — 3 December 2026 (branch `claude/project-thread-lqt1vk`, in review)
+
+| Area | Status |
+| --- | --- |
+| Role-based navigation (employee 4 items; IT, CTO and admin groups; account menu) | Implemented, browser-tested |
+| Ask AIIT-first employee home and plain employee status wording (EN/BN) | Implemented, browser-tested |
+| Device health view with truthful states, never healthy without fresh data | Implemented. "Monitoring unavailable" and "No managed device" are browser-tested. The monitored states have not yet been verified with a real agent. |
+| CTO executive overview from live report, analytics and device-health APIs | Implemented. No historical trends, because the backend has none. |
+| Design system (`app.css`) and motion system (tokens, inventory, OS and in-app reduced motion) | Implemented. The Reduce motion persistence is browser-tested. |
+| Accessibility and responsive sweep (4 roles × 5 widths, EN and BN) | 0 automated issues. The screen-reader pass is pending. |
+| Usability testing with real participants | **Pending** |
+
+Details: [docs/ui-redesign-2026-12](ui-redesign-2026-12/01_EXECUTIVE_SUMMARY.md).
 
 # AIIT implementation status — Day 1 verified baseline
 

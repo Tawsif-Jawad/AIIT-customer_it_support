@@ -1,0 +1,41 @@
+{
+  "records": 1984,
+  "chainVerified": true,
+  "stop": {
+    "event": "GUEST_STOPPED",
+    "signal": "SIGTERM",
+    "at": "2026-12-02T09:55:42.929Z"
+  },
+  "archivedFault": {
+    "freeBytes": 4096,
+    "entries": 8,
+    "lastEntryWrittenAt": "2026-12-02T08:50:37.886Z",
+    "earliestEligibleAt": "2026-12-03T08:51:37.886Z",
+    "unchangedControl": true
+  },
+  "manifest": {
+    "files": 0,
+    "excluded": {
+      "otherNames": 0,
+      "notRegular": 0,
+      "multiLink": 0,
+      "foreignOwner": 0,
+      "otherDevice": 0,
+      "tooRecent": 8,
+      "overLimit": 0,
+      "unreadable": 0
+    },
+    "verified": true
+  },
+  "scopedActivations": [
+    "repair.system.cleanup_approved_temp@1.3.0@device-7ea477dd-56b0-4917-9a01-970f61a925c6"
+  ],
+  "highSeverityAllowlistCount": 0,
+  "archivedBoundary": {
+    "at": "2026-12-02T08:50:53.480Z",
+    "stage": "boundary",
+    "repairJobs": 0,
+    "repairDispatched": 0,
+    "terminalApprovals": 0
+  }
+}
