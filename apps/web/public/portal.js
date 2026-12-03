@@ -2536,6 +2536,8 @@ function forgetOverviewReads() { overviewReads.clear(); }
 
 function resetPrivateViews() {
   forgetOverviewReads();
+  window.aiitShell?.clearAccount();
+  if (typeof lastSummary !== 'undefined') lastSummary = null;
   window.aiitAssistant?.reset();
   window.aiitTerminal?.reset();
   currentTickets = [];

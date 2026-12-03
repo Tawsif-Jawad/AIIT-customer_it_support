@@ -567,7 +567,11 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
     function syncLoginIdentity() {
       const select = document.getElementById('login-identity-select');
       const email = document.getElementById('login-email-input').value.trim().toLowerCase();
-      if (!email) return;
+      if (!email) {
+        // An empty box signs in the account shown in the list, so the list must show one.
+        if (select.selectedIndex < 0 && select.options?.length) select.selectedIndex = 0;
+        return;
+      }
       const match = Array.from(select.options || []).find(option => option.value.toLowerCase() === email);
       select.selectedIndex = match ? match.index : -1;
     }

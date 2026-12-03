@@ -9,6 +9,12 @@ test.describe('Enterprise IT Support Portal Browser Workflows', () => {
     await expect(page.locator('#login-identity-select')).toHaveValue('it@example.test');
     await page.fill('#login-email-input', 'employee1@example.test');
     expect(await page.locator('#login-identity-select').evaluate(select => (select as HTMLSelectElement).selectedIndex)).toBe(-1);
+    // Clearing the box again signs in the account the list shows, so the list shows one.
+    await page.fill('#login-email-input', '');
+    const shown = await page.locator('#login-identity-select').inputValue();
+    expect(shown).not.toBe('');
+    await page.click('#login-submit-btn');
+    await expect(page.locator('body.authenticated')).toBeVisible();
   });
 
   test('signing out clears the previous person\'s requests before the next person signs in', async ({ page }) => {
@@ -28,6 +34,10 @@ test.describe('Enterprise IT Support Portal Browser Workflows', () => {
     await expect(page.locator('#login-section')).toBeVisible();
     expect(await page.evaluate('selectedTicketId')).toBeNull();
     expect(await page.evaluate('currentTickets.length')).toBe(0);
+    expect(await page.evaluate('lastSummary')).toBeNull();
+    // The header no longer names the previous person or keeps their account menu.
+    await expect(page.locator('#user-header-controls')).not.toContainText('Synthetic Employee');
+    await expect(page.locator('#account-menu-btn')).toHaveCount(0);
     await expect(page.locator('#ticket-detail-container')).not.toContainText('Private request');
     await expect(page.locator('#ticket-list-container')).not.toContainText('Private request');
 
@@ -36,6 +46,9 @@ test.describe('Enterprise IT Support Portal Browser Workflows', () => {
     await expect(page.getByTestId('active-user-badge')).toContainText('Customer');
     await expect(page.locator('body')).not.toContainText('Private request');
     await expect(page.locator('body')).not.toContainText('Unable to load ticket');
+    // The next person's account menu is rebuilt with its views.
+    await openView(page, 'profile');
+    await expect(page.locator('#user-header-controls')).not.toContainText('Synthetic Employee');
   });
 
   test('a rejected sign-in names the email problem and a valid sign-in then succeeds', async ({ page }) => {
