@@ -267,7 +267,7 @@ export interface TerminalExecutionJob {
   parametersHash: string;
   status: ExecutionJobStatus;
   approvalId: string | null;
-  policyDecision: 'ALLOWED_AUTOMATIC' | 'ALLOWED_IT_CONTROLLED' | 'REQUIRES_APPROVAL' | 'DENIED';
+  policyDecision: 'ALLOWED_AUTOMATIC' | 'ALLOWED_IT_CONTROLLED' | 'ALLOWED_USER_CONSENTED' | 'REQUIRES_APPROVAL' | 'DENIED';
   policyReason: string;
   attempts: ExecutionAttemptRecord[];
   verification: ExecutionVerificationRecord | null;

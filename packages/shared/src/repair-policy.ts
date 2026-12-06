@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { corporateRepairVersion, corporateRunbooks, isCorporateRepair } from './corporate-runbooks.ts';
+import { corporateRepairVersion, corporateRunbooks, isCorporateRepair, isUserConsentEligible } from './corporate-runbooks.ts';
 import type { CommandRegistryEntry, ExecutionMode, TerminalSystemPolicy } from './terminal-contracts.ts';
 
 /**
@@ -7,8 +7,8 @@ import type { CommandRegistryEntry, ExecutionMode, TerminalSystemPolicy } from '
  * configured without restarting. It must be a regular file owned by the service account and not writable by group
  * or others; otherwise it is ignored (deny). Shape: { "highSeverityRepairAllowlist": [], "scopedActivations": [] }.
  */
-function policyFile(env: Record<string, string | undefined>): { highSeverityRepairAllowlist: string[]; scopedActivations: string[] } {
-  const empty = { highSeverityRepairAllowlist: [], scopedActivations: [] };
+function policyFile(env: Record<string, string | undefined>): { highSeverityRepairAllowlist: string[]; scopedActivations: string[]; userConsentedAllowlist: string[] } {
+  const empty = { highSeverityRepairAllowlist: [], scopedActivations: [], userConsentedAllowlist: [] };
   const file = env.AIIT_REPAIR_POLICY_FILE;
   if (!file) return empty;
   try {
@@ -16,7 +16,8 @@ function policyFile(env: Record<string, string | undefined>): { highSeverityRepa
     if (!st.isFile() || (process.getuid && st.uid !== process.getuid()) || (st.mode & 0o022) !== 0 || st.size > 16_384) return empty;
     const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
     const list = (value: unknown) => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
-    return { highSeverityRepairAllowlist: list(parsed.highSeverityRepairAllowlist), scopedActivations: list(parsed.scopedActivations) };
+    return { highSeverityRepairAllowlist: list(parsed.highSeverityRepairAllowlist), scopedActivations: list(parsed.scopedActivations),
+      userConsentedAllowlist: list(parsed.userConsentedAllowlist) };
   } catch {
     return empty;
   }
@@ -156,11 +157,89 @@ export function isScopedActive(entry: { id: string; version: string } | undefine
 export function isAgentScopedActive(entry: { id: string; version: string } | undefined, env: Record<string, string | undefined> = process.env) {
   if (!entry) return false;
   const key = `${entry.id}@${entry.version}`;
-  return SCOPED_ACTIVATION_ELIGIBLE.has(key) && (env.AIIT_AGENT_SCOPED_ACTIVATION ?? '').split(',').map(item => item.trim()).includes(key);
+  if (!SCOPED_ACTIVATION_ELIGIBLE.has(key)) return false;
+  // Local walkthrough: the dev flag activates only the dev self-service runbooks, never in production.
+  if (env.AIIT_DEV_USER_CONSENT_FIXES === '1' && env.NODE_ENV !== 'production' && (DEV_USER_CONSENT_RUNBOOKS as readonly string[]).includes(key)) return true;
+  return (env.AIIT_AGENT_SCOPED_ACTIVATION ?? '').split(',').map(item => item.trim()).includes(key);
 }
 
 /** The registry entry as it applies to one device: enabled if globally enabled or scoped-active for that device. */
 export function entryForDevice<T extends { id: string; version: string; enabled: boolean }>(entry: T | undefined, deviceId: string | null | undefined): T | undefined {
   if (!entry || entry.enabled || !isScopedActive(entry, deviceId)) return entry;
   return { ...entry, enabled: true };
+}
+
+// ============================================================================================================
+// USER_CONSENTED_LOW_RISK: an employee approves one allowlisted, reversible fix on their own device.
+// ============================================================================================================
+
+export const USER_CONSENT_TTL_MS = 15 * 60_000;
+/** Local walkthrough only: `AIIT_DEV_USER_CONSENT_FIXES=1` with dev sign-in, never in production. */
+export const DEV_USER_CONSENT_RUNBOOKS = [
+  `${corporateRunbooks.dns.id}@${corporateRepairVersion}`,
+  `${corporateRunbooks.cache.id}@${corporateRepairVersion}`,
+  `${corporateRunbooks.browser.id}@${corporateRepairVersion}`,
+] as const;
+
+export function devUserConsentEnabled(env: Record<string, string | undefined> = process.env) {
+  return env.AIIT_DEV_USER_CONSENT_FIXES === '1' && env.AUTH_MODE === 'dev_oidc' && env.NODE_ENV !== 'production';
+}
+
+/**
+ * `commandId@version` runbooks an employee may approve on their own device. Only user-consent-eligible runbooks
+ * can ever appear here, whatever the operator configures; empty by default.
+ */
+export function userConsentedAllowlist(env: Record<string, string | undefined> = process.env): string[] {
+  const configured = [...(env.AIIT_USER_CONSENTED_REPAIR_ALLOWLIST ?? '').split(','), ...policyFile(env).userConsentedAllowlist,
+    ...(devUserConsentEnabled(env) ? DEV_USER_CONSENT_RUNBOOKS : [])].map(item => item.trim());
+  return [...new Set(configured.filter(key => {
+    const at = key.lastIndexOf('@');
+    return at > 0 && isUserConsentEligible(key.slice(0, at), key.slice(at + 1));
+  }))];
+}
+
+export type UserConsentDecision = { ok: true } | { ok: false; code: string; reason: string };
+
+/**
+ * The complete USER_CONSENTED_LOW_RISK gate. Re-run at preview, at consent and again immediately before dispatch.
+ * AI output never reaches this function as an input: only the signed-in requester, the enrolled device and the
+ * server-confirmed incident do.
+ */
+export function evaluateUserConsentedRepair(input: {
+  entry: { id: string; version: string; kind: string; riskLevel: string } | undefined;
+  requester: { id: string; sbuId: string; roleName: string; isActive?: boolean } | undefined;
+  device: { id: string; sbuId: string; assignedUserId: string | null; status?: string; emergencyStopped?: boolean };
+  incident: { severity: string; status: string; deviceId: string } | null;
+  /** Any other open incident on the device (for example a HIGH storage incident) also counts. */
+  otherSeverities?: readonly (string | null | undefined)[];
+  env?: Record<string, string | undefined>;
+}): UserConsentDecision {
+  const { entry, requester, device, incident } = input;
+  const env = input.env ?? process.env;
+  const deny = (code: string, reason: string) => ({ ok: false as const, code, reason });
+  if (!entry || entry.kind !== 'REPAIR' || entry.riskLevel === 'PROHIBITED') return deny('ACTION_PROHIBITED', 'This fix is not available.');
+  const key = `${entry.id}@${entry.version}`;
+  if (!isUserConsentEligible(entry.id, entry.version)) {
+    return deny('USER_CONSENT_NOT_ELIGIBLE', 'This fix always needs IT Support approval.');
+  }
+  if (!userConsentedAllowlist(env).includes(key)) {
+    return deny('USER_CONSENT_NOT_ALLOWLISTED', 'Your organization has not enabled this fix for self-service.');
+  }
+  if (!devUserConsentEnabled(env) && !isScopedActive(entry, device.id, env)) {
+    return deny('USER_CONSENT_NOT_ACTIVE', 'This fix is not activated for your device.');
+  }
+  if (!requester || requester.isActive === false) return deny('REQUESTER_NOT_AUTHORIZED', 'Sign in again to continue.');
+  if (device.assignedUserId !== requester.id) return deny('CROSS_USER_DENIED', 'You can only approve fixes on your own device.');
+  if (device.sbuId !== requester.sbuId) return deny('CROSS_UNIT_DENIED', 'You can only approve fixes in your own business unit.');
+  if (device.status === 'REVOKED' || device.emergencyStopped) return deny('DEVICE_UNAVAILABLE', 'This device cannot receive fixes right now.');
+  if (!incident || incident.status !== 'OPEN' || incident.deviceId !== device.id) {
+    return deny('INCIDENT_NOT_OPEN', 'This issue is no longer open on your device.');
+  }
+  for (const severity of [incident.severity, ...(input.otherSeverities ?? [])]) {
+    if (severity === 'HIGH' || severity === 'CRITICAL') {
+      return deny('SEVERITY_REQUIRES_IT', `A ${severity.toLowerCase()} severity issue is always handled by IT Support.`);
+    }
+  }
+  if (incident.severity !== 'LOW' && incident.severity !== 'MEDIUM') return deny('SEVERITY_REQUIRES_IT', 'IT Support handles this issue.');
+  return { ok: true };
 }

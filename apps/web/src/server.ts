@@ -1033,6 +1033,7 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
     initAuth().catch(error => showFeedback(error.message, 'error'));
   </script>
   <script src="/assets/portal.js"></script>
+  <script src="/assets/safe-fix.js"></script>
   <script src="/assets/insights.js"></script>
   <script src="/assets/kb-manage.js"></script>
   <script src="/assets/assistant.js"></script>
@@ -1098,6 +1099,7 @@ export function createWebServer(apiTargetUrl = API_URL, synthetic = false): http
       '/assets/terminal.js': ['terminal.js', 'text/javascript'],
       '/assets/portal.js': ['portal.js', 'text/javascript'],
       '/assets/insights.js': ['insights.js', 'text/javascript'],
+      '/assets/safe-fix.js': ['safe-fix.js', 'text/javascript'],
       '/assets/kb-manage.js': ['kb-manage.js', 'text/javascript'],
       '/assets/enrollment.js': ['enrollment.js', 'text/javascript'],
       '/assets/workstation-embed.js': ['workstation-embed.js', 'text/javascript'],

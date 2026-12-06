@@ -116,6 +116,14 @@
       el.append(actions);
     }
     box.append(el);
+    // Permission Card for a confirmed LOW/MEDIUM issue with an eligible safe fix (state comes from the server).
+    const fixable = view.incident?.safeFix && view.incident.safeFix.state !== 'NONE' ? view.incident : null;
+    if (fixable && window.aiitSafeFix) {
+      const host = document.createElement('div');
+      host.className = 'safe-fix-slot';
+      box.append(host);
+      window.aiitSafeFix.mount(host, fixable, window.aiitMetricLine?.(item, fixable) || '');
+    }
   }
 
   function metric(label, value, tone = '') {

@@ -15,6 +15,7 @@
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import {
+  type CommandRegistryEntry,
   DEFAULT_TERMINAL_POLICY,
   ValidationError,
   frameUntrustedTerminalOutputForAI,
@@ -53,6 +54,7 @@ import { corporateDiagnosticId, corporateRunbooks, isCorporateCommand, isCorpora
 import { PROACTIVE_INCIDENT_SEVERITY, terminalBindingDigest, highestSeverity, openProactiveIncident, requireFreshManifest, revalidateRepairForDispatch } from './repair-authorization.ts';
 import { checkApproverIndependence, entryForDevice, evaluateRepairPolicy, repairOrganizationPolicy } from '../../../packages/shared/src/repair-policy.ts';
 import type { DatabaseState, RequestStore } from './store.ts';
+import { revalidateUserConsentedDispatch } from './user-consented-repair.ts';
 
 function getJobSigningSecret(): string {
   return process.env.TERMINAL_SIGNING_SECRET || process.env.JWT_SIGNING_SECRET || 'aiit-terminal-job-signing-secret-dev-v1';
@@ -861,6 +863,43 @@ export class TerminalExecutionService {
     return { job, approval: boundApproval, idempotentReplay: false };
   }
 
+  /**
+   * USER_CONSENTED_LOW_RISK jobs (dry run, the single consented repair, independent readback). Only
+   * user-consented-repair.ts calls this, after its own gate; every device, emergency-stop, platform, parameter and
+   * concurrency check still applies here, and the repair is re-gated again at dispatch.
+   */
+  public createUserConsentedJob(state: DatabaseState, input: {
+    device: ManagedDevice; entry: CommandRegistryEntry; parameters: Record<string, unknown>;
+    requester: { id: string; roleName: User['roleName'] }; idempotencyKey: string; policyReason: string; parametersHash?: string;
+  }): TerminalExecutionJob {
+    const { jobs, policy } = this.ensureCollections(state);
+    const refuse = (status: number, code: string, message: string) => Object.assign(new ValidationError([message]), { httpStatus: status, errorCode: code });
+    const existing = jobs.find(j => j.idempotencyKey === input.idempotencyKey);
+    if (existing) return existing;
+    if (policy.emergencyStopActive) throw refuse(409, 'EMERGENCY_STOP_ACTIVE', 'Automatic fixes are paused by IT right now.');
+    const device = this.computeEffectiveDeviceStatus(input.device, policy);
+    if (device.status !== 'ONLINE' || device.emergencyStopped) throw refuse(409, 'DEVICE_OFFLINE', 'Your device needs to be online with the AIIT agent running.');
+    if (!input.entry.supportedPlatforms.includes(device.platform)) throw refuse(400, 'PLATFORM_UNSUPPORTED', 'This fix does not support your device.');
+    const parameters = validateCommandParameters({ ...input.entry, enabled: true }, device.platform, input.parameters);
+    const busy = jobs.filter(j => j.deviceId === device.id && ['QUEUED', 'DISPATCHED', 'RUNNING', 'VERIFYING'].includes(j.status)).length;
+    if (busy >= policy.maxConcurrentJobsPerDevice) throw refuse(409, 'DEVICE_CONCURRENCY_LIMIT', 'Your device is busy with another check. Try again shortly.');
+    const at = new Date().toISOString();
+    const job: TerminalExecutionJob = {
+      id: `exec-${crypto.randomUUID()}`, idempotencyKey: input.idempotencyKey, ticketId: null, deviceId: device.id, sbuId: device.sbuId,
+      requestedById: input.requester.id, requestedByRole: input.requester.roleName, executionMode: 'MODE_B_IT_CONTROLLED',
+      commandId: input.entry.id, commandVersion: input.entry.version, commandName: input.entry.name, riskLevel: input.entry.riskLevel,
+      parameters, parametersHash: input.parametersHash ?? terminalBindingDigest({ actionType: `USER_CONSENTED:${input.entry.id}`, deviceId: device.id, parameters }),
+      status: 'QUEUED', approvalId: null, policyDecision: input.entry.kind === 'REPAIR' ? 'ALLOWED_USER_CONSENTED' : 'ALLOWED_IT_CONTROLLED',
+      policyReason: input.policyReason, attempts: [], verification: null,
+      rollbackStatus: input.entry.kind === 'REPAIR' ? 'NOT_REVERSIBLE' : 'NOT_APPLICABLE', rollbackNotes: input.entry.rollbackProcedure || null,
+      exitCode: null, stdoutPreview: '', stderrPreview: '', durationMs: null, dispatchedEnvelope: null, cancelRequestedAt: null,
+      cancelRequestedById: null, startedAt: null, finishedAt: null, createdAt: at, updatedAt: at,
+    };
+    jobs.unshift(job);
+    this.emitChunk(job.id, 'system', `[AIIT Engine] Owner-consented job ${job.id} (${job.commandId}@${job.commandVersion}) queued.\n`);
+    return job;
+  }
+
   private findOrRequireApprovalTicket(
     state: DatabaseState,
     device: ManagedDevice,
@@ -986,7 +1025,20 @@ export class TerminalExecutionService {
       }
     }
 
-    const entry = entryForDevice(getRegistryCommand(queued.commandId, queued.commandVersion), device.id);
+    const consented = queued.policyDecision === 'ALLOWED_USER_CONSENTED';
+    const registered = getRegistryCommand(queued.commandId, queued.commandVersion);
+    // A user-consented repair is enabled only for this one dispatch, and only once its own gate passes below.
+    const entry = consented ? (registered?.kind === 'REPAIR' ? { ...registered, enabled: true } : undefined) : entryForDevice(registered, device.id);
+    if (consented && entry) {
+      const check = revalidateUserConsentedDispatch(state, queued, device, entry, verifyStorageEvidence);
+      if (!check.ok) {
+        queued.status = 'BLOCKED';
+        queued.policyDecision = 'DENIED';
+        queued.finishedAt = queued.updatedAt = new Date().toISOString();
+        queued.policyReason = `Dispatch-time consent check failed (${check.code}): ${check.reason}`;
+        return null;
+      }
+    }
     if (!entry || !entry.enabled) {
       queued.status = 'BLOCKED';
       queued.finishedAt = new Date().toISOString();
@@ -994,7 +1046,7 @@ export class TerminalExecutionService {
       queued.policyReason = 'Command was disabled prior to dispatch.';
       return null;
     }
-    if (entry.kind === 'REPAIR') {
+    if (entry.kind === 'REPAIR' && !consented) {
       const check = revalidateRepairForDispatch(state, queued, device, entry, policy, verifyStorageEvidence, Date.now(), undefined,
         Boolean(linked && queued.executionMode === 'MODE_A_AI_AUTOMATIC'));
       if (!check.ok) {

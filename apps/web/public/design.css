@@ -681,3 +681,22 @@ body.app-page {
 .kb-manage-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .kb-manage-scope { color: var(--c-muted, #6b6b6b); font-size: .85rem; margin: 0; }
 @media (prefers-reduced-motion: reduce) { .kb-manage-body { animation: none; } }
+
+/* Permission Card (user-consented safe fix). Calm, plain, honest live states; no motion when reduced. */
+.safe-fix-slot:empty,.ask-safe-fix:empty{display:none}
+.safe-fix-card{border:1px solid var(--c-line);border-radius:var(--r-lg);background:var(--c-surface);padding:16px 18px;margin:0 0 var(--space-4);display:grid;gap:12px;animation:aiit-banner-in var(--dur-3) var(--ease-out) both}
+.ask-safe-fix .safe-fix-card{margin:12px 0 0}
+.safe-fix-label{display:block;font-size:11.5px;font-weight:600;letter-spacing:.02em;text-transform:uppercase;color:var(--c-muted)}
+.safe-fix-card strong{display:block;font-size:14px;margin-top:2px}
+.safe-fix-card p{margin:2px 0 0;font-size:13px;color:var(--c-muted)}
+.safe-fix-metric{font-variant-numeric:tabular-nums}
+.safe-fix-wont{margin:6px 0 0;padding-left:18px;font-size:13px}
+.safe-fix-wont li:first-child{font-weight:600}
+.safe-fix-actions{display:flex;gap:var(--space-2);flex-wrap:wrap}
+.safe-fix-progress{display:flex;align-items:center;gap:8px;font-weight:600;color:inherit}
+.safe-fix-spinner{width:14px;height:14px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:aiit-safe-fix-spin 1s linear infinite;flex:none}
+.safe-fix-done{font-weight:600;color:inherit}
+.safe-fix-status:empty{display:none}
+@keyframes aiit-safe-fix-spin{to{transform:rotate(360deg)}}
+@media(max-width:600px){.safe-fix-actions button{flex:1}}
+@media(prefers-reduced-motion:reduce){.safe-fix-card,.safe-fix-spinner{animation:none}}

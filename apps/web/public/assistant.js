@@ -61,6 +61,18 @@
     return el;
   }
 
+  /** Live metric and culprit from the server's own device view, e.g. "CPU 84% · Google Chrome". */
+  function metricLine(item, incident) {
+    const scan = item.rootCause;
+    if (!scan) return '';
+    const memory = incident.signal === 'memory';
+    const value = memory ? scan.memoryPercent : scan.cpuPercent;
+    const top = (memory ? scan.details?.topMemoryProcesses : scan.details?.topCpuProcesses)?.[0]?.name || '';
+    const label = memory ? say('Memory', 'মেমরি') : say('CPU', 'সিপিইউ');
+    return [Number.isFinite(value) && ['cpu', 'memory'].includes(incident.signal) ? label + ' ' + Math.round(value) + '%' : '', top].filter(Boolean).join(' · ');
+  }
+  window.aiitMetricLine = metricLine;
+
   function versionLabel(version) {
     const value = String(version || '');
     const hash = /^sha256:([a-f0-9]{7})/i.exec(value);
@@ -82,6 +94,8 @@
         title: String(c.title || ''), excerpt: String(c.excerpt || '').slice(0, 600),
       })),
       fallback: Boolean(runtime.fallback),
+      // Device answers (status intent or a proactive-alert guide) may show the owner's Permission Card.
+      device: reply.intent === 'DEVICE_STATUS' || (reply.citations || []).some(c => /^kb-proactive-/.test(String(c.articleId || ''))),
       provider: runtime.provider || null,
       model: runtime.model || null,
       modelVersion: runtime.modelVersion || null,
@@ -132,6 +146,17 @@
     }
     if (ai.fallback) {
       el.append(node('p', 'ask-note', say('The AI service was busy, so AIIT used its built-in guidance.', 'AI সেবা ব্যস্ত ছিল, তাই AIIT নিজস্ব নির্দেশনা ব্যবহার করেছে।')));
+    }
+    if (last && ai.device && currentUser?.roleName === 'EMPLOYEE' && window.aiitSafeFix) {
+      // The card is driven only by the server's device-health view, never by this AI answer.
+      const host = node('div', 'ask-safe-fix');
+      el.append(host);
+      apiFetch('/api/device-health').then(data => {
+        for (const item of data?.items || []) {
+          const incident = (item.proactiveIncidents || []).find(inc => inc.status === 'OPEN' && inc.safeFix && inc.safeFix.state !== 'IT_ONLY');
+          if (incident) { window.aiitSafeFix.mount(host, incident, metricLine(item, incident)); return; }
+        }
+      }).catch(() => {});
     }
     if (staffView() && ai.provider) {
       const tech = node('details', 'ask-tech');

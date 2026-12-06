@@ -65,9 +65,9 @@ test('Phase 2 Hardening: absolute executable paths, malicious PATH immunity, sym
     // 1. Absolute executable resolution across macOS, Linux, and Windows (no bare PATH names)
     for (const cmd of listRegistryCommands(false)) {
       for (const platform of cmd.supportedPlatforms) {
-        const sample = isCorporateCommand(cmd.id, cmd.version) ? Object.fromEntries(cmd.allowedParameters.map(({ name }) => [
+        const sample = isCorporateCommand(cmd.id, cmd.version) ? Object.fromEntries(cmd.allowedParameters.map(({ name, allowedValues }) => [
           name, name === 'manifestDigest' ? 'a'.repeat(64)
-            : name === 'cacheScope' ? 'aiit-corporate-app-cache'
+            : allowedValues?.length ? allowedValues[0]
               : platform === 'windows' ? '12' : platform === 'macos' ? 'en0' : 'wlan0',
         ])) : {};
         const params = validateCommandParameters(cmd, platform, sample);

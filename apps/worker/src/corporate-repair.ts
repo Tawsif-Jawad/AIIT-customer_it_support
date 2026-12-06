@@ -4,6 +4,7 @@ import { isIP } from 'node:net';
 import { corporateRepairVersion, corporateRunbooks, type CorporateAction } from '../../../packages/shared/src/corporate-runbooks.ts';
 import type { SupportedPlatform } from '../../../packages/shared/src/terminal-contracts.ts';
 import { manageCorporateCache } from './corporate-cache.ts';
+import { manageSafeCache, safeCacheFolders } from './safe-app-cache.ts';
 import { defaultExecCommand } from './telemetry/index.ts';
 import type { ExecCommandFn } from './telemetry/types.ts';
 import { queryWindows, windowsRecords, windowsPowerShell, windowsSystem32 } from './telemetry/windows.ts';
@@ -24,6 +25,9 @@ interface Options {
   timeoutMs?: number;
   execCommand?: ExecCommandFn;
   resolveDns?: (hostname: string) => Promise<boolean>;
+  /** Test seams for the browser / mail cache folders. */
+  homeDir?: string;
+  localAppData?: string;
 }
 
 const powershell = (script: string): Command => [windowsPowerShell, '-NoProfile', '-NonInteractive', '-Command',
@@ -60,6 +64,7 @@ export async function runCorporateRunbook(action: CorporateAction, stage: Stage,
   const digest = (identity: unknown) => createHash('sha256').update(JSON.stringify([
     'aiit-corporate-manifest-v1', corporateRunbooks[action].id, corporateRepairVersion, platform,
     params.wifiAdapter ?? null, params.cacheScope ?? null, identity,
+    ...(['browser', 'mailClient', 'vpnService'] as const).filter(key => params[key] !== undefined).map(key => [key, params[key]]),
   ])).digest('hex');
 
   const fail = (outcome: string) => ({ exitCode: 1, report: { outcome } });
@@ -77,7 +82,20 @@ export async function runCorporateRunbook(action: CorporateAction, stage: Stage,
         : success(stage === 'verify' ? 'VERIFIED' : 'QUARANTINED', { files: manifest.files, bytes: manifest.bytes });
     }
 
-    if (stage === 'verify' && action === 'wifi') {
+    if (action === 'browser' || action === 'mail') {
+      const app = String(action === 'browser' ? params.browser : params.mailClient);
+      if (stage !== 'verify' && await appRunning(action, app, platform, run)) return fail('APP_RUNNING');
+      const manifest = manageSafeCache({
+        folders: safeCacheFolders(action, app, platform, { home: options.homeDir, localAppData: options.localAppData }),
+        stage, platform, signal: options.signal, matches: value => digest(value) === params.manifestDigest,
+      });
+      if (!manifest) return fail('CACHE_UNSAFE_CHANGED_OR_UNAVAILABLE');
+      return stage === 'manifest'
+        ? success('MANIFEST_READY', { manifestDigest: digest(manifest), files: manifest.entries, bytes: manifest.bytes })
+        : success(stage === 'verify' ? 'VERIFIED' : 'QUARANTINED', { files: manifest.entries, bytes: manifest.bytes });
+    }
+
+    if (stage === 'verify' && (action === 'wifi' || action === 'vpn' || action === 'audio')) {
       for (let attempt = 0; attempt < 3 && !options.signal?.aborted; attempt++) {
         const readback = await buildPlan(action, stage, platform, params, run, exec, options);
         if (readback.ready && digest(readback.identity) === params.manifestDigest && await readback.verify?.()) return success('VERIFIED');
@@ -109,10 +127,27 @@ export async function runCorporateRunbook(action: CorporateAction, stage: Stage,
 }
 
 type Run = (command: Command, timeout?: number) => ReturnType<ExecCommandFn>;
+
+const processNames: Record<string, Partial<Record<SupportedPlatform, string>>> = {
+  'browser:chrome': { macos: 'Google Chrome', linux: 'chrome', windows: 'chrome' },
+  'browser:edge': { macos: 'Microsoft Edge', linux: 'msedge', windows: 'msedge' },
+  'mail:outlook': { macos: 'Microsoft Outlook', windows: 'OUTLOOK' },
+  'mail:apple-mail': { macos: 'Mail' },
+};
+
+/** The cache is only moved while the app is closed, so nothing is torn out from under a running browser or mail client. */
+async function appRunning(kind: 'browser' | 'mail', app: string, platform: SupportedPlatform, run: Run) {
+  const name = processNames[`${kind}:${app}`]?.[platform];
+  if (!name) return false;
+  const result = platform === 'windows'
+    ? await run(powershell(`if (@(Get-Process -Name '${name}' -ErrorAction SilentlyContinue).Count -gt 0) { exit 0 } else { exit 1 }`))
+    : await run(['/usr/bin/pgrep', '-x', name]);
+  return result.exitCode === 0;
+}
 const unavailable: RepairPlan = { ready: false, identity: '' };
 
 async function buildPlan(
-  action: Exclude<CorporateAction, 'cache'>, stage: Stage, platform: SupportedPlatform, params: Params,
+  action: Exclude<CorporateAction, 'cache' | 'browser' | 'mail'>, stage: Stage, platform: SupportedPlatform, params: Params,
   run: Run, execCommand: ExecCommandFn, options: Options,
 ): Promise<RepairPlan> {
   const check = async (cmd: Command) => (await run(cmd)).exitCode === 0;
@@ -146,6 +181,50 @@ async function buildPlan(
     return { ready: await check(service) && (stage === 'verify' || await idle()), identity: 'host-print-spooler', execute: [restart], restore: start,
       verify: async () => await check(service) && (await run(platform === 'windows'
         ? powershell('Get-CimInstance Win32_PrintJob | Out-Null') : queue)).exitCode === 0 };
+  }
+
+  if (action === 'audio') {
+    const linuxUnit = platform === 'linux'
+      ? ((await run(['/usr/bin/systemctl', '--user', 'is-active', 'pipewire.service'])).exitCode === 0 ? 'pipewire.service' : 'pulseaudio.service') : '';
+    const status: Command = platform === 'windows' ? powershell("if ((Get-Service -Name Audiosrv).Status -ne 'Running') { exit 1 }")
+      : platform === 'macos' ? ['/usr/bin/pgrep', '-x', 'coreaudiod'] : ['/usr/bin/systemctl', '--user', 'is-active', linuxUnit];
+    const present: Command = platform === 'windows' ? powershell('Get-Service -Name Audiosrv | Out-Null')
+      : platform === 'macos' ? ['/bin/launchctl', 'print', 'system/com.apple.audio.coreaudiod'] : ['/usr/bin/systemctl', '--user', 'cat', linuxUnit];
+    const restart: Command = platform === 'windows' ? powershell('Restart-Service -Name Audiosrv -Force')
+      : platform === 'macos' ? ['/bin/launchctl', 'kickstart', '-k', 'system/com.apple.audio.coreaudiod']
+        : ['/usr/bin/systemctl', '--user', 'restart', linuxUnit];
+    const start: Command = platform === 'windows' ? powershell('Start-Service -Name Audiosrv')
+      : platform === 'macos' ? ['/bin/launchctl', 'kickstart', 'system/com.apple.audio.coreaudiod'] : ['/usr/bin/systemctl', '--user', 'start', linuxUnit];
+    return { ready: await check(present), identity: platform === 'linux' ? linuxUnit : 'os-audio-service', execute: [restart], restore: start,
+      verify: () => check(status) };
+  }
+
+  if (action === 'vpn') {
+    const name = String(params.vpnService ?? '');
+    const host = options.probeHost || '';
+    if (!/^[A-Za-z0-9][A-Za-z0-9 _.()-]{0,63}$/.test(name)) return unavailable;
+    const reachable = () => managedProbeHost(host) ? (options.resolveDns ?? dnsProbe)(host) : Promise.resolve(false);
+    if (platform === 'macos') {
+      const connected = async () => /^Connected\b/.test((await run(['/usr/sbin/scutil', '--nc', 'status', name])).stdout);
+      const start: Command = ['/usr/sbin/scutil', '--nc', 'start', name];
+      return { ready: stage === 'verify' || await connected(), identity: name, execute: [['/usr/sbin/scutil', '--nc', 'stop', name], start], restore: start,
+        verify: async () => await connected() && await reachable() };
+    }
+    if (platform === 'windows') {
+      const encoded = Buffer.from(name, 'utf16le').toString('base64');
+      const decode = `$n=[Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('${encoded}'))`;
+      const connected = () => check(powershell(`${decode}; if ((Get-VpnConnection -Name $n).ConnectionStatus -ne 'Connected') { exit 1 }`));
+      const start = powershell(`${decode}; rasdial $n | Out-Null; if ($LASTEXITCODE -ne 0) { exit 1 }`);
+      return { ready: stage === 'verify' || await connected(), identity: name,
+        execute: [powershell(`${decode}; rasdial $n /disconnect | Out-Null`), start], restore: start,
+        verify: async () => await connected() && await reachable() };
+    }
+    const active = await run(['/usr/bin/nmcli', '-t', '-f', 'NAME,UUID,TYPE', 'connection', 'show', '--active']);
+    const uuid = active.stdout.split(/\r?\n/).map(line => line.split(':')).find(([n, , type]) => n === name && (type === 'vpn' || type === 'wireguard'))?.[1];
+    if (active.exitCode !== 0 || !uuid || !/^[a-f0-9-]{36}$/i.test(uuid)) return unavailable;
+    const up: Command = ['/usr/bin/nmcli', '--wait', '20', 'connection', 'up', 'uuid', uuid];
+    return { ready: true, identity: uuid, execute: [['/usr/bin/nmcli', '--wait', '10', 'connection', 'down', 'uuid', uuid], up], restore: up,
+      verify: async () => (await run(['/usr/bin/nmcli', '-t', '-f', 'UUID', 'connection', 'show', '--active'])).stdout.includes(uuid) && await reachable() };
   }
 
   const adapter = String(params.wifiAdapter);

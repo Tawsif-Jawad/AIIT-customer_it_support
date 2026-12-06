@@ -74,6 +74,10 @@ import { ownDeviceAlertEvidence, referencesDeviceAlert, withProactiveGuides } fr
 import { composeDeviceStatusAnswer, deviceStatusMetrics, isDeviceStatusIntent, type DeviceStatusView } from './device-status-intent.ts';
 import { aiReliabilityTotals, citedArticleTitles } from './ai-analytics.ts';
 import { TerminalExecutionService, verifyStorageEvidence } from './terminal-service.ts';
+import {
+  advanceUserConsentedRepairs, consentToFix, handoffDraft, prepareSafeFix, recordSafeFixFeedback, safeFixForViewer, safeFixStatus, viewRecord,
+} from './user-consented-repair.ts';
+import type { ManagedDevice } from '../../../packages/shared/src/index.ts';
 import { revalidateRepairForDispatch, terminalBindingDigest } from './repair-authorization.ts';
 import { advanceIncidentRepair, latestManifestView, repairView } from './repair-lifecycle.ts';
 import { BOUNDED_CLEANUP, checkApproverIndependence, entryForDevice, getRegistryCommand, parseCleanupReport, repairOrganizationPolicy } from '../../../packages/shared/src/index.ts';
@@ -180,6 +184,10 @@ export function createServer<Store extends RequestStore>(
       );
     }
   }
+
+  /** Audit sink for user-consented fixes advanced from the agent channel (no signed-in actor). */
+  const consentAudit = (_agent: ManagedDevice) => (action: string, device: ManagedDevice, details: Record<string, unknown>, actor: User | null = null) =>
+    recordAudit({ actor, action, resource: 'ManagedDevice', resourceId: device.id, sbuId: device.sbuId, ipAddress: '127.0.0.1', details });
 
   function recordAudit(params: {
     actor: User | null;
@@ -854,8 +862,10 @@ export function createServer<Store extends RequestStore>(
         if (method === 'POST' && pathname === '/api/terminal/agent/claim') {
           advanceStorageInvestigation(state, terminalService, agentDevice);
           advanceIncidentRepair(state, terminalService, agentDevice);
+          advanceUserConsentedRepairs(state, terminalService, agentDevice, verifyStorageEvidence, consentAudit(agentDevice));
           const envelope = terminalService.claimNextJobForAgent(state, agentDevice, job => allowInvestigationClaim(state, agentDevice, job));
           advanceIncidentRepair(state, terminalService, agentDevice);
+          advanceUserConsentedRepairs(state, terminalService, agentDevice, verifyStorageEvidence, consentAudit(agentDevice));
           store.persist();
           if (envelope) {
             recordAudit({
@@ -920,6 +930,7 @@ export function createServer<Store extends RequestStore>(
           });
           if (isProactiveJob(job)) advanceStorageInvestigation(state, terminalService, agentDevice);
           advanceIncidentRepair(state, terminalService, agentDevice);
+          if (advanceUserConsentedRepairs(state, terminalService, agentDevice, verifyStorageEvidence, consentAudit(agentDevice))) store.persist();
           if (job.ticketId) {
             const ticket = state.tickets.find(t => t.id === job.ticketId);
             const requester = ticket ? state.users.find(u => u.id === ticket.requesterId && u.isActive) : null;
@@ -3230,6 +3241,47 @@ export function createServer<Store extends RequestStore>(
         return;
       }
 
+      // USER_CONSENTED_LOW_RISK: preview -> explicit consent -> single dispatch -> independent readback.
+      const safeFixRoute = /^\/api\/device-health\/incidents\/(pinc-[a-f0-9-]{36})\/(prepare-safe-fix|consent-fix|safe-fix|safe-fix\/feedback)$/.exec(pathname);
+      if (safeFixRoute) {
+        const [, incidentId, route] = safeFixRoute;
+        const state = store.getState();
+        const audit = (action: string, device: ManagedDevice, details: Record<string, unknown>, actor: User | null = null) =>
+          recordAudit({ actor, action, resource: 'ManagedDevice', resourceId: device.id, sbuId: device.sbuId, ipAddress: clientIp, details });
+        try {
+          if (route === 'safe-fix' && method === 'GET') {
+            const found = safeFixStatus(state, currentUser, incidentId);
+            if (advanceUserConsentedRepairs(state, terminalService, found.device, verifyStorageEvidence, audit)) store.persist();
+            sendJson(res, 200, { safeFix: safeFixForViewer(state, currentUser, found.device, found.incident),
+              handoff: found.record?.state === 'FAILED' || found.record?.state === 'UNAVAILABLE' ? handoffDraft(found.record, found.incident) : null });
+            return;
+          }
+          if (method !== 'POST') { sendError(res, 405, 'METHOD_NOT_ALLOWED', 'Method not allowed.'); return; }
+          const body = await readBody(req);
+          if (route === 'prepare-safe-fix') {
+            const { record, nonce } = prepareSafeFix(state, terminalService, currentUser, incidentId, audit);
+            store.persist();
+            sendJson(res, 202, { safeFix: viewRecord(record), consentNonce: nonce });
+            return;
+          }
+          if (route === 'consent-fix') {
+            const record = consentToFix(state, terminalService, currentUser, incidentId, body, verifyStorageEvidence, audit);
+            store.persist();
+            sendJson(res, 202, { safeFix: viewRecord(record) });
+            return;
+          }
+          const result = recordSafeFixFeedback(state, currentUser, incidentId, body.working === true, audit);
+          store.persist();
+          sendJson(res, 200, { safeFix: viewRecord(result.record), handoff: result.handoff });
+          return;
+        } catch (error) {
+          store.persist(); // denials and expiries are audited and recorded
+          const e = error as { httpStatus?: number; errorCode?: string; message?: string; details?: string[] };
+          if (e.httpStatus) { sendError(res, e.httpStatus, e.errorCode ?? 'SAFE_FIX_REFUSED', e.details?.[0] ?? e.message ?? 'Refused.'); return; }
+          throw error;
+        }
+      }
+
       if (method === 'GET' && pathname === '/api/device-health/incidents') {
         if (!['EMPLOYEE', 'IT_ADMIN', 'CTO'].includes(currentUser.roleName)) {
           sendError(res, 403, 'FORBIDDEN', 'Device health incidents are restricted to employees and IT staff.');
@@ -3343,7 +3395,10 @@ export function createServer<Store extends RequestStore>(
           const multiRaw = device.capabilities.endpointHealth;
           const multi = multiRaw && multiRaw.assignedEmployeeId === (device.assignedUserId ?? null) ? multiRaw : undefined;
           const posture = computeDeviceHealthPosture(device, view.status, policy, monPolicy);
-          const proactiveIncidents = (multi?.incidents || []).slice(0, 20).map(inc => formatIncidentForViewer(inc, currentUser));
+          const proactiveIncidents = (multi?.incidents || []).slice(0, 20).map(inc => {
+            const safeFix = safeFixForViewer(state, currentUser, device, inc);
+            return { ...formatIncidentForViewer(inc, currentUser), ...(safeFix ? { safeFix } : {}) };
+          });
           const hasOpenMulti = proactiveIncidents.some(inc => inc.status === 'OPEN');
           const hasRecoveredMulti = !hasOpenMulti && proactiveIncidents.some(inc => inc.status === 'RECOVERED');
 
