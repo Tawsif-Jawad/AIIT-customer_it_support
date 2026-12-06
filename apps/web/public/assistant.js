@@ -534,14 +534,12 @@
         save(); render(); input.focus();
         return;
       }
-      // An answer is not a request: offer next steps instead of starting the ticket questions.
-      // Only an escalation (or a failed AI call) continues straight into the request flow.
-      if (!reply.escalate) {
-        state.clarifying = null;
-        state.offer = combined.slice(0, 2000);
-        save(); render(); input.focus();
-        return;
-      }
+      // An answer is never a request: even when AIIT recommends IT (escalate or abstain), offer next steps.
+      // The ticket questions start only from "Open an IT Support request" or "Contact IT Support".
+      state.clarifying = null;
+      state.offer = combined.slice(0, 2000);
+      save(); render(); input.focus();
+      return;
     } else {
       feedback.textContent = say('AI guidance is unavailable right now, so I will continue with your request.', 'এখন AI পরামর্শ পাওয়া যাচ্ছে না, তাই অনুরোধটি এগিয়ে নিচ্ছি।');
     }

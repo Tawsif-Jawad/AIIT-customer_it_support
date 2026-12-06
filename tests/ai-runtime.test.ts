@@ -150,7 +150,7 @@ test('transient 503 -> bounded retry honoring Retry-After -> circuit breaker -> 
   assert.equal(calls.length, 3, 'one try plus two bounded retries');
   assert.equal(first.runtime.attempts, 3);
   assert.equal(first.runtime.fallbackReason, 'PROVIDER_ERROR');
-  assert.deepEqual(sleeps, [1000, 1000], 'Retry-After (1s) dominates the jittered backoff');
+  assert.deepEqual(sleeps, [1000, 1500], 'Retry-After (1s) is the floor; an overloaded model backs off from 1 s, then 2 s (jittered)');
   assert.equal(ai.breaker.current, 'CLOSED');
 
   await ai.triage(triageRequest({ title: 'Outlook second failure' }));

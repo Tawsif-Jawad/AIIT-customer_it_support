@@ -130,6 +130,20 @@ export function deterministicTriage<D extends TriageDecisionShape>(evaluate: Eva
   };
 }
 
+/** One plain line of the requester's own live device numbers (from enrolled-device telemetry), or ''. */
+function deviceLine(diagnostics: ConversationRequest['diagnostics'], language: string) {
+  const facts = diagnostics?.find(item => item.source === 'enrolled-device-telemetry')?.facts;
+  if (!facts) return '';
+  const parts = [
+    facts.memoryUsedPercent !== null && facts.memoryUsedPercent !== undefined ? `memory ${facts.memoryUsedPercent}% used` : '',
+    facts.swapUsedPercent !== null && facts.swapUsedPercent !== undefined ? `swap ${facts.swapUsedPercent}% used` : '',
+    facts.cpuUtilizationPercent !== null && facts.cpuUtilizationPercent !== undefined ? `CPU ${facts.cpuUtilizationPercent}%` : '',
+    facts.diskWorstUsedPercent !== null && facts.diskWorstUsedPercent !== undefined ? `fullest disk ${facts.diskWorstUsedPercent}% used` : '',
+  ].filter(Boolean).join(', ');
+  if (!parts) return '';
+  return language === 'bn' ? `আপনার ডিভাইসের সর্বশেষ মাপ: ${parts}।\n` : language === 'banglish' ? `Apnar device er latest reading: ${parts}.\n` : `Your device's latest readings: ${parts}.\n`;
+}
+
 export function deterministicConversation<D extends TriageDecisionShape>(evaluate: Evaluate<D>, provider: string, model: string,
   request: ConversationRequest, reason: AIFailureCode | null = null, started = Date.now()): ConversationOutcome {
   const userTurns = [...request.history.filter(turn => turn.role === 'user').map(turn => turn.text), request.message];
@@ -157,6 +171,9 @@ export function deterministicConversation<D extends TriageDecisionShape>(evaluat
   } else if (decision.policyDecision === 'ALLOWED_LOW_RISK') disposition = request.evidence.length ? 'SELF_HELP' : 'READ_ONLY_CHECKS';
   else if (vague && askedBefore < 3) disposition = 'NEEDS_CLARIFICATION';
   else if (request.evidence.length && terms.length) disposition = 'SELF_HELP';
+  // A proactive device alert with the device's own measurements and a matching approved guide is answerable.
+  else if (request.evidence.some(item => item.articleId.startsWith('kb-proactive-')) || (request.evidence.length &&
+    request.diagnostics?.some(item => item.source === 'enrolled-device-telemetry'))) disposition = 'SELF_HELP';
   else if (terms.length) disposition = 'READ_ONLY_CHECKS';
   else { disposition = 'ABSTAIN'; target = 'IT'; }
   if (disposition === 'READ_ONLY_CHECKS' && decision.escalateToIT) target = 'IT';
@@ -168,7 +185,7 @@ export function deterministicConversation<D extends TriageDecisionShape>(evaluat
   const answer = decision.policyDecision === 'BLOCKED_BY_POLICY' ? words.security
     : disposition === 'ESCALATE_CTO' ? words.cto
     : disposition === 'ESCALATE_IT' ? (language === 'en' || language === 'bn') && decision.suggestedResponse ? decision.suggestedResponse : words.escalate
-    : disposition === 'SELF_HELP' ? `${words.selfHelp} ${citations.map(item => item.title).join('; ')}.\n${citations[0]?.excerpt ?? ''}`.trim()
+    : disposition === 'SELF_HELP' ? `${deviceLine(request.diagnostics, language)}${words.selfHelp} ${citations.map(item => item.title).join('; ')}.\n${citations[0]?.excerpt ?? ''}`.trim()
     : disposition === 'READ_ONLY_CHECKS' ? words.checks
     : disposition === 'NEEDS_CLARIFICATION' ? question!
     : words.abstain;

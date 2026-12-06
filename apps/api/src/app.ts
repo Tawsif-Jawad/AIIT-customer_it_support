@@ -67,6 +67,7 @@ import {
 } from './proactive-monitoring.ts';
 import { NotificationQueueProcessor } from './queue.ts';
 import { authDiagnostic, integrationDiagnostics } from './integration-diagnostics.ts';
+import { ownDeviceAlertEvidence, referencesDeviceAlert, withProactiveGuides } from './proactive-guides.ts';
 import { composeDeviceStatusAnswer, deviceStatusMetrics, isDeviceStatusIntent, type DeviceStatusView } from './device-status-intent.ts';
 import { aiReliabilityTotals, citedArticleTitles } from './ai-analytics.ts';
 import { TerminalExecutionService, verifyStorageEvidence } from './terminal-service.ts';
@@ -1203,7 +1204,8 @@ export function createServer<Store extends RequestStore>(
           });
           return;
         }
-        const knowledge = approvedKnowledge(store.approvedKnowledgeItems ? await store.approvedKnowledgeItems() : store.getState().knowledgeArticles) as ScopedKnowledgeArticle[];
+        // Ask AIIT also sees the shipped proactive-alert guides (store copy wins); ticket triage is unchanged.
+        const knowledge = approvedKnowledge(withProactiveGuides(store.approvedKnowledgeItems ? await store.approvedKnowledgeItems() : store.getState().knowledgeArticles)) as ScopedKnowledgeArticle[];
         const digest = inputDigest([input.message, input.history, input.categoryHint ?? null, input.ticketId ?? null]);
         const verified = verifyConversationPreflight(aiPreflights.get(req), currentUser, digest, knowledge);
         let outcome: ConversationOutcome;
@@ -1213,7 +1215,8 @@ export function createServer<Store extends RequestStore>(
           const request: ConversationRequest = {
             requestId: newAIRequestId(), sbuCode: currentUser.sbuCode, message: input.message, history: input.history,
             categoryHint: input.categoryHint ?? null, evidence: retrieval.evidence,
-            diagnostics: endpointDiagnostics(store.getState(), currentUser, input.ticketId, id => terminalService.assessStorageEvidence(store.getState(), id)),
+            diagnostics: endpointDiagnostics(store.getState(), currentUser, input.ticketId, id => terminalService.assessStorageEvidence(store.getState(), id))
+              .concat(referencesDeviceAlert(input.message) ? ownDeviceAlertEvidence(store.getState().managedDevices ?? [], currentUser) : []).slice(0, 4),
           };
           // Never call an external provider here: this runs inside the request transaction.
           outcome = await aiOrchestrator.converse(request);
@@ -2283,7 +2286,7 @@ export function createServer<Store extends RequestStore>(
             ...(automation ? { automationRun: run && privilegedDefinition(run.runbookId) && !unlockVisible ? null : run } : {}),
             aiLogs,
             // Additive: titles for the knowledge versions the AI cited, limited to articles this ticket's business unit may see.
-            citedArticles: citedArticleTitles(events, state.knowledgeArticles, { sbuId: ticket.sbuId, sbuCode: sbu?.code ?? '' }),
+            citedArticles: citedArticleTitles(events, withProactiveGuides(state.knowledgeArticles), { sbuId: ticket.sbuId, sbuCode: sbu?.code ?? '' }),
           });
           return;
         }
@@ -4310,7 +4313,7 @@ export function createServer<Store extends RequestStore>(
         if (!user || !AI_ROLES.has(user.roleName) || !matchesWorkstation(user, req)) return false;
         const body = await readBody(req);
         const knowledgeRows = store.approvedKnowledgeItems ? await store.approvedKnowledgeItems() : store.getState().knowledgeArticles;
-        const knowledge = approvedKnowledge(knowledgeRows) as ScopedKnowledgeArticle[];
+        const knowledge = approvedKnowledge(pathname === '/api/ai/ask' ? withProactiveGuides(knowledgeRows) : knowledgeRows) as ScopedKnowledgeArticle[];
         if (pathname === '/api/tickets') {
           if (req.headers['x-aiit-socc-incident'] !== undefined) return false;
           let validInput;
@@ -4340,7 +4343,8 @@ export function createServer<Store extends RequestStore>(
             request: {
               requestId: newAIRequestId(), sbuCode: user.sbuCode, message: input.message, history: input.history,
               categoryHint: input.categoryHint ?? null, evidence: retrieval.evidence,
-              diagnostics: endpointDiagnostics(store.getState(), user, input.ticketId, id => terminalService.assessStorageEvidence(store.getState(), id)),
+              diagnostics: endpointDiagnostics(store.getState(), user, input.ticketId, id => terminalService.assessStorageEvidence(store.getState(), id))
+                .concat(referencesDeviceAlert(input.message) ? ownDeviceAlertEvidence(store.getState().managedDevices ?? [], user) : []).slice(0, 4),
             },
             outcome: undefined as never,
           };

@@ -348,7 +348,9 @@ export class GeminiRuntimeOrchestrator implements RuntimeAIOrchestrator {
         if (!('failure' in last)) break;
         const retryable = transient.has(last.failure) && (last.failure !== 'PROVIDER_ERROR' || last.httpStatus === 503 || last.providerStatus === 'UNAVAILABLE');
         if (!retryable || attempts > this.config.maxRetries || caller?.aborted) break;
-        const backoff = Math.min(4000, 200 * 2 ** (attempts - 1));
+        // An overloaded model (503 / UNAVAILABLE) needs a real pause before the next try; 200 ms retries all fail together.
+        const overloaded = last.httpStatus === 503 || last.providerStatus === 'UNAVAILABLE';
+        const backoff = Math.min(4000, (overloaded ? 1000 : 200) * 2 ** (attempts - 1));
         const delay = Math.max(Math.floor(backoff / 2 + this.random() * backoff / 2), last.retryAfterMs ?? 0);
         if (this.now() + delay >= deadline) break;
         this.log('AI_PROVIDER_RETRY', { attempt: attempts, failure: last.failure, httpStatus: last.httpStatus ?? null, delayMs: delay });
