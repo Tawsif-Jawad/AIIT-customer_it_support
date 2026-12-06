@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { corporateRepairVersion, corporateRunbooks, isCorporateRepair } from './corporate-runbooks.ts';
 import type { CommandRegistryEntry, ExecutionMode, TerminalSystemPolicy } from './terminal-contracts.ts';
 
 /**
@@ -68,6 +69,10 @@ export function evaluateRepairPolicy(input: {
   if (entry.kind !== 'REPAIR') {
     return { decision: 'IT_CONTROLLED', tier: 'READ_ONLY', code: 'READ_ONLY_DIAGNOSTIC', reason: 'Read-only diagnostic policy applies.' };
   }
+  if (isCorporateRepair(entry.id, entry.version) && executionMode === 'MODE_A_AI_AUTOMATIC') {
+    return { decision: 'DENY', tier: 'MEDIUM_RISK_REPAIR', code: 'AUTONOMOUS_REPAIR_NOT_ENABLED',
+      reason: 'Corporate repairs require a separately approved human request.' };
+  }
   const severe = severity !== null && SEVERE.has(severity);
   if (severe && executionMode === 'MODE_A_AI_AUTOMATIC') {
     return { decision: 'DENY', tier: 'ELEVATED_REPAIR', code: 'HIGH_SEVERITY_AUTONOMOUS_REPAIR_DENIED',
@@ -134,7 +139,10 @@ export function checkApproverIndependence(input: {
  * endpoint image (agent: `AIIT_AGENT_SCOPED_ACTIVATION=id@version`). Activation is not approval: every policy,
  * approval and dispatch check still applies. Superseded versions (1.0.0 path cleanup, 1.1.0, 1.2.0) are never eligible.
  */
-export const SCOPED_ACTIVATION_ELIGIBLE: ReadonlySet<string> = new Set(['repair.system.cleanup_approved_temp@1.3.0']);
+export const SCOPED_ACTIVATION_ELIGIBLE: ReadonlySet<string> = new Set([
+  'repair.system.cleanup_approved_temp@1.3.0',
+  ...Object.values(corporateRunbooks).map(({ id }) => `${id}@${corporateRepairVersion}`),
+]);
 
 export function isScopedActive(entry: { id: string; version: string } | undefined, deviceId: string | null | undefined,
   env: Record<string, string | undefined> = process.env) {

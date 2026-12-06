@@ -4,13 +4,15 @@
  *   inspects `/etc/resolv.conf`, measures ICMP latency and local OS DNS resolution latency.
  * - macOS: discovers default gateway via `/usr/sbin/netstat -rn -f inet` or `/sbin/route -n get default`,
  *   inspects `/etc/resolv.conf` / `/usr/sbin/scutil --dns`, measures ICMP and DNS resolution latency.
- * - Windows: clean typed adapter stub (`Get-NetRoute` / `Resolve-DnsName` ready).
+ * - Windows: IP routing and DNS client configuration from PowerShell.
  *
  * Strictly adheres to Office Infrastructure Isolation Policy: never contacts arbitrary external
  * internet hosts or unauthorized corporate directory servers; supports `'loopback_safe'` mode.
  */
 
 import type { NetworkHealthSignal } from '../../../../packages/shared/src/index.ts';
+import { isIP } from 'node:net';
+import { queryWindows, windowsRecords, windowsSystem32 } from './windows.ts';
 import type { TelemetryCollectorConfig, TelemetryCollectorDeps } from './types.ts';
 
 const SAFE_IPV4_OR_HOST_RE = /^[a-zA-Z0-9.:_-]{1,128}$/;
@@ -87,10 +89,14 @@ async function discoverDefaultGateway(deps: TelemetryCollectorDeps): Promise<str
       const gw = parseMacOsDefaultGateway(res.stdout);
       if (gw) return gw;
     }
-    return null;
+    const fallback = await deps.execCommand('/sbin/route', ['-n', 'get', 'default'], 2500);
+    const ip = /^\s*gateway:\s+(\S+)/m.exec(fallback.stdout)?.[1];
+    return fallback.exitCode === 0 && ip && isIP(ip) === 4 ? ip : null;
   }
 
-  return null;
+  const route = windowsRecords(await queryWindows(deps,
+    "Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Where-Object NextHop -ne '0.0.0.0' | Sort-Object RouteMetric | Select-Object -First 1 NextHop | ConvertTo-Json -Compress"))[0];
+  return typeof route?.NextHop === 'string' && isIP(route.NextHop) === 4 ? route.NextHop : null;
 }
 
 async function discoverDnsResolver(deps: TelemetryCollectorDeps): Promise<string | null> {
@@ -111,6 +117,12 @@ async function discoverDnsResolver(deps: TelemetryCollectorDeps): Promise<string
       if (m?.[1]) return m[1].slice(0, 128);
     }
   }
+  if (deps.platform === 'windows') {
+    const servers = await queryWindows(deps,
+      '@(Get-DnsClientServerAddress -AddressFamily IPv4 | ForEach-Object ServerAddresses) | ConvertTo-Json -Compress');
+    return (Array.isArray(servers) ? servers : [servers]).find((value): value is string =>
+      typeof value === 'string' && isIP(value) !== 0) ?? null;
+  }
   return null;
 }
 
@@ -130,19 +142,6 @@ export async function collectNetworkSignal(
     };
   }
 
-  if (deps.platform === 'windows') {
-    // Windows drop-in stub: probes local DNS lookup + configured gateway target when provided
-    const dnsHost = config.dnsQueryHost || 'localhost';
-    const dnsResult = await deps.dnsProbe(dnsHost, 2500);
-    return {
-      gatewayReachable: true,
-      gatewayTarget: config.gatewayTargetOverride || null,
-      gatewayLatencyMs: null,
-      dnsReachable: dnsResult.reachable,
-      dnsResolver: null,
-      dnsLatencyMs: dnsResult.latencyMs,
-    };
-  }
 
   const gatewayTarget =
     config.gatewayTargetOverride ??
@@ -151,14 +150,15 @@ export async function collectNetworkSignal(
   let gatewayReachable = false;
   let gatewayLatencyMs: number | null = null;
 
-  if (gatewayTarget && SAFE_IPV4_OR_HOST_RE.test(gatewayTarget)) {
-    const pingBin = deps.platform === 'macos' ? '/sbin/ping' : '/bin/ping';
+  if (gatewayTarget && !gatewayTarget.startsWith('-') && SAFE_IPV4_OR_HOST_RE.test(gatewayTarget)) {
+    const pingBin = deps.platform === 'windows' ? windowsSystem32 + '\\ping.exe' : deps.platform === 'macos' ? '/sbin/ping' : '/bin/ping';
     const pingArgs =
-      deps.platform === 'macos'
+      deps.platform === 'windows' ? ['-n', '1', '-w', '2000', gatewayTarget]
+        : deps.platform === 'macos'
         ? ['-n', '-c', '1', '-t', '2', gatewayTarget]
         : ['-n', '-c', '1', '-W', '2', gatewayTarget];
     const pingRes = await deps.execCommand(pingBin, pingArgs, 3000);
-    if (pingRes.exitCode === 0) {
+    if (pingRes.exitCode === 0 && (deps.platform !== 'windows' || /\bTTL=\d+/i.test(pingRes.stdout))) {
       gatewayReachable = true;
       gatewayLatencyMs = parsePingLatencyMs(pingRes.stdout) ?? 0;
     }
@@ -171,7 +171,7 @@ export async function collectNetworkSignal(
 
   return {
     gatewayReachable,
-    gatewayTarget: gatewayTarget && SAFE_IPV4_OR_HOST_RE.test(gatewayTarget) ? gatewayTarget : null,
+    gatewayTarget: gatewayTarget && !gatewayTarget.startsWith('-') && SAFE_IPV4_OR_HOST_RE.test(gatewayTarget) ? gatewayTarget : null,
     gatewayLatencyMs,
     dnsReachable,
     dnsResolver,

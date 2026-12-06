@@ -15,6 +15,8 @@
  */
 
 import { spawn, type ChildProcess } from 'node:child_process';
+import { runCorporateRunbook } from './corporate-repair.ts';
+import { isCorporateRepair, type CorporateAction } from '../../../packages/shared/src/corporate-runbooks.ts';
 import { runBoundedCleanup } from './bounded-cleanup.ts';
 import { isAgentScopedActive } from '../../../packages/shared/src/repair-policy.ts';
 import type { CommandRegistryEntry } from '../../../packages/shared/src/terminal-contracts.ts';
@@ -186,6 +188,20 @@ export async function executeStructuredRegistryCommand(
 
   const validatedParams = validateCommandParameters(entry, platform, rawParams);
   const resolved = resolvePlatformExecutionArgs(entry, platform, validatedParams);
+
+  if (resolved.executable === 'builtin:corporate-runbook') {
+    const [action, stage] = resolved.args as [CorporateAction, 'manifest' | 'execute' | 'verify'];
+    const result = platform === detectHostPlatform()
+      ? await runCorporateRunbook(action, stage, platform, validatedParams, {
+        cacheRoot: process.env.AIIT_AGENT_CORPORATE_CACHE_ROOT, probeHost: process.env.AIIT_AGENT_REPAIR_DNS_PROBE_HOST,
+        signal: options.signal, timeoutMs: options.timeoutMs,
+      })
+      : { exitCode: 126, report: { outcome: 'PLATFORM_MISMATCH' } };
+    const out = JSON.stringify(result.report) + '\n';
+    options.onChunk?.('stdout', out);
+    return { exitCode: result.exitCode, signal: null, durationMs: Date.now() - started,
+      stdout: out, stderr: '', timedOut: result.report.outcome === 'TIMEOUT', cancelled: Boolean(options.signal?.aborted) };
+  }
 
   if (resolved.executable === 'builtin:approved-cache-capacity') {
     const scope = measureApprovedCache(options.tempRootDir);
@@ -776,6 +792,8 @@ export interface DeviceAgentTelemetryOptions {
   maxBufferedItems?: number;
   maxBufferedAgeMs?: number;
   collectorConfig?: TelemetryCollectorConfig;
+  /** Development probes can explicitly disable execution claims while preserving heartbeat and telemetry. */
+  claimJobs?: boolean;
   collectorDeps?: Partial<TelemetryCollectorDeps>;
   now?: () => number;
 }
@@ -1098,7 +1116,7 @@ export class DeviceAgentClient {
       this.activeAbortControllers.get(cancelId)?.abort();
     }
 
-    if (!hb.data.pendingJobCount) {
+    if (this.telemetryOptions?.claimJobs === false || !hb.data.pendingJobCount) {
       return { heartbeatOk: true, executedJobId: null };
     }
 
@@ -1207,19 +1225,23 @@ export class DeviceAgentClient {
       : `Command failed or was interrupted (exit=${String(mainResult.exitCode)}).`;
 
     if (verificationPassed && entry.kind === 'REPAIR' && entry.verificationCommandId) {
+      const corporate = isCorporateRepair(entry.id, entry.version);
       const verEntry = getRegistryCommand(entry.verificationCommandId);
       if (verEntry && verEntry.supportedPlatforms.includes(this.credentials.platform)) {
         const verRes = await executeStructuredRegistryCommand(
           verEntry.id,
           verEntry.version,
           this.credentials.platform,
-          {},
+          corporate ? envelope.validatedParams : {},
           { timeoutMs: verEntry.maxExecutionTimeMs, maxOutputBytes: 8192, signal: abortController.signal, tempRootDir: this.tempRootDir }
         );
-        verificationPassed = verRes.exitCode === 0 && !verRes.timedOut;
+        verificationPassed = verRes.exitCode === 0 && !verRes.timedOut && !verRes.cancelled;
         verificationSummary = verificationPassed
           ? `Repair ${entry.id} succeeded and post-repair verification (${verEntry.id}) passed.`
           : `Repair executed, but post-repair verification (${verEntry.id}) failed with exit code ${String(verRes.exitCode)}.`;
+      } else if (corporate) {
+        verificationPassed = false;
+        verificationSummary = 'Independent readback is unavailable on this platform.';
       }
     }
 

@@ -2,10 +2,11 @@
  * Modular Memory & Swap Pressure Collector
  * - Linux: parses `/proc/meminfo` (`MemTotal`, `MemAvailable`, `SwapTotal`, `SwapFree`)
  * - macOS: parses `/usr/bin/vm_stat` reclaimable pages + `/usr/sbin/sysctl vm.swapusage`
- * - Windows: clean typed adapter stub using Node OS totals (`GlobalMemoryStatusEx` ready)
+ * - Windows: OS memory totals and CIM page-file usage
  */
 
 import type { MemoryHealthSignal } from '../../../../packages/shared/src/index.ts';
+import { queryWindows, windowsNumber, windowsRecords } from './windows.ts';
 import type { TelemetryCollectorConfig, TelemetryCollectorDeps } from './types.ts';
 
 function clampPercent(used: number, total: number): number {
@@ -134,7 +135,17 @@ export async function collectMemorySignal(
     }
   }
 
-  // Fallback & Windows stub (ready for CIM Win32_OperatingSystem / GlobalMemoryStatusEx expansion)
+  const pageFiles = deps.platform === 'windows' ? windowsRecords(await queryWindows(deps,
+    'Get-CimInstance Win32_PageFileUsage | Select-Object AllocatedBaseSize,CurrentUsage | ConvertTo-Json -Compress')) : [];
+  let swapTotalBytes = 0;
+  let swapUsedBytes = 0;
+  for (const record of pageFiles) {
+    const allocated = windowsNumber(record.AllocatedBaseSize);
+    const usage = windowsNumber(record.CurrentUsage);
+    if (allocated === null || usage === null) continue;
+    swapTotalBytes += allocated * 1024 ** 2;
+    swapUsedBytes += Math.min(allocated, usage) * 1024 ** 2;
+  }
   const totalBytes = Math.max(1, deps.totalmem());
   const availableBytes = Math.max(0, Math.min(totalBytes, deps.freemem()));
   const usedBytes = Math.max(0, totalBytes - availableBytes);
@@ -142,8 +153,8 @@ export async function collectMemorySignal(
     totalBytes,
     availableBytes,
     usedPercent: clampPercent(usedBytes, totalBytes),
-    swapTotalBytes: 0,
-    swapUsedBytes: 0,
-    swapUsedPercent: 0,
+    swapTotalBytes,
+    swapUsedBytes,
+    swapUsedPercent: clampPercent(swapUsedBytes, swapTotalBytes),
   };
 }

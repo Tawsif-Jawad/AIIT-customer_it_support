@@ -135,3 +135,56 @@ test('incident repair routes: read-only manifest runs, inactive runbook and rece
     executionMode: 'MODE_B_IT_CONTROLLED' } });
   assert.equal(generic.status, 403, 'the generic route cannot repair under the HIGH-severity incident');
 });
+
+test('corporate cache requires a scoped activation, sealed manifest and independent HTTP approval', { skip: process.platform === 'win32' }, async t => {
+  const platform = process.platform === 'darwin' ? 'macos' : 'linux';
+  const f = await setup(t, 'sbu-corp-003', platform);
+  const scope = 'aiit-corporate-app-cache';
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'aiit-corporate-approval-')));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, scope), { mode: 0o700 });
+  const filename = 'cache-' + 'b'.repeat(32) + '.bin';
+  fs.writeFileSync(path.join(root, scope, filename), 'disposable cache entry');
+  const repair = 'repair.app.clear_safe_cache';
+  const keys = {
+    AIIT_AGENT_CORPORATE_CACHE_ROOT: root,
+    AIIT_AGENT_SCOPED_ACTIVATION: repair + '@1.0.0',
+    AIIT_SCOPED_RUNBOOK_ACTIVATION: undefined,
+  };
+  for (const [key, value] of Object.entries(keys)) {
+    const before = process.env[key];
+    t.after(() => { if (before === undefined) delete process.env[key]; else process.env[key] = before; });
+    if (value === undefined) delete process.env[key]; else process.env[key] = value;
+  }
+  const request = (idempotencyKey: string, commandId: string, parameters: Record<string, unknown>) =>
+    f.app.inject({ method: 'POST', url: '/api/terminal/executions', token: f.it, body: {
+      idempotencyKey, deviceId: f.deviceId, commandId, commandVersion: '1.0.0',
+      executionMode: 'MODE_B_IT_CONTROLLED', parameters,
+    } });
+  const disabled = await request('corp-disabled', repair, { cacheScope: scope, manifestDigest: '0'.repeat(64) });
+  assert.equal(disabled.status, 403);
+  process.env.AIIT_SCOPED_RUNBOOK_ACTIVATION = repair + '@1.0.0@' + f.deviceId;
+  const missing = await request('corp-no-manifest', repair, { cacheScope: scope, manifestDigest: '0'.repeat(64) });
+  assert.equal(missing.status, 409);
+  const preview = await request('corp-dry-run', 'diag.corporate.cache_manifest', { cacheScope: scope });
+  assert.equal(preview.status, 201, JSON.stringify(preview.data));
+  await f.agent.pollOnce();
+  const read = (id: string) => f.app.store.getState().terminalExecutionJobs!.find(job => job.id === id)!;
+  const dryJob = read(preview.data.job.id);
+  const manifest = JSON.parse(dryJob.stdoutPreview);
+  assert.equal(manifest.outcome, 'MANIFEST_READY');
+  assert.equal(dryJob.status, 'SUCCEEDED');
+  const pending = await request('corp-approval', repair, { cacheScope: scope, manifestDigest: manifest.manifestDigest });
+  assert.equal(pending.data.job.status, 'AWAITING_APPROVAL', JSON.stringify(pending.data));
+  assert.equal((await f.agent.pollOnce()).executedJobId, null);
+  assert.equal((await f.decide(pending.data.approval, f.it)).status, 403);
+  assert.equal((await f.decide(pending.data.approval, f.cto)).status, 200);
+  assert.equal((await f.agent.pollOnce()).executedJobId, pending.data.job.id);
+  const repaired = read(pending.data.job.id);
+  assert.equal(repaired.status, 'SUCCEEDED', JSON.stringify(repaired.verification));
+  assert.equal(repaired.verification?.verified, true);
+  assert.equal(repaired.verification?.verificationCommandId, 'diag.corporate.cache_verify');
+  assert.deepEqual(fs.readdirSync(path.join(root, scope + '.quarantine')), [filename]);
+  assert.equal((await f.decide(pending.data.approval, f.cto)).status, 409);
+  assert.ok(f.app.store.getState().auditLogs.some(row => row.action === 'APPROVAL_DENIED_BY_POLICY'));
+});

@@ -49,6 +49,7 @@ import { cleanupPilotManifestDigest } from '../../../packages/shared/src/cleanup
 export { canonicalJobSignaturePayload, verifyAgentJobEnvelope };
 import { secureEqual } from './enterprise-auth.ts';
 import { CACHE_CAPACITY, DISK_CAPACITY, UNSAFE_TERMINAL_REQUEST, evaluateStorageAdvisory } from './storage-advisory.ts';
+import { corporateDiagnosticId, corporateRunbooks, isCorporateCommand, isCorporateRepair, type CorporateAction } from '../../../packages/shared/src/corporate-runbooks.ts';
 import { PROACTIVE_INCIDENT_SEVERITY, terminalBindingDigest, highestSeverity, openProactiveIncident, requireFreshManifest, revalidateRepairForDispatch } from './repair-authorization.ts';
 import { checkApproverIndependence, entryForDevice, evaluateRepairPolicy, repairOrganizationPolicy } from '../../../packages/shared/src/repair-policy.ts';
 import type { DatabaseState, RequestStore } from './store.ts';
@@ -85,7 +86,10 @@ export function deriveDeviceVerificationKey(deviceId: string, credentialSecret: 
     .digest();
 }
 
-const SEALED_RESULT_COMMANDS = new Set([DISK_CAPACITY, CACHE_CAPACITY, 'diag.system.cleanup_manifest', 'repair.system.cleanup_approved_temp']);
+const SEALED_RESULT_COMMANDS = new Set([DISK_CAPACITY, CACHE_CAPACITY, 'diag.system.cleanup_manifest', 'repair.system.cleanup_approved_temp',
+  ...(Object.keys(corporateRunbooks) as CorporateAction[]).map(action => corporateDiagnosticId(action, 'manifest')),
+  ...Object.values(corporateRunbooks).map(runbook => runbook.id),
+]);
 
 function storageEvidenceSeal(job: TerminalExecutionJob, attempt: ExecutionAttemptRecord): string {
   return crypto.createHmac('sha256', getJobSigningSecret())
@@ -541,6 +545,11 @@ export class TerminalExecutionService {
     }
     const existingJob = jobs.find(j => j.idempotencyKey === idemKey);
     if (existingJob) {
+      if (isCorporateCommand(existingJob.commandId, existingJob.commandVersion) &&
+          (existingJob.sbuId !== actor.sbuId || existingJob.requestedById !== actor.id)) {
+        throw Object.assign(new ValidationError(['The execution key is unavailable.']),
+          { httpStatus: 409, errorCode: 'IDEMPOTENCY_KEY_UNAVAILABLE' });
+      }
       return { job: existingJob, idempotentReplay: true };
     }
 
@@ -603,6 +612,11 @@ export class TerminalExecutionService {
         httpStatus: 403,
         errorCode: 'UNREGISTERED_COMMAND_DENIED',
       });
+    }
+    if (isCorporateCommand(entry.id, entry.version) &&
+        (actor.sbuId !== device.sbuId || !['IT_ADMIN', 'CTO'].includes(actor.roleName))) {
+      throw Object.assign(new ValidationError(['Corporate runbooks require an authorized IT requester in the target business unit.']),
+        { httpStatus: 403, errorCode: 'CROSS_SBU_EXECUTION_DENIED' });
     }
     if (!entry.enabled || entry.riskLevel === 'PROHIBITED') {
       throw Object.assign(new ValidationError([`Command "${entry.id}" is disabled by security policy.`]), {
@@ -674,7 +688,7 @@ export class TerminalExecutionService {
     // 9. Strict Parameter Validation
     const validatedParams = validateCommandParameters(entry, device.platform, input.parameters || {});
     const manifest = entry.manifestCommandId
-      ? requireFreshManifest(jobs, device, entry, String(validatedParams.manifestDigest ?? ''), verifyStorageEvidence)
+      ? requireFreshManifest(jobs, device, entry, String(validatedParams.manifestDigest ?? ''), verifyStorageEvidence, Date.now(), validatedParams)
       : null;
     const bindingPayload = {
       actionType: `TERMINAL_EXEC:${entry.id}`,
@@ -1150,7 +1164,8 @@ export class TerminalExecutionService {
 
     const entry = getRegistryCommand(job.commandId, job.commandVersion);
     const commandSucceeded = !currentAttempt.cancelled && !currentAttempt.timedOut && report.exitCode === 0;
-    const verificationPassed = report.verificationPassed !== undefined ? Boolean(report.verificationPassed) : commandSucceeded;
+    const verificationPassed = isCorporateRepair(job.commandId, job.commandVersion) ? report.verificationPassed === true
+      : report.verificationPassed !== undefined ? Boolean(report.verificationPassed) : commandSucceeded;
 
     job.verification = {
       verified: commandSucceeded && verificationPassed,

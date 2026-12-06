@@ -36,7 +36,9 @@ export const defaultExecCommand: ExecCommandFn = (executable, args, timeoutMs = 
       execFile(
         executable,
         args,
-        { timeout: timeoutMs, maxBuffer: 256 * 1024, windowsHide: true, env: { PATH: '/usr/sbin:/usr/bin:/sbin:/bin', LC_ALL: 'C' } },
+        { timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 256 * 1024, windowsHide: true, env: process.platform === 'win32'
+          ? { PATH: 'C:\\Windows\\System32;C:\\Windows\\System32\\WindowsPowerShell\\v1.0', SystemRoot: 'C:\\Windows' }
+          : { PATH: '/usr/sbin:/usr/bin:/sbin:/bin', LC_ALL: 'C' } },
         (error, stdout, stderr) => {
           const code =
             error && typeof (error as { code?: unknown }).code === 'number'

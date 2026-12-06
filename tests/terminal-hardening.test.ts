@@ -1,3 +1,4 @@
+import { isCorporateCommand } from '../packages/shared/src/corporate-runbooks.ts';
 /**
  * Terminal Security Hardening, Live macOS Diagnostics, HTTPS/mTLS Agent Transport,
  * Adversarial AI Prompt-Injection Defense, and PostgreSQL Persistence Tests.
@@ -64,7 +65,12 @@ test('Phase 2 Hardening: absolute executable paths, malicious PATH immunity, sym
     // 1. Absolute executable resolution across macOS, Linux, and Windows (no bare PATH names)
     for (const cmd of listRegistryCommands(false)) {
       for (const platform of cmd.supportedPlatforms) {
-        const params = validateCommandParameters(cmd, platform, {});
+        const sample = isCorporateCommand(cmd.id, cmd.version) ? Object.fromEntries(cmd.allowedParameters.map(({ name }) => [
+          name, name === 'manifestDigest' ? 'a'.repeat(64)
+            : name === 'cacheScope' ? 'aiit-corporate-app-cache'
+              : platform === 'windows' ? '12' : platform === 'macos' ? 'en0' : 'wlan0',
+        ])) : {};
+        const params = validateCommandParameters(cmd, platform, sample);
         const resolved = resolvePlatformExecutionArgs(cmd, platform, params);
         if (resolved.shellFamily !== 'enterprise_mock_adapter' && !resolved.executable.startsWith('builtin:')) {
           const trust = verifyTrustedExecutablePath(resolved.executable, platform);

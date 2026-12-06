@@ -53,6 +53,7 @@ import { isAssignableStatus, validateAssignmentInput } from './assignment.ts';
 import { localizeKnowledgeArticle } from './knowledge-localization.ts';
 import { EnterpriseDataStore, type RequestStore } from './store.ts';
 import { issueOIDCToken, verifyOIDCToken, isDevelopmentAuthEnabled } from './auth.ts';
+import { isCorporateCommand } from '../../../packages/shared/src/corporate-runbooks.ts';
 import { advanceStorageInvestigation, allowInvestigationClaim, investigationView, isProactiveJob, reconcileOfflineInvestigations } from './proactive-investigation.ts';
 import { endpointHealthPolicy, observeEndpointHealth } from './endpoint-health.ts';
 import {
@@ -66,7 +67,7 @@ import {
 } from './proactive-monitoring.ts';
 import { NotificationQueueProcessor } from './queue.ts';
 import { authDiagnostic, integrationDiagnostics } from './integration-diagnostics.ts';
-import { composeDeviceStatusAnswer, isDeviceStatusIntent, type DeviceStatusView } from './device-status-intent.ts';
+import { composeDeviceStatusAnswer, deviceStatusMetrics, isDeviceStatusIntent, type DeviceStatusView } from './device-status-intent.ts';
 import { aiReliabilityTotals, citedArticleTitles } from './ai-analytics.ts';
 import { TerminalExecutionService, verifyStorageEvidence } from './terminal-service.ts';
 import { revalidateRepairForDispatch, terminalBindingDigest } from './repair-authorization.ts';
@@ -1184,6 +1185,7 @@ export function createServer<Store extends RequestStore>(
                 : posture.healthPosture === 'WATCHING' ? 'WATCHING' : posture.healthPosture === 'HEALTHY' ? 'HEALTHY' : 'UNKNOWN';
               return { displayName: device.displayName, status, healthPosture: posture.healthPosture, connectivity: posture.connectivity,
                 lastObservedAt: multi?.lastReceivedAtMs ? new Date(multi.lastReceivedAtMs).toISOString() : null,
+                ...(posture.telemetryFresh && multi ? { metrics: deviceStatusMetrics(multi, monPolicy.telemetryIntervalMs * monPolicy.staleSampleMultiplier) } : {}),
                 openIncidents: open.slice(0, 3).map(inc => ({ title: String(inc.title), summary: String(inc.summary), severity: String(inc.severity) })) };
             });
           const reply = composeDeviceStatusAnswer(input.message, views);
@@ -3466,7 +3468,7 @@ export function createServer<Store extends RequestStore>(
         sendJson(res, 200, { items: state.auditLogs.filter(row =>
           row.sbuId === currentUser.sbuId || (!row.action.startsWith('PROACTIVE_') &&
             !row.action.startsWith('ENDPOINT_STORAGE_') && !(state.terminalExecutionJobs ?? []).some(job =>
-              job.id === row.resourceId && isProactiveJob(job)))).slice(0, 100) });
+              job.id === row.resourceId && (isProactiveJob(job) || isCorporateCommand(job.commandId, job.commandVersion))))).slice(0, 100) });
         return;
       }
 
@@ -3672,7 +3674,7 @@ export function createServer<Store extends RequestStore>(
           const ticketFilter = parsedUrl.searchParams.get('ticketId');
           const items = (state.terminalExecutionJobs || [])
             .filter(j => {
-              if (isProactiveJob(j) && j.sbuId !== currentUser.sbuId) return false;
+              if ((isProactiveJob(j) || isCorporateCommand(j.commandId, j.commandVersion)) && j.sbuId !== currentUser.sbuId) return false;
               if (deviceFilter && j.deviceId !== deviceFilter) return false;
               if (ticketFilter && j.ticketId !== ticketFilter) return false;
               return true;
@@ -3832,7 +3834,7 @@ export function createServer<Store extends RequestStore>(
           const jobId = decodeURIComponent(execDetailMatch[1]);
           const sub = execDetailMatch[2] || null;
           const job = (state.terminalExecutionJobs || []).find(j => j.id === jobId);
-          if (!job || (isProactiveJob(job) && job.sbuId !== currentUser.sbuId)) {
+          if (!job || ((isProactiveJob(job) || isCorporateCommand(job.commandId, job.commandVersion)) && job.sbuId !== currentUser.sbuId)) {
             sendError(res, 404, 'JOB_NOT_FOUND', 'Terminal execution job not found.');
             return;
           }
@@ -4163,7 +4165,7 @@ export function createServer<Store extends RequestStore>(
           }
           const st = store.getState();
           const job = (st.terminalExecutionJobs || []).find(j => j.id === jobId);
-          if (!job || (isProactiveJob(job) && job.sbuId !== streamUser.sbuId)) {
+          if (!job || ((isProactiveJob(job) || isCorporateCommand(job.commandId, job.commandVersion)) && job.sbuId !== streamUser.sbuId)) {
             authDeniedStatus = 404;
             authDeniedCode = 'JOB_NOT_FOUND';
             authDeniedMsg = 'Execution job not found.';

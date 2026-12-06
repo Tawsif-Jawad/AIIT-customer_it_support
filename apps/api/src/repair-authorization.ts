@@ -2,6 +2,7 @@ import {
   APPROVED_CACHE_CONTRACTS, ValidationError, checkApproverIndependence, evaluateRepairPolicy, parseCleanupReport, repairOrganizationPolicy,
   type Approval, type CommandRegistryEntry, type IncidentSeverity, type ManagedDevice, type TerminalExecutionJob, type TerminalSystemPolicy,
 } from '../../../packages/shared/src/index.ts';
+import { corporateManifestTtlMs, isCorporateRepair } from '../../../packages/shared/src/corporate-runbooks.ts';
 import crypto from 'node:crypto';
 import type { DatabaseState } from './store.ts';
 
@@ -45,13 +46,28 @@ const fail = (code: string, message: string, httpStatus = 409) =>
  * An older manifest is never accepted once a newer one exists.
  */
 export function requireFreshManifest(jobs: TerminalExecutionJob[], device: ManagedDevice, entry: CommandRegistryEntry,
-  digest: string, verify: Verify, now = Date.now()) {
+  digest: string, verify: Verify, now = Date.now(), parameters: Record<string, unknown> = {}) {
+  const corporate = isCorporateRepair(entry.id, entry.version);
+  const { manifestDigest: _digest, ...target } = parameters;
   const latest = jobs
     .filter(job => job.deviceId === device.id && job.sbuId === device.sbuId && job.commandId === entry.manifestCommandId &&
-      job.commandVersion === (entry.manifestCommandVersion ?? '1.0.0') && job.status === 'SUCCEEDED')
+      job.commandVersion === (entry.manifestCommandVersion ?? '1.0.0') && job.status === 'SUCCEEDED' &&
+      (!corporate || terminalBindingDigest(job.parameters) === terminalBindingDigest(target)))
     .sort((a, b) => (b.finishedAt ?? '').localeCompare(a.finishedAt ?? ''))[0];
-  if (!latest) throw fail('MANIFEST_REQUIRED', 'Run the cleanup manifest dry run on this device first.');
+  if (!latest) throw fail('MANIFEST_REQUIRED', 'Run the matching dry run on this device first.');
   if (verify(latest, device) !== 'SEALED') throw fail('MANIFEST_UNSEALED', 'The latest manifest is not sealed signed evidence.');
+  if (corporate) {
+    let report: { outcome?: unknown; manifestDigest?: unknown } | null = null;
+    try { report = JSON.parse(latest.stdoutPreview); } catch { /* invalid evidence */ }
+    if (report?.outcome !== 'MANIFEST_READY' || !/^[a-f0-9]{64}$/.test(digest) || report.manifestDigest !== digest) {
+      throw fail('MANIFEST_MISMATCH', 'The repair does not bind the latest reviewed manifest.');
+    }
+    const age = now - Date.parse(latest.finishedAt ?? '');
+    if (!Number.isFinite(age) || age < 0 || age > corporateManifestTtlMs) {
+      throw fail('MANIFEST_EXPIRED', 'The manifest has expired; run a new dry run.');
+    }
+    return { jobId: latest.id, finishedAt: latest.finishedAt };
+  }
   const report = parseCleanupReport(latest.stdoutPreview);
   const contract = APPROVED_CACHE_CONTRACTS[String(latest.parameters.tempScope)];
   if (!report || !contract || report.outcome !== 'MANIFEST_READY' || typeof report.files !== 'number' || report.files < 1) {
@@ -74,6 +90,13 @@ export function revalidateRepairForDispatch(state: DatabaseState, job: TerminalE
   { ok: true } | { ok: false; code: string; reason: string } {
   const deny = (code: string, reason: string) => ({ ok: false as const, code, reason });
   if (job.cancelRequestedAt) return deny('REPAIR_REVOKED', 'The repair was revoked before dispatch.');
+  if (isCorporateRepair(entry.id, entry.version)) {
+    const requester = state.users.find(user => user.id === job.requestedById);
+    if (job.sbuId !== device.sbuId || requester?.sbuId !== device.sbuId || !requester.isActive ||
+        !['IT_ADMIN', 'CTO'].includes(requester.roleName)) {
+      return deny('REQUESTER_NOT_AUTHORIZED', 'The requester no longer has authority in the target business unit.');
+    }
+  }
   const incident = openProactiveIncident(device);
   const ticket = job.ticketId ? state.tickets.find(t => t.id === job.ticketId) : undefined;
   const approval = approvalOverride ?? (job.approvalId ? state.approvals.find(a => a.id === job.approvalId) : undefined);
@@ -88,7 +111,7 @@ export function revalidateRepairForDispatch(state: DatabaseState, job: TerminalE
   if (decision.decision === 'DENY') return deny(decision.code, decision.reason);
   // An owner-approved autonomous authorization (proposer and CTO approver are independent, terms hash-bound and
   // re-gated before every dispatch) stands in for the per-job approval, but never where an incident binding is required.
-  if (decision.decision === 'HUMAN_APPROVAL' && autonomousAuthorization && !decision.incidentBindingRequired && decision.requiredRole === 'IT_ADMIN') {
+  if (decision.decision === 'HUMAN_APPROVAL' && autonomousAuthorization && !isCorporateRepair(entry.id, entry.version) && !decision.incidentBindingRequired && decision.requiredRole === 'IT_ADMIN') {
     // accepted; severity and prohibition checks above still apply
   } else if (decision.decision === 'HUMAN_APPROVAL') {
     if (!approval || approval.status !== 'APPROVED' || !approval.approverId) {
@@ -111,7 +134,7 @@ export function revalidateRepairForDispatch(state: DatabaseState, job: TerminalE
   }
   if (entry.manifestCommandId) {
     try {
-      const manifest = requireFreshManifest(state.terminalExecutionJobs ?? [], device, entry, String(job.parameters.manifestDigest ?? ''), verify, now);
+      const manifest = requireFreshManifest(state.terminalExecutionJobs ?? [], device, entry, String(job.parameters.manifestDigest ?? ''), verify, now, job.parameters);
       if (binding?.manifestJobId !== manifest.jobId) return deny('MANIFEST_MISMATCH', 'A newer manifest supersedes the approved one.');
     } catch (error) {
       return deny((error as { errorCode?: string }).errorCode ?? 'MANIFEST_INVALID', (error as Error).message);

@@ -5,6 +5,7 @@
  * It is answered directly from signed device telemetry, never sent to the model, never abstained and
  * never escalated to IT. Scope: only devices assigned to the requester in the requester's business unit.
  */
+import type { EndpointMultiSignalHealthState, EndpointSignalKind } from '../../../packages/shared/src/terminal-contracts.ts';
 import { detectSupportLanguage, type SupportLanguage } from '../../../packages/shared/src/ai-orchestrator-contract.ts';
 
 const english = [
@@ -32,7 +33,22 @@ export function isDeviceStatusIntent(message: string): boolean {
 
 export interface DeviceStatusView {
   displayName: string; status: string; healthPosture: string; connectivity: string; lastObservedAt: string | null;
+  metrics?: ReturnType<typeof deviceStatusMetrics>;
   openIncidents: { title: string; summary: string; severity: string }[];
+}
+
+export function deviceStatusMetrics(health: EndpointMultiSignalHealthState, freshMs: number, now = Date.now()) {
+  const fresh = (kind: EndpointSignalKind) => {
+    const age = now - Date.parse(health.signalStates[kind]?.lastSampledAt ?? '');
+    return age >= 0 && age <= freshMs;
+  };
+  const signals = health.latestSignals;
+  return {
+    cpuPercent: fresh('cpu') ? signals.cpu?.utilizationPercent : undefined,
+    memoryPercent: fresh('memory') ? signals.memory?.usedPercent : undefined,
+    storagePercent: fresh('storage') && signals.storage?.mounts.length ? signals.storage.worstUsedPercent : undefined,
+    gatewayReachable: fresh('network') ? signals.network?.gatewayReachable : undefined,
+  };
 }
 
 const plain: Record<string, Record<SupportLanguage, string>> = {
@@ -58,7 +74,19 @@ export function composeDeviceStatusAnswer(message: string, devices: DeviceStatus
     const state = plain[device.status]?.[language] ?? plain.UNKNOWN[language];
     const seen = device.lastObservedAt ? t(` Last report: ${device.lastObservedAt}.`, ` শেষ রিপোর্ট: ${device.lastObservedAt}।`, ` Last report: ${device.lastObservedAt}.`) : '';
     const issues = device.openIncidents.slice(0, 3).map(item => `\n  • ${item.title}: ${item.summary}`).join('');
-    return `${device.displayName}: ${state}.${seen}${issues}`;
+    const readings: string[] = [];
+    const metrics = device.metrics;
+    const pct = (value: number | undefined, label: string) => {
+      if (value !== undefined) readings.push(`${label} ${new Intl.NumberFormat(language === 'bn' ? 'bn-BD' : 'en').format(Math.round(value))}%`);
+    };
+    pct(metrics?.cpuPercent, t('CPU', 'সিপিইউ', 'CPU'));
+    pct(metrics?.memoryPercent, t('memory', 'মেমোরি', 'memory'));
+    pct(metrics?.storagePercent, t('busiest disk', 'সবচেয়ে ভরা ডিস্ক', 'sobcheye bhora disk'));
+    if (metrics?.gatewayReachable !== undefined) readings.push(metrics.gatewayReachable
+      ? t('local network reachable', 'স্থানীয় নেটওয়ার্কে সংযোগ আছে', 'local network reachable')
+      : t('local gateway did not respond', 'স্থানীয় গেটওয়ে সাড়া দেয়নি', 'local gateway sara dey ni'));
+    const summary = readings.length ? ` ${t('Latest readings', 'সর্বশেষ তথ্য', 'Latest readings')} • ${readings.join(' · ')}.` : '';
+    return `${device.displayName}: ${state}.${seen}${summary}${issues}`;
   });
   const attention = devices.some(device => device.status === 'ACTIONABLE' || device.openIncidents.length);
   const tail = attention

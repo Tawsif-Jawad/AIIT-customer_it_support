@@ -8,6 +8,7 @@
  */
 
 import type { MonitoredServiceSample, ServiceHealthSignal } from '../../../../packages/shared/src/index.ts';
+import { queryWindows, windowsRecords } from './windows.ts';
 import type { TelemetryCollectorConfig, TelemetryCollectorDeps } from './types.ts';
 
 const SAFE_SERVICE_NAME_RE = /^[a-zA-Z0-9._@-]{1,96}$/;
@@ -56,7 +57,14 @@ async function checkSingleService(
   serviceName: string
 ): Promise<MonitoredServiceSample> {
   if (deps.platform === 'windows') {
-    return { name: serviceName, state: 'UNSUPPORTED', exitCode: null };
+    const records = windowsRecords(await queryWindows(deps,
+      `Get-CimInstance Win32_Service -Filter "Name='${serviceName}'" | Select-Object State,ExitCode | ConvertTo-Json -Compress`));
+    const service = records[0];
+    if (!service) return { name: serviceName, state: 'UNSUPPORTED', exitCode: null };
+    const exitCode = typeof service.ExitCode === 'number' ? service.ExitCode : null;
+    const state = service.State === 'Running' ? 'RUNNING' : service.State === 'Stopped'
+      ? (exitCode ? 'FAILED' : 'STOPPED') : 'UNSUPPORTED';
+    return { name: serviceName, state, exitCode };
   }
 
   if (deps.platform === 'macos') {
@@ -87,13 +95,13 @@ export async function collectServiceSignal(
   collectorErrors: readonly string[]
 ): Promise<ServiceHealthSignal> {
   const configured = (config.monitoredServices || [])
-    .map(s => s.trim())
+    .map(s => s.trim()).filter(s => !s.startsWith('-'))
     .filter(s => SAFE_SERVICE_NAME_RE.test(s))
     .slice(0, 16);
 
   const checkedServices: MonitoredServiceSample[] = [];
-  for (const name of configured) {
-    checkedServices.push(await checkSingleService(deps, name));
+  for (let start = 0; start < configured.length; start += 4) {
+    checkedServices.push(...await Promise.all(configured.slice(start, start + 4).map(name => checkSingleService(deps, name))));
   }
 
   const failedServices = checkedServices

@@ -65,7 +65,7 @@ export interface TelemetryCollectorDeps {
   hostname: () => string;
   readFile: (filePath: string) => string;
   exists: (filePath: string) => boolean;
-  statfs: (mountPath: string) => ReturnType<typeof fs.statfsSync>;
+  statfs: (mountPath: string) => fs.StatsFs | fs.BigIntStatsFs;
   execCommand: ExecCommandFn;
   dnsProbe: DnsProbeFn;
   sleepMs: (ms: number) => Promise<void>;

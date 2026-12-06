@@ -20,6 +20,7 @@ async function main() {
   const apiBaseUrl = process.env.AIIT_API_URL || 'http://127.0.0.1:4000';
   const statePath = path.resolve(process.env.AIIT_AGENT_STATE || path.join(process.cwd(), '.data', 'local-device-agent.json'));
   const enrollmentToken = process.env.AIIT_ENROLLMENT_TOKEN;
+  delete process.env.AIIT_ENROLLMENT_TOKEN;
   const hostname = process.env.AIIT_AGENT_HOSTNAME || os.hostname();
   const pollMs = Math.max(500, Number(process.env.AIIT_AGENT_POLL_MS || 1500));
   const configuredTelemetrySeconds = Number(process.env.AIIT_AGENT_TELEMETRY_INTERVAL_SECONDS);
@@ -34,6 +35,7 @@ async function main() {
       : {}),
     ...(process.env.AIIT_AGENT_BUFFER_FILE ? { bufferFilePath: path.resolve(process.env.AIIT_AGENT_BUFFER_FILE) } : {}),
     collectorConfig: telemetryCollectorConfigFromEnv(),
+    ...(process.env.AIIT_AGENT_TELEMETRY_ONLY === '1' ? { claimJobs: false } : {}),
   };
 
   const tlsOptions: TlsTransportOptions = {

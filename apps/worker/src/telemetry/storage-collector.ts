@@ -5,6 +5,7 @@
  */
 
 import type { MountCapacitySample, StorageHealthSignal } from '../../../../packages/shared/src/index.ts';
+import { queryWindows, windowsNumber, windowsRecords } from './windows.ts';
 import type { TelemetryCollectorConfig, TelemetryCollectorDeps } from './types.ts';
 
 const IGNORED_LINUX_FSTYPES = new Set([
@@ -29,6 +30,7 @@ const IGNORED_LINUX_FSTYPES = new Set([
   'overlay',
   'ramfs',
   'rpc_pipefs',
+  'nfs', 'nfs4', 'cifs', 'smb3', 'fuse.sshfs',
   'binfmt_misc',
 ]);
 
@@ -123,18 +125,28 @@ export async function collectStorageSignal(
     if (deps.exists('/System/Volumes/Data')) {
       candidates.push({ mountPoint: '/System/Volumes/Data', fstype: 'apfs' });
     }
-  } else {
-    const winRoot = process.env.SystemDrive ? `${process.env.SystemDrive}\\` : 'C:\\';
-    candidates.push({ mountPoint: winRoot, fstype: 'ntfs' });
   }
 
-  for (const extra of config.monitoredMounts || []) {
+  for (const extra of deps.platform === 'windows' ? [] : config.monitoredMounts || []) {
     if (extra && !candidates.some(c => c.mountPoint === extra)) {
       candidates.push({ mountPoint: extra });
     }
   }
 
   const mounts: MountCapacitySample[] = [];
+  if (deps.platform === 'windows') {
+    const volumes = windowsRecords(await queryWindows(deps,
+      "Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | Select-Object DeviceID,Size,FreeSpace | ConvertTo-Json -Compress"));
+    for (const volume of volumes.slice(0, 16)) {
+      const totalBytes = windowsNumber(volume.Size);
+      const availableBytes = windowsNumber(volume.FreeSpace);
+      if (typeof volume.DeviceID !== 'string' || !/^[A-Z]:$/i.test(volume.DeviceID) || !totalBytes ||
+          availableBytes === null || availableBytes > totalBytes) continue;
+      mounts.push({ mountPoint: volume.DeviceID + '\\', totalBytes, availableBytes,
+        usedPercent: roundPct(totalBytes - availableBytes, totalBytes),
+        inodesTotal: null, inodesAvailable: null, inodeUsedPercent: null });
+    }
+  }
   const seenCapacitySignatures = new Set<string>();
   for (const candidate of candidates.slice(0, 16)) {
     const sample = measureMount(deps, candidate.mountPoint, candidate.fstype);

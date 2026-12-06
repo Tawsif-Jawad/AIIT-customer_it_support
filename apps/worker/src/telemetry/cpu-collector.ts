@@ -1,12 +1,13 @@
 /**
  * Modular CPU Utilization & Runaway-Process Collector
  * Supports Linux and macOS natively using kernel CPU tick deltas + `ps` executable basenames,
- * with a clean typed Windows adapter stub.
+ * with Windows performance counters for the busiest executable.
  */
 
 import path from 'node:path';
 import type { CpuInfo } from 'node:os';
 import type { CpuHealthSignal, RunawayProcessSample, SupportedPlatform } from '../../../../packages/shared/src/index.ts';
+import { queryWindows, windowsNumber, windowsRecords } from './windows.ts';
 import type { CpuTickSnapshot, TelemetryCollectorConfig, TelemetryCollectorDeps } from './types.ts';
 
 const SAFE_BASENAME_CHARS_RE = /[^a-zA-Z0-9._+:()[\]-]/g;
@@ -72,14 +73,21 @@ export function parsePsTopProcessOutput(
   return best;
 }
 
-async function detectRunawayProcessUnix(
+async function detectRunawayProcess(
   platform: SupportedPlatform,
   deps: TelemetryCollectorDeps,
   thresholdPercent: number
 ): Promise<RunawayProcessSample | null> {
   if (platform === 'windows') {
-    // Windows drop-in stub: ready for PowerShell Get-Process / PDH Process(% Processor Time) adapter
-    return null;
+    const cores = Math.max(1, deps.cpus().length);
+    const records = windowsRecords(await queryWindows(deps,
+      "Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | Where-Object { $_.IDProcess -gt 0 } | Sort-Object PercentProcessorTime -Descending | Select-Object -First 1 IDProcess,Name,PercentProcessorTime | ConvertTo-Json -Compress"));
+    const top = records[0];
+    const pid = windowsNumber(top?.IDProcess);
+    const raw = windowsNumber(top?.PercentProcessorTime);
+    if (!pid || raw === null || typeof top?.Name !== 'string') return null;
+    const cpuPercent = Math.round(Math.min(100, raw / cores) * 10) / 10;
+    return cpuPercent >= thresholdPercent ? { pid, commandName: sanitizeProcessExecutableName(top.Name), cpuPercent } : null;
   }
   const psBin = '/bin/ps';
   const args =
@@ -121,7 +129,7 @@ export async function collectCpuSignal(
   const rawLoad = deps.loadavg()[0] ?? 0;
   const loadAvg1m = Number.isFinite(rawLoad) && rawLoad >= 0 ? Math.round(rawLoad * 100) / 100 : 0;
   const threshold = config.runawayProcessCpuThresholdPercent ?? 85;
-  const runawayProcess = await detectRunawayProcessUnix(deps.platform, deps, threshold);
+  const runawayProcess = await detectRunawayProcess(deps.platform, deps, threshold);
 
   return {
     signal: {

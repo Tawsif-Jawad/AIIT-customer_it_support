@@ -14,6 +14,7 @@ import {
   type CommandRegistryEntry,
   type SupportedPlatform,
 } from './terminal-contracts.ts';
+import { corporateRegistryEntries } from './corporate-runbooks.ts';
 import { ValidationError } from './index.ts';
 
 export const TERMINAL_COMMAND_REGISTRY: readonly CommandRegistryEntry[] = [
@@ -1164,6 +1165,7 @@ export const TERMINAL_COMMAND_REGISTRY: readonly CommandRegistryEntry[] = [
     expectedOutputSummary: 'Disabled high-risk operation.',
     enabled: false,
   },
+  ...corporateRegistryEntries,
 ];
 
 export function listRegistryCommands(includeDisabled = false): CommandRegistryEntry[] {
