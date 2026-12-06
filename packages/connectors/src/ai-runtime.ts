@@ -67,8 +67,22 @@ function int(value: string | undefined, fallback: number, min: number, max: numb
   return Number.isFinite(parsed) ? Math.min(max, Math.max(min, Math.floor(parsed))) : fallback;
 }
 
+export function defaultAIProvider(env: Record<string, string | undefined> = process.env): AIProviderMode {
+  return (env.NODE_ENV ?? process.env.NODE_ENV) === 'test' ? 'deterministic' : 'gemini-with-fallback';
+}
+
+/** What the runtime will really do, so health and startup logs never pretend a mock is live Gemini. */
+export function aiProviderStatus(config: AIRuntimeConfig, env: Record<string, string | undefined> = process.env):
+  'live-gemini' | 'fallback-missing-key' | 'fallback-misconfigured' | 'deterministic-test' | 'deterministic-explicit' {
+  if (config.mode === 'deterministic') return (env.NODE_ENV ?? process.env.NODE_ENV) === 'test' && !env.AIIT_AI_PROVIDER ? 'deterministic-test' : 'deterministic-explicit';
+  if (!config.configurationError) return 'live-gemini';
+  return config.apiKey.trim() ? 'fallback-misconfigured' : 'fallback-missing-key';
+}
+
 export function readAIRuntimeConfig(env: Record<string, string | undefined> = process.env): AIRuntimeConfig {
-  const requested = (env.AIIT_AI_PROVIDER ?? 'deterministic').trim();
+  // Runtime rule: outside automated tests the default is real Gemini with policy fallback.
+  // Deterministic is the default only under NODE_ENV=test (or when explicitly requested).
+  const requested = (env.AIIT_AI_PROVIDER ?? defaultAIProvider(env)).trim();
   const mode: AIProviderMode = requested === 'gemini' || requested === 'gemini-with-fallback' ? requested : 'deterministic';
   const model = (env.AIIT_GEMINI_MODEL ?? 'gemini-3.5-flash-lite').trim();
   const pinnedVersion = (env.AIIT_GEMINI_MODEL_VERSION ?? '').trim();

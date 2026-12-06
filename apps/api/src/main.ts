@@ -1,4 +1,6 @@
+import './load-env.ts';
 import { createApiServer } from './app.ts';
+import { aiProviderStatus, readAIRuntimeConfig } from '../../../packages/connectors/src/ai-runtime.ts';
 import { connectPostgres, createPostgresApiServer, storageMode } from './postgres-runtime.ts';
 import { integrationDiagnostics } from './integration-diagnostics.ts';
 
@@ -14,6 +16,14 @@ try {
     process.exitCode = 1;
     void client?.$disconnect();
   });
+  const aiMode = aiProviderStatus(readAIRuntimeConfig());
+  if (aiMode === 'fallback-missing-key' || aiMode === 'fallback-misconfigured') {
+    console.warn(JSON.stringify({ event: 'AI_PROVIDER_NOT_LIVE', aiProviderMode: aiMode,
+      hint: aiMode === 'fallback-missing-key'
+        ? 'GEMINI_API_KEY is missing: Ask AIIT is answering with the offline deterministic fallback, NOT live Gemini.'
+        : 'Gemini settings are invalid (check AIIT_GEMINI_MODEL and AIIT_GEMINI_MODEL_VERSION): answers use the offline fallback, NOT live Gemini.' }));
+    console.warn('\n*** WARNING: AIIT is NOT using live Gemini (' + aiMode + '). See /api/health aiProviderMode. ***\n');
+  }
   // Non-blocking: explain why sign-in, directory or mail is unavailable instead of failing silently.
   for (const finding of integrationDiagnostics()) {
     if (finding.level === 'warn' || finding.level === 'error') console.warn(JSON.stringify({ event: 'INTEGRATION_DIAGNOSTIC', ...finding }));

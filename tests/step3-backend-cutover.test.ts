@@ -188,3 +188,34 @@ test('owner live check: one request, pinned version verified, key never printed 
   assert.match(String(missing.reason), /^NOT_CONFIGURED/);
   assert.equal(redactReport('key=' + key, key), 'key=[REDACTED]');
 });
+
+test('runtime rule: real Gemini by default outside tests, deterministic only under NODE_ENV=test, never silently live', async () => {
+  const { aiProviderStatus, defaultAIProvider, readAIRuntimeConfig } = await import('../packages/connectors/src/ai-runtime.ts');
+  const { loadDotEnv } = await import('../apps/api/src/load-env.ts');
+  assert.equal(defaultAIProvider({ NODE_ENV: 'development' }), 'gemini-with-fallback');
+  assert.equal(defaultAIProvider({ NODE_ENV: 'production' }), 'gemini-with-fallback');
+  assert.equal(defaultAIProvider({ NODE_ENV: 'test' }), 'deterministic');
+  const live = { NODE_ENV: 'development', GEMINI_API_KEY: 'test-key-not-real-0000', AIIT_GEMINI_MODEL_VERSION: 'gemini-3.5-flash-lite-001' };
+  assert.equal(readAIRuntimeConfig(live).mode, 'gemini-with-fallback');
+  assert.equal(aiProviderStatus(readAIRuntimeConfig(live), live), 'live-gemini');
+  const noKey = { NODE_ENV: 'development' };
+  assert.equal(aiProviderStatus(readAIRuntimeConfig(noKey), noKey), 'fallback-missing-key');
+  const noPin = { NODE_ENV: 'development', GEMINI_API_KEY: 'k-not-real' };
+  assert.equal(aiProviderStatus(readAIRuntimeConfig(noPin), noPin), 'fallback-misconfigured');
+  const tests = { NODE_ENV: 'test' };
+  assert.equal(aiProviderStatus(readAIRuntimeConfig(tests), tests), 'deterministic-test');
+  const explicit = { NODE_ENV: 'development', AIIT_AI_PROVIDER: 'deterministic' };
+  assert.equal(aiProviderStatus(readAIRuntimeConfig(explicit), explicit), 'deterministic-explicit');
+  // Test processes never load .env (so a real key cannot reach the suite).
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aiit-env-'));
+  fs.writeFileSync(path.join(dir, '.env'), 'AIIT_STEP3_PROBE=loaded\n');
+  assert.equal(loadDotEnv({ NODE_ENV: 'test' }, path.join(dir, '.env')), false);
+  assert.equal(loadDotEnv({ NODE_ENV: 'development', AIIT_SKIP_DOTENV: '1' }, path.join(dir, '.env')), false);
+  assert.equal(loadDotEnv({ NODE_ENV: 'development' }, path.join(dir, '.env')), true);
+  assert.equal(process.env.AIIT_STEP3_PROBE, 'loaded');
+  delete process.env.AIIT_STEP3_PROBE;
+  fs.rmSync(dir, { recursive: true, force: true });
+  // Health reports the mode; the suite itself runs deterministic.
+  const app = createServer(() => new EnterpriseDataStore(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'aiit-step3-')), 'db.json')));
+  assert.equal((await app.inject({ method: 'GET', url: '/api/health' })).data.aiProviderMode, 'deterministic-test');
+});

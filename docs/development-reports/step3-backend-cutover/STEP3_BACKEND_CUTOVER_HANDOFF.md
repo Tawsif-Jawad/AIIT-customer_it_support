@@ -110,3 +110,20 @@ The script sends one fictional printer question through the API's own Gemini orc
 - The key is redacted from all output.
 - The exit code is 0 only on PASS.
 - `AIIT_GEMINI_MODEL` is optional.
+
+## 6. Permanent runtime AI rule: real Gemini by default
+
+This was added after the first handoff, at the owner's request. It replaces the "no automatic `.env` load" choice in §1.
+
+- **Default provider:** when `AIIT_AI_PROVIDER` is unset, the default is `gemini-with-fallback` whenever `NODE_ENV !== 'test'`. Under `NODE_ENV=test` it is `deterministic`. An explicit `AIIT_AI_PROVIDER` still wins. The code is `defaultAIProvider()` in `packages/connectors/src/ai-runtime.ts`.
+- **`.env` loading:** `apps/api/src/load-env.ts` loads `.env` at API startup unless `NODE_ENV=test` or `AIIT_SKIP_DOTENV=1`. Shell variables always win. Test and e2e processes run with `NODE_ENV=test`, so they never pick up the real key.
+- **No silent mock:** `aiProviderStatus()` reports one of `live-gemini`, `fallback-missing-key`, `fallback-misconfigured`, `deterministic-test` or `deterministic-explicit`.
+  - The value appears as `aiProviderMode` in `GET /api/health`.
+  - When the key is missing or the settings are invalid, startup prints an `AI_PROVIDER_NOT_LIVE` JSON line and a `*** WARNING ***` banner. I checked this by starting the API without a key: health reported `fallback-missing-key` and the banner printed.
+- **`npm run dev:live`** runs `scripts/dev-live-server.ts`. It loads `.env` and starts the API (port 4000) and the web app (http://127.0.0.1:3000/app).
+  - It defaults to `NODE_ENV=development`, `AUTH_MODE=dev_oidc`, mock mail and `gemini-with-fallback`.
+  - It refuses to run under `NODE_ENV=test`.
+  - It prints whether the key is present, never the key itself.
+- **Playwright harness:** `scripts/e2e-server.ts` is unchanged. It still forces `NODE_ENV=test`, which means deterministic answers and no `.env`.
+- **Fallback:** live Gemini still falls back to the deterministic provider on an upstream outage, a timeout, an open circuit breaker or an exhausted budget. When that happens, the response's `aiRuntime.fallback` is true.
+- **Tests:** `npm test` now runs 466 of 466, all passing.

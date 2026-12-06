@@ -45,7 +45,7 @@ import {
 } from '../../../packages/connectors/src/index.ts';
 import { sha256Params } from './functional-extension.ts';
 import { planTicketCreation, ticketNumberFor, escalationNotification, aiRuntimeAudit } from './ticket-workflow.ts';
-import { createAIOrchestrator, newAIRequestId, readAIRuntimeConfig, type RuntimeAIOrchestrator } from '../../../packages/connectors/src/ai-runtime.ts';
+import { aiProviderStatus, createAIOrchestrator, newAIRequestId, readAIRuntimeConfig, type RuntimeAIOrchestrator } from '../../../packages/connectors/src/ai-runtime.ts';
 import { conversationRequestBodySchema, type ConversationOutcome, type ConversationRequest } from '../../../packages/shared/src/ai-orchestrator-contract.ts';
 import { retrieveKnowledge, type ScopedKnowledgeArticle } from './knowledge-rag.ts';
 import { AI_ROLES, approvedKnowledge, endpointDiagnostics, evidenceSummary, inputDigest, localTriageRuntime, precomputedOrchestrator, selectTriage, verifyConversationPreflight, type AIPreflight } from './ai-advisory.ts';
@@ -140,7 +140,9 @@ export function createServer<Store extends RequestStore>(
   }
 
   const aiOrchestrator = new DeterministicMockAIOrchestrator();
-  const aiRuntime: RuntimeAIOrchestrator = aiOptions?.aiRuntime ?? createAIOrchestrator(readAIRuntimeConfig(), aiOrchestrator, {
+  const aiConfig = readAIRuntimeConfig();
+  const aiProviderMode = aiOptions?.aiRuntime ? (aiOptions.aiRuntime.external ? 'injected-external' : 'injected-deterministic') : aiProviderStatus(aiConfig);
+  const aiRuntime: RuntimeAIOrchestrator = aiOptions?.aiRuntime ?? createAIOrchestrator(aiConfig, aiOrchestrator, {
     log: (event, details) => logStructured('WARN', event, details),
   });
   const aiPreflights = new WeakMap<http.IncomingMessage, AIPreflight>();
@@ -440,6 +442,8 @@ export function createServer<Store extends RequestStore>(
           status: dbHealthy ? 'MOCK MODE' : 'DEGRADED',
           service: 'it-support-api',
           version: '1.0.0-milestone1',
+          // Additive: live-gemini | fallback-missing-key | fallback-misconfigured | deterministic-test | deterministic-explicit
+          aiProviderMode,
           components: {
             database: dbHealthy ? { status: 'CONNECTED', mode: postgres ? 'postgres' : 'local-json-development-store' } : { status: 'UNAVAILABLE' },
             redisQueue: queueHealth,

@@ -17,6 +17,7 @@
     "dev:worker": "node --watch apps/worker/src/main.ts",
     "dev:agent": "node --watch apps/worker/src/agent-cli.ts",
     "dev:web": "node --watch apps/web/src/server.ts",
+    "dev:live": "node scripts/dev-live-server.ts",
     "start:api": "node apps/api/src/main.ts",
     "start:worker": "node apps/worker/src/main.ts",
     "start:agent": "node apps/worker/src/agent-cli.ts",
