@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Copy to ~/Library/LaunchAgents/ and replace __HOME__ / __PORTAL_URL__. -->
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.upstra.aiit.companion</string>
+  <key>ProgramArguments</key><array>
+    <string>/Applications/AIIT.app/Contents/MacOS/AIIT</string>
+    <string>--status</string><string>__HOME__/Library/Application Support/AIIT/agent-status.json</string>
+    <string>--portal</string><string>__PORTAL_URL__</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>LimitLoadToSessionType</key><string>Aqua</string>
+</dict></plist>

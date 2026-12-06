@@ -55,6 +55,7 @@ import {
   type TelemetryCollectorDeps,
 } from './telemetry/index.ts';
 import { DesktopNotifier, type DeviceAlert } from './desktop-notifier.ts';
+import { AgentStatusTracker, companionActive } from './agent-status.ts';
 
 export * from './telemetry/index.ts';
 
@@ -799,6 +800,8 @@ export interface DeviceAgentTelemetryOptions {
   now?: () => number;
   /** Desktop notifications for confirmed alerts. Default: on outside NODE_ENV=test (AIIT_DESKTOP_NOTIFICATIONS=0 turns it off). */
   notifier?: DesktopNotifier | null;
+  /** Local `agent-status.json` for the menu-bar / tray companion. Default: on outside NODE_ENV=test. */
+  status?: AgentStatusTracker | null;
 }
 
 /**
@@ -816,6 +819,8 @@ export class DeviceAgentClient {
   private readonly stateFilePath?: string;
   private readonly telemetryOptions?: DeviceAgentTelemetryOptions;
   private readonly notifier: DesktopNotifier | null;
+  private readonly status: AgentStatusTracker | null;
+  private lastStatusTouchMs = 0;
   private readonly telemetryBuffer: OfflineTelemetryBuffer;
   private readonly collectorDeps: TelemetryCollectorDeps;
   private readonly collectorConfig: TelemetryCollectorConfig;
@@ -839,6 +844,9 @@ export class DeviceAgentClient {
     this.stateFilePath = stateFilePath;
     this.telemetryOptions = telemetryOptions;
     this.notifier = telemetryOptions?.notifier === undefined ? new DesktopNotifier() : telemetryOptions.notifier;
+    this.status = telemetryOptions?.status === undefined
+      ? new AgentStatusTracker({ hostname: credentials.hostname, platform: credentials.platform })
+      : telemetryOptions.status;
     this.nowFn = telemetryOptions?.now ?? (() => Date.now());
     const startedMs = this.nowFn();
     this.collectorDeps = createDefaultTelemetryDeps(credentials.platform, startedMs, {
@@ -986,6 +994,7 @@ export class DeviceAgentClient {
     this.previousCpuTicks = snapshot.nextCpuTicks;
     this.latestCollectorErrors = snapshot.collectorErrors;
     this.lastTelemetrySampleAtMs = nowMs;
+    this.status?.recordSample(snapshot.signals, snapshot.rootCause);
 
     return this.telemetryBuffer.enqueue({
       schemaVersion: '1.0',
@@ -1000,13 +1009,19 @@ export class DeviceAgentClient {
 
   /** Only server-confirmed (sustained) opened/recovered incidents reach here; single-sample blips never do. */
   private async notifyAlerts(alerts: unknown): Promise<void> {
-    if (!this.notifier || !Array.isArray(alerts)) return;
+    if (!Array.isArray(alerts)) return;
+    const valid: (DeviceAlert & { severity?: string; summary?: string })[] = [];
     for (const raw of alerts.slice(0, 10)) {
-      const a = raw as Partial<DeviceAlert>;
+      const a = raw as Partial<DeviceAlert> & { severity?: unknown; summary?: unknown };
       if (typeof a?.incidentId !== 'string' || (a.kind !== 'opened' && a.kind !== 'recovered') || typeof a.signal !== 'string' || typeof a.title !== 'string') continue;
-      await this.notifier.notify({ incidentId: a.incidentId, kind: a.kind, signal: a.signal, title: a.title,
-        metricPercent: typeof a.metricPercent === 'number' ? a.metricPercent : null, culprit: typeof a.culprit === 'string' ? a.culprit : null });
+      valid.push({ incidentId: a.incidentId, kind: a.kind, signal: a.signal, title: a.title,
+        metricPercent: typeof a.metricPercent === 'number' ? a.metricPercent : null, culprit: typeof a.culprit === 'string' ? a.culprit : null,
+        severity: typeof a.severity === 'string' ? a.severity : undefined, summary: typeof a.summary === 'string' ? a.summary : undefined });
     }
+    this.status?.recordAlerts(valid);
+    // A running companion shows its own notification under the AIIT app; this notifier is the fallback.
+    if (!this.notifier || companionActive(this.status?.file ?? null, this.nowFn())) return;
+    for (const alert of valid) await this.notifier.notify(alert);
   }
 
   public async flushTelemetryBuffer(nowMs = this.nowFn()): Promise<{ sentCount: number; remainingCount: number; ok: boolean }> {
@@ -1036,6 +1051,7 @@ export class DeviceAgentClient {
       if (res.status === 200) {
         const lastSeq = batch[batch.length - 1]!.sequenceNumber;
         this.telemetryBuffer.acknowledgeUpToSequence(lastSeq);
+        this.status?.setOnline(true);
         await this.notifyAlerts(res.data?.alerts);
         return { sentCount: batch.length, remainingCount: this.telemetryBuffer.size(), ok: true };
       }
@@ -1092,6 +1108,7 @@ export class DeviceAgentClient {
         this.authHeaders()
       );
     } catch (err) {
+      this.status?.setOnline(false);
       // Offline resilience: still sample local telemetry on schedule and buffer locally while disconnected
       if (this.isMultiSignalTelemetryActive()) {
         const collected = await this.maybeCollectTelemetryOnTick(this.nowFn());
@@ -1101,6 +1118,7 @@ export class DeviceAgentClient {
     }
 
     if (hb.status !== 200) {
+      this.status?.setOnline(false);
       if (this.isMultiSignalTelemetryActive()) {
         const collected = await this.maybeCollectTelemetryOnTick(this.nowFn());
         if (collected) this.telemetryBuffer.markAllRemainingBuffered();
@@ -1108,6 +1126,9 @@ export class DeviceAgentClient {
       return { heartbeatOk: false, executedJobId: null };
     }
 
+    this.status?.setOnline(true);
+    // Keep updatedAt fresh (companions treat > 60 s as offline) without rewriting on every 1.5 s poll.
+    if (this.status && wallNow - this.lastStatusTouchMs >= 10_000) { this.lastStatusTouchMs = wallNow; this.status.write(); }
     const interval = hb.data.healthSampleIntervalMs;
     this.healthIntervalMs = Number.isInteger(interval) && interval >= 10_000 && interval <= 3_600_000 ? interval : null;
 

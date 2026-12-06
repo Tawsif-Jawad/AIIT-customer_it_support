@@ -43,7 +43,10 @@
     "test:staging": "DB_REQUIRED=true node --test tests/staging-rehearsal.test.ts",
     "test:db": "node --test tests/database.test.ts tests/postgres-runtime.test.ts tests/postgres-abuse.test.ts",
     "db:validate": "prisma validate --schema apps/api/prisma/schema.prisma",
-    "db:generate": "prisma generate --schema apps/api/prisma/schema.prisma"
+    "db:generate": "prisma generate --schema apps/api/prisma/schema.prisma",
+    "desktop:build:macos": "bash apps/desktop/macos/build.sh",
+    "desktop:build:macos:pkg": "bash apps/desktop/macos/build.sh --pkg",
+    "desktop:dev": "bash scripts/desktop-dev.sh"
   },
   "dependencies": {
     "@nestjs/common": "12.4.1",
