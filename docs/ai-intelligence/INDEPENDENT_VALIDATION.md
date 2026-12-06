@@ -11,3 +11,7 @@ Use source commit 5deaff609ea1879fb1a91f482bf70ced2b184241, based on PR 20 at 06
 | GET /api/reports/summary | Verify staff data scope, distinct requester decisions and per-SBU provider metrics using synthetic records. |
 
 Keep ground truth outside the implementation branch. Use the Claude audit's documents 18, 19 and 24 to define denominators, thresholds and holdout policy before running. Developer-labelled fixtures can verify contracts. Independent holdout results, official provider evaluation, native endpoint behavior and corporate acceptance require their own evidence. The home-network procedure remains on hold pending explicit owner authorization.
+
+## Final integration handover
+
+Use integrated runtime source 0f4bfe9da5a0e717dc69fca0672d6a2c00e834f7 for qualification. The later evaluation commit adds the development fixtures and runner. Use the frozen scoring instructions in [AI intelligence evaluation](AI_INTELLIGENCE_EVALUATION_REPORT.md). Before starting, record the independently held test inputs and labels outside the implementation worktree. Production and home-network acceptance remain separately gated.
