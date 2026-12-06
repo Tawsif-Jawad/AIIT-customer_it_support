@@ -2,6 +2,72 @@ import { test, expect } from '@playwright/test';
 import { openView, signOut } from '../support/navigation.ts';
 
 test.describe('Enterprise IT Support Portal Browser Workflows', () => {
+  test('the test-account list always shows the account the email box will sign in', async ({ page }) => {
+    await page.goto('/app');
+    await expect(page.locator('#login-identity-select option')).not.toHaveCount(0);
+    await page.fill('#login-email-input', 'it@example.test');
+    await expect(page.locator('#login-identity-select')).toHaveValue('it@example.test');
+    await page.fill('#login-email-input', 'employee1@example.test');
+    expect(await page.locator('#login-identity-select').evaluate(select => (select as HTMLSelectElement).selectedIndex)).toBe(-1);
+    // Clearing the box again signs in the account the list shows, so the list shows one.
+    await page.fill('#login-email-input', '');
+    const shown = await page.locator('#login-identity-select').inputValue();
+    expect(shown).not.toBe('');
+    await page.click('#login-submit-btn');
+    await expect(page.locator('body.authenticated')).toBeVisible();
+  });
+
+  test('signing out clears the previous person\'s requests before the next person signs in', async ({ page }) => {
+    await page.goto('/app');
+    await page.fill('#login-email-input', 'employee@example.test');
+    await page.click('#login-submit-btn');
+    await expect(page.getByTestId('active-user-badge')).toContainText('Synthetic Employee');
+    await openView(page, 'create');
+    await page.selectOption('#ticket-category', 'cat-outlook-config');
+    await page.selectOption('#ticket-service-osPlatform', 'macOS');
+    await page.fill('#ticket-title', 'Private request that must not outlive sign-out');
+    await page.fill('#ticket-description', 'Please provide steps to configure IMAP 993 and SMTP 587 STARTTLS.');
+    await page.click('#submit-ticket-btn');
+    await expect(page.getByTestId('detail-ticket-status')).toBeVisible();
+
+    await signOut(page);
+    await expect(page.locator('#login-section')).toBeVisible();
+    expect(await page.evaluate('selectedTicketId')).toBeNull();
+    expect(await page.evaluate('currentTickets.length')).toBe(0);
+    expect(await page.evaluate('lastSummary')).toBeNull();
+    // The header no longer names the previous person or keeps their account menu.
+    await expect(page.locator('#user-header-controls')).not.toContainText('Synthetic Employee');
+    await expect(page.locator('#account-menu-btn')).toHaveCount(0);
+    await expect(page.locator('#ticket-detail-container')).not.toContainText('Private request');
+    await expect(page.locator('#ticket-list-container')).not.toContainText('Private request');
+
+    await page.fill('#login-email-input', 'customer@example.test');
+    await page.click('#login-submit-btn');
+    await expect(page.getByTestId('active-user-badge')).toContainText('Customer');
+    await expect(page.locator('body')).not.toContainText('Private request');
+    await expect(page.locator('body')).not.toContainText('Unable to load ticket');
+    // The next person's account menu is rebuilt with its views.
+    await openView(page, 'profile');
+    await expect(page.locator('#user-header-controls')).not.toContainText('Synthetic Employee');
+  });
+
+  test('a rejected sign-in names the email problem and a valid sign-in then succeeds', async ({ page }) => {
+    await page.goto('/app');
+    await page.fill('#login-email-input', 'not-a-user@example.test');
+    const rejected = page.waitForResponse(r => new URL(r.url()).pathname === '/api/auth/login');
+    await page.click('#login-submit-btn');
+    expect((await rejected).status()).toBe(401);
+    await expect(page.locator('#global-feedback')).toContainText('could not find an active account for that email');
+    await expect(page.locator('#global-feedback')).not.toContainText('signed out');
+    await expect(page.locator('body.authenticated')).toHaveCount(0);
+
+    await page.fill('#login-email-input', 'employee@example.test');
+    await page.click('#login-submit-btn');
+    await expect(page.getByTestId('active-user-badge')).toContainText('Synthetic Employee');
+    await page.reload();
+    await expect(page.getByTestId('active-user-badge')).toContainText('Synthetic Employee');
+  });
+
   test('Employee uses development sign-in, submits a ticket, and views mock AI guidance', async ({ page }) => {
     await page.goto('/app');
     await expect(page.locator('h1')).toContainText('AIIT');

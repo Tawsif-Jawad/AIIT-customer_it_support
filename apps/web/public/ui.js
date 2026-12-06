@@ -136,6 +136,17 @@
     return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
+  // Sign-out and an ended session remove the account menu. Its view buttons go back to parking first,
+  // so the next person's menu is rebuilt from the same buttons and none of the previous identity remains.
+  function clearAccount() {
+    const host = byId('user-header-controls');
+    if (!host) return;
+    toggleMenu(false);
+    host.querySelectorAll('.tab-btn').forEach(b => byId('nav-parking')?.append(b));
+    host.replaceChildren();
+    delete host.dataset.signature;
+  }
+
   function renderAccount() {
     const host = byId('user-header-controls');
     if (!host || typeof currentUser === 'undefined' || !currentUser) return;
@@ -367,7 +378,7 @@
     log.scrollTo({ top: log.scrollHeight, behavior: reducedMotion() ? 'auto' : 'smooth' });
   }).observe(log, { childList: true });
 
-  window.aiitShell = { arrange, labelNav, renderAccount, icon, reducedMotion, setReducedMotion, updateCounts, moveIndicator, autoGrow, closeMenu: () => toggleMenu(false) };
+  window.aiitShell = { arrange, labelNav, renderAccount, clearAccount, icon, reducedMotion, setReducedMotion, updateCounts, moveIndicator, autoGrow, closeMenu: () => toggleMenu(false) };
 
   // A session that was restored before this script loaded still gets its navigation.
   if (typeof currentUser !== 'undefined' && currentUser) arrange(currentUser);

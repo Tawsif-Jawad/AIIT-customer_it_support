@@ -550,6 +550,7 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
         '<option value="' + escapeHtml(u.email) + '">' + escapeHtml(u.displayName) + ' (' + escapeHtml(u.roleName) + ' - ' + escapeHtml(u.sbuCode) + ')</option>'
       ).join('');
       if (previousEmail && data.identities.some(u => u.email === previousEmail)) select.value = previousEmail;
+      syncLoginIdentity();
       document.getElementById('auth-mode-notice').textContent = trText('devNoticeReady', 'Test mode is active. Choose a test account or enter an email address to sign in.');
     }
 
@@ -561,6 +562,21 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
     document.getElementById('login-identity-select').onchange = (e) => {
       document.getElementById('login-email-input').value = e.target.value;
     };
+    // The email box decides who signs in, so the test-account list always shows that same account,
+    // or no account when the email is not one of them (for example a browser-filled address).
+    function syncLoginIdentity() {
+      const select = document.getElementById('login-identity-select');
+      const email = document.getElementById('login-email-input').value.trim().toLowerCase();
+      if (!email) {
+        // An empty box signs in the account shown in the list, so the list must show one.
+        if (select.selectedIndex < 0 && select.options?.length) select.selectedIndex = 0;
+        return;
+      }
+      const match = Array.from(select.options || []).find(option => option.value.toLowerCase() === email);
+      select.selectedIndex = match ? match.index : -1;
+    }
+    document.getElementById('login-email-input').oninput = syncLoginIdentity;
+    document.getElementById('login-email-input').onchange = syncLoginIdentity;
     document.getElementById('login-submit-btn').onclick = async () => {
       const button = document.getElementById('login-submit-btn');
       button.disabled = true;
