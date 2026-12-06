@@ -126,6 +126,7 @@ test('assistant creates a mock request; catalog start and recoverable panel erro
  await tab(page,'assistant');
  await page.locator('#assistant-input').fill('How do I configure Outlook TLS for this synthetic audit?');
  await page.locator('#assistant-input').press('Enter');
+ await page.getByRole('button',{name:'Open an IT Support request',exact:true}).click();
  await page.getByRole('button',{name:'Mac',exact:true}).click();
  await expect(page.locator('#assistant-view-ticket')).toBeVisible();
  await page.locator('#assistant-input').fill("I don't understand.");

@@ -127,3 +127,21 @@ This was added after the first handoff, at the owner's request. It replaces the 
 - **Playwright harness:** `scripts/e2e-server.ts` is unchanged. It still forces `NODE_ENV=test`, which means deterministic answers and no `.env`.
 - **Fallback:** live Gemini still falls back to the deterministic provider on an upstream outage, a timeout, an open circuit breaker or an exhausted budget. When that happens, the response's `aiRuntime.fallback` is true.
 - **Tests:** `npm test` now runs 466 of 466, all passing.
+
+## 7. Step 3B: combined branch `feat/aiit-realworld-integrated`
+
+- **Merge:** `codex/aiit-guided-workspace` (117d979) is merged into Step 3. The merge had no conflicts.
+- **Device-status intent** (`apps/api/src/device-status-intent.ts`):
+  - It recognises questions such as "Please check my device status" in English, Bangla and Banglish. A described fault ("won't turn on") is still treated as a support problem.
+  - The answer comes from the signed telemetry of the requester's own enrolled devices, and only devices with the same business unit and owner are read. The model is never called, and the request is never abstained or escalated.
+  - When the requester has no enrolled device, the reply says so plainly.
+  - The response adds `intent` and `deviceStatus` fields.
+- **Ask AIIT** (`apps/web/public/assistant.js`):
+  - An answer no longer starts the ticket intake questions. The employee gets quick replies instead: "Open an IT Support request", "Check my device status" and "Ask another question".
+  - Only an escalation, or a failed AI call, continues straight into the request flow.
+  - "Contact IT Support" uses the pending question. The "Ready for you to check" flow is unchanged.
+- **Verification:**
+  - Typecheck, lint and build pass.
+  - `npm test`: 468 of 468 pass.
+  - `AIIT_E2E_PORT=4183 npx playwright test`: 44 passed and 7 skipped (the same Postgres-only tests). Two existing browser tests were updated for the quick replies, and one new device-status test was added.
+- **Not covered by a test:** an enrolled device that belongs to another business unit. The device filter is a plain owner and business-unit check, but no test builds such a device.

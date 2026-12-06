@@ -66,6 +66,7 @@ import {
 } from './proactive-monitoring.ts';
 import { NotificationQueueProcessor } from './queue.ts';
 import { authDiagnostic, integrationDiagnostics } from './integration-diagnostics.ts';
+import { composeDeviceStatusAnswer, isDeviceStatusIntent, type DeviceStatusView } from './device-status-intent.ts';
 import { aiReliabilityTotals, citedArticleTitles } from './ai-analytics.ts';
 import { TerminalExecutionService, verifyStorageEvidence } from './terminal-service.ts';
 import { revalidateRepairForDispatch, terminalBindingDigest } from './repair-authorization.ts';
@@ -1165,6 +1166,41 @@ export function createServer<Store extends RequestStore>(
           return;
         }
         const input = parsed.data;
+        if (isDeviceStatusIntent(input.message)) {
+          // Read-only status question: answered from the requester's own enrolled devices (same business unit),
+          // never sent to the model, never abstained, never escalated.
+          const state = store.getState();
+          const policy = terminalService.getPolicy(state);
+          const monPolicy = proactiveMonitoringPolicy();
+          const views: DeviceStatusView[] = (state.managedDevices || [])
+            .filter(device => device.assignedUserId === currentUser.id && device.sbuId === currentUser.sbuId && device.status !== 'REVOKED')
+            .map(device => {
+              const view = terminalService.sanitizeDeviceForViewer(device, policy);
+              const posture = computeDeviceHealthPosture(device, view.status, policy, monPolicy);
+              const multiRaw = device.capabilities.endpointHealth;
+              const multi = multiRaw && multiRaw.assignedEmployeeId === (device.assignedUserId ?? null) ? multiRaw : undefined;
+              const open = (multi?.incidents || []).map(inc => formatIncidentForViewer(inc, currentUser)).filter(inc => inc.status === 'OPEN');
+              const status = posture.healthPosture === 'OFFLINE' ? 'OFFLINE' : open.length || posture.healthPosture === 'UNHEALTHY' ? 'ACTIONABLE'
+                : posture.healthPosture === 'WATCHING' ? 'WATCHING' : posture.healthPosture === 'HEALTHY' ? 'HEALTHY' : 'UNKNOWN';
+              return { displayName: device.displayName, status, healthPosture: posture.healthPosture, connectivity: posture.connectivity,
+                lastObservedAt: multi?.lastReceivedAtMs ? new Date(multi.lastReceivedAtMs).toISOString() : null,
+                openIncidents: open.slice(0, 3).map(inc => ({ title: String(inc.title), summary: String(inc.summary), severity: String(inc.severity) })) };
+            });
+          const reply = composeDeviceStatusAnswer(input.message, views);
+          const runtime = { provider: 'device-telemetry', model: 'signed-endpoint-health', modelVersion: null, promptVersion: null, fallback: false,
+            fallbackReason: null, rejectedFields: [], attempts: 0, usage: null, estimatedCostMicroUsd: 0, latencyMs: 0, cached: false,
+            grounded: views.length > 0, citedArticleVersions: [], language: reply.language };
+          recordAudit({ actor: currentUser, action: 'AI_ASSIST_CONVERSATION', resource: 'AIConversation', resourceId: null, ipAddress: clientIp,
+            details: { ai: runtime, disposition: 'READ_ONLY_CHECKS', intent: 'DEVICE_STATUS', devices: views.length, escalate: false, abstained: false,
+              turns: input.history.length + 1, ticketId: input.ticketId ?? null } });
+          sendJson(res, 200, {
+            answer: reply.answer, disposition: 'READ_ONLY_CHECKS', severity: 'LOW', confirmedFacts: reply.confirmedFacts, hypotheses: [],
+            followUpQuestion: null, recommendedChecks: [], escalate: false, escalationTarget: null, abstained: false, repairAuthorized: false,
+            citations: [], intent: 'DEVICE_STATUS', deviceStatus: views.map(({ displayName, status, lastObservedAt }) => ({ displayName, status, lastObservedAt })),
+            aiRuntime: runtime,
+          });
+          return;
+        }
         const knowledge = approvedKnowledge(store.approvedKnowledgeItems ? await store.approvedKnowledgeItems() : store.getState().knowledgeArticles) as ScopedKnowledgeArticle[];
         const digest = inputDigest([input.message, input.history, input.categoryHint ?? null, input.ticketId ?? null]);
         const verified = verifyConversationPreflight(aiPreflights.get(req), currentUser, digest, knowledge);
@@ -4293,6 +4329,7 @@ export function createServer<Store extends RequestStore>(
         } else {
           const parsed = conversationRequestBodySchema.safeParse(body);
           if (!parsed.success) return false;
+          if (isDeviceStatusIntent(parsed.data.message)) return false; // answered from telemetry, no model call
           const input = parsed.data;
           const retrieval = await retrieveKnowledge(user, [...input.history.filter(turn => turn.role === 'user').map(turn => turn.text), input.message].join('\n'), knowledge);
           prepared = {

@@ -55,14 +55,19 @@ test('home composer asks AIIT, shows cited guides, keeps the conversation after 
   await expect(answer.locator('.version-pill').first()).toHaveText(/^v/);
   await answer.locator('.ask-source summary').first().click();
   await expect(answer.locator('.ask-excerpt').first()).toBeVisible();
-  // The existing request flow continues with one required question at a time.
-  await expect(page.getByRole('button', { name: 'Mac', exact: true })).toBeVisible();
-  await expect(page.locator('.ask-question')).toHaveCount(0);
+  // An answer does not trap the employee in the ticket form: quick replies come first.
+  await expect(page.getByRole('button', { name: 'Open an IT Support request', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Check my device status', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Mac', exact: true })).toHaveCount(0);
+  await expect(page.locator('#assistant-messages')).not.toContainText('Which device, app, or piece of equipment needs help?');
   await page.reload();
   await expect(page.locator('#workspace-section')).toBeVisible();
   await page.click('button[data-tab="assistant"]');
   await expect(page.locator('.ask-message.ask-ai .ask-source').first()).toBeVisible();
+  // Choosing to open a request continues the existing flow, one required question at a time.
+  await page.getByRole('button', { name: 'Open an IT Support request', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Mac', exact: true })).toBeVisible();
+  await expect(page.locator('.ask-question')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -244,4 +249,16 @@ test('IT staff see AI advisory provenance in an expandable drawer; employees see
   await drawer.locator('summary').click();
   await expect(drawer).toContainText('deterministic-mock-ai-provider');
   await expect(drawer).toContainText('advisory only');
+});
+
+test('device status question is answered plainly without the ticket intake question', async ({ page }) => {
+  await signIn(page);
+  await page.fill('#quick-help-input', 'Please check my device status');
+  await page.press('#quick-help-input', 'Enter');
+  const answer = page.locator('.ask-message.ask-ai').last();
+  await expect(answer).toContainText('No device is enrolled for you yet');
+  await expect(page.locator('#assistant-messages')).not.toContainText('Which device, app, or piece of equipment needs help?');
+  await page.getByRole('button', { name: 'Ask another question', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Open an IT Support request', exact: true })).toHaveCount(0);
+  await expect(page.locator('#assistant-input')).toBeFocused();
 });

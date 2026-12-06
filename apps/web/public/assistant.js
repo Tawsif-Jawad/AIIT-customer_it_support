@@ -6,7 +6,7 @@
   const summary = byId('assistant-context');
   const feedback = byId('assistant-feedback');
   const say = (en, bn) => L()?.lang === 'bn' ? bn : en;
-  const fresh = () => ({ messages: [], draft: '', fields: {}, category: null, problem: null, id: null, stage: 0, submitting: false, clarifying: null });
+  const fresh = () => ({ messages: [], draft: '', fields: {}, category: null, problem: null, id: null, stage: 0, submitting: false, clarifying: null, offer: null });
   let state = fresh();
   let owner, ticket, recoveryVerified = false, officeReview = false, busy = false, question;
   // thinking: an Ask AIIT reply is pending. askSeq invalidates replies from an earlier
@@ -287,6 +287,14 @@
     }
     if (state.submitting && !busy) {
       message(say('We could not confirm whether the request was sent. Check My requests before sending again.', 'অনুরোধটি পাঠানো হয়েছে কি না নিশ্চিত হওয়া যায়নি। আবার পাঠানোর আগে আমার অনুরোধ দেখুন।'));
+    } else if (state.offer && !state.id && !state.problem && !busy) {
+      const offer = state.offer;
+      const choices = buttons(message(say('What would you like to do next?', 'এরপর কী করতে চান?')), [
+        [say('Open an IT Support request', 'আইটি সাপোর্ট অনুরোধ খুলুন'), () => { state.offer = null; begin(offer, undefined, true); }],
+        [say('Check my device status', 'আমার ডিভাইসের অবস্থা দেখুন'), () => { state.offer = null; askAiit(say('Please check my device status', 'আমার ডিভাইসের অবস্থা দেখুন')); }],
+        [say('Ask another question', 'আরেকটি প্রশ্ন করুন'), () => { state.offer = null; save(); render(); input.focus(); }],
+      ]);
+      choices?.classList?.add('ask-quick-replies');
     } else if (question && !busy) {
       const { prompt, options } = fieldPrompt(question);
       buttons(message(prompt), options.map(([label, value]) => [label, () => acceptField(value, label)]));
@@ -412,6 +420,10 @@
     if (state.id) {
       if (ticket?.status === 'RESOLVED_PENDING_CONFIRMATION' && !routeToIt) state.stage = 2;
       add(say('Open this request to read the details or send a message to IT Support.', 'বিস্তারিত দেখতে বা আইটি সাপোর্টকে বার্তা পাঠাতে অনুরোধটি খুলুন।'));
+    } else if (routeToIt && !state.problem && state.offer) {
+      const offer = state.offer;
+      state.offer = null;
+      return begin(offer, { categoryId: support }, true);
     } else if (routeToIt && !state.problem && state.clarifying) {
       return begin(state.clarifying, { categoryId: support }, true);
     } else if (routeToIt && state.problem) {
@@ -496,6 +508,7 @@
   // The API call never holds the conversation: a newer conversation or account discards it.
   async function askAiit(text) {
     if (busy || !owner || state.submitting) return;
+    state.offer = null;
     const combined = state.clarifying ? state.clarifying + '\n' + text : text;
     const history = state.messages.slice(-12).map(item => ({ role: item.user ? 'user' : 'assistant', text: String(item.text).slice(0, 2000) }))
       .filter(turn => turn.text.trim());
@@ -518,6 +531,14 @@
       add(reply.answer, false, aiView(reply));
       if (reply.disposition === 'NEEDS_CLARIFICATION' && !state.clarifying) {
         state.clarifying = combined;
+        save(); render(); input.focus();
+        return;
+      }
+      // An answer is not a request: offer next steps instead of starting the ticket questions.
+      // Only an escalation (or a failed AI call) continues straight into the request flow.
+      if (!reply.escalate) {
+        state.clarifying = null;
+        state.offer = combined.slice(0, 2000);
         save(); render(); input.focus();
         return;
       }

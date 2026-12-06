@@ -219,3 +219,39 @@ test('runtime rule: real Gemini by default outside tests, deterministic only und
   const app = createServer(() => new EnterpriseDataStore(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'aiit-step3-')), 'db.json')));
   assert.equal((await app.inject({ method: 'GET', url: '/api/health' })).data.aiProviderMode, 'deterministic-test');
 });
+
+test('device-status intent: English, Bangla and Banglish; faults are not status questions', async () => {
+  const { isDeviceStatusIntent, composeDeviceStatusAnswer } = await import('../apps/api/src/device-status-intent.ts');
+  for (const text of ['Please check my device status', 'is my computer healthy?', 'Check my laptop health', 'device status',
+    'আমার ডিভাইসের অবস্থা দেখুন', 'আমার কম্পিউটার ঠিক আছে?', 'amar laptop ta thik ache kina check koro', 'computer er obostha ki'])
+    assert.equal(isDeviceStatusIntent(text), true, text);
+  for (const text of ['My laptop won\'t turn on', 'Outlook is not connecting to mail on my laptop', 'printer error 42', 'How do I reset my password'])
+    assert.equal(isDeviceStatusIntent(text), false, text);
+  assert.match(composeDeviceStatusAnswer('check my device status', []).answer, /No device is enrolled/);
+  assert.match(composeDeviceStatusAnswer('আমার ডিভাইসের অবস্থা দেখুন', []).answer, /ডিভাইস/);
+  const busy = composeDeviceStatusAnswer('is my computer healthy', [{ displayName: 'Lab PC', status: 'ACTIONABLE', healthPosture: 'UNHEALTHY',
+    connectivity: 'ONLINE', lastObservedAt: null, openIncidents: [{ title: 'Disk almost full', summary: 'Free space is low', severity: 'HIGH' }] }]);
+  assert.match(busy.answer, /Lab PC: in need of attention[\s\S]*Disk almost full/);
+});
+
+test('POST /api/ai/ask answers device status from telemetry without the model, abstention or escalation', async () => {
+  let modelCalls = 0;
+  const fallback = new (await import('../packages/connectors/src/index.ts')).DeterministicMockAIOrchestrator();
+  const runtime = Object.assign(Object.create(fallback), { external: true, converse: async () => { modelCalls++; throw new Error('model must not run'); },
+    evaluateTicket: fallback.evaluateTicket.bind(fallback) });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aiit-step3-'));
+  const app = createServer(() => new EnterpriseDataStore(path.join(dir, 'db.json')), undefined, undefined, undefined, undefined, { aiRuntime: runtime });
+  try {
+    const token = (await app.inject({ method: 'POST', url: '/api/auth/login', body: { email: 'employee@example.test' } })).data.token as string;
+    const reply = await app.inject({ method: 'POST', url: '/api/ai/ask', token, body: { message: 'Please check my device status' } });
+    assert.equal(reply.status, 200);
+    assert.equal(reply.data.intent, 'DEVICE_STATUS');
+    assert.equal(reply.data.abstained, false);
+    assert.equal(reply.data.escalate, false);
+    assert.equal(reply.data.repairAuthorized, false);
+    assert.equal(reply.data.disposition, 'READ_ONLY_CHECKS');
+    assert.match(reply.data.answer, /No device is enrolled/);
+    assert.deepEqual(reply.data.deviceStatus, []);
+    assert.equal(modelCalls, 0);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
