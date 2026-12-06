@@ -67,6 +67,7 @@ import {
 } from './proactive-monitoring.ts';
 import { NotificationQueueProcessor } from './queue.ts';
 import { authDiagnostic, integrationDiagnostics } from './integration-diagnostics.ts';
+import { gatherDeviceScans, isDeviceDiagnosisIntent } from './device-root-cause.ts';
 import { ownDeviceAlertEvidence, referencesDeviceAlert, withProactiveGuides } from './proactive-guides.ts';
 import { composeDeviceStatusAnswer, deviceStatusMetrics, isDeviceStatusIntent, type DeviceStatusView } from './device-status-intent.ts';
 import { aiReliabilityTotals, citedArticleTitles } from './ai-analytics.ts';
@@ -1168,7 +1169,7 @@ export function createServer<Store extends RequestStore>(
           return;
         }
         const input = parsed.data;
-        if (isDeviceStatusIntent(input.message)) {
+        if (isDeviceStatusIntent(input.message) && !isDeviceDiagnosisIntent(input.message)) {
           // Read-only status question: answered from the requester's own enrolled devices (same business unit),
           // never sent to the model, never abstained, never escalated.
           const state = store.getState();
@@ -1207,17 +1208,11 @@ export function createServer<Store extends RequestStore>(
         // Ask AIIT also sees the shipped proactive-alert guides (store copy wins); ticket triage is unchanged.
         const knowledge = approvedKnowledge(withProactiveGuides(store.approvedKnowledgeItems ? await store.approvedKnowledgeItems() : store.getState().knowledgeArticles)) as ScopedKnowledgeArticle[];
         const digest = inputDigest([input.message, input.history, input.categoryHint ?? null, input.ticketId ?? null]);
-        const verified = verifyConversationPreflight(aiPreflights.get(req), currentUser, digest, knowledge);
+        const verified = verifyConversationPreflight(aiPreflights.get(req), currentUser, digest, knowledge, terminalService.getPolicy(store.getState()).emergencyStopActive ? [] : store.getState().managedDevices);
         let outcome: ConversationOutcome;
         if (verified && verified !== 'SCOPE_CHANGED') outcome = verified;
         else {
-          const retrieval = await retrieveKnowledge(currentUser, [...input.history.filter(turn => turn.role === 'user').map(turn => turn.text), input.message].join('\n'), knowledge);
-          const request: ConversationRequest = {
-            requestId: newAIRequestId(), sbuCode: currentUser.sbuCode, message: input.message, history: input.history,
-            categoryHint: input.categoryHint ?? null, evidence: retrieval.evidence,
-            diagnostics: endpointDiagnostics(store.getState(), currentUser, input.ticketId, id => terminalService.assessStorageEvidence(store.getState(), id))
-              .concat(referencesDeviceAlert(input.message) ? ownDeviceAlertEvidence(store.getState().managedDevices ?? [], currentUser) : []).slice(0, 4),
-          };
+          const { request } = await prepareConversation(input, currentUser, knowledge);
           // Never call an external provider here: this runs inside the request transaction.
           outcome = await aiOrchestrator.converse(request);
           if (aiRuntime.external) {
@@ -3331,6 +3326,8 @@ export function createServer<Store extends RequestStore>(
             lastHeartbeatAt: device.lastHeartbeatAt,
             lastObservedAt: lastObservedMs > 0 ? new Date(lastObservedMs).toISOString() : null,
             signals: sanitizeSignalsForViewer(multi, currentUser),
+            ...(device.assignedUserId === currentUser.id && device.sbuId === currentUser.sbuId && !policy.emergencyStopActive
+              ? { rootCause: gatherDeviceScans([device], currentUser).scans[0] ?? null } : {}),
             proactiveIncidents,
             incident: sample?.incident ? {
               id: sample.incident.id, openedAt: sample.incident.openedAt, recoveredAt: sample.incident.recoveredAt,
@@ -4288,6 +4285,32 @@ export function createServer<Store extends RequestStore>(
     } finally { bodies.delete(req); done?.(); }
   };
 
+  async function prepareConversation(input: Pick<ConversationRequest, 'message' | 'history' | 'categoryHint'> & { ticketId?: string }, user: User, knowledge: ScopedKnowledgeArticle[]) {
+    const state = store.getState();
+    const diagnosis = isDeviceDiagnosisIntent(input.message) || referencesDeviceAlert(input.message);
+    const { scans, bindings } = diagnosis && !terminalService.getPolicy(state).emergencyStopActive
+      ? gatherDeviceScans(state.managedDevices ?? [], user) : { scans: [], bindings: [] };
+    const transcript = [...input.history.filter(turn => turn.role === 'user').map(turn => turn.text), input.message].join('\n');
+    const scan = scans[0];
+    const scanTopic = diagnosis && !/\b(cpu|memory|ram|swap|disk|storage|network|wifi|internet|dns|gateway|service)\b|মেমরি|ডিস্ক|সিপিইউ|নেটওয়ার্ক/i.test(transcript)
+      ? scan?.details.storageSummary && scan.details.storageSummary.usedPercent >= 90 ? 'disk storage space'
+        : scan?.details.networkSummary && (scan.details.networkSummary.dnsReachable === false || scan.details.networkSummary.gatewayReachable === false) ? 'network DNS gateway'
+          : scan?.details.degradedServices?.length ? 'background service stopped'
+            : (scan?.memoryPercent ?? 0) >= 85 || (scan?.swapPercent ?? 0) >= 70 ? 'memory RAM swap pressure' : 'CPU processor usage slow'
+      : '';
+    const retrieval = await retrieveKnowledge(user, transcript + (scanTopic ? '\n' + scanTopic : ''), knowledge);
+    // Diagnosis carries only the identifier-free live snapshot. Legacy ticket diagnostics can include mount paths.
+    const diagnostics = diagnosis
+      ? scans.length ? [] : ownDeviceAlertEvidence(state.managedDevices ?? [], user, Date.now(), 120_000)
+      : endpointDiagnostics(state, user, input.ticketId, id => terminalService.assessStorageEvidence(state, id));
+    const request: ConversationRequest = {
+      requestId: newAIRequestId(), sbuCode: user.sbuCode, message: input.message, history: diagnosis ? input.history.filter(turn => turn.role === 'user') : input.history,
+      categoryHint: input.categoryHint ?? null, evidence: retrieval.evidence, diagnostics,
+      ...(diagnosis ? { deviceScans: scans } : {}),
+    };
+    return { request, deviceScanBindings: bindings };
+  }
+
   /**
    * Runs external AI inference for ticket creation / Ask AIIT BEFORE the request transaction.
    * Reads happen in a short read-only transaction that is rolled back; inference happens with
@@ -4334,18 +4357,13 @@ export function createServer<Store extends RequestStore>(
         } else {
           const parsed = conversationRequestBodySchema.safeParse(body);
           if (!parsed.success) return false;
-          if (isDeviceStatusIntent(parsed.data.message)) return false; // answered from telemetry, no model call
+          if (isDeviceStatusIntent(parsed.data.message) && !isDeviceDiagnosisIntent(parsed.data.message)) return false; // answered from telemetry, no model call
           const input = parsed.data;
-          const retrieval = await retrieveKnowledge(user, [...input.history.filter(turn => turn.role === 'user').map(turn => turn.text), input.message].join('\n'), knowledge);
+          const conversational = await prepareConversation(input, user, knowledge);
           prepared = {
             kind: 'conversation', userId: user.id, sbuId: user.sbuId,
             inputDigest: inputDigest([input.message, input.history, input.categoryHint ?? null, input.ticketId ?? null]),
-            request: {
-              requestId: newAIRequestId(), sbuCode: user.sbuCode, message: input.message, history: input.history,
-              categoryHint: input.categoryHint ?? null, evidence: retrieval.evidence,
-              diagnostics: endpointDiagnostics(store.getState(), user, input.ticketId, id => terminalService.assessStorageEvidence(store.getState(), id))
-                .concat(referencesDeviceAlert(input.message) ? ownDeviceAlertEvidence(store.getState().managedDevices ?? [], user) : []).slice(0, 4),
-            },
+            ...conversational,
             outcome: undefined as never,
           };
         }

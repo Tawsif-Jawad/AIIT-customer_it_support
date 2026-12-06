@@ -11,6 +11,7 @@ import { collectCpuSignal } from './cpu-collector.ts';
 import { collectMemorySignal } from './memory-collector.ts';
 import { collectNetworkSignal } from './network-collector.ts';
 import { collectServiceSignal } from './service-collector.ts';
+import { collectRootCauseSummary, collectTopProcesses } from './root-cause-collector.ts';
 import { collectStorageSignal } from './storage-collector.ts';
 import type {
   CollectedTelemetrySnapshot,
@@ -152,11 +153,12 @@ export async function collectEndpointTelemetrySnapshot(
   const signals: CollectedTelemetrySnapshot['signals'] = {};
   let nextCpuTicks = previousCpuTicks;
 
-  const [cpuOutcome, memOutcome, storageOutcome, netOutcome] = await Promise.allSettled([
+  const [cpuOutcome, memOutcome, storageOutcome, netOutcome, processes] = await Promise.allSettled([
     adapter.collectCpu(deps, config, previousCpuTicks),
     adapter.collectMemory(deps, config),
     adapter.collectStorage(deps, config),
     adapter.collectNetwork(deps, config),
+    config.rootCause ? collectTopProcesses(deps) : undefined,
   ]);
 
   if (cpuOutcome.status === 'fulfilled') {
@@ -196,8 +198,12 @@ export async function collectEndpointTelemetrySnapshot(
     };
   }
 
+  const rootCause = config.rootCause ? {
+    ...(processes.status === 'fulfilled' && processes.value ? processes.value : { topCpuProcesses: null, topMemoryProcesses: null }),
+    ...await collectRootCauseSummary(deps, config.networkMode === 'disabled' ? { ...signals, network: undefined } : signals, config.approvedCacheRoot),
+  } : undefined;
   return {
-    signals,
+    signals, rootCause,
     nextCpuTicks,
     collectorErrors,
   };

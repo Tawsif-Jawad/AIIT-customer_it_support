@@ -95,6 +95,7 @@ async function main() {
       NODE_ENV: 'development', AIIT_API_URL: loopback, AIIT_AGENT_STATE: statePath,
       AIIT_AGENT_HOSTNAME: hostname, AIIT_AGENT_TELEMETRY: '1', AIIT_AGENT_TELEMETRY_INTERVAL_SECONDS: '15',
       AIIT_AGENT_TELEMETRY_ONLY: '1',
+      AIIT_AGENT_CORPORATE_CACHE_ROOT: process.env.AIIT_AGENT_CORPORATE_CACHE_ROOT,
       ...(enrollmentToken ? { AIIT_ENROLLMENT_TOKEN: enrollmentToken } : {}),
     },
   });

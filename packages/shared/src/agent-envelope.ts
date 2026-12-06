@@ -1,3 +1,4 @@
+import { rootCauseDetailsSchema } from './root-cause-telemetry.ts';
 /**
  * Signed agent job and telemetry envelope canonicalization and verification.
  *
@@ -140,6 +141,9 @@ export function validateTelemetryReportShape(report: unknown): { valid: boolean;
     return { valid: false, reason: 'Telemetry report must be an object.' };
   }
   const r = report as Record<string, unknown>;
+  if (r.rootCause !== undefined && !rootCauseDetailsSchema.safeParse(r.rootCause).success) {
+    return { valid: false, reason: 'Invalid root-cause telemetry metadata.' };
+  }
   if (r.schemaVersion !== '1.0') {
     return { valid: false, reason: 'Unsupported telemetry schemaVersion.' };
   }

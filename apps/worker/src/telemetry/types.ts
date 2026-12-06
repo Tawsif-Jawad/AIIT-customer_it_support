@@ -1,3 +1,4 @@
+import type { RootCauseDetails } from '../../../../packages/shared/src/root-cause-telemetry.ts';
 /**
  * Shared types and dependency-injectable OS adapter interfaces for real-device
  * continuous endpoint health telemetry collectors.
@@ -40,6 +41,8 @@ export type ExecCommandFn = (
 export type DnsProbeFn = (hostname: string, timeoutMs?: number) => Promise<{ reachable: boolean; latencyMs: number | null }>;
 
 export interface TelemetryCollectorConfig {
+  rootCause?: boolean;
+  approvedCacheRoot?: string;
   /** Threshold (%) above which the top process is flagged as a runaway process (default: 85). */
   runawayProcessCpuThresholdPercent?: number;
   /** Optional explicit mount paths to monitor in addition to discovered OS mounts. */
@@ -90,6 +93,7 @@ export interface PlatformTelemetryAdapter {
 
 export interface CollectedTelemetrySnapshot {
   signals: EndpointTelemetrySignals;
+  rootCause?: RootCauseDetails;
   nextCpuTicks: CpuTickSnapshot | null;
   collectorErrors: string[];
 }

@@ -975,7 +975,7 @@ export class DeviceAgentClient {
     const capabilities = detectHostCapabilities(this.credentials.platform);
     const snapshot = await collectEndpointTelemetrySnapshot(
       this.collectorDeps,
-      this.collectorConfig,
+      { ...this.collectorConfig, rootCause: true, approvedCacheRoot: process.env.AIIT_AGENT_CORPORATE_CACHE_ROOT },
       this.previousCpuTicks
     );
     this.previousCpuTicks = snapshot.nextCpuTicks;
@@ -989,6 +989,7 @@ export class DeviceAgentClient {
       platform: this.credentials.platform,
       agentVersion: capabilities.agentVersion,
       signals: snapshot.signals,
+      ...(snapshot.rootCause ? { rootCause: snapshot.rootCause } : {}),
     });
   }
 

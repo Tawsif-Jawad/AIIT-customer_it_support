@@ -1,3 +1,4 @@
+import type { DeviceRootCauseSnapshot } from './root-cause-telemetry.ts';
 /**
  * Runtime AI orchestration contract (v2).
  *
@@ -134,6 +135,8 @@ export interface ConversationRequest {
   sbuCode: string;
   message: string;
   history: ConversationTurn[];
+  /** Server-originated only. No identifiers, addresses or paths. */
+  deviceScans?: DeviceRootCauseSnapshot[];
   categoryHint?: string | null;
   evidence: KnowledgeEvidence[];
   diagnostics?: EndpointDiagnosticEvidence[];

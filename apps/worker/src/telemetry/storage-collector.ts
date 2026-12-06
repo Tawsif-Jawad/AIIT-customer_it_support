@@ -133,6 +133,8 @@ export async function collectStorageSignal(
     }
   }
 
+  const systemMounts = new Set(['/', '/System/Volumes/Data', '/usr', '/var', '/tmp']);
+  const reportable = config.rootCause ? candidates.filter(({ mountPoint }) => systemMounts.has(mountPoint)) : candidates;
   const mounts: MountCapacitySample[] = [];
   if (deps.platform === 'windows') {
     const volumes = windowsRecords(await queryWindows(deps,
@@ -148,7 +150,7 @@ export async function collectStorageSignal(
     }
   }
   const seenCapacitySignatures = new Set<string>();
-  for (const candidate of candidates.slice(0, 16)) {
+  for (const candidate of reportable.slice(0, 16)) {
     const sample = measureMount(deps, candidate.mountPoint, candidate.fstype);
     if (!sample) continue;
     // Deduplicate APFS firmlinks sharing identical block/free geometry on macOS unless explicitly listed

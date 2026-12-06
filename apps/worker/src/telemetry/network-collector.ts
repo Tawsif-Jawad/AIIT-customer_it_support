@@ -126,6 +126,32 @@ async function discoverDnsResolver(deps: TelemetryCollectorDeps): Promise<string
   return null;
 }
 
+async function interfaceType(deps: TelemetryCollectorDeps): Promise<NonNullable<NetworkHealthSignal['interfaceType']>> {
+  if (deps.platform === 'windows') {
+    const [record] = windowsRecords(await queryWindows(deps,
+      "$route=Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Sort-Object RouteMetric | Select-Object -First 1; " +
+      'if ($route) { Get-NetAdapter -Physical | Where-Object ifIndex -eq $route.ifIndex | Select-Object NdisPhysicalMedium | ConvertTo-Json -Compress }'));
+    return [1, 9].includes(Number(record?.NdisPhysicalMedium)) ? 'wifi' : Number(record?.NdisPhysicalMedium) === 14 ? 'ethernet' : 'unknown';
+  }
+  if (deps.platform === 'macos') {
+    const route = await deps.execCommand('/sbin/route', ['-n', 'get', 'default'], 2000);
+    const iface = /^\s*interface:\s*(en\d+)\s*$/m.exec(route.stdout)?.[1];
+    if (route.exitCode !== 0 || !iface) return 'unknown';
+    const ports = await deps.execCommand('/usr/sbin/networksetup', ['-listallhardwareports'], 2000);
+    if (ports.exitCode !== 0) return 'unknown';
+    const block = ports.stdout.split(/\r?\n\r?\n/).find(port => port.split(/\r?\n/).includes('Device: ' + iface)) ?? '';
+    return /^Hardware Port: (?:Wi-Fi|AirPort)/m.test(block) ? 'wifi' : /^Hardware Port: .*Ethernet/m.test(block) ? 'ethernet' : 'unknown';
+  }
+  if (!deps.exists('/proc/net/route')) return 'unknown';
+  const iface = deps.readFile('/proc/net/route').split('\n').slice(1)
+    .map(line => line.trim().split(/\s+/))
+    .find(([, destination, , flags]) => destination === '00000000' && (parseInt(flags, 16) & 3) === 3)?.[0];
+  if (!iface || !/^[A-Za-z0-9_.-]{1,15}$/.test(iface)) return 'unknown';
+  if (deps.exists('/sys/class/net/' + iface + '/wireless')) return 'wifi';
+  if (/^(eth|enp|eno|ens)\d/.test(iface)) return 'ethernet';
+  return /^(tun|tap|wg|veth)\d/.test(iface) ? 'virtual' : 'unknown';
+}
+
 export async function collectNetworkSignal(
   deps: TelemetryCollectorDeps,
   config: TelemetryCollectorConfig
@@ -149,6 +175,7 @@ export async function collectNetworkSignal(
 
   let gatewayReachable = false;
   let gatewayLatencyMs: number | null = null;
+  let gatewayPacketLossPercent: number | null = null;
 
   if (gatewayTarget && !gatewayTarget.startsWith('-') && SAFE_IPV4_OR_HOST_RE.test(gatewayTarget)) {
     const pingBin = deps.platform === 'windows' ? windowsSystem32 + '\\ping.exe' : deps.platform === 'macos' ? '/sbin/ping' : '/bin/ping';
@@ -158,9 +185,12 @@ export async function collectNetworkSignal(
         ? ['-n', '-c', '1', '-t', '2', gatewayTarget]
         : ['-n', '-c', '1', '-W', '2', gatewayTarget];
     const pingRes = await deps.execCommand(pingBin, pingArgs, 3000);
+    const reportedLoss = /\b(\d+(?:\.\d+)?)%\s+(?:packet\s+)?loss\b/i.exec(pingRes.stdout);
+    if (reportedLoss && Number(reportedLoss[1]) <= 100) gatewayPacketLossPercent = Number(reportedLoss[1]);
     if (pingRes.exitCode === 0 && (deps.platform !== 'windows' || /\bTTL=\d+/i.test(pingRes.stdout))) {
       gatewayReachable = true;
-      gatewayLatencyMs = parsePingLatencyMs(pingRes.stdout) ?? 0;
+      gatewayLatencyMs = parsePingLatencyMs(pingRes.stdout);
+      gatewayPacketLossPercent ??= 0;
     }
   }
 
@@ -176,5 +206,7 @@ export async function collectNetworkSignal(
     dnsReachable,
     dnsResolver,
     dnsLatencyMs: dnsResult.latencyMs,
+    ...(config.rootCause ? { gatewayPacketLossPercent } : {}),
+    ...(config.rootCause && mode === 'auto' ? { interfaceType: await interfaceType(deps).catch(() => 'unknown' as const) } : {}),
   };
 }

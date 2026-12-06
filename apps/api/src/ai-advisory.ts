@@ -11,6 +11,7 @@
  */
 import crypto from 'node:crypto';
 import type { KnowledgeArticle, User } from '../../../packages/shared/src/index.ts';
+import { verifyDeviceScanBindings, type DeviceScanBinding } from './device-root-cause.ts';
 import type { DatabaseState } from './store.ts';
 import type {
   AIRuntimeMetadata,
@@ -39,6 +40,7 @@ export interface ConversationPreflight {
   kind: 'conversation';
   userId: string; sbuId: string; inputDigest: string;
   request: ConversationRequest;
+  deviceScanBindings?: DeviceScanBinding[];
   outcome: ConversationOutcome;
 }
 export type AIPreflight = TriagePreflight | ConversationPreflight;
@@ -76,10 +78,11 @@ export function localTriageRuntime(provider: string, model: string, title: strin
 }
 
 export function verifyConversationPreflight(preflight: AIPreflight | undefined, user: Pick<User, 'id' | 'sbuId' | 'sbuCode'>,
-  digest: string, knowledge: ScopedKnowledgeArticle[]): ConversationOutcome | 'SCOPE_CHANGED' | null {
+  digest: string, knowledge: ScopedKnowledgeArticle[], devices: DatabaseState['managedDevices'] = []): ConversationOutcome | 'SCOPE_CHANGED' | null {
   if (!preflight || preflight.kind !== 'conversation') return null;
   if (preflight.userId !== user.id || preflight.sbuId !== user.sbuId || preflight.inputDigest !== digest ||
-      preflight.request.sbuCode !== user.sbuCode) return 'SCOPE_CHANGED';
+      preflight.request.sbuCode !== user.sbuCode ||
+      !verifyDeviceScanBindings(preflight.deviceScanBindings ?? [], devices, user)) return 'SCOPE_CHANGED';
   const { dropped } = verifyCitations(user, preflight.outcome.citations, knowledge);
   return dropped.length ? 'SCOPE_CHANGED' : preflight.outcome;
 }

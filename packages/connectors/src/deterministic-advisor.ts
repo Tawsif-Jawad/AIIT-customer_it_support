@@ -144,6 +144,53 @@ function deviceLine(diagnostics: ConversationRequest['diagnostics'], language: s
   return language === 'bn' ? `আপনার ডিভাইসের সর্বশেষ মাপ: ${parts}।\n` : language === 'banglish' ? `Apnar device er latest reading: ${parts}.\n` : `Your device's latest readings: ${parts}.\n`;
 }
 
+export function deviceScanReadout(scan: NonNullable<ConversationRequest['deviceScans']>[number], language: string) {
+  const t = (en: string, bn: string, bl = en) => language === 'bn' ? bn : language === 'banglish' ? bl : en;
+  const number = new Intl.NumberFormat(language === 'bn' ? 'bn-BD' : 'en', { maximumFractionDigits: 1 });
+  const fmt = (value: number) => number.format(value);
+  const readings: string[] = [];
+  if (scan.cpuPercent !== null) readings.push(`CPU ${fmt(scan.cpuPercent)}%`);
+  if (scan.memoryPercent !== null) readings.push(`${t('memory', 'মেমোরি')} ${fmt(scan.memoryPercent)}%`);
+  if (scan.swapPercent !== null) readings.push(`${t('swap', 'সোয়াপ')} ${fmt(scan.swapPercent)}%`);
+  const { topCpuProcesses, topMemoryProcesses, storageSummary, networkSummary, degradedServices } = scan.details;
+  if (storageSummary) readings.push(`${t('disk', 'ডিস্ক')} ${fmt(storageSummary.usedPercent)}% · ${fmt(storageSummary.freeGb)} GB ${t('free', 'খালি')}`);
+  if (networkSummary) {
+    if (networkSummary.gatewayLatencyMs !== null) readings.push(`${t('gateway', 'গেটওয়ে')} ${fmt(networkSummary.gatewayLatencyMs)} ms`);
+    else if (networkSummary.gatewayReachable === false) readings.push(t('gateway did not respond', 'গেটওয়ে সাড়া দেয়নি'));
+    if (networkSummary.packetLossPercent) readings.push(`${t('packet loss', 'প্যাকেট ক্ষতি')} ${fmt(networkSummary.packetLossPercent)}%`);
+    if (!networkSummary.dnsReachable) readings.push(t('DNS probe failed', 'ডিএনএস পরীক্ষা ব্যর্থ হয়েছে'));
+    else if (networkSummary.dnsLatencyMs !== null) readings.push(`DNS ${fmt(networkSummary.dnsLatencyMs)} ms`);
+  }
+  const stamp = new Date(scan.sampledAt);
+  const ageSeconds = Math.max(0, Math.floor((Date.now() - stamp.getTime()) / 1000));
+  const lines = [`${t('Signed device sample', 'স্বাক্ষরিত ডিভাইস নমুনা', 'Signed device sample')} (${fmt(ageSeconds)} ${t('s ago', 'সেকেন্ড আগে', 'sec age')}, ${scan.sampledAt}): ${readings.join(' · ')}`];
+  if (topCpuProcesses?.length) lines.push(`${t('Top CPU', 'সর্বোচ্চ সিপিইউ')}: ${topCpuProcesses.slice(0, 3).map(row => `${row.name} ${fmt(row.cpuPercent)}%`).join(', ')}.`);
+  if (topMemoryProcesses?.length) lines.push(`${t('Top memory', 'সর্বোচ্চ মেমোরি')}: ${topMemoryProcesses.slice(0, 3).map(row => `${row.name} ${fmt(row.memoryMb)} MB (${fmt(row.memoryPercent)}%)`).join(', ')}.`);
+  if (degradedServices?.length) lines.push(`${t('Stopped or failed services', 'বন্ধ বা ব্যর্থ সেবা')}: ${degradedServices.slice(0, 3).map(row => `${row.name} (${row.state.toLowerCase()})`).join(', ')}.`);
+  return lines.join('\n');
+}
+
+function scanNextStep(message: string, scan: ConversationRequest['deviceScans'], language: string) {
+  const t = (en: string, bn: string, bl = en) => language === 'bn' ? bn : language === 'banglish' ? bl : en;
+  if (!scan?.length) return t(
+    'A fresh signed sample is unavailable. Keep the enrolled device online and ask again after it reports.',
+    'নতুন স্বাক্ষরিত নমুনা পাওয়া যায়নি। নিবন্ধিত ডিভাইসটি অনলাইনে রাখুন, রিপোর্ট পাঠালে আবার জিজ্ঞেস করুন।',
+    'Notun signed sample nei. Enrolled device online rakhun, report ashle abar jiggesh korun.');
+  if (/disk|storage|space|ডিস্ক|স্টোরেজ/i.test(message)) return t(
+    'Open Storage in system settings and check the free space. Ask IT about anything you do not recognize.',
+    'সিস্টেম সেটিংসে স্টোরেজ খুলে খালি জায়গা দেখুন। অপরিচিত কিছু দেখলে আইটিকে জানান।');
+  if (/wifi|internet|dns|network|ইন্টারনেট|নেটওয়ার্ক/i.test(message)) return t(
+    'Check which network your device is connected to and whether a colleague sees the same problem. Leave network settings alone.',
+    'ডিভাইস কোন নেটওয়ার্কে যুক্ত এবং সহকর্মীরও একই সমস্যা হচ্ছে কি না দেখুন। নেটওয়ার্ক সেটিংস বদলাবেন না।');
+  if (/service|spooler|সার্ভিস/i.test(message)) return t(
+    'Tell IT the reported service name and sample time. Leave services and security settings as they are.',
+    'রিপোর্টে দেখানো সেবার নাম ও নমুনার সময় আইটিকে জানান। সেবা ও নিরাপত্তা সেটিংস অপরিবর্তিত রাখুন।');
+  return t(
+    'Compare these readings in Activity Monitor, Task Manager, or System Monitor. If the same app stays at the top while idle, tell IT its name and the sample time.',
+    'অ্যাক্টিভিটি মনিটর, টাস্ক ম্যানেজার বা সিস্টেম মনিটরে মাপগুলো মিলিয়ে দেখুন। কাজ না করলেও একই অ্যাপ ওপরে থাকলে নাম ও নমুনার সময় আইটিকে জানান।',
+    'Activity Monitor, Task Manager ba System Monitor-e reading milan. Idle thakar somoyo eki app shobar opore thakle IT-ke naam ebong sample-er shomoy janan.');
+}
+
 export function deterministicConversation<D extends TriageDecisionShape>(evaluate: Evaluate<D>, provider: string, model: string,
   request: ConversationRequest, reason: AIFailureCode | null = null, started = Date.now()): ConversationOutcome {
   const userTurns = [...request.history.filter(turn => turn.role === 'user').map(turn => turn.text), request.message];
@@ -169,6 +216,7 @@ export function deterministicConversation<D extends TriageDecisionShape>(evaluat
   else if (decision.policyDecision === 'REQUIRES_HUMAN_APPROVAL' || severityRank[severity] >= severityRank.HIGH) {
     disposition = 'ESCALATE_IT'; target = 'IT';
   } else if (decision.policyDecision === 'ALLOWED_LOW_RISK') disposition = request.evidence.length ? 'SELF_HELP' : 'READ_ONLY_CHECKS';
+  else if (request.deviceScans !== undefined) disposition = request.evidence.length ? 'SELF_HELP' : 'READ_ONLY_CHECKS';
   else if (vague && askedBefore < 3) disposition = 'NEEDS_CLARIFICATION';
   else if (request.evidence.length && terms.length) disposition = 'SELF_HELP';
   // A proactive device alert with the device's own measurements and a matching approved guide is answerable.
@@ -185,6 +233,10 @@ export function deterministicConversation<D extends TriageDecisionShape>(evaluat
   const answer = decision.policyDecision === 'BLOCKED_BY_POLICY' ? words.security
     : disposition === 'ESCALATE_CTO' ? words.cto
     : disposition === 'ESCALATE_IT' ? (language === 'en' || language === 'bn') && decision.suggestedResponse ? decision.suggestedResponse : words.escalate
+    : request.deviceScans !== undefined ? [
+      request.deviceScans[0] ? deviceScanReadout(request.deviceScans[0], language) : deviceLine(request.diagnostics, language).trim(),
+      scanNextStep(request.message, request.deviceScans, language),
+    ].filter(Boolean).join('\n')
     : disposition === 'SELF_HELP' ? `${deviceLine(request.diagnostics, language)}${words.selfHelp} ${citations.map(item => item.title).join('; ')}.\n${citations[0]?.excerpt ?? ''}`.trim()
     : disposition === 'READ_ONLY_CHECKS' ? words.checks
     : disposition === 'NEEDS_CLARIFICATION' ? question!

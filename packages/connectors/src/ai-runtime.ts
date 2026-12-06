@@ -24,7 +24,7 @@ import {
   type TriageOutcome,
 } from '../../shared/src/ai-orchestrator-contract.ts';
 import { createGeminiHttpTransport, zodIssueFields, type GeminiFailure, type GeminiResponse } from './gemini-http.ts';
-import { citationsFor, deterministicConversation, deterministicTriage, renderChecks } from './deterministic-advisor.ts';
+import { citationsFor, deterministicConversation, deviceScanReadout, deterministicTriage, renderChecks } from './deterministic-advisor.ts';
 import { conversationPayload, supportPromptVersion, triagePayload } from './support-prompt.ts';
 import { DeterministicMockAIOrchestrator, type AIOrchestrationResult } from './index.ts';
 
@@ -439,12 +439,13 @@ export class GeminiRuntimeOrchestrator implements RuntimeAIOrchestrator {
       .policyDecision === 'BLOCKED_BY_POLICY') {
       return { ...baseline, runtime: { ...baseline.runtime, fallback: true, fallbackReason: 'POLICY_SHORT_CIRCUIT' } };
     }
+    if (request.deviceScans?.length === 0) return baseline;
     const aliases = new Set(request.evidence.map(item => item.alias));
     const result = await this.infer('conversation', request.sbuCode,
       conversationPayload(request, language, this.config.maxOutputTokens, { maxPromptChars: this.config.maxInputTokens * 3 }),
       request.evidence, aliases, signal);
     if (!result.ok) {
-      if (this.config.mode === 'gemini') {
+      if (this.config.mode === 'gemini' && request.deviceScans === undefined) {
         const words = language === 'bn' ? 'AI সহায়তা এই মুহূর্তে পাওয়া যাচ্ছে না। আইটি সাপোর্ট আপনাকে সরাসরি সাহায্য করবে।'
           : language === 'banglish' ? 'AI help ekhon paowa jacche na. IT Support shorasori help korbe.'
           : 'AI Help is temporarily unavailable. IT Support can help you directly.';
@@ -464,9 +465,13 @@ export class GeminiRuntimeOrchestrator implements RuntimeAIOrchestrator {
     const disposition = escalateByPolicy && !['ESCALATE_IT', 'ESCALATE_CTO'].includes(advisory.disposition) ? baseline.disposition : advisory.disposition;
     const target = disposition === 'ESCALATE_CTO' ? 'CTO' : ['ESCALATE_IT', 'ABSTAIN'].includes(disposition) || severityRank[severity] >= severityRank.HIGH ? 'IT' : null;
     const unsafe = unsafeAdvice.test(advisory.answer);
+    const baselineRequired = unsafe || (escalateByPolicy && disposition === baseline.disposition && disposition !== advisory.disposition);
+    const scan = request.deviceScans?.[0];
+    const modelAnswer = sanitizeForModel(advisory.answer, scan ? 820 : 1600);
+    const answer = baselineRequired ? baseline.answer : scan
+      ? `${deviceScanReadout(scan, advisory.language)}\n${modelAnswer}`.slice(0, 1600) : modelAnswer;
     return {
-      answer: unsafe || (escalateByPolicy && disposition === baseline.disposition && disposition !== advisory.disposition)
-        ? baseline.answer : sanitizeForModel(advisory.answer, 1600),
+      answer,
       disposition, severity,
       confirmedFacts: advisory.confirmedFacts.map(fact => sanitizeForModel(fact, 200)),
       hypotheses: advisory.hypotheses.map(item => ({ ...item, statement: sanitizeForModel(item.statement, 200) })),

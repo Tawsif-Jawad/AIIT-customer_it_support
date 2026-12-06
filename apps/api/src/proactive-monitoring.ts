@@ -539,6 +539,16 @@ function applySingleTelemetryReport(
   health.lastReceivedAtMs = receivedAtMs;
   health.lastSequenceNumber = Math.max(health.lastSequenceNumber, report.sequenceNumber);
   health.latestSignals = { ...health.latestSignals, ...report.signals };
+  if (report.rootCause && !report.buffered) {
+    health.latestRootCause = {
+      sampledAt: sampledIso, details: report.rootCause, sbuId: device.sbuId, credentialId: device.credentialId,
+      cpuPercent: report.signals.cpu?.utilizationPercent ?? null,
+      memoryPercent: report.signals.memory?.usedPercent ?? null,
+      swapPercent: report.signals.memory?.swapUsedPercent ?? null,
+    };
+  } else {
+    delete health.latestRootCause;
+  }
 
   const openedIncidents: string[] = [];
   const recoveredIncidents: string[] = [];

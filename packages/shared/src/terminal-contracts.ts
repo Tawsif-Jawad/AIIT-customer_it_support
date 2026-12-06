@@ -6,6 +6,8 @@
 
 import type { RoleName } from './index.ts';
 
+import type { DeviceRootCauseSnapshot, RootCauseDetails } from './root-cause-telemetry.ts';
+
 export type SupportedPlatform = 'windows' | 'linux' | 'macos';
 
 export type DeviceStatus = 'PENDING_ENROLLMENT' | 'ONLINE' | 'OFFLINE' | 'REVOKED';
@@ -563,6 +565,8 @@ export interface StorageHealthSignal {
 }
 
 export interface NetworkHealthSignal {
+  interfaceType?: NonNullable<RootCauseDetails['networkSummary']>['interfaceType'];
+  gatewayPacketLossPercent?: number | null;
   gatewayReachable: boolean;
   gatewayTarget: string | null;
   gatewayLatencyMs: number | null;
@@ -600,6 +604,7 @@ export interface AgentTelemetryReport {
   platform: SupportedPlatform;
   agentVersion: string;
   signals: EndpointTelemetrySignals;
+  rootCause?: RootCauseDetails;
 }
 
 export interface SignedAgentTelemetryEnvelope {
@@ -665,6 +670,8 @@ export interface EndpointMultiSignalHealthState {
   lastSampledAtMs: number;
   lastReceivedAtMs: number;
   latestSignals: EndpointTelemetrySignals;
+  /** One complete privacy-filtered snapshot accepted through signed telemetry ingestion. */
+  latestRootCause?: DeviceRootCauseSnapshot & { sbuId: string; credentialId: string };
   signalStates: Partial<Record<EndpointSignalKind, SignalEvaluationState>>;
   incidents: ProactiveHealthIncident[];
   seenTelemetryNonces: Array<{ nonce: string; expiresAtMs: number }>;

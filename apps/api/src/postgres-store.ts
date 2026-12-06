@@ -68,6 +68,7 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
   // Ask AIIT may cite fresh, verified endpoint evidence of the requester's ticket.
   const aiAsk = method === 'POST' && pathname === '/api/ai/ask';
   const aiPreflight = pathname === '/api/ai/preflight';
+  const deviceScope = aiPreflight || aiAsk || pathname.startsWith('/api/device-health');
   const terminalScope = aiAsk || pathname === '/api/audit-logs' || pathname.startsWith('/api/device-health') || pathname.startsWith('/api/terminal') || pathname.startsWith('/api/approvals') || creating || !!ticketKey;
   const [users, sbus, roles, categories, tickets, events, comments, attachments, assets, approvals, notifications, aiLogs, audits, articles, sessions, counter, devices, enrollTokens, terminalJobs, terminalPolicyRow, autonomousAuths] = await Promise.all([
     !scopedRead || developmentSessionDigest
@@ -100,10 +101,10 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
     developmentSessionDigest
       ? tx.authSession.findMany({ where: { id: developmentSessionDigest, kind: null } }) : [],
     creating ? tx.ticketCounter.findUniqueOrThrow({ where: { id: 'tickets' } }) : null,
-    terminalScope || pathname.startsWith('/api/device-health') ? tx.managedDevice.findMany({ orderBy: [...oldest] }) : [],
+    terminalScope || deviceScope ? tx.managedDevice.findMany({ orderBy: [...oldest] }) : [],
     terminalScope ? tx.deviceEnrollmentToken.findMany({ orderBy: [...oldest] }) : [],
     terminalScope ? tx.terminalExecutionJob.findMany({ orderBy: [...newest] }) : [],
-    terminalScope || pathname.startsWith('/api/device-health') ? tx.terminalSystemPolicyState.findUnique({ where: { id: 'singleton' } }) : null,
+    terminalScope || deviceScope ? tx.terminalSystemPolicyState.findUnique({ where: { id: 'singleton' } }) : null,
     terminalScope ? tx.terminalAutonomousAuthorization.findMany({ orderBy: [...newest] }) : [],
   ]);
   return {
@@ -114,7 +115,7 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
     auditLogs: project(audits), knowledgeArticles: project(articles),
     authSessions: sessions.map(({ id, userId, expiresAt }) => ({ id, userId, expiresAt: expiresAt.getTime() })),
     ticketNumberHighWatermark: counter?.value,
-    ...(terminalScope || pathname.startsWith('/api/device-health') ? {
+    ...(terminalScope || deviceScope ? {
       managedDevices: project(devices),
       deviceEnrollmentTokens: project(enrollTokens),
       terminalExecutionJobs: project(terminalJobs),
