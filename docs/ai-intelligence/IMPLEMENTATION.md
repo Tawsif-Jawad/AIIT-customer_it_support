@@ -58,3 +58,20 @@ The staff report now counts distinct in-scope tickets with an explicit requester
 ## Package 11 — provider observability
 
 The authorized staff report exposes counters for the caller's enabled business unit and the current API process. It counts actual advisory attempts, validated recommendations, fallback outcomes, local schema rejections, metered responses, tokens and cumulative transport milliseconds. Replaying the same scoped advisory does not spend another attempt. Payloads, credentials and provider prose are absent. Process restarts reset counts. These counts cannot establish organization-wide spend, a durable quota, pricing, cost per incident or a latency percentile.
+
+## Integrated local qualification — 6 December 2026
+
+Runtime source tested at 5deaff609ea1879fb1a91f482bf70ced2b184241. Build, lint and diff checks passed. The selected 21 Node suites passed 174/174, with zero skips, on Node 26.8.1 and disposable loopback PostgreSQL 18.6. Suites covered migrations and restore, PostgreSQL HTTP parity, OIDC sessions, TLS production profile, worker recovery, dependency matcher regression, endpoint policy enforcement, mocked Gemini, offline evaluation and the isolated CPU/memory detector. Portal Playwright passed 14/14 on loopback Chromium, including the Ask AIIT credential-draft regression. In-flight Ask AIIT responses also check the active conversation before writing state. Full native endpoint, whole-suite CI, current dependency audit and image scan of this branch remain unverified.
+
+| Dimension | Verdict and evidence |
+| --- | --- |
+| Architecture | PARTIAL. Claude's audit is available and reconciled. SOCC separation and owner-level deployment decisions remain open. |
+| AI implementation and diagnostic intelligence | PARTIAL. Bounded shadow and storage evidence contract tested. General hypothesis engine, semantic multilingual reasoning, durable memory and independent accuracy remain open. |
+| Live provider | NOT TESTED on this candidate. Historical synthetic success belongs to a prior source revision. |
+| Monitoring and proactive detection | PARTIAL. Existing storage regression and CPU/memory fixture evaluation passed. Agent telemetry and proactive CPU/memory integration remain outside the approved fixture scope. |
+| Enterprise knowledge | PARTIAL. SBU-aware lexical retrieval passed. Enterprise RAG and independent retrieval evaluation remain open. |
+| Controlled remediation | PARTIAL. Existing approval and verification regression passed locally. Native execution and rollback acceptance require separately authorized environments. |
+| Security | FAIL for release. PR 20 image-scan and samba-bookworm-candidate jobs failed in run 47051953284. This candidate has no clean image-scan attestation. |
+| Independent evaluation | BLOCKED pending independent held-out execution. See [validation handover](INDEPENDENT_VALIDATION.md). |
+| Real device and corporate operations | BLOCKED by network hold. See [home acceptance](../development-reports/milestone-10/HOME_NETWORK_ACCEPTANCE.md). |
+| Production deployment | NO-GO. Container gates, independent evaluation and operational acceptance remain open. |
