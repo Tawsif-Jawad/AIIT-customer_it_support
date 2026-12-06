@@ -346,6 +346,8 @@ model KnowledgeArticle {
   content     String
   isApproved  Boolean  @default(true)
   sbuScope    String[] @default([])
+  status      String   @default("APPROVED")
+  authorId    String?
   createdAt   DateTime @default(now()) @db.Timestamptz(6)
   updatedAt   DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 }

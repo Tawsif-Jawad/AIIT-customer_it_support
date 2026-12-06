@@ -666,3 +666,18 @@ body.app-page {
   }
   .app-page .home-topics .shortcut-tile:is(:hover, :active) { transform: none; }
 }
+
+/* Manage Help Guides (IT / CTO) — AIIT Calm */
+#kb-manage { margin: 0 0 var(--space-4, 16px); }
+.kb-manage-drawer > summary { font-weight: 600; }
+.kb-manage-body { display: grid; gap: var(--space-3, 12px); padding-top: var(--space-3, 12px); animation: aiit-drawer-in var(--dur-3, 320ms) var(--ease-out, ease-out); }
+.kb-manage-body > #kb-new-btn { justify-self: start; }
+.kb-manage-form { display: grid; gap: 6px; padding: var(--space-3, 12px); background: var(--c-sunken, #f5f4f1); border-radius: var(--r-md, 10px); }
+.kb-manage-form input, .kb-manage-form textarea, .kb-manage-form select { width: 100%; }
+.kb-manage-note { color: var(--c-muted, #6b6b6b); font-size: .85rem; margin: 4px 0; }
+.kb-manage-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.kb-manage-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.kb-manage-item { border: 1px solid var(--c-line, #e6e3de); border-radius: var(--r-md, 10px); padding: 10px 12px; display: grid; gap: 6px; }
+.kb-manage-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.kb-manage-scope { color: var(--c-muted, #6b6b6b); font-size: .85rem; margin: 0; }
+@media (prefers-reduced-motion: reduce) { .kb-manage-body { animation: none; } }

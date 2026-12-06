@@ -1,3 +1,4 @@
+import { deviceAlertsForAgent } from './device-alerts.ts';
 import { verifyWorkstationContext, workstationApi, workstationCookie, workstationKey } from '../../../packages/shared/src/workstation-context.ts';
 import { resolutionAttribution } from './resolution-attribution.ts';
 import { approvalParamsForAction } from './functional-extension.ts';
@@ -47,7 +48,8 @@ import { sha256Params } from './functional-extension.ts';
 import { planTicketCreation, ticketNumberFor, escalationNotification, aiRuntimeAudit } from './ticket-workflow.ts';
 import { aiProviderStatus, createAIOrchestrator, newAIRequestId, readAIRuntimeConfig, type RuntimeAIOrchestrator } from '../../../packages/connectors/src/ai-runtime.ts';
 import { conversationRequestBodySchema, type ConversationOutcome, type ConversationRequest } from '../../../packages/shared/src/ai-orchestrator-contract.ts';
-import { retrieveKnowledge, type ScopedKnowledgeArticle } from './knowledge-rag.ts';
+import { isVisibleTo, retrieveKnowledge, type ScopedKnowledgeArticle } from './knowledge-rag.ts';
+import { KbError, canAuthor, canView, createGuide, createGuideSchema, managedView, statusOf, updateGuide, updateGuideSchema, type ManagedArticle } from './kb-authoring.ts';
 import { AI_ROLES, approvedKnowledge, endpointDiagnostics, evidenceSummary, inputDigest, localTriageRuntime, precomputedOrchestrator, selectTriage, verifyConversationPreflight, type AIPreflight } from './ai-advisory.ts';
 import { isAssignableStatus, validateAssignmentInput } from './assignment.ts';
 import { localizeKnowledgeArticle } from './knowledge-localization.ts';
@@ -535,7 +537,9 @@ export function createServer<Store extends RequestStore>(
             },
             '/api/assets/{id}/acknowledge': { post: { summary: 'Employee equipment handover/takeover digital acknowledgment' } },
             '/api/assets/{id}/lifecycle': { post: { summary: 'Register and manage assign, handover, takeover, return, maintenance, reassignment or retirement' } },
-            '/api/kb': { get: { summary: 'Search approved knowledge base articles' } },
+            '/api/kb': { get: { summary: 'Search approved, in-scope knowledge base articles' }, post: { summary: 'Create a help guide (IT_ADMIN / CTO)' } },
+            '/api/kb/manage': { get: { summary: 'List draft, approved and archived help guides in the caller\'s scope (IT_ADMIN / CTO)' } },
+            '/api/kb/{id}': { patch: { summary: 'Edit a help guide or move it DRAFT -> APPROVED -> ARCHIVED (IT_ADMIN / CTO)' } },
             '/api/analytics/summary': { get: { summary: 'Role-scoped dashboard metrics for Employee, IT Admin, and CTO' } },
             '/api/analytics/ai': { get: { summary: 'All-time AI reliability totals from the audit log: conversations, grounded, fallback and live-model shares (IT_ADMIN / CTO)' } },
             '/api/integrations/diagnostics': { get: { summary: 'Offline OIDC, LDAPS and SMTP configuration diagnostics; no server is contacted (IT_ADMIN / CTO)' } },
@@ -825,6 +829,8 @@ export function createServer<Store extends RequestStore>(
             openedIncidents: outcome.openedIncidents,
             recoveredIncidents: outcome.recoveredIncidents,
             suppressedByCooldown: outcome.suppressedByCooldown,
+            // Additive: plain alert details for this agent's own device, so the agent can show a desktop notification.
+            alerts: deviceAlertsForAgent(agentDevice, outcome.openedIncidents, outcome.recoveredIncidents),
           });
           return;
         }
@@ -1135,12 +1141,65 @@ export function createServer<Store extends RequestStore>(
         return;
       }
 
+      // ----------------------------------------------------------------------
+      // Help-guide authoring (IT_ADMIN / CTO). Employees and customers: 403.
+      // ----------------------------------------------------------------------
+      const kbItem = /^\/api\/kb\/([\w-]{1,80})$/.exec(pathname);
+      if ((method === 'GET' && pathname === '/api/kb/manage') || (method === 'POST' && pathname === '/api/kb') || (method === 'PATCH' && kbItem && kbItem[1] !== 'manage')) {
+        if (!canAuthor(currentUser)) {
+          sendError(res, 403, 'FORBIDDEN', 'Only IT administrators and the CTO can manage help guides.');
+          return;
+        }
+        const state = store.getState();
+        const articles = state.knowledgeArticles as ManagedArticle[];
+        try {
+          if (method === 'GET') {
+            const items = articles.filter(article => canView(currentUser, article, state.sbus)).map(article => managedView(article, currentUser, state.sbus))
+              .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
+            sendJson(res, 200, { items, businessUnits: currentUser.roleName === 'CTO' ? state.sbus.map(sbu => ({ code: sbu.code, name: sbu.name }))
+              : state.sbus.filter(sbu => sbu.code === currentUser.sbuCode).map(sbu => ({ code: sbu.code, name: sbu.name })),
+              canPublishOrganisationWide: currentUser.roleName === 'CTO' });
+            return;
+          }
+          if (method === 'POST') {
+            const parsed = createGuideSchema.safeParse(await readBody(req));
+            if (!parsed.success) { sendError(res, 400, 'VALIDATION_ERROR', 'Provide a title and content (and an optional status, category, tags and business units).'); return; }
+            const article = createGuide(currentUser, parsed.data, articles, state.sbus);
+            articles.push(article);
+            const view = managedView(article, currentUser, state.sbus);
+            recordAudit({ actor: currentUser, action: article.status === 'APPROVED' ? 'KB_ARTICLE_APPROVED' : 'KB_ARTICLE_CREATED', resource: 'KnowledgeArticle',
+              resourceId: article.id, ipAddress: clientIp, details: { status: view.status, sbuScope: view.sbuScope, version: view.version, created: true } });
+            aiRuntime.invalidateKnowledge?.();
+            sendJson(res, 201, { item: view });
+            return;
+          }
+          const index = articles.findIndex(article => article.id === kbItem![1]);
+          if (index === -1 || !canView(currentUser, articles[index], state.sbus)) { sendError(res, 404, 'NOT_FOUND', 'Help guide not found.'); return; }
+          const parsed = updateGuideSchema.safeParse(await readBody(req));
+          if (!parsed.success) { sendError(res, 400, 'VALIDATION_ERROR', 'Provide at least one change: title, content, business units or status.'); return; }
+          const change = updateGuide(currentUser, articles[index], parsed.data, state.sbus);
+          articles[index] = change.article;
+          const view = managedView(change.article, currentUser, state.sbus);
+          recordAudit({ actor: currentUser, action: change.action, resource: 'KnowledgeArticle', resourceId: change.article.id, ipAddress: clientIp,
+            details: { from: change.from, to: change.to, previousVersion: change.previousVersion, version: change.version, sbuScope: view.sbuScope } });
+          // Ask AIIT must use a newly approved guide, and stop citing an archived one, on the next question.
+          aiRuntime.invalidateKnowledge?.();
+          sendJson(res, 200, { item: view });
+          return;
+        } catch (error) {
+          if (error instanceof KbError) { sendError(res, error.status, error.code, error.message); return; }
+          throw error;
+        }
+      }
+
       if (method === 'GET' && pathname === '/api/kb') {
         const knowledge = store.approvedKnowledgeItems
           ? await store.approvedKnowledgeItems()
           : store.getState().knowledgeArticles;
         const q = (parsedUrl.searchParams.get('q') || '').trim().toLowerCase();
-        const approved = knowledge.filter(a => a.isApproved);
+        // Approved and in scope for the reader's business unit only (sbuScope and sbu: tags).
+        const approved = knowledge.filter(a => a.isApproved && statusOf(a as ManagedArticle) === 'APPROVED' &&
+          isVisibleTo(a as ScopedKnowledgeArticle, { sbuId: currentUser.sbuId, sbuCode: currentUser.sbuCode }));
         const translated = parsedUrl.searchParams.get('lang') === 'bn' ? approved.map(localizeKnowledgeArticle) : approved;
         const articles = translated.filter((a) => {
           if (!q) return true;

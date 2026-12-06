@@ -97,7 +97,10 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
       : pathname === '/api/reports/summary' ? tx.auditLog.findMany({ where: { action:'TICKET_STATUS_TRANSITION',details:{path:['toStatus'],equals:'RESOLVED_PENDING_CONFIRMATION'} } })
       // All-time AI reliability totals: every AI-bearing audit row, not the latest 100.
       : pathname === '/api/analytics/ai' ? tx.auditLog.findMany({ where: { action: { in: ['AI_ASSIST_CONVERSATION', 'TICKET_CREATED'] } }, orderBy: [...newest] }) : [],
-    creating ? tx.knowledgeArticle.findMany({ where: { isApproved: true }, orderBy: [...oldest] }) : [],
+    creating ? tx.knowledgeArticle.findMany({ where: { isApproved: true }, orderBy: [...oldest] })
+      // Help-guide authoring reads every row (drafts and archived too); scope is enforced in kb-authoring.ts.
+      : pathname === '/api/kb/manage' || pathname === '/api/kb' && method === 'POST' || /^\/api\/kb\/[\w-]+$/.test(pathname) && method === 'PATCH'
+        ? tx.knowledgeArticle.findMany({ orderBy: [...oldest] }) : [],
     developmentSessionDigest
       ? tx.authSession.findMany({ where: { id: developmentSessionDigest, kind: null } }) : [],
     creating ? tx.ticketCounter.findUniqueOrThrow({ where: { id: 'tickets' } }) : null,
@@ -229,6 +232,15 @@ async function commitChanges(tx: Tx, before: DatabaseState, after: DatabaseState
       createdAt: new Date(row.createdAt),
     })) });
   }
+  const articleChanges = splitChanges(before.knowledgeArticles, after.knowledgeArticles);
+  const articleData = (row: typeof after.knowledgeArticles[number]) => {
+    const managed = row as typeof row & { status?: string; authorId?: string | null; sbuScope?: string[] };
+    return { slug: row.slug, title: row.title, category: row.category, tags: row.tags, content: row.content, isApproved: row.isApproved,
+      sbuScope: managed.sbuScope ?? [], status: managed.status ?? (row.isApproved ? 'APPROVED' : 'DRAFT'), authorId: managed.authorId ?? null,
+      updatedAt: new Date(row.updatedAt) };
+  };
+  for (const row of articleChanges.inserted) await tx.knowledgeArticle.create({ data: { id: row.id, ...articleData(row), createdAt: new Date(row.createdAt) } });
+  for (const row of articleChanges.updated) await tx.knowledgeArticle.update({ where: { id: row.id }, data: articleData(row) });
   const aiLogs = splitChanges(before.aiActionLogs, after.aiActionLogs).inserted;
   if (aiLogs.length) await tx.aIActionLog.createMany({ data: aiLogs.map(row => ({ ...row, toolOutput: nullableJson(row.toolOutput) })) });
   const audits = splitChanges(before.auditLogs, after.auditLogs).inserted;

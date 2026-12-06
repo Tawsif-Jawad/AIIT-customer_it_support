@@ -28,7 +28,10 @@ import { citationsFor, deterministicConversation, deviceScanReadout, determinist
 import { conversationPayload, supportPromptVersion, triagePayload } from './support-prompt.ts';
 import { DeterministicMockAIOrchestrator, type AIOrchestrationResult } from './index.ts';
 
-export type RuntimeAIOrchestrator = AIOrchestrator<AIOrchestrationResult>;
+export type RuntimeAIOrchestrator = AIOrchestrator<AIOrchestrationResult> & {
+  /** Drops cached advisories so newly approved or archived knowledge takes effect immediately. */
+  invalidateKnowledge?(): void;
+};
 export type AIProviderMode = 'deterministic' | 'gemini' | 'gemini-with-fallback';
 
 // ---------------------------------------------------------------------------
@@ -190,6 +193,7 @@ export class EvidenceBoundCache<T> {
     return createHash('sha256').update(JSON.stringify([parts.kind, parts.sbuCode, parts.evidenceHash, parts.knowledgeVersion,
       parts.promptVersion, parts.model, parts.modelVersion])).digest('hex');
   }
+  clear() { this.entries.clear(); }
   get(key: string): T | undefined {
     const hit = this.entries.get(key);
     if (!hit) return undefined;
@@ -302,6 +306,8 @@ export class GeminiRuntimeOrchestrator implements RuntimeAIOrchestrator {
   private cost(usage: { inputTokens: number; outputTokens: number }) {
     return Math.ceil((usage.inputTokens * this.config.priceInput + usage.outputTokens * this.config.priceOutput) / 100);
   }
+
+  invalidateKnowledge() { this.cache.clear(); }
 
   /** Runs one advisory inference with cache, budget, breaker and bounded retry. Never throws. */
   private async infer(kind: string, sbuCode: string, payload: string | null, evidence: KnowledgeEvidence[],

@@ -473,6 +473,7 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
           <p id="kb-sub" style="color:var(--text-muted);font-size:0.9rem;margin-bottom:0.85rem;">Simple step-by-step guides for common office IT tasks.</p>
           <label for="kb-search" id="kb-search-label">Search help guides</label>
           <input id="kb-search" type="search" placeholder="Type a topic such as Wi-Fi, Outlook, password, or equipment…" style="margin:8px 0 20px">
+          <div id="kb-manage" hidden></div>
           <div id="kb-container"></div>
         </div>
       </section>
@@ -968,7 +969,9 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
           '<p style="white-space:pre-wrap;color:var(--text-main);font-size:0.92rem;">' + escapeHtml(k.content) + '</p>' +
         '</div>'
       ).join('') || '<p class="empty-state">' + escapeHtml(trText('kbEmpty', 'No help guides matched your search.')) + '</p>';
+      if (window.aiitKbManage && kbManageAccount !== currentUser?.id) { kbManageAccount = currentUser?.id; window.aiitKbManage.load(); }
     }
+    let kbManageAccount = null;
 
     async function loadApprovalsTab() {
       if (typeof renderRichApprovalsTab === 'function') {
@@ -1031,6 +1034,7 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
   </script>
   <script src="/assets/portal.js"></script>
   <script src="/assets/insights.js"></script>
+  <script src="/assets/kb-manage.js"></script>
   <script src="/assets/assistant.js"></script>
   <script src="/assets/terminal.js"></script>${embedParent ? '\n  <script src="/assets/workstation-embed.js"></script>' : ''}
 </body>
@@ -1094,6 +1098,7 @@ export function createWebServer(apiTargetUrl = API_URL, synthetic = false): http
       '/assets/terminal.js': ['terminal.js', 'text/javascript'],
       '/assets/portal.js': ['portal.js', 'text/javascript'],
       '/assets/insights.js': ['insights.js', 'text/javascript'],
+      '/assets/kb-manage.js': ['kb-manage.js', 'text/javascript'],
       '/assets/enrollment.js': ['enrollment.js', 'text/javascript'],
       '/assets/workstation-embed.js': ['workstation-embed.js', 'text/javascript'],
       '/assets/workstation-embed.css': ['workstation-embed.css', 'text/css'],

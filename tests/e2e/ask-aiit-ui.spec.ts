@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createApiServer } from '../../apps/api/src/app.ts';
 import { createWebServer } from '../../apps/web/src/server.ts';
+import { openWorkspaceTab } from './workspace-navigation.ts';
 
 // A disposable API and web server per test keeps each test inside its own rate-limit budget.
 const test = baseTest.extend({
@@ -261,4 +262,34 @@ test('device status question is answered plainly without the ticket intake quest
   await page.getByRole('button', { name: 'Ask another question', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Open an IT Support request', exact: true })).toHaveCount(0);
   await expect(page.locator('#assistant-input')).toBeFocused();
+});
+
+test('CTO creates and approves a help guide, Ask AIIT cites it, employees see no management controls', async ({ page }) => {
+  await signIn(page, 'cto@example.test');
+  await openWorkspaceTab(page, 'kb');
+  const manage = page.locator('#kb-manage');
+  await expect(manage).toBeVisible();
+  await page.click('#kb-manage-toggle');
+  await page.click('#kb-new-btn');
+  await page.fill('#kb-title-input', 'Reset the quantum badge printer');
+  await page.fill('#kb-content-input', 'Quantum badge printer: open the side door, press the blue reset key for five seconds, then print a test badge.');
+  await expect(page.locator('#kb-scope-select')).toHaveValue('');
+  await page.click('#kb-save-btn');
+  const item = manage.locator('.kb-manage-item', { hasText: 'Reset the quantum badge printer' });
+  await expect(item.locator('.calm-pill')).toHaveText('Draft');
+  await expect(item.locator('.version-pill')).toHaveText(/^v·[0-9a-f]{7}$/);
+  await item.getByRole('button', { name: 'Approve', exact: true }).click();
+  await expect(item.locator('.calm-pill')).toHaveText('Approved');
+  await expect(page.locator('#kb-container')).toContainText('Reset the quantum badge printer');
+  await page.click('#logout-btn');
+  await expect(page.locator('#login-section')).toBeVisible();
+
+  await signIn(page, 'employee@example.test');
+  await page.fill('#quick-help-input', 'How do I reset the quantum badge printer?');
+  await page.press('#quick-help-input', 'Enter');
+  await expect(page.locator('.ask-message.ask-ai').last().locator('.ask-source').first()).toContainText('Reset the quantum badge printer');
+  await openWorkspaceTab(page, 'kb');
+  await expect(page.locator('#kb-container')).toContainText('Reset the quantum badge printer');
+  await expect(page.locator('#kb-manage')).toBeHidden();
+  await expect(page.locator('#kb-new-btn')).toHaveCount(0);
 });

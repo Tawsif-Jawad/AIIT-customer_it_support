@@ -54,6 +54,7 @@ import {
   type TelemetryCollectorConfig,
   type TelemetryCollectorDeps,
 } from './telemetry/index.ts';
+import { DesktopNotifier, type DeviceAlert } from './desktop-notifier.ts';
 
 export * from './telemetry/index.ts';
 
@@ -796,6 +797,8 @@ export interface DeviceAgentTelemetryOptions {
   claimJobs?: boolean;
   collectorDeps?: Partial<TelemetryCollectorDeps>;
   now?: () => number;
+  /** Desktop notifications for confirmed alerts. Default: on outside NODE_ENV=test (AIIT_DESKTOP_NOTIFICATIONS=0 turns it off). */
+  notifier?: DesktopNotifier | null;
 }
 
 /**
@@ -812,6 +815,7 @@ export class DeviceAgentClient {
   private readonly tempRootDir?: string;
   private readonly stateFilePath?: string;
   private readonly telemetryOptions?: DeviceAgentTelemetryOptions;
+  private readonly notifier: DesktopNotifier | null;
   private readonly telemetryBuffer: OfflineTelemetryBuffer;
   private readonly collectorDeps: TelemetryCollectorDeps;
   private readonly collectorConfig: TelemetryCollectorConfig;
@@ -834,6 +838,7 @@ export class DeviceAgentClient {
     this.tempRootDir = tempRootDir;
     this.stateFilePath = stateFilePath;
     this.telemetryOptions = telemetryOptions;
+    this.notifier = telemetryOptions?.notifier === undefined ? new DesktopNotifier() : telemetryOptions.notifier;
     this.nowFn = telemetryOptions?.now ?? (() => Date.now());
     const startedMs = this.nowFn();
     this.collectorDeps = createDefaultTelemetryDeps(credentials.platform, startedMs, {
@@ -993,6 +998,17 @@ export class DeviceAgentClient {
     });
   }
 
+  /** Only server-confirmed (sustained) opened/recovered incidents reach here; single-sample blips never do. */
+  private async notifyAlerts(alerts: unknown): Promise<void> {
+    if (!this.notifier || !Array.isArray(alerts)) return;
+    for (const raw of alerts.slice(0, 10)) {
+      const a = raw as Partial<DeviceAlert>;
+      if (typeof a?.incidentId !== 'string' || (a.kind !== 'opened' && a.kind !== 'recovered') || typeof a.signal !== 'string' || typeof a.title !== 'string') continue;
+      await this.notifier.notify({ incidentId: a.incidentId, kind: a.kind, signal: a.signal, title: a.title,
+        metricPercent: typeof a.metricPercent === 'number' ? a.metricPercent : null, culprit: typeof a.culprit === 'string' ? a.culprit : null });
+    }
+  }
+
   public async flushTelemetryBuffer(nowMs = this.nowFn()): Promise<{ sentCount: number; remainingCount: number; ok: boolean }> {
     const batch = this.telemetryBuffer.peekBatch(16, nowMs);
     if (batch.length === 0) {
@@ -1020,6 +1036,7 @@ export class DeviceAgentClient {
       if (res.status === 200) {
         const lastSeq = batch[batch.length - 1]!.sequenceNumber;
         this.telemetryBuffer.acknowledgeUpToSequence(lastSeq);
+        await this.notifyAlerts(res.data?.alerts);
         return { sentCount: batch.length, remainingCount: this.telemetryBuffer.size(), ok: true };
       }
     } catch {
