@@ -14,7 +14,7 @@ import { authDiagnostic, integrationDiagnostics } from '../apps/api/src/integrat
 import { aiReliabilityTotals, citedArticleTitles } from '../apps/api/src/ai-analytics.ts';
 import { articleVersion, isVisibleTo } from '../apps/api/src/knowledge-rag.ts';
 import { redactReport, verifyLiveRuntime } from '../scripts/ai/verify-live-runtime.ts';
-import type { AuditLog, KnowledgeArticle } from '../packages/shared/src/index.ts';
+import type { AuditLog, KnowledgeArticle, ManagedDevice } from '../packages/shared/src/index.ts';
 
 const article = (id: string, extra: Partial<KnowledgeArticle> = {}): KnowledgeArticle => ({
   id, slug: id, title: 'Title ' + id, category: 'general', tags: [], content: 'Body ' + id, isApproved: true,
@@ -254,4 +254,50 @@ test('POST /api/ai/ask answers device status from telemetry without the model, a
     assert.deepEqual(reply.data.deviceStatus, []);
     assert.equal(modelCalls, 0);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('POST /api/ai/ask excludes a device in another business unit even when assigned to the requester', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aiit-step3-device-scope-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const app = createServer(() => new EnterpriseDataStore(path.join(dir, 'db.json')));
+  const state = app.store.getState();
+  const employee = state.users.find(user => user.email === 'employee@example.test')!;
+  const otherUnit = state.sbus.find(unit => unit.id !== employee.sbuId)!;
+  const now = new Date().toISOString();
+  const ownDevice: ManagedDevice = {
+    id: 'own-unit-device-id', hostname: 'own-unit-device', displayName: 'My work laptop',
+    platform: 'linux', osVersion: 'Linux', arch: 'x64',
+    sbuId: employee.sbuId, assignedUserId: employee.id, assetId: null, status: 'ONLINE',
+    capabilities: {
+      shells: [], diagnosticCategories: [], repairCapable: false, elevatedHelperConfigured: false,
+      agentVersion: '1.0.0', arch: 'x64', osRelease: 'Linux',
+    },
+    agentVersion: '1.0.0', credentialId: 'fixture-own-device', credentialHash: '0'.repeat(64),
+    signingKeyId: 'fixture-unused', lastHeartbeatAt: now, lastIpAddress: null,
+    enrolledById: employee.id, enrolledAt: now, revokedAt: null, revokedReason: null,
+    emergencyStopped: false, createdAt: now, updatedAt: now,
+  };
+  // Keep the assignee the same so this exercises the business-unit check independently.
+  const otherDevice: ManagedDevice = {
+    ...ownDevice, id: 'restricted-device-id', hostname: 'restricted-unit-host',
+    displayName: 'Restricted unit laptop', sbuId: otherUnit.id, credentialId: 'fixture-restricted-device',
+  };
+  (state.managedDevices ??= []).push(ownDevice, otherDevice);
+  app.store.persist();
+
+  const login = await app.inject({ method: 'POST', url: '/api/auth/login', body: { email: employee.email } });
+  assert.equal(login.status, 200);
+  const reply = await app.inject({
+    method: 'POST', url: '/api/ai/ask', token: login.data.token,
+    body: { message: 'Please check my device status' },
+  });
+  assert.equal(reply.status, 200);
+  assert.equal(reply.data.intent, 'DEVICE_STATUS');
+  assert.equal(reply.data.repairAuthorized, false);
+  assert.deepEqual(reply.data.deviceStatus.map((device: { displayName: string }) => device.displayName), [ownDevice.displayName]);
+  assert.match(reply.data.answer, /My work laptop/);
+  const serialized = JSON.stringify(reply.data);
+  for (const marker of [otherDevice.displayName, otherDevice.id, otherDevice.hostname, otherDevice.sbuId]) {
+    assert.ok(!serialized.includes(marker), 'The response exposes data from another business unit');
+  }
 });
