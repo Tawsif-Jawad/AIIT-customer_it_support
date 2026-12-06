@@ -7,6 +7,10 @@
   const say = (en, bn) => (lang() === 'bn' ? bn : en);
   const nonces = new Map();
   const polls = new Map();
+  /** Incidents whose last wait ran out with no state change; shown as a plain message, never a spinner. */
+  const stalled = new Set();
+  let STALL_MS_OVERRIDE = null;
+  const stallMs = () => STALL_MS_OVERRIDE ?? 60000;
   const el = (tag, cls, text) => { const node = document.createElement(tag); if (cls) node.className = cls; if (text !== undefined) node.textContent = text; return node; };
   const route = (id, path) => '/api/device-health/incidents/' + encodeURIComponent(id) + '/' + path;
   const post = (id, path, body = {}) => apiFetch(route(id, path), { method: 'POST', body: JSON.stringify(body) });
@@ -89,6 +93,25 @@
           watch(host, incident, metricLine);
         } catch (error) { nonces.delete(incident.id); status.textContent = error.message; event.target.disabled = false; }
       }), askIt());
+    } else if (STATES[fix.state] && stalled.has(incident.id)) {
+      card.append(el('p', 'safe-fix-note safe-fix-stalled', say("Your device agent didn't respond in time. Make sure it's running, or ask IT Support.",
+        'আপনার ডিভাইস এজেন্ট সময়মতো সাড়া দেয়নি। এটি চালু আছে কিনা দেখুন, অথবা আইটি সাপোর্টের সাহায্য নিন।')));
+      actions.append(button('btn-primary', 'safe-fix-retry', say('Try Again', 'আবার চেষ্টা করুন'), async event => {
+        event.target.disabled = true;
+        stalled.delete(incident.id);
+        try {
+          if (fix.state === 'PREPARING') {
+            const data = await post(incident.id, 'prepare-safe-fix');
+            if (data.consentNonce) nonces.set(incident.id, data.consentNonce);
+            incident.safeFix = data.safeFix;
+          } else {
+            const data = await apiFetch(route(incident.id, 'safe-fix'));
+            if (data.safeFix) incident.safeFix = data.safeFix;
+          }
+        } catch (error) { status.textContent = error.message; }
+        render(host, incident, metricLine);
+        watch(host, incident, metricLine);
+      }), askIt());
     } else if (STATES[fix.state]) {
       const progress = el('p', 'safe-fix-progress', STATES[fix.state]());
       progress.prepend(el('span', 'safe-fix-spinner'));
@@ -125,16 +148,22 @@
   /** Polls while the server is working; stops on any settled state or after three minutes. */
   function watch(host, incident, metricLine) {
     clearTimeout(polls.get(incident.id));
-    const started = Date.now();
+    let lastState = incident.safeFix?.state;
+    let changedAt = Date.now();
     const tick = async () => {
-      if (!host.isConnected || Date.now() - started > 180000) return;
+      if (!host.isConnected) return;
       if (!['PREPARING', 'RUNNING', 'VERIFYING'].includes(incident.safeFix?.state)) return;
       try {
         const data = await apiFetch(route(incident.id, 'safe-fix'));
         if (data.safeFix) incident.safeFix = data.safeFix;
-        render(host, incident, metricLine);
-        if (['FAILED', 'UNAVAILABLE'].includes(data.safeFix?.state) && data.handoff) host.dataset.handoff = JSON.stringify(data.handoff);
       } catch { /* keep the last honest state */ }
+      if (incident.safeFix?.state !== lastState) { lastState = incident.safeFix?.state; changedAt = Date.now(); }
+      if (Date.now() - changedAt >= stallMs() && ['PREPARING', 'RUNNING', 'VERIFYING'].includes(incident.safeFix?.state)) {
+        stalled.add(incident.id);
+        render(host, incident, metricLine);
+        return;
+      }
+      render(host, incident, metricLine);
       polls.set(incident.id, setTimeout(tick, 2000));
     };
     polls.set(incident.id, setTimeout(tick, 1500));
@@ -142,8 +171,12 @@
 
   window.aiitSafeFix = {
     /** Shows the card for the first open incident on the person's own device that has a safe-fix view. */
+    /** Test seam: how long a step may go without any state change before the card stops waiting. */
+    set stallMs(value) { STALL_MS_OVERRIDE = value; },
     mount(host, incident, metricLine) {
+      if (stalled.has(incident.id) && !['PREPARING', 'RUNNING', 'VERIFYING'].includes(incident.safeFix?.state)) stalled.delete(incident.id);
       render(host, incident, metricLine);
+      if (stalled.has(incident.id)) return;
       watch(host, incident, metricLine);
     },
   };

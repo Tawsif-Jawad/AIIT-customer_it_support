@@ -66,6 +66,28 @@ async function issueToken(hostname: string) {
   }
 }
 
+/**
+ * Environment for the spawned agent. Telemetry-only by default; `AIIT_DEV_USER_CONSENT_FIXES=1` (development
+ * with dev_oidc only, enforced by checkDevelopmentMode and again here) lets it claim signed dry-run, user-consented
+ * safe-fix and readback jobs. Only named variables are passed; nothing else from the shell or .env leaks through.
+ */
+export function agentChildEnv(shell: NodeJS.ProcessEnv, input: { statePath: string; hostname: string; enrollmentToken?: string }) {
+  const devFixes = shell.AIIT_DEV_USER_CONSENT_FIXES === '1' && (shell.NODE_ENV ?? 'development') === 'development' &&
+    (shell.AUTH_MODE ?? 'dev_oidc') === 'dev_oidc';
+  const optional = (name: string) => (shell[name] ? { [name]: shell[name] } : {});
+  return {
+    PATH: shell.PATH, SystemRoot: shell.SystemRoot,
+    HOME: shell.HOME, USERPROFILE: shell.USERPROFILE,
+    TMPDIR: shell.TMPDIR, TEMP: shell.TEMP, TMP: shell.TMP,
+    NODE_ENV: 'development', AIIT_API_URL: loopback, AIIT_AGENT_STATE: input.statePath,
+    AIIT_AGENT_HOSTNAME: input.hostname, AIIT_AGENT_TELEMETRY: '1', AIIT_AGENT_TELEMETRY_INTERVAL_SECONDS: '15',
+    ...(devFixes ? { AIIT_DEV_USER_CONSENT_FIXES: '1', ...optional('AIIT_AGENT_REPAIR_DNS_PROBE_HOST') } : { AIIT_AGENT_TELEMETRY_ONLY: '1' }),
+    AIIT_AGENT_CORPORATE_CACHE_ROOT: shell.AIIT_AGENT_CORPORATE_CACHE_ROOT,
+    ...optional('AIIT_AGENT_STATUS_FILE'), ...optional('AIIT_PORTAL_URL'),
+    ...(input.enrollmentToken ? { AIIT_ENROLLMENT_TOKEN: input.enrollmentToken } : {}),
+  } as NodeJS.ProcessEnv;
+}
+
 async function main() {
   const file = fs.existsSync('.env') ? parseEnv(fs.readFileSync('.env', 'utf8')) : {};
   checkDevelopmentMode(process.env, file);
@@ -88,16 +110,7 @@ async function main() {
   }
   const child = spawn(process.execPath, ['apps/worker/src/agent-cli.ts'], {
     stdio: 'inherit',
-    env: {
-      PATH: process.env.PATH, SystemRoot: process.env.SystemRoot,
-      HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE,
-      TMPDIR: process.env.TMPDIR, TEMP: process.env.TEMP, TMP: process.env.TMP,
-      NODE_ENV: 'development', AIIT_API_URL: loopback, AIIT_AGENT_STATE: statePath,
-      AIIT_AGENT_HOSTNAME: hostname, AIIT_AGENT_TELEMETRY: '1', AIIT_AGENT_TELEMETRY_INTERVAL_SECONDS: '15',
-      AIIT_AGENT_TELEMETRY_ONLY: '1',
-      AIIT_AGENT_CORPORATE_CACHE_ROOT: process.env.AIIT_AGENT_CORPORATE_CACHE_ROOT,
-      ...(enrollmentToken ? { AIIT_ENROLLMENT_TOKEN: enrollmentToken } : {}),
-    },
+    env: agentChildEnv(process.env, { statePath, hostname, enrollmentToken }),
   });
   const stop = () => child.kill('SIGTERM');
   process.once('SIGINT', stop);

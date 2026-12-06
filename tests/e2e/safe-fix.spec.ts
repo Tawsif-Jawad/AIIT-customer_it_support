@@ -116,3 +116,22 @@ test('a fix that does not pass its readback hands the issue to IT Support', asyn
   await card.locator('#safe-fix-handoff').click();
   await expect(page.locator('#tab-assistant')).toBeVisible();
 });
+
+test('a dry run the agent never picks up stops spinning and offers Try Again or IT Support', async ({ page }) => {
+  await page.route('**/api/device-health', route => route.fulfill(health(incident('MEDIUM', fixView('AVAILABLE')))));
+  let prepares = 0;
+  await page.route('**/api/device-health/incidents/*/prepare-safe-fix', route => { prepares++; return route.fulfill(json({ safeFix: fixView('PREPARING'), consentNonce: 'a'.repeat(48) }, 202)); });
+  await page.route('**/api/device-health/incidents/*/safe-fix', route => route.fulfill(json({ safeFix: fixView('PREPARING'), handoff: null })));
+  await signIn(page);
+  const card = page.locator('#device-health-banner #safe-fix-card');
+  await expect(card.locator('#safe-fix-preview')).toBeVisible();
+  await page.evaluate(() => { (window as unknown as { aiitSafeFix: { stallMs: number } }).aiitSafeFix.stallMs = 2500; });
+  await card.locator('#safe-fix-preview').click();
+  await expect(card).toContainText('Checking exactly what the safe fix would touch');
+  await expect(card).toContainText("Your device agent didn't respond in time. Make sure it's running, or ask IT Support.", { timeout: 10000 });
+  await expect(card.locator('.safe-fix-spinner')).toHaveCount(0);
+  await expect(card.locator('#safe-fix-ask-it')).toBeVisible();
+  await card.locator('#safe-fix-retry').click();
+  expect(prepares).toBe(2);
+  await expect(card).toContainText('Checking exactly what the safe fix would touch');
+});
