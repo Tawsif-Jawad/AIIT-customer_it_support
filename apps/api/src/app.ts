@@ -15,7 +15,7 @@ import { runSummary, type AutomationAdmission, type AutomationRepository } from 
 /**
  * Enterprise IT Support Platform - Modular Backend Application & REST API
  * Enforces Keycloak/OIDC JWT auth, RBAC, SBU scoping, Ticket State Machine,
- * Deterministic Mock AI Orchestration, Approval Workflows, and Audit Logging.
+ * Policy-governed AI orchestration (deterministic or Gemini with fallback), Approval Workflows, and Audit Logging.
  */
 
 import http from 'node:http';
@@ -44,7 +44,11 @@ import {
   UnconfiguredMailboxProvisioningAdapter,
 } from '../../../packages/connectors/src/index.ts';
 import { sha256Params } from './functional-extension.ts';
-import { planTicketCreation, ticketNumberFor, escalationNotification } from './ticket-workflow.ts';
+import { planTicketCreation, ticketNumberFor, escalationNotification, aiRuntimeAudit } from './ticket-workflow.ts';
+import { createAIOrchestrator, newAIRequestId, readAIRuntimeConfig, type RuntimeAIOrchestrator } from '../../../packages/connectors/src/ai-runtime.ts';
+import { conversationRequestBodySchema, type ConversationOutcome, type ConversationRequest } from '../../../packages/shared/src/ai-orchestrator-contract.ts';
+import { retrieveKnowledge, type ScopedKnowledgeArticle } from './knowledge-rag.ts';
+import { AI_ROLES, approvedKnowledge, endpointDiagnostics, evidenceSummary, inputDigest, localTriageRuntime, precomputedOrchestrator, selectTriage, verifyConversationPreflight, type AIPreflight } from './ai-advisory.ts';
 import { isAssignableStatus, validateAssignmentInput } from './assignment.ts';
 import { localizeKnowledgeArticle } from './knowledge-localization.ts';
 import { EnterpriseDataStore, type RequestStore } from './store.ts';
@@ -81,6 +85,8 @@ export interface AppInstance<Store extends RequestStore = EnterpriseDataStore> {
   }) => Promise<{ status: number; headers: Record<string, string>; data: Record<string, any> }>;
   store: Store;
   aiOrchestrator: DeterministicMockAIOrchestrator;
+  /** Configured runtime provider (deterministic, gemini or gemini-with-fallback). */
+  aiRuntime: RuntimeAIOrchestrator;
   adAdapter: MockActiveDirectoryAdapter;
   emailTransport: DevelopmentEmailTransport;
   mailboxProvisioner: UnconfiguredMailboxProvisioningAdapter;
@@ -108,6 +114,7 @@ export function createServer<Store extends RequestStore>(
   abuse: AbuseCounter = new LocalAbuseCounter(),
   loginFlows?: LoginFlowStore,
   automation?: { repository: AutomationRepository; transaction(): Prisma.TransactionClient; admit(input: AutomationAdmission): void },
+  aiOptions?: { aiRuntime?: RuntimeAIOrchestrator },
 ): AppInstance<Store> {
   if (process.env.MAIL_PROVIDER && process.env.MAIL_PROVIDER !== 'mock') throw new Error(durableAuth ? 'POSTGRES_REQUIRES_MOCK_MAIL' : 'JSON_MODE_REQUIRES_MOCK_MAIL');
   const ingress = authenticatedForwarders(process.env.API_TRUSTED_PROXY_IPS, process.env.API_PROXY_TOKEN);
@@ -131,6 +138,10 @@ export function createServer<Store extends RequestStore>(
   }
 
   const aiOrchestrator = new DeterministicMockAIOrchestrator();
+  const aiRuntime: RuntimeAIOrchestrator = aiOptions?.aiRuntime ?? createAIOrchestrator(readAIRuntimeConfig(), aiOrchestrator, {
+    log: (event, details) => logStructured('WARN', event, details),
+  });
+  const aiPreflights = new WeakMap<http.IncomingMessage, AIPreflight>();
   const adAdapter = new MockActiveDirectoryAdapter();
   const emailTransport = new DevelopmentEmailTransport({
     mode: (process.env.MAIL_PROVIDER as 'mock' | 'mailpit') || 'mock',
@@ -438,7 +449,12 @@ export function createServer<Store extends RequestStore>(
             },
             activeDirectory: adHealth,
             emailSystem: mailHealth,
-            aiOrchestrator: {
+            aiOrchestrator: aiRuntime.external ? {
+              status: 'LIVE_PROVIDER_WITH_POLICY_FALLBACK',
+              provider: aiRuntime.providerName,
+              model: aiRuntime.modelName,
+              note: 'External advisory model; policy decisions stay deterministic and inference runs outside database transactions.',
+            } : {
               status: 'MOCK MODE',
               provider: aiOrchestrator.providerName,
               model: aiOrchestrator.modelName,
@@ -1123,6 +1139,69 @@ export function createServer<Store extends RequestStore>(
       }
 
       // ======================================================================
+      // ASK AIIT: multi-turn, business-unit-scoped, cited support reasoning.
+      // Advice only: the response never authorizes a runbook, command or repair.
+      // ======================================================================
+      if (method === 'POST' && pathname === '/api/ai/ask') {
+        if (!AI_ROLES.has(currentUser.roleName)) {
+          sendError(res, 403, 'FORBIDDEN', 'Ask AIIT is available to signed-in office users.');
+          return;
+        }
+        const parsed = conversationRequestBodySchema.safeParse(await readBody(req));
+        if (!parsed.success) {
+          sendError(res, 400, 'VALIDATION_ERROR', 'Provide a message (2-2000 characters) and at most 12 earlier turns.');
+          return;
+        }
+        const input = parsed.data;
+        const knowledge = approvedKnowledge(store.approvedKnowledgeItems ? await store.approvedKnowledgeItems() : store.getState().knowledgeArticles) as ScopedKnowledgeArticle[];
+        const digest = inputDigest([input.message, input.history, input.categoryHint ?? null, input.ticketId ?? null]);
+        const verified = verifyConversationPreflight(aiPreflights.get(req), currentUser, digest, knowledge);
+        let outcome: ConversationOutcome;
+        if (verified && verified !== 'SCOPE_CHANGED') outcome = verified;
+        else {
+          const retrieval = await retrieveKnowledge(currentUser, [...input.history.filter(turn => turn.role === 'user').map(turn => turn.text), input.message].join('\n'), knowledge);
+          const request: ConversationRequest = {
+            requestId: newAIRequestId(), sbuCode: currentUser.sbuCode, message: input.message, history: input.history,
+            categoryHint: input.categoryHint ?? null, evidence: retrieval.evidence,
+            diagnostics: endpointDiagnostics(store.getState(), currentUser, input.ticketId, id => terminalService.assessStorageEvidence(store.getState(), id)),
+          };
+          // Never call an external provider here: this runs inside the request transaction.
+          outcome = await aiOrchestrator.converse(request);
+          if (aiRuntime.external) {
+            outcome.runtime = { ...outcome.runtime, fallback: true, fallbackReason: verified === 'SCOPE_CHANGED' ? 'SCOPE_CHANGED' : 'PREFLIGHT_UNAVAILABLE' };
+          }
+        }
+        recordAudit({
+          actor: currentUser,
+          action: 'AI_ASSIST_CONVERSATION',
+          resource: 'AIConversation',
+          resourceId: null,
+          ipAddress: clientIp,
+          details: {
+            ai: aiRuntimeAudit(outcome.runtime), disposition: outcome.disposition, severity: outcome.severity,
+            escalate: outcome.escalate, escalationTarget: outcome.escalationTarget, abstained: outcome.abstained,
+            turns: input.history.length + 1, ticketId: input.ticketId ?? null,
+          },
+        });
+        sendJson(res, 200, {
+          answer: outcome.answer,
+          disposition: outcome.disposition,
+          severity: outcome.severity,
+          confirmedFacts: outcome.confirmedFacts,
+          hypotheses: outcome.hypotheses,
+          followUpQuestion: outcome.followUpQuestion,
+          recommendedChecks: outcome.recommendedChecks,
+          escalate: outcome.escalate,
+          escalationTarget: outcome.escalationTarget,
+          abstained: outcome.abstained,
+          repairAuthorized: false,
+          citations: outcome.citations,
+          aiRuntime: aiRuntimeAudit(outcome.runtime),
+        });
+        return;
+      }
+
+      // ======================================================================
       // 4. TICKET CREATION, LISTING, FILTERING, STATE TRANSITIONS & ESCALATION
       // ======================================================================
       if (method === 'GET' && pathname === '/api/tickets') {
@@ -1348,13 +1427,26 @@ export function createServer<Store extends RequestStore>(
           sendError(res, 409, 'TICKET_NUMBER_EXHAUSTED', 'A ticket number could not be allocated.');
           return;
         }
+        // AI triage: an external provider's advisory was computed before this transaction
+        // (see aiPreflight); here it is re-verified against the current scope and versions.
+        const knowledgeForAI = approvedKnowledge(state.knowledgeArticles ?? []) as ScopedKnowledgeArticle[];
+        const soccPath = waitForSocc || !!service || !!diagnosis || deferredDiagnostics || !!lifecycleRequest || !!advice || category.id.startsWith('cat-socc-');
+        const triageSelection = soccPath ? { source: 'local' as const, reason: aiRuntime.external ? 'POLICY_SHORT_CIRCUIT' as const : null }
+          : selectTriage(aiPreflights.get(req), currentUser, category.id, inputDigest([validInput.title, validInput.description, category.id]), knowledgeForAI, aiRuntime.external);
+        const localRetrieval = triageSelection.source === 'local' && !soccPath
+          ? await retrieveKnowledge(currentUser, validInput.title + '\n' + validInput.description, knowledgeForAI) : null;
+        const triageCitations = triageSelection.source === 'preflight' ? triageSelection.outcome.citations
+          : (localRetrieval?.evidence ?? []).slice(0, 2).map(({ articleId, version, title, excerpt }) => ({ articleId, version, title, excerpt }));
+        const triageRuntime = triageSelection.source === 'preflight' ? triageSelection.outcome.runtime
+          : localTriageRuntime(aiOrchestrator.providerName, aiOrchestrator.modelName, validInput.title, validInput.description, triageCitations, triageSelection.reason);
+        const triageOrchestrator = triageSelection.source === 'preflight' ? precomputedOrchestrator(triageSelection.outcome.decision) : aiOrchestrator;
         const reportSystemHealth=endpointIntake&&!!nativeEmployee&&!diagnosis&&!deferredDiagnostics;
         const systemMeasurement=reportSystemHealth?await readSystemHealth():null;
         if(systemMeasurement?.applicationProcessRunning===false&&validInput.severity!=='CRITICAL')validInput.severity='HIGH';
         const workflow = planTicketCreation(
           validInput, service && !waitForSocc ? {...category, aiEligible:false} : category, currentUser, state.users.filter(u => u.roleName === 'IT_ADMIN' && u.isActive)
             .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))[0],
-          automation ? [] : state.knowledgeArticles, aiOrchestrator, ticketNumberFor(category.slug, sequence, now), now,
+          automation ? [] : state.knowledgeArticles, triageOrchestrator, ticketNumberFor(category.slug, sequence, now), now,
           !waitForSocc && currentUser.roleName === 'EMPLOYEE' && !!automation,
           !!actionRunbook && currentUser.roleName === 'EMPLOYEE' && !automation?.repository.recoveryOnly &&
             !!await automation?.repository.unlock?.canAdmit(currentUser.id, currentUser.sbuId, actionRunbook.id),
@@ -1362,6 +1454,7 @@ export function createServer<Store extends RequestStore>(
             : req.headers['accept-language'] === 'bn' ? 'bn' : 'en',
           waitForSocc,
           !!diagnosis || deferredDiagnostics,
+          triageRuntime,
         );
         const { ticket, events, approvals, aiLog, aiDecision, auditDetails, notification } = workflow;
         if (deferredDiagnostics) {
@@ -1497,6 +1590,10 @@ export function createServer<Store extends RequestStore>(
           ticket,
           aiDecision,
           diagnosticMode:diagnosis || deferredDiagnostics ? 'office-diagnostics' : mode,
+          // Optional additive metadata; existing clients ignore it.
+          aiRuntime: aiRuntimeAudit(triageRuntime),
+          aiCitations: triageCitations,
+          aiFollowUpQuestion: triageSelection.source === 'preflight' ? triageSelection.outcome.followUpQuestion : null,
         });
         return;
       }
@@ -3919,11 +4016,23 @@ export function createServer<Store extends RequestStore>(
     }
     bodies.set(req, body);
     let done: (() => void) | undefined;
-    if (!postgres) {
+    const acquireSerialSlot = async () => {
+      if (postgres) return;
       const previous = tail;
       tail = new Promise<void>(resolve => { done = resolve; });
       await previous;
+    };
+    if (aiRuntime.external && method === 'POST' && (pathname === '/api/tickets' || pathname === '/api/ai/ask')) {
+      // Reads under the serial slot, then releases it before the external call.
+      const token = isDevelopmentAuthEnabled() ? extractSessionToken(req) : null;
+      await acquireSerialSlot();
+      try { await body; } catch { /* reported by the main request path */ }
+      let ready: AIPreflight | null = null;
+      try { ready = await aiPrepare(req, pathname, postgres && token ? sessionDigest(token) : undefined); }
+      finally { done?.(); done = undefined; }
+      if (ready) await aiInfer(req, ready);
     }
+    await acquireSerialSlot();
     let code = 200;
     const headers: Record<string, string | string[]> = {};
     let output = '';
@@ -4104,6 +4213,83 @@ export function createServer<Store extends RequestStore>(
     } finally { bodies.delete(req); done?.(); }
   };
 
+  /**
+   * Runs external AI inference for ticket creation / Ask AIIT BEFORE the request transaction.
+   * Reads happen in a short read-only transaction that is rolled back; inference happens with
+   * no transaction (and no JSON serial-queue slot) held. Never throws and never denies a request.
+   */
+  async function aiPrepare(req: http.IncomingMessage, pathname: string, developmentSessionDigest?: string): Promise<AIPreflight | null> {
+    let prepared: AIPreflight | null = null;
+    try {
+      // Same origin/CSRF preconditions as the request itself, so a forged cross-site
+      // request cannot spend model budget even though it would later be rejected.
+      const origin = req.headers.origin;
+      if (process.env.AUTH_MODE === 'oidc') {
+        const session = cookieValue(req.headers.cookie, 'itsupport_session');
+        const supplied = req.headers['x-csrf-token'];
+        if (!enterpriseAuth || origin !== enterpriseAuth.publicUrl || !session || typeof supplied !== 'string' ||
+            !secureEqual(supplied, csrfForSession(session))) return null;
+      } else if (req.headers.cookie?.includes('itsupport_session=')) {
+        const sameOrigin = publicOrigin ?? directOrigin(req.headers.host, !!(req.socket as { encrypted?: boolean }).encrypted);
+        if (origin !== sameOrigin) return null;
+      }
+      await store.transaction(async () => {
+        const user = await extractAuthenticatedUser(req);
+        if (!user || !AI_ROLES.has(user.roleName) || !matchesWorkstation(user, req)) return false;
+        const body = await readBody(req);
+        const knowledgeRows = store.approvedKnowledgeItems ? await store.approvedKnowledgeItems() : store.getState().knowledgeArticles;
+        const knowledge = approvedKnowledge(knowledgeRows) as ScopedKnowledgeArticle[];
+        if (pathname === '/api/tickets') {
+          if (req.headers['x-aiit-socc-incident'] !== undefined) return false;
+          let validInput;
+          try { validInput = validateCreateTicketInput(body); } catch { return false; }
+          const category = store.getState().serviceCategories.find(c => c.id === validInput.serviceCategoryId || c.slug === validInput.serviceCategoryId);
+          if (!category || category.id.startsWith('cat-socc-')) return false;
+          const retrieval = await retrieveKnowledge(user, validInput.title + '\n' + validInput.description, knowledge);
+          prepared = {
+            kind: 'triage', userId: user.id, sbuId: user.sbuId, categoryId: category.id,
+            inputDigest: inputDigest([validInput.title, validInput.description, category.id]),
+            request: {
+              requestId: newAIRequestId(), title: validInput.title, description: validInput.description,
+              categorySlug: category.slug, sbuCode: user.sbuCode,
+              knowledgeBase: automation ? [] : store.getState().knowledgeArticles, evidence: retrieval.evidence,
+            },
+            outcome: undefined as never,
+          };
+        } else {
+          const parsed = conversationRequestBodySchema.safeParse(body);
+          if (!parsed.success) return false;
+          const input = parsed.data;
+          const retrieval = await retrieveKnowledge(user, [...input.history.filter(turn => turn.role === 'user').map(turn => turn.text), input.message].join('\n'), knowledge);
+          prepared = {
+            kind: 'conversation', userId: user.id, sbuId: user.sbuId,
+            inputDigest: inputDigest([input.message, input.history, input.categoryHint ?? null, input.ticketId ?? null]),
+            request: {
+              requestId: newAIRequestId(), sbuCode: user.sbuCode, message: input.message, history: input.history,
+              categoryHint: input.categoryHint ?? null, evidence: retrieval.evidence,
+              diagnostics: endpointDiagnostics(store.getState(), user, input.ticketId, id => terminalService.assessStorageEvidence(store.getState(), id)),
+            },
+            outcome: undefined as never,
+          };
+        }
+        return false; // read-only: roll back
+      }, { pathname: '/api/ai/preflight', method: 'GET', developmentSessionDigest });
+    } catch {
+      return null; // The request transaction decides; local policy evaluation remains available.
+    }
+    return prepared;
+  }
+
+  /** Outside every transaction: external inference with retry, breaker, budget and fallback. */
+  async function aiInfer(req: http.IncomingMessage, ready: AIPreflight) {
+    try {
+      if (ready.kind === 'triage') aiPreflights.set(req, { ...ready, outcome: await aiRuntime.triage(ready.request) });
+      else aiPreflights.set(req, { ...ready, outcome: await aiRuntime.converse(ready.request) });
+    } catch {
+      logStructured('WARN', 'AI_PREFLIGHT_FAILED', { kind: ready.kind });
+    }
+  }
+
   let inFlight = 0;
   const handleRequest = async (req: http.IncomingMessage, res: http.ServerResponse) => {
     if (req.method === 'GET' && req.url === '/api/live') return handleAdmittedRequest(req, res);
@@ -4195,6 +4381,7 @@ export function createServer<Store extends RequestStore>(
     inject,
     store,
     aiOrchestrator,
+    aiRuntime,
     adAdapter,
     emailTransport,
     mailboxProvisioner,

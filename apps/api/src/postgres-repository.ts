@@ -20,7 +20,13 @@ import {
 } from "../../../packages/shared/src/index.ts";
 
 import { DeterministicMockAIOrchestrator } from "../../../packages/connectors/src/index.ts";
+import { newAIRequestId, type RuntimeAIOrchestrator } from "../../../packages/connectors/src/ai-runtime.ts";
 import { escalationNotification, planTicketCreation, ticketNumberFor } from "./ticket-workflow.ts";
+import { retrieveKnowledge, type ScopedKnowledgeArticle } from "./knowledge-rag.ts";
+import { inputDigest, localTriageRuntime, precomputedOrchestrator, selectTriage, type TriagePreflight } from "./ai-advisory.ts";
+
+/** Total attempts for a ticket write aborted by a serialization conflict (matches the HTTP runtime). */
+const CREATE_RETRY_ATTEMPTS = 3;
 
 export class RepositoryError extends Error {
   public code: string;
@@ -65,9 +71,48 @@ const id = (prefix: string) => `${prefix}-${crypto.randomUUID()}`;
 export class PostgresRepository implements TicketRepository {
   private client: PrismaClient;
   private aiOrchestrator: DeterministicMockAIOrchestrator;
-  constructor(client: PrismaClient, aiOrchestrator = new DeterministicMockAIOrchestrator()) {
+  private aiRuntime: RuntimeAIOrchestrator;
+  constructor(client: PrismaClient, aiRuntime: RuntimeAIOrchestrator = new DeterministicMockAIOrchestrator(),
+    deterministic = aiRuntime instanceof DeterministicMockAIOrchestrator ? aiRuntime : new DeterministicMockAIOrchestrator()) {
     this.client = client;
-    this.aiOrchestrator = aiOrchestrator;
+    this.aiRuntime = aiRuntime;
+    this.aiOrchestrator = deterministic;
+  }
+
+  /**
+   * External inference happens here, with NO transaction open. Reads use plain queries;
+   * the write transaction re-verifies identity, scope and cited versions before use.
+   */
+  private async triageOutsideTransaction(actorId: string, data: ReturnType<typeof validateCreateTicketInput>): Promise<TriagePreflight | undefined> {
+    if (!this.aiRuntime.external) return undefined;
+    try {
+      const actor = await this.client.user.findUnique({ where: { id: actorId }, include: { role: true, sbu: true } });
+      if (!actor?.isActive || actor.role.name === "SYSTEM_SERVICE") return undefined;
+      const category = await this.client.serviceCategory.findFirst({ where: { OR: [{ id: data.serviceCategoryId }, { slug: data.serviceCategoryId }] } });
+      if (!category) return undefined;
+      const articles = this.articles(await this.client.knowledgeArticle.findMany({ where: { isApproved: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }));
+      const principal = { id: actor.id, sbuId: actor.sbuId, sbuCode: actor.sbu.code };
+      const retrieval = await retrieveKnowledge(principal, data.title + "\n" + data.description, articles);
+      const request = {
+        requestId: newAIRequestId(), title: data.title, description: data.description, categorySlug: category.slug,
+        sbuCode: actor.sbu.code, knowledgeBase: articles, evidence: retrieval.evidence,
+      };
+      return {
+        kind: "triage", userId: actor.id, sbuId: actor.sbuId, categoryId: category.id,
+        inputDigest: inputDigest([data.title, data.description, category.id]), request,
+        outcome: await this.aiRuntime.triage(request),
+      };
+    } catch {
+      return undefined;
+    }
+  }
+
+  private articles(rows: Array<{ createdAt: Date; updatedAt: Date } & Record<string, unknown>>): ScopedKnowledgeArticle[] {
+    return rows.map(article => ({
+      ...article,
+      createdAt: article.createdAt.toISOString(),
+      updatedAt: article.updatedAt.toISOString(),
+    })) as unknown as ScopedKnowledgeArticle[];
   }
   private async atomic<T>(operation: (tx: Tx) => Promise<T>): Promise<T> {
     try {
@@ -199,14 +244,22 @@ export class PostgresRepository implements TicketRepository {
   }
   async createTicket(actorId: string, input: unknown) {
     const data = validateCreateTicketInput(input);
-    return this.atomic(tx => this.createTicketInTransaction(tx, actorId, data));
+    const preflight = await this.triageOutsideTransaction(actorId, data);
+    for (let attempt = 1; ; attempt++) {
+      try { return await this.atomic(tx => this.createTicketInTransaction(tx, actorId, data, false, preflight)); }
+      catch (error) {
+        if (!(error instanceof RepositoryError) || error.code !== "CONFLICT" || attempt >= CREATE_RETRY_ATTEMPTS) throw error;
+        await new Promise(resolve => setTimeout(resolve, 10 * attempt + Math.floor(Math.random() * 15)));
+      }
+    }
   }
 
   async createMailboxTicket(tx: Tx, actorId: string, input: unknown) {
     return this.createTicketInTransaction(tx, actorId, validateCreateTicketInput(input), true);
   }
 
-  private async createTicketInTransaction(tx: Tx, actorId: string, data: ReturnType<typeof validateCreateTicketInput>, mailbox = false) {
+  private async createTicketInTransaction(tx: Tx, actorId: string, data: ReturnType<typeof validateCreateTicketInput>, mailbox = false,
+    preflight?: TriagePreflight) {
     const actor = await this.actor(tx, actorId);
     if (mailbox && actor.roleName !== 'EMPLOYEE') fail("FORBIDDEN");
     const category = await tx.serviceCategory.findFirst({
@@ -230,20 +283,23 @@ export class PostgresRepository implements TicketRepository {
       where: { role: { name: "IT_ADMIN" }, isActive: true, ...(mailbox ? { sbuId: actor.sbuId } : {}) },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     });
-    const articles = await tx.knowledgeArticle.findMany({ orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
+    const articles = this.articles(await tx.knowledgeArticle.findMany({ orderBy: [{ createdAt: "asc" }, { id: "asc" }] }));
+    const selection = mailbox && this.aiRuntime.external ? { source: "local" as const, reason: "PREFLIGHT_UNAVAILABLE" as const }
+      : selectTriage(preflight, actor, category.id, inputDigest([data.title, data.description, category.id]), articles, this.aiRuntime.external);
+    const localCitations = selection.source === "preflight" ? [] : (await retrieveKnowledge(actor, data.title + "\n" + data.description, articles))
+      .evidence.slice(0, 2).map(({ articleId, version, title, excerpt }) => ({ articleId, version, title, excerpt }));
+    const runtime = selection.source === "preflight" ? selection.outcome.runtime
+      : localTriageRuntime(this.aiOrchestrator.providerName, this.aiOrchestrator.modelName, data.title, data.description, localCitations, selection.reason);
     const workflow = planTicketCreation(
       data,
       { ...category, formSchema: category.formSchema as unknown as ServiceFormField[] },
       actor,
       admin,
-      articles.map(article => ({
-        ...article,
-        createdAt: article.createdAt.toISOString(),
-        updatedAt: article.updatedAt.toISOString(),
-      })),
-      this.aiOrchestrator,
+      articles,
+      selection.source === "preflight" ? precomputedOrchestrator(selection.outcome.decision) : this.aiOrchestrator,
       ticketNumberFor(category.slug, allocation.value, now),
       now, false, false, mailbox ? actor.preferredLanguage ?? "en" : "en", false, mailbox ? "mailbox" : false,
+      runtime,
     );
     const ticket = await tx.ticket.create({
       data: {

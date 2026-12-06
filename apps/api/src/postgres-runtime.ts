@@ -6,7 +6,8 @@ import type { PrismaClient } from '@prisma/client';
 import { disposablePostgresUrl } from '../../../packages/shared/src/isolation.ts';
 import { createServer } from './app.ts';
 
-export async function createPostgresApiServer(client: PrismaClient, fixture?: SyntheticNetworkFixture, unlockFixture?: SyntheticUnlockFixture, mailboxFixture?: SyntheticMailboxFixture, recoveryOnly = false) {
+export async function createPostgresApiServer(client: PrismaClient, fixture?: SyntheticNetworkFixture, unlockFixture?: SyntheticUnlockFixture, mailboxFixture?: SyntheticMailboxFixture, recoveryOnly = false,
+  aiOptions?: Parameters<typeof createServer>[5]) {
   const { PostgresRequestStore } = await import('./postgres-store.ts');
   const { PostgresAuthenticationRepository } = await import('./postgres-auth.ts');
   const { postgresAbuseCounter, postgresLoginFlows } = await import('./postgres-abuse.ts');
@@ -15,7 +16,7 @@ export async function createPostgresApiServer(client: PrismaClient, fixture?: Sy
   const store = new PostgresRequestStore(client, repository);
   const app = createServer(() => store, new PostgresAuthenticationRepository(() => store.transactionClient), await postgresAbuseCounter(client), postgresLoginFlows(client), repository && {
     repository, transaction: () => store.transactionClient, admit: input => store.queueAutomationAdmission(input),
-  });
+  }, aiOptions);
   // Reconcile any stranded RUNNING/DISPATCHED/VERIFYING terminal jobs in PostgreSQL across server restarts without auto-replaying repairs
   await client.terminalExecutionJob.updateMany({
     where: { status: { in: ['DISPATCHED', 'RUNNING', 'VERIFYING'] } },

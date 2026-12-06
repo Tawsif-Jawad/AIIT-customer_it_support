@@ -1,4 +1,6 @@
 import { mailboxRunbook } from '../../shared/src/synthetic-mailbox.ts';
+import type { AIOrchestrator, ConversationOutcome, ConversationRequest, TicketTriageRequest, TriageOutcome } from '../../shared/src/ai-orchestrator-contract.ts';
+import { deterministicConversation, deterministicTriage } from './deterministic-advisor.ts';
 import { unlockRunbook } from '../../shared/src/synthetic-unlock.ts';
 import { printerRunbook, printerSymptom } from '../../shared/src/synthetic-printer.ts';
 /**
@@ -395,13 +397,25 @@ export interface AIOrchestrationResult {
   escalationReason?: string;
 }
 
-export class DeterministicMockAIOrchestrator {
+export class DeterministicMockAIOrchestrator implements AIOrchestrator<AIOrchestrationResult> {
   public readonly providerName = 'deterministic-mock-ai-provider';
   public readonly modelName = 'policy-governed-mock-v1 (NON-LIVE SIMULATION)';
+  /** Inference is local and synchronous; it may run inside a transaction. */
+  public readonly external = false;
   private simulateUnavailable = false;
 
   public setSimulateUnavailable(unavailable: boolean) {
     this.simulateUnavailable = unavailable;
+  }
+
+  /** Async contract: identical policy decision to evaluateTicket, plus scoped citations and runtime metadata. */
+  public async triage(request: TicketTriageRequest): Promise<TriageOutcome<AIOrchestrationResult>> {
+    return deterministicTriage(this.evaluateTicket.bind(this), this.providerName, this.modelName, request);
+  }
+
+  /** Async contract: multi-turn Ask AIIT reasoning without any external call. */
+  public async converse(request: ConversationRequest): Promise<ConversationOutcome> {
+    return deterministicConversation(this.evaluateTicket.bind(this), this.providerName, this.modelName, request);
   }
 
   public evaluateTicket(params: {

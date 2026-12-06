@@ -17,6 +17,34 @@ import {
   type User,
 } from "../../../packages/shared/src/index.ts";
 import type { DeterministicMockAIOrchestrator } from "../../../packages/connectors/src/index.ts";
+import { redactCredentials, type AIRuntimeMetadata } from "../../../packages/shared/src/ai-orchestrator-contract.ts";
+
+/** Audit label for the AI actor: the real provider, never a hard-coded mock name. */
+export function aiActorName(provider: string, fallback = false): string {
+  return `AIIT AI Orchestrator (${provider}${fallback ? ", fallback" : ""})`;
+}
+
+/** Compact, value-free runtime record for events and audit details. */
+export function aiRuntimeAudit(runtime: AIRuntimeMetadata) {
+  return {
+    provider: runtime.provider,
+    model: runtime.model,
+    modelVersion: runtime.modelVersion,
+    promptVersion: runtime.promptVersion,
+    fallback: runtime.fallback,
+    fallbackReason: runtime.fallbackReason,
+    rejectedFields: runtime.rejectedFields,
+    attempts: runtime.attempts,
+    // Named to avoid the audit redactor's credential-key filter ("token").
+    usage: runtime.usage ? { input: runtime.usage.inputTokens, output: runtime.usage.outputTokens } : null,
+    estimatedCostMicroUsd: runtime.estimatedCostMicroUsd,
+    latencyMs: Math.round(runtime.latencyMs),
+    cached: runtime.cached,
+    grounded: runtime.grounded,
+    citedArticleVersions: runtime.citedArticleVersions,
+    language: runtime.language,
+  };
+}
 import { approvalParamsForAction, bindApproval, calculateSlaDeadlines } from "./functional-extension.ts";
 
 import { networkSymptom, hasNetworkDiagnosticScope } from "../../../packages/shared/src/synthetic-network.ts";
@@ -58,7 +86,9 @@ export function planTicketCreation(
   language: "en" | "bn" = "en",
   waitForSocc = false,
   diagnosticReview: boolean | "mailbox" = false,
+  runtime?: AIRuntimeMetadata,
 ) {
+  const aiActor = aiActorName(runtime?.provider ?? aiOrchestrator.providerName, runtime?.fallback ?? false);
   const events: TicketEvent[] = [];
   const approvals: Approval[] = [];
 
@@ -136,15 +166,16 @@ export function planTicketCreation(
     id: crypto.randomUUID(),
     ticketId: ticket.id,
     actorId: null,
-    actorName: "Deterministic Mock AI Orchestrator",
+    actorName: aiActor,
     eventType: "AI_HANDLING_STARTED",
     fromStatus: "TRIAGED",
     toStatus: "AI_HANDLING",
-    metadata: { provider: aiOrchestrator.providerName },
+    metadata: runtime ? { provider: runtime.provider, ai: aiRuntimeAudit(runtime) } : { provider: aiOrchestrator.providerName },
     createdAt: now.toISOString(),
   });
 
-  // Evaluate with Deterministic Mock AI & Policy Engine
+  // Policy-governed evaluation. For external providers the advisory was computed before
+  // this (transactional) planning step and is supplied as a precomputed decision.
   const aiDecision = aiOrchestrator.evaluateTicket({
     title: ticket.title,
     description: ticket.description,
@@ -243,7 +274,7 @@ export function planTicketCreation(
     ticketId: ticket.id,
     provider: aiDecision.provider,
     modelName: aiDecision.modelName,
-    redactedPrompt: aiDecision.redactedPrompt,
+    redactedPrompt: redactCredentials(aiDecision.redactedPrompt),
     classification: aiDecision.classification,
     recommendedSeverity: aiDecision.recommendedSeverity,
     confidence: aiDecision.confidence,
@@ -269,7 +300,7 @@ export function planTicketCreation(
     ticket.severity = aiDecision.recommendedSeverity;
   }
   ticket.aiSummary = `Classification: ${aiDecision.classification} (${Math.round(aiDecision.confidence * 100)}% confidence) | Policy: ${aiDecision.policyDecision}`;
-  ticket.aiSuggestedFix = aiDecision.suggestedResponse;
+  ticket.aiSuggestedFix = redactCredentials(aiDecision.suggestedResponse);
   ticket.aiConfidence = aiDecision.confidence;
 
   // High/critical requests always require human review, even when text resembles a low-risk FAQ.
@@ -290,7 +321,7 @@ export function planTicketCreation(
       id: crypto.randomUUID(),
       ticketId: ticket.id,
       actorId: null,
-      actorName: "Deterministic Mock AI Orchestrator",
+      actorName: aiActor,
       eventType: "AI_PROPOSED_RESOLUTION",
       fromStatus: "AI_HANDLING",
       toStatus: "RESOLVED_PENDING_CONFIRMATION",
@@ -311,7 +342,7 @@ export function planTicketCreation(
       id: crypto.randomUUID(),
       ticketId: ticket.id,
       actorId: null,
-      actorName: "Deterministic Mock AI Orchestrator",
+      actorName: aiActor,
       eventType: "ASSIGNED_TO_IT_QUEUE",
       fromStatus: "AI_HANDLING",
       toStatus: "ASSIGNED_TO_IT",
@@ -360,6 +391,7 @@ export function planTicketCreation(
     severity: ticket.severity,
     classifierSeverity: aiDecision.recommendedSeverity,
     aiClassification: aiDecision.classification,
+    ...(runtime ? { aiRuntime: aiRuntimeAudit(runtime) } : {}),
   };
   const statusIntro =
     ticket.status === "RESOLVED_PENDING_CONFIRMATION"
