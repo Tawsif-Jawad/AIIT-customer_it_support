@@ -294,8 +294,10 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
 
       <!-- TAB: HOME / OVERVIEW -->
       <section id="tab-dashboard" class="tab-panel" style="display:none">
+        <div id="device-health-banner" class="health-banner-slot" aria-live="polite"></div>
         <div id="employee-home-hero"></div>
         <div id="role-home-summary"></div>
+        <div id="device-health-panel"></div>
         <div class="overview-grid" id="default-overview-grid">
           <div class="card">
             <h2 id="recent-requests-heading">Recent Support Requests</h2>
@@ -577,10 +579,13 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
       const requestToken = authToken;
       const requestEpoch = sessionEpoch;
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 8000);
+      // Every request has a deadline; Ask AIIT may extend it by at most 12 s for the AI provider.
+      const timeout = setTimeout(() => controller.abort(), 8000 + Math.min(Number(options.extendDeadlineMs) || 0, 12000));
+      const init = Object.assign({}, options, { headers, signal: controller.signal });
+      delete init.extendDeadlineMs; delete init.acceptError;
       let res, data;
       try {
-        res = await fetch(API_BASE + path, Object.assign({}, options, { headers, signal: controller.signal }));
+        res = await fetch(API_BASE + path, init);
         data = await res.json();
       } catch (error) {
         const raw = error.name === 'AbortError'
@@ -991,6 +996,7 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
     initAuth().catch(error => showFeedback(error.message, 'error'));
   </script>
   <script src="/assets/portal.js"></script>
+  <script src="/assets/insights.js"></script>
   <script src="/assets/assistant.js"></script>
   <script src="/assets/terminal.js"></script>${embedParent ? '\n  <script src="/assets/workstation-embed.js"></script>' : ''}
 </body>
@@ -1053,6 +1059,7 @@ export function createWebServer(apiTargetUrl = API_URL, synthetic = false): http
       '/assets/assistant.js': ['assistant.js', 'text/javascript'],
       '/assets/terminal.js': ['terminal.js', 'text/javascript'],
       '/assets/portal.js': ['portal.js', 'text/javascript'],
+      '/assets/insights.js': ['insights.js', 'text/javascript'],
       '/assets/enrollment.js': ['enrollment.js', 'text/javascript'],
       '/assets/workstation-embed.js': ['workstation-embed.js', 'text/javascript'],
       '/assets/workstation-embed.css': ['workstation-embed.css', 'text/css'],

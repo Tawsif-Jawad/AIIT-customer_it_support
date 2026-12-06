@@ -6,9 +6,14 @@
   const summary = byId('assistant-context');
   const feedback = byId('assistant-feedback');
   const say = (en, bn) => L()?.lang === 'bn' ? bn : en;
-  const fresh = () => ({ messages: [], draft: '', fields: {}, category: null, problem: null, id: null, stage: 0, submitting: false });
+  const fresh = () => ({ messages: [], draft: '', fields: {}, category: null, problem: null, id: null, stage: 0, submitting: false, clarifying: null });
   let state = fresh();
   let owner, ticket, recoveryVerified = false, officeReview = false, busy = false, question;
+  // thinking: an Ask AIIT reply is pending. askSeq invalidates replies from an earlier
+  // conversation or account; shown counts messages already painted so only new ones animate.
+  let thinking = false, askSeq = 0, shown = 0;
+  const embedded = () => document.documentElement.dataset.embed === 'workstation';
+  const staffView = () => ['IT_ADMIN', 'CTO'].includes(currentUser?.roleName);
   const route = id => '/api/tickets/' + encodeURIComponent(id);
   const support = 'cat-hardware-incident';
   const credential = /\b(?:password|otp|passcode)\s*(?:is\b|[=:])\s*\S|পাসওয়ার্ড\s*[:=]\s*\S/i;
@@ -24,6 +29,7 @@
     if (owner === currentUser?.id) return;
     owner = currentUser?.id;
     state = fresh();
+    shown = 0;
     ticket = null;
     recoveryVerified = false;
     officeReview = false;
@@ -35,9 +41,9 @@
     feedback.textContent = '';
   }
 
-  function add(text, user = false) {
-    state.messages.push({ text, user });
-    if (state.messages.length > 40) state.messages.shift();
+  function add(text, user = false, ai = null) {
+    state.messages.push(ai ? { text, user, ai } : { text, user });
+    if (state.messages.length > 40) { state.messages.shift(); shown = Math.max(0, shown - 1); }
   }
 
   function message(text, user = false) {
@@ -45,6 +51,95 @@
     el.className = user ? 'ask-message ask-user' : 'ask-message';
     el.textContent = text;
     log.append(el);
+    return el;
+  }
+
+  function node(tag, className, text) {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text !== undefined) el.textContent = text;
+    return el;
+  }
+
+  function versionLabel(version) {
+    const value = String(version || '');
+    const hash = /^sha256:([a-f0-9]{7})/i.exec(value);
+    return hash ? 'v·' + hash[1] : value.length > 12 ? 'v·' + value.slice(0, 10) : 'v' + value;
+  }
+
+  // Only display fields are kept: they are saved for this tab and re-rendered as text.
+  function aiView(reply) {
+    const runtime = reply.aiRuntime || {};
+    return {
+      disposition: reply.disposition,
+      escalate: Boolean(reply.escalate),
+      target: reply.escalationTarget || null,
+      abstained: Boolean(reply.abstained),
+      followUp: reply.followUpQuestion || null,
+      checks: (reply.recommendedChecks || []).slice(0, 4).map(check => String(check.instruction || '')).filter(Boolean),
+      citations: (reply.citations || []).slice(0, 5).map(c => ({
+        articleId: String(c.articleId || ''), version: String(c.version || ''),
+        title: String(c.title || ''), excerpt: String(c.excerpt || '').slice(0, 600),
+      })),
+      fallback: Boolean(runtime.fallback),
+      provider: runtime.provider || null,
+      model: runtime.model || null,
+      modelVersion: runtime.modelVersion || null,
+      latencyMs: Number.isFinite(runtime.latencyMs) ? runtime.latencyMs : null,
+    };
+  }
+
+  function aiMessage(item, last) {
+    const ai = item.ai;
+    const el = message(item.text);
+    el.classList.add('ask-ai');
+    if (ai.checks.length) {
+      el.append(node('p', 'ask-label', say('Safe checks you can do', 'নিরাপদে যা দেখে নিতে পারেন')));
+      const list = node('ul', 'ask-checks');
+      for (const check of ai.checks) list.append(node('li', '', check));
+      el.append(list);
+    }
+    if (last && ai.followUp && ai.followUp.trim() !== String(item.text).trim() && !question && !state.id) {
+      el.append(node('p', 'ask-question', ai.followUp));
+    }
+    if (ai.citations.length) {
+      const sources = node('div', 'ask-sources');
+      sources.append(node('p', 'ask-label', say('From approved help guides', 'অনুমোদিত নির্দেশিকা থেকে')));
+      for (const citation of ai.citations) {
+        const source = node('details', 'ask-source');
+        const summaryEl = node('summary');
+        summaryEl.append(node('span', 'ask-source-title', citation.title || say('Help guide', 'নির্দেশিকা')));
+        const badge = node('span', 'version-pill', versionLabel(citation.version));
+        badge.title = say('Article version ', 'নির্দেশিকার সংস্করণ ') + citation.version;
+        summaryEl.append(badge);
+        source.append(summaryEl, node('p', 'ask-excerpt', citation.excerpt));
+        sources.append(source);
+      }
+      el.append(sources);
+    } else if (ai.abstained) {
+      el.append(node('p', 'ask-note', say('No approved help guide matched this, so AIIT will not guess.',
+        'কোনো অনুমোদিত নির্দেশিকা মেলেনি, তাই AIIT অনুমান করবে না।')));
+    } else if (ai.disposition !== 'NEEDS_CLARIFICATION') {
+      el.append(node('p', 'ask-note', say('This is general guidance, not taken from a specific approved guide.',
+        'এটি সাধারণ পরামর্শ, নির্দিষ্ট কোনো অনুমোদিত নির্দেশিকা থেকে নয়।')));
+    }
+    if (ai.disposition !== 'NEEDS_CLARIFICATION') {
+      el.append(node('p', 'ask-advice', ai.escalate
+        ? ai.target === 'CTO'
+          ? say('Advice only: nothing was changed on your device. Senior IT leadership will review this.', 'শুধু পরামর্শ: আপনার ডিভাইসে কিছু পরিবর্তন করা হয়নি। ঊর্ধ্বতন আইটি নেতৃত্ব এটি দেখবেন।')
+          : say('Advice only: nothing was changed on your device. IT Support will review this.', 'শুধু পরামর্শ: আপনার ডিভাইসে কিছু পরিবর্তন করা হয়নি। আইটি সাপোর্ট এটি দেখবে।')
+        : say('Advice only: nothing was changed on your device.', 'শুধু পরামর্শ: আপনার ডিভাইসে কিছু পরিবর্তন করা হয়নি।')));
+    }
+    if (ai.fallback) {
+      el.append(node('p', 'ask-note', say('The AI service was busy, so AIIT used its built-in guidance.', 'AI সেবা ব্যস্ত ছিল, তাই AIIT নিজস্ব নির্দেশনা ব্যবহার করেছে।')));
+    }
+    if (staffView() && ai.provider) {
+      const tech = node('details', 'ask-tech');
+      tech.append(node('summary', '', say('Technical details', 'প্রযুক্তিগত তথ্য')),
+        node('p', '', [ai.provider, ai.model, ai.modelVersion, ai.latencyMs !== null ? Math.round(ai.latencyMs) + ' ms' : null,
+          ai.fallback ? say('fallback', 'বিকল্প') : null].filter(Boolean).join(' · ')));
+      el.append(tech);
+    }
     return el;
   }
 
@@ -176,8 +271,19 @@
         }]));
       }
     }
-    for (const item of state.messages) message(item.text, item.user);
     question = !state.id && state.problem && nextField();
+    state.messages.forEach((item, index) => {
+      const el = item.ai ? aiMessage(item, index === state.messages.length - 1) : message(item.text, item.user);
+      if (index >= shown) el.classList.add('is-new');
+    });
+    shown = state.messages.length;
+    if (thinking) {
+      const dots = node('div', 'ask-message ask-thinking');
+      dots.setAttribute('role', 'status');
+      dots.setAttribute('aria-label', say('AIIT is thinking', 'AIIT ভাবছে'));
+      for (let i = 0; i < 3; i++) dots.append(node('span', 'dot'));
+      log.append(dots);
+    }
     if (state.submitting && !busy) {
       message(say('We could not confirm whether the request was sent. Check My requests before sending again.', 'অনুরোধটি পাঠানো হয়েছে কি না নিশ্চিত হওয়া যায়নি। আবার পাঠানোর আগে আমার অনুরোধ দেখুন।'));
     } else if (question && !busy) {
@@ -302,6 +408,8 @@
     if (state.id) {
       if (ticket?.status === 'RESOLVED_PENDING_CONFIRMATION' && !routeToIt) state.stage = 2;
       add(say('Open this request to read the details or send a message to IT Support.', 'বিস্তারিত দেখতে বা আইটি সাপোর্টকে বার্তা পাঠাতে অনুরোধটি খুলুন।'));
+    } else if (routeToIt && !state.problem && state.clarifying) {
+      return begin(state.clarifying, { categoryId: support }, true);
     } else if (routeToIt && state.problem) {
       state.category = support;
       state.fields = {};
@@ -351,11 +459,13 @@
     else { render(); input.focus(); }
   }
 
-  function begin(text, shortcut) {
+  function begin(text, shortcut, alreadyShown = false) {
     if (text.length < 10) {
       feedback.textContent = say('Tell me a little more about what is not working.', 'কী কাজ করছে না, আরেকটু বিস্তারিত বলুন।');
+      if (alreadyShown) { state.clarifying = text; save(); render(); }
       return;
     }
+    state.clarifying = null;
     state.problem = text;
     const preset = shortcut || L().inferCategoryFromFreeText(text, catalogCategories);
     state.category = preset.categoryId;
@@ -365,7 +475,7 @@
     for (const key of ['connectionType', 'handoverType', 'equipmentType', 'lifecycleAction']) {
       if (preset.fields?.[key] !== undefined && state.category === preset.categoryId) state.fields[key] = preset.fields[key];
     }
-    add(text, true);
+    if (!alreadyShown) add(text, true);
     if(state.category==='cat-socc-windows-support'){
       add(say('Note your Windows or Outlook version and the exact error. Leave out passwords and codes.',
         'Windows বা Outlook-এর সংস্করণ ও ত্রুটির বার্তা লিখুন। পাসওয়ার্ড বা কোড দেবেন না।'));
@@ -376,6 +486,43 @@
     save();
     if (!nextField()) submitRequest();
     else render();
+  }
+
+  // Ask AIIT first (advice, citations, one clarifying question), then the existing request flow.
+  // The API call never holds the conversation: a newer conversation or account discards it.
+  async function askAiit(text) {
+    if (busy || !owner || state.submitting) return;
+    const combined = state.clarifying ? state.clarifying + '\n' + text : text;
+    const history = state.messages.slice(-12).map(item => ({ role: item.user ? 'user' : 'assistant', text: String(item.text).slice(0, 2000) }))
+      .filter(turn => turn.text.trim());
+    add(text, true);
+    save();
+    if (embedded() || text.length < 2) return begin(combined, undefined, true);
+    const seq = ++askSeq;
+    const account = owner;
+    busy = thinking = true;
+    feedback.textContent = '';
+    render();
+    let reply = null;
+    try {
+      reply = await apiFetch('/api/ai/ask', { method: 'POST', extendDeadlineMs: 7000,
+        body: JSON.stringify({ message: text.slice(0, 2000), history }) });
+    } catch { reply = null; }
+    if (seq !== askSeq || account !== owner) return;
+    busy = thinking = false;
+    if (reply && typeof reply.answer === 'string') {
+      add(reply.answer, false, aiView(reply));
+      if (reply.disposition === 'NEEDS_CLARIFICATION' && !state.clarifying) {
+        state.clarifying = combined;
+        save(); render(); input.focus();
+        return;
+      }
+    } else {
+      feedback.textContent = say('AI guidance is unavailable right now, so I will continue with your request.', 'এখন AI পরামর্শ পাওয়া যাচ্ছে না, তাই অনুরোধটি এগিয়ে নিচ্ছি।');
+    }
+    save();
+    begin(combined, undefined, true);
+    if (!state.problem) { render(); input.focus(); }
   }
 
   byId('assistant-form').onsubmit = event => {
@@ -404,8 +551,7 @@
       feedback.textContent = say('Choose one of the replies above, or ask IT Support for help.', 'ওপরের উত্তরগুলোর একটি বেছে নিন বা আইটি সাপোর্টের সাহায্য চান।');
       return save();
     }
-    begin(text);
-    if (!state.problem) { input.value = state.draft = text; save(); }
+    askAiit(text);
   };
 
   input.oninput = () => { state.draft = credential.test(input.value) ? '' : input.value; save(); };
@@ -419,7 +565,9 @@
     if ((state.submitting || state.draft || state.problem && !state.id) && !confirm(say(
       'Start a new conversation and leave this draft? Check My requests if you already tried sending it.',
       'এই খসড়া ছেড়ে নতুন কথোপকথন শুরু করবেন? পাঠানোর চেষ্টা করে থাকলে আগে আমার অনুরোধ দেখুন।'))) return;
+    askSeq++;
     state = fresh();
+    shown = 0;
     ticket = null;
     recoveryVerified = false;
     officeReview = false;
@@ -431,8 +579,47 @@
 
   matchMedia('(max-width:600px)').addEventListener('change', render);
 
+  function startFresh() {
+    if (state.submitting || busy) return false;
+    if (state.id || state.problem || state.clarifying || state.messages.length) {
+      askSeq++;
+      state = fresh();
+      shown = 0;
+      ticket = null;
+      recoveryVerified = false;
+      officeReview = false;
+    }
+    input.value = '';
+    save();
+    return true;
+  }
+
   window.aiitAssistant = {
     render, open,
+    /** Start a new Ask AIIT conversation with this text (home composer, device health). */
+    ask(text) {
+      load();
+      if (busy || !owner || owner !== currentUser?.id) return false;
+      const value = String(text || '').trim();
+      if (!value) return false;
+      if (credential.test(value)) {
+        showFeedback(say('Please remove passwords and one-time codes before sending.', 'পাঠানোর আগে পাসওয়ার্ড ও একবার ব্যবহার করার কোড মুছে ফেলুন।'), 'error');
+        return false;
+      }
+      if (!startFresh()) { switchTab('assistant'); return false; }
+      switchTab('assistant');
+      askAiit(value.slice(0, 2000));
+      return true;
+    },
+    /** Ask IT Support directly: collect the required details, then send a request. */
+    requestIt(text) {
+      load();
+      if (busy || !owner || owner !== currentUser?.id || !startFresh()) return false;
+      switchTab('assistant');
+      begin(String(text).slice(0, 500), { categoryId: support });
+      input.focus();
+      return true;
+    },
     draftStorageHelp(requestIt = false) {
       load();
       if (busy || owner !== currentUser?.id) return;
@@ -467,7 +654,9 @@
       owner = ticket = null;
       recoveryVerified = false;
       officeReview = false;
-      busy = false;
+      busy = thinking = false;
+      askSeq++;
+      shown = 0;
       state = fresh();
       input.value = feedback.textContent = '';
       log.replaceChildren();

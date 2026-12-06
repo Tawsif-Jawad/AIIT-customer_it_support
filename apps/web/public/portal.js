@@ -67,7 +67,9 @@ function applyTranslationsAndRoleChrome() {
   setText('app-menu', isBn ? '☰ মেনু' : '☰ Menu');
   document.getElementById('app-menu').setAttribute('aria-label', isBn ? 'মূল মেনু খুলুন বা বন্ধ করুন' : 'Toggle workspace navigation');
   document.getElementById('workspace-navigation').setAttribute('aria-label', isBn ? 'সহায়তার মূল মেনু' : 'Main Support Menu');
-  setText('recent-requests-heading', isBn ? 'সাম্প্রতিক অনুরোধ' : 'Recent Support Requests');
+  setText('recent-requests-heading', ['IT_ADMIN', 'CTO'].includes(currentUser?.roleName)
+    ? (isBn ? 'অগ্রাধিকার তালিকা' : 'Priority queue')
+    : (isBn ? 'সাম্প্রতিক অনুরোধ' : 'Recent Support Requests'));
   setText('btn-view-all-requests', mod.t('viewAllRequests'));
   setText('login-heading', mod.t('signInHeading'));
   setText('dev-identity-label', mod.t('devIdentityLabel'));
@@ -246,12 +248,16 @@ function renderEmployeeOrCustomerHome(summary) {
     '<div class="card quick-help-card">' +
     '<h2>' + escapeHtml(mod.t('quickBoxTitle')) + '</h2>' +
     '<p style="color:var(--muted);font-size:13px;">' + escapeHtml(mod.t('quickBoxHint')) + '</p>' +
-    '<form id="quick-help-form" class="quick-help-row">' +
+    '<form id="quick-help-form" class="quick-help-row composer">' +
       '<label class="sr-only" for="quick-help-input">' + escapeHtml(mod.t('quickBoxTitle')) + '</label>' +
       '<input id="quick-help-input" type="text" minlength="5" maxlength="500" placeholder="' + escapeHtml(mod.t('quickBoxPlaceholder')) + '" required />' +
-      '<button type="submit" class="btn-primary" id="quick-help-submit">' + escapeHtml(mod.t('quickBoxBtn')) + '</button>' +
+      '<button type="submit" class="btn-primary" id="quick-help-ask">' + escapeHtml(mod.lang === 'bn' ? 'Ask AIIT-কে জিজ্ঞেস করুন' : 'Ask AIIT') + '</button>' +
+      '<button type="submit" class="btn-secondary" id="quick-help-submit">' + escapeHtml(mod.t('quickBoxBtn')) + '</button>' +
     '</form>' +
-    '<h3 style="font-size:14px;margin-top:20px;color:var(--muted);">' + escapeHtml(mod.t('shortcutsTitle')) + '</h3>' +
+    '<p class="composer-hint">' + escapeHtml(mod.lang === 'bn'
+      ? 'Ask AIIT অনুমোদিত নির্দেশিকা থেকে উত্তর দেয়। পাসওয়ার্ড বা কোড লিখবেন না।'
+      : 'Ask AIIT answers from approved help guides. Never type passwords or codes.') + '</p>' +
+    '<details class="drawer shortcuts-drawer"' + (window.matchMedia('(min-width:768px)').matches ? ' open' : '') + '><summary><span class="drawer-title">' + escapeHtml(mod.t('shortcutsTitle')) + '</span></summary>' +
     '<div class="shortcut-grid">' +
       visibleShortcuts
         .map(
@@ -262,7 +268,7 @@ function renderEmployeeOrCustomerHome(summary) {
             '</button>'
         )
         .join('') +
-    '</div>' +
+    '</div></details>' +
     '</div>';
 
   heroBox.querySelectorAll('[data-shortcut]').forEach(btn => {
@@ -280,6 +286,10 @@ function renderEmployeeOrCustomerHome(summary) {
     e.preventDefault();
     const raw = document.getElementById('quick-help-input').value.trim();
     if (!raw) return;
+    if (e.submitter?.id !== 'quick-help-submit' && window.aiitAssistant?.ask) {
+      if (window.aiitAssistant.ask(raw) !== false) document.getElementById('quick-help-input').value = '';
+      return;
+    }
     const inferred = mod.inferCategoryFromFreeText(raw, catalogCategories);
     const catSelect = document.getElementById('ticket-category');
     if (catalogCategories.some(c => c.id === inferred.categoryId)) {
@@ -298,34 +308,33 @@ function renderEmployeeOrCustomerHome(summary) {
     (firstMissing || document.getElementById('ticket-title')).focus();
   };
 
-  // Bucket user's current tickets into clear human categories
-  const needsReply = currentTickets.filter(t => t.status === 'RESOLVED_PENDING_CONFIRMATION' || t.status === 'AWAITING_USER');
-  const beingHandled = currentTickets.filter(t => !['RESOLVED_PENDING_CONFIRMATION', 'AWAITING_USER', 'CLOSED'].includes(t.status));
-  const recentlySolved = currentTickets.filter(t => t.status === 'CLOSED');
-
-  const renderMiniRows = (items, emptyText) =>
-    items.length
-      ? items
-          .slice(0, 3)
-          .map(t => {
-            const st = mod.statusInfo(t.status);
-            return (
-              '<div class="activity-row" style="align-items:center;">' +
-              '<div><strong>' + escapeHtml(t.ticketNumber) + '</strong><p style="margin-top:3px;color:var(--ink);">' + escapeHtml(t.title) + '</p></div>' +
-              '<button type="button" class="btn-secondary btn-open-req" data-open-ticket="' + escapeHtml(t.id) + '" style="padding:6px 12px;min-height:36px;font-size:12px;">' +
-              escapeHtml(st.label) +
-              '</button></div>'
-            );
-          })
-          .join('')
-      : '<p class="empty-state" style="padding:18px 8px;">' + escapeHtml(emptyText) + '</p>';
-
+  // One compact timeline: what needs the person first, then work in progress, then finished.
+  const rank = t => (['RESOLVED_PENDING_CONFIRMATION', 'AWAITING_USER'].includes(t.status) ? 0 : t.status === 'CLOSED' ? 2 : 1);
+  const timeline = [...currentTickets].sort((a, b) => rank(a) - rank(b) || String(b.updatedAt || b.createdAt).localeCompare(String(a.updatedAt || a.createdAt))).slice(0, 5);
+  const needsReply = currentTickets.filter(t => rank(t) === 0).length;
+  const tone = t => (rank(t) === 0 ? 'warn' : t.status === 'CLOSED' ? 'good' : 'calm');
   roleBox.innerHTML =
-    '<div class="home-columns">' +
-      '<div class="card"><h2>' + escapeHtml(mod.t('needAttentionTitle')) + ' (' + needsReply.length + ')</h2>' + renderMiniRows(needsReply, mod.t('needAttentionEmpty')) + '</div>' +
-      '<div class="card"><h2>' + escapeHtml(mod.t('inProgressTitle')) + ' (' + beingHandled.length + ')</h2>' + renderMiniRows(beingHandled, mod.t('inProgressEmpty')) + '</div>' +
-      '<div class="card"><h2>' + escapeHtml(mod.t('recentlySolvedTitle')) + ' (' + recentlySolved.length + ')</h2>' + renderMiniRows(recentlySolved, mod.t('recentlySolvedEmpty')) + '</div>' +
-    '</div>';
+    '<section class="card timeline-card">' +
+      '<div class="section-head"><div><h2>' + escapeHtml(mod.t('navMyRequests')) + '</h2>' +
+      '<p>' + escapeHtml(needsReply
+        ? (mod.lang === 'bn' ? needsReply + 'টি অনুরোধে আপনার উত্তর দরকার।' : needsReply + (needsReply === 1 ? ' request needs your reply.' : ' requests need your reply.'))
+        : (mod.lang === 'bn' ? 'এখন আপনার কিছু করার নেই।' : 'Nothing needs you right now.')) + '</p></div>' +
+      '<button type="button" class="btn-secondary" data-go-requests>' + escapeHtml(mod.lang === 'bn' ? 'সব দেখুন' : 'See all') + '</button></div>' +
+      (timeline.length
+        ? '<ol class="request-timeline">' + timeline.map(t => {
+            const st = mod.statusInfo(t.status);
+            return '<li class="tl-item tl-' + tone(t) + '"><span class="tl-dot" aria-hidden="true"></span>' +
+              '<button type="button" class="tl-body btn-open-req" data-open-ticket="' + escapeHtml(t.id) + '">' +
+              '<span class="tl-title">' + escapeHtml(t.title) + '</span>' +
+              '<span class="tl-meta">' + escapeHtml(t.ticketNumber + ' · ' + mod.formatWaitingTime(t.createdAt)) + '</span>' +
+              '<span class="calm-pill pill-' + tone(t) + '">' + escapeHtml(st.label) + '</span></button></li>';
+          }).join('') + '</ol>'
+        : '<p class="empty-state">' + escapeHtml(mod.t('inProgressEmpty')) + '</p>') +
+    '</section>';
+  const goRequests = roleBox.querySelector('[data-go-requests]');
+  if (goRequests) goRequests.onclick = () => switchTab('tickets');
+  const recentCard = document.getElementById('overview-tickets')?.closest('.card');
+  if (recentCard) recentCard.hidden = true;
 
   roleBox.querySelectorAll('[data-open-ticket]').forEach(btn => {
     btn.onclick = () => {
@@ -380,6 +389,8 @@ function renderStaffOverview(summary) {
   secondaryCard.style.display = 'block';
   setText('overview-secondary-heading', isBn ? 'অবস্থা অনুযায়ী অনুরোধের বিভাজন' : 'Support Requests by Stage');
 
+  const recentCard = document.getElementById('overview-tickets')?.closest('.card');
+  if (recentCard) recentCard.hidden = false;
   const roleBox = document.getElementById('role-home-summary');
   if (isCto) {
     roleBox.innerHTML =
@@ -395,6 +406,10 @@ function renderStaffOverview(summary) {
     roleBox.querySelectorAll('[data-cto-jump]').forEach(btn => {
       btn.onclick = () => switchTab(btn.getAttribute('data-cto-jump'));
     });
+    const usage = document.createElement('div');
+    usage.id = 'cto-home-insights';
+    roleBox.append(usage);
+    window.aiitInsights?.renderAiUsage(usage).catch(() => {});
   } else {
     roleBox.innerHTML =
       '<div class="card">' +
@@ -453,8 +468,15 @@ function renderOverview(summary) {
   overviewSummary = summary;
   const mod = L();
   const box = document.getElementById('overview-tickets');
+  const staffView = currentUser && ['IT_ADMIN', 'CTO'].includes(currentUser.roleName);
+  const severityRank = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 };
+  const queue = staffView
+    ? currentTickets.filter(t => t.status !== 'CLOSED')
+        .sort((a, b) => (severityRank[a.severity] ?? 4) - (severityRank[b.severity] ?? 4) || String(a.createdAt).localeCompare(String(b.createdAt)))
+    : currentTickets;
+  if (staffView) setText('recent-requests-heading', mod?.lang === 'bn' ? 'অগ্রাধিকার তালিকা' : 'Priority queue');
   box.innerHTML =
-    currentTickets
+    queue
       .slice(0, 5)
       .map(t => {
         const st = mod ? mod.statusInfo(t.status) : { icon: '●', badge: 'badge-status', label: t.status };
@@ -482,6 +504,7 @@ function renderOverview(summary) {
   } else if (currentUser) {
     renderEmployeeOrCustomerHome(summary);
   }
+  window.aiitInsights?.renderHome();
 }
 
 function renderQuickFilterPills() {
@@ -855,9 +878,31 @@ function renderRichTicketDetail(detail) {
         '<button type="submit" class="btn-secondary">Save assignment</button></form>'
       : '';
 
+  // AI advisory provenance for IT staff: provider, pinned version, fallback, usage and cited versions.
+  const aiStart = detail.events.find(ev => ev.eventType === 'AI_HANDLING_STARTED' && ev.metadata?.ai);
+  const aiMeta = aiStart?.metadata.ai;
+  const aiAdvisoryHtml = isStaff && aiMeta
+    ? '<details class="drawer ai-advisory-drawer" data-testid="ai-advisory-drawer"><summary>' +
+      '<span class="calm-pill ' + (aiMeta.fallback ? 'pill-warn' : 'pill-calm') + '">' + escapeHtml(aiMeta.fallback ? (isBn ? 'বিকল্প নিয়ম' : 'Fallback') : (isBn ? 'AI পরামর্শ' : 'AI advisory')) + '</span>' +
+      '<span class="drawer-title">' + escapeHtml(isBn ? 'AI পরামর্শের উৎস ও প্রমাণ' : 'AI advisory provenance') + '</span>' +
+      '<span class="drawer-meta">' + escapeHtml(String(aiMeta.provider || '')) + '</span></summary><div class="drawer-body"><dl class="evidence-grid">' +
+      [
+        [isBn ? 'প্রদানকারী' : 'Provider', aiMeta.provider],
+        [isBn ? 'মডেল' : 'Model', aiMeta.model],
+        [isBn ? 'নির্দিষ্ট সংস্করণ' : 'Pinned version', aiMeta.modelVersion || '—'],
+        [isBn ? 'প্রম্পট' : 'Prompt', aiMeta.promptVersion],
+        [isBn ? 'বিকল্প' : 'Fallback', aiMeta.fallback ? (aiMeta.fallbackReason || 'yes') : 'no'],
+        [isBn ? 'সময়' : 'Latency', aiMeta.latencyMs != null ? aiMeta.latencyMs + ' ms' : '—'],
+        [isBn ? 'টোকেন' : 'Usage', aiMeta.usage ? aiMeta.usage.input + ' in / ' + aiMeta.usage.output + ' out' : '—'],
+        [isBn ? 'নির্দেশিকা-ভিত্তিক' : 'Grounded', aiMeta.grounded ? 'yes' : 'no'],
+        [isBn ? 'উদ্ধৃত সংস্করণ' : 'Cited versions', (aiMeta.citedArticleVersions || []).map(v => (v.articleId || '') + '@' + String(v.version || '').slice(0, 15)).join(', ') || '—'],
+      ].map(([k, v]) => '<div><dt>' + escapeHtml(k) + '</dt><dd>' + escapeHtml(String(v ?? '—')) + '</dd></div>').join('') +
+      '</dl><p class="muted-line">' + escapeHtml(isBn ? 'AI শুধু পরামর্শ দেয়; মেরামত নীতি ও অনুমোদন অনুযায়ী হয়।' : 'AI output is advisory only; repairs follow policy and approval.') + '</p></div></details>'
+    : '';
+
   // Progressive disclosure: technical details expandable for IT/CTO, hidden from ordinary users
   const techDetailsHtml = isStaff
-    ? '<details class="tech-disclosure">' +
+    ? aiAdvisoryHtml + '<details class="tech-disclosure">' +
       '<summary>' + escapeHtml(mod.t('techDetailsToggle')) + '</summary>' +
       '<div style="margin-top:10px;font-size:12.5px;line-height:1.6;">' +
       '<p><strong>Internal Status:</strong> <code>' + escapeHtml(t.status) + '</code> · <strong>SBU:</strong> <code>' + escapeHtml(t.sbuCode) + '</code></p>' +
@@ -902,7 +947,10 @@ function renderRichTicketDetail(detail) {
           '<strong style="display:block;margin-bottom:6px;">' + escapeHtml(isStaff ? mod.t('aiTriedTitle') : mod.t('aiHelpTitle')) + '</strong>' +
           escapeHtml(t.aiSuggestedFix) +
           '<span class="sr-only"> ' + escapeHtml(t.aiSummary || '') + '</span>' +
-        '</div>'
+        '</div>' +
+        (isStaff ? '' : '<p class="advice-note">' + escapeHtml(isBn
+          ? 'এটি AIIT-এর পরামর্শ। আপনার অনুমতি ছাড়া ডিভাইসে কিছু পরিবর্তন করা হয়নি।'
+          : 'This is guidance from AIIT. Nothing on your device was changed by giving this advice.') + '</p>')
       : '') +
     (t.escalationReason
       ? '<div class="alert-success" style="background:#f5f2fc;border-color:#d8cef0;color:#3f2d6d;"><strong>' +
@@ -2216,6 +2264,7 @@ document.getElementById('kb-search').oninput = () => loadKbTab().catch(error => 
 function resetPrivateViews() {
   window.aiitAssistant?.reset();
   window.aiitTerminal?.reset();
+  window.aiitInsights?.reset();
   currentTickets = [];
   selectedTicketId = null;
   ticketPage = 1;
