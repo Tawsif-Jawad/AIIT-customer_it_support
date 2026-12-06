@@ -1,0 +1,190 @@
+/**
+ * Step 3 backend cutover: sign-in diagnostics, offline integration diagnostics, cited-article titles,
+ * the knowledge `sbuScope` column, all-time AI reliability totals and the owner live-check script
+ * (mocked fetch only: zero live Gemini calls, zero network).
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createServer } from '../apps/api/src/app.ts';
+import { EnterpriseDataStore } from '../apps/api/src/store.ts';
+import { authDiagnostic, integrationDiagnostics } from '../apps/api/src/integration-diagnostics.ts';
+import { aiReliabilityTotals, citedArticleTitles } from '../apps/api/src/ai-analytics.ts';
+import { articleVersion, isVisibleTo } from '../apps/api/src/knowledge-rag.ts';
+import { redactReport, verifyLiveRuntime } from '../scripts/ai/verify-live-runtime.ts';
+import type { AuditLog, KnowledgeArticle } from '../packages/shared/src/index.ts';
+
+const article = (id: string, extra: Partial<KnowledgeArticle> = {}): KnowledgeArticle => ({
+  id, slug: id, title: 'Title ' + id, category: 'general', tags: [], content: 'Body ' + id, isApproved: true,
+  createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', ...extra,
+});
+
+test('auth diagnostics explain why sign-in is unavailable without echoing configuration values', () => {
+  assert.equal(authDiagnostic({}).code, 'AUTH_MODE_UNSET');
+  assert.match(authDiagnostic({}).hint, /--env-file=\.env/);
+  assert.equal(authDiagnostic({ AUTH_MODE: 'dev_oidc' }).code, 'DEV_AUTH_REQUIRES_DEVELOPMENT_NODE_ENV');
+  assert.equal(authDiagnostic({ AUTH_MODE: 'dev_oidc', NODE_ENV: 'development' }).level, 'ok');
+  assert.equal(authDiagnostic({ AUTH_MODE: 'oidc' }).code, 'OIDC_NOT_CONFIGURED');
+  const corporate = authDiagnostic({ AUTH_MODE: 'oidc', OIDC_ISSUER_URL: 'https://login.corp.example', OIDC_CLIENT_ID: 'c', APP_PUBLIC_URL: 'https://it.corp.example' });
+  assert.equal(corporate.code, 'OIDC_DESTINATION_DENIED');
+  assert.doesNotMatch(JSON.stringify(corporate), /corp\.example/);
+  assert.equal(authDiagnostic({ AUTH_MODE: 'saml' }).code, 'AUTH_MODE_UNKNOWN');
+});
+
+test('LDAPS and SMTP diagnostics are offline, non-blocking and never leak secrets or hosts', () => {
+  const secret = 'bind-password-should-never-appear';
+  const findings = integrationDiagnostics({
+    NODE_ENV: 'development', AUTH_MODE: 'dev_oidc', AD_ENABLED: 'true', AD_LDAPS_URL: 'ldap://dc01.corp.example:389', AD_BIND_PASSWORD: secret,
+    MAIL_ENABLED: 'true', SMTP_HOST: 'smtp.corp.example', SMTP_PASSWORD: secret,
+  });
+  const codes = findings.map(item => item.code);
+  assert.deepEqual(codes, ['DEV_AUTH_READY', 'LDAPS_REQUIRES_TLS', 'MAIL_ENABLED_WITH_MOCK_PROVIDER', 'SMTP_HOST_IGNORED']);
+  assert.doesNotMatch(JSON.stringify(findings), /corp\.example|bind-password/);
+  assert.equal(integrationDiagnostics({ AD_PROVIDER: 'ldaps', AD_LDAPS_URL: 'ldaps://dc.example:636' })[1].code, 'LDAPS_BRIDGE_NOT_ENABLED');
+  assert.equal(integrationDiagnostics({ MAIL_PROVIDER: 'smtp' })[2].code, 'SMTP_PROVIDER_DENIED');
+  assert.deepEqual(integrationDiagnostics({ NODE_ENV: 'test', AUTH_MODE: 'dev_oidc' }).map(item => item.level), ['ok', 'info', 'info']);
+});
+
+test('sbuScope column and sbu: tags combine; empty scope stays organisation-wide', () => {
+  const fin = { sbuId: 'sbu-fin', sbuCode: 'SBU-FIN' }, tech = { sbuId: 'sbu-tech', sbuCode: 'SBU-TECH' };
+  assert.equal(isVisibleTo(article('a', { sbuScope: [] }), tech), true);
+  assert.equal(isVisibleTo(article('b', { sbuScope: ['SBU-FIN'] }), tech), false);
+  assert.equal(isVisibleTo(article('b', { sbuScope: ['SBU-FIN'] }), fin), true);
+  assert.equal(isVisibleTo(article('c', { sbuScope: ['sbu-tech'], tags: ['sbu:SBU-FIN'] }), fin), true);
+  assert.equal(isVisibleTo(article('c', { sbuScope: ['sbu-tech'], tags: ['sbu:SBU-FIN'] }), tech), true);
+  assert.equal(isVisibleTo(article('d', { sbuScope: ['SBU-FIN'], isApproved: false }), fin), false);
+  const migration = fs.readFileSync('apps/api/prisma/migrations/20261206100000_knowledge_article_sbu_scope/migration.sql', 'utf8');
+  assert.match(migration, /ADD COLUMN "sbuScope" TEXT\[\] NOT NULL DEFAULT ARRAY\[\]::TEXT\[\]/);
+  assert.doesNotMatch(migration, /DROP|ALTER COLUMN|UPDATE /i);
+  assert.match(fs.readFileSync('apps/api/prisma/schema.prisma', 'utf8'), /sbuScope\s+String\[\] @default\(\[\]\)/);
+});
+
+test('cited article titles honour business-unit scope and report whether the cited version is current', () => {
+  const open = article('kb-open'), fin = article('kb-fin', { sbuScope: ['SBU-FIN'] });
+  const events = [{ eventType: 'AI_HANDLING_STARTED', metadata: { ai: { citedArticleVersions: [
+    { articleId: 'kb-open', version: articleVersion(open) }, { articleId: 'kb-open', version: articleVersion(open) },
+    { articleId: 'kb-open', version: 'sha256:old' }, { articleId: 'kb-fin', version: articleVersion(fin) },
+    { articleId: 'kb-gone', version: 'v1' }, { articleId: 7, version: null },
+  ] } } }, { eventType: 'TICKET_CREATED', metadata: { ai: { citedArticleVersions: [{ articleId: 'kb-open', version: 'x' }] } } }];
+  const titles = citedArticleTitles(events, [open, fin], { sbuId: 'sbu-tech', sbuCode: 'SBU-TECH' });
+  assert.deepEqual(titles, [
+    { articleId: 'kb-open', version: articleVersion(open), title: 'Title kb-open', current: true },
+    { articleId: 'kb-open', version: 'sha256:old', title: 'Title kb-open', current: false },
+    { articleId: 'kb-fin', version: articleVersion(fin), title: null, current: false },
+    { articleId: 'kb-gone', version: 'v1', title: null, current: false },
+  ]);
+});
+
+test('AI reliability totals count every audited run, not the latest 100', () => {
+  const row = (i: number, action: string, ai: Record<string, unknown>, sbuId = 'sbu-tech'): AuditLog => ({
+    id: 'a' + i, actorId: null, actorEmail: null, actorRole: null, sbuId, action, resource: 'x', resourceId: null, ipAddress: '127.0.0.1',
+    createdAt: '2026-12-01T00:00:00Z', details: action === 'AI_ASSIST_CONVERSATION' ? { ai } : { aiRuntime: ai },
+  });
+  const logs: AuditLog[] = [];
+  for (let i = 0; i < 150; i++) logs.push(row(i, 'AI_ASSIST_CONVERSATION', { provider: 'gemini', fallback: false, grounded: i % 2 === 0, latencyMs: 100, usage: { input: 10, output: 2 } }));
+  for (let i = 0; i < 50; i++) logs.push(row(200 + i, 'TICKET_CREATED', { provider: 'deterministic-mock-ai-provider', fallback: true, grounded: false, latencyMs: 300 }, 'sbu-fin'));
+  logs.push(row(999, 'AUTH_LOGIN', {}), { ...row(998, 'TICKET_CREATED', {}), details: { ticketNumber: 'T-1' } });
+  const result = aiReliabilityTotals(logs, 'sbu-tech');
+  assert.equal(result.window, 'all-time');
+  assert.equal(result.totals.auditedRuns, 200);
+  assert.equal(result.totals.conversations, 150);
+  assert.equal(result.totals.triagedRequests, 50);
+  assert.equal(result.totals.grounded, 75);
+  assert.equal(result.totals.fallback, 50);
+  assert.equal(result.totals.liveModel, 150);
+  assert.equal(result.ownBusinessUnit.auditedRuns, 150);
+  assert.equal(result.ownBusinessUnit.liveModelShare, 1);
+  assert.equal(result.bySbu['sbu-fin'].fallbackShare, 1);
+  assert.equal(result.totals.usage.input, 1500);
+  assert.doesNotMatch(JSON.stringify(result), /actorEmail|ipAddress/);
+});
+
+test('HTTP: auth config diagnostic, staff-only analytics and diagnostics, ticket citedArticles stay compatible', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aiit-step3-'));
+  const dbPath = path.join(dir, 'db.json');
+  const app = createServer(() => new EnterpriseDataStore(dbPath));
+  try {
+    const config = await app.inject({ method: 'GET', url: '/api/auth/config' });
+    assert.equal(config.status, 200);
+    assert.equal(config.data.ready, true);
+    assert.equal(config.data.diagnostic, undefined);
+
+    const login = async (email: string) => (await app.inject({ method: 'POST', url: '/api/auth/login', body: { email } })).data.token as string;
+    const employee = await login('employee@example.test');
+    const it = await login('it@example.test');
+    const cto = await login('cto@example.test');
+
+    for (const url of ['/api/analytics/ai', '/api/integrations/diagnostics']) {
+      assert.equal((await app.inject({ method: 'GET', url, token: employee })).status, 403);
+      assert.equal((await app.inject({ method: 'GET', url, token: it })).status, 200);
+    }
+    await app.inject({ method: 'POST', url: '/api/ai/ask', token: employee, body: { message: 'Outlook keeps asking for my password' } });
+    const totals = await app.inject({ method: 'GET', url: '/api/analytics/ai', token: cto });
+    assert.equal(totals.data.source, 'audit-log');
+    assert.ok(totals.data.totals.conversations >= 1);
+    const diagnostics = await app.inject({ method: 'GET', url: '/api/integrations/diagnostics', token: cto });
+    assert.equal(diagnostics.data.network, 'not-contacted');
+    assert.equal(diagnostics.data.findings[0].integration, 'auth');
+
+    const created = await app.inject({ method: 'POST', url: '/api/tickets', token: employee, body: {
+      title: 'Outlook cannot connect', description: 'Outlook says it cannot connect to the mail server since this morning.',
+      serviceCategoryId: 'cat-outlook-config', customFormPayload: { osPlatform: 'macOS' },
+    } });
+    assert.equal(created.status, 201, JSON.stringify(created.data));
+    const detail = await app.inject({ method: 'GET', url: '/api/tickets/' + created.data.ticket.id, token: employee });
+    assert.equal(detail.status, 200);
+    assert.ok(Array.isArray(detail.data.citedArticles));
+    assert.ok(Array.isArray(detail.data.aiLogs) && Array.isArray(detail.data.events), 'existing fields unchanged');
+    for (const entry of detail.data.citedArticles) assert.ok(typeof entry.articleId === 'string' && 'title' in entry);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+
+  const saved = { NODE_ENV: process.env.NODE_ENV, AUTH_MODE: process.env.AUTH_MODE };
+  const unconfigured = createServer(() => new EnterpriseDataStore(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'aiit-step3-')), 'db.json')));
+  try {
+    delete process.env.AUTH_MODE;
+    const config = await unconfigured.inject({ method: 'GET', url: '/api/auth/config' });
+    assert.equal(config.data.mode, 'unconfigured');
+    assert.equal(config.data.ready, false);
+    assert.equal(config.data.diagnostic.code, 'AUTH_MODE_UNSET');
+  } finally {
+    for (const [key, value] of Object.entries(saved)) if (value === undefined) delete process.env[key]; else process.env[key] = value;
+  }
+});
+
+test('owner live check: one request, pinned version verified, key never printed (mocked fetch)', async () => {
+  const key = 'test-key-not-real-0000';
+  const env = { GEMINI_API_KEY: key, AIIT_GEMINI_MODEL: 'gemini-3.5-flash-lite', AIIT_GEMINI_MODEL_VERSION: 'gemini-3.5-flash-lite-001' };
+  const body = (modelVersion: string) => JSON.stringify({
+    modelVersion, usageMetadata: { promptTokenCount: 400, candidatesTokenCount: 80 },
+    candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({
+      category: 'outlook-configuration', severity: 'LOW', disposition: 'SELF_HELP', language: 'en',
+      answer: 'Your Outlook profile likely needs the secure mail settings from the approved guide.',
+      confirmedFacts: ['Outlook cannot connect'], hypotheses: [{ statement: 'Incoming server TLS setting is wrong', likelihood: 'MEDIUM' }],
+      clarifyingQuestion: null, readOnlyChecks: ['CHECK_OUTLOOK_PROFILE'], citedEvidence: [], confidence: 0.6,
+    }) }] } }],
+  });
+  let calls = 0;
+  const fetcher = (version: string) => (async () => { calls++; return new Response(body(version), { status: 200 }); }) as unknown as typeof fetch;
+
+  const pass = await verifyLiveRuntime(env, { fetch: fetcher('gemini-3.5-flash-lite-001') });
+  assert.equal(pass.result, 'PASS', JSON.stringify(pass));
+  assert.equal(pass.fetchCalls, 1);
+  assert.equal(pass.versionMatch, true);
+  assert.deepEqual(pass.usage, { inputTokens: 400, outputTokens: 80 });
+  assert.equal(pass.repairAuthorized, false);
+  assert.doesNotMatch(JSON.stringify(pass), new RegExp(key));
+
+  calls = 0;
+  const mismatch = await verifyLiveRuntime(env, { fetch: fetcher('gemini-other-002') });
+  assert.equal(mismatch.result, 'FAIL');
+  assert.ok(calls <= 1, 'never retries');
+
+  const missing = await verifyLiveRuntime({}, { fetch: fetcher('x') });
+  assert.equal(missing.result, 'FAIL');
+  assert.match(String(missing.reason), /^NOT_CONFIGURED/);
+  assert.equal(redactReport('key=' + key, key), 'key=[REDACTED]');
+});

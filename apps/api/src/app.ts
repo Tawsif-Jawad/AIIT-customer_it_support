@@ -65,6 +65,8 @@ import {
   sanitizeSignalsForViewer,
 } from './proactive-monitoring.ts';
 import { NotificationQueueProcessor } from './queue.ts';
+import { authDiagnostic, integrationDiagnostics } from './integration-diagnostics.ts';
+import { aiReliabilityTotals, citedArticleTitles } from './ai-analytics.ts';
 import { TerminalExecutionService, verifyStorageEvidence } from './terminal-service.ts';
 import { revalidateRepairForDispatch, terminalBindingDigest } from './repair-authorization.ts';
 import { advanceIncidentRepair, latestManifestView, repairView } from './repair-lifecycle.ts';
@@ -527,6 +529,8 @@ export function createServer<Store extends RequestStore>(
             '/api/assets/{id}/lifecycle': { post: { summary: 'Register and manage assign, handover, takeover, return, maintenance, reassignment or retirement' } },
             '/api/kb': { get: { summary: 'Search approved knowledge base articles' } },
             '/api/analytics/summary': { get: { summary: 'Role-scoped dashboard metrics for Employee, IT Admin, and CTO' } },
+            '/api/analytics/ai': { get: { summary: 'All-time AI reliability totals from the audit log: conversations, grounded, fallback and live-model shares (IT_ADMIN / CTO)' } },
+            '/api/integrations/diagnostics': { get: { summary: 'Offline OIDC, LDAPS and SMTP configuration diagnostics; no server is contacted (IT_ADMIN / CTO)' } },
             '/api/sla/policies': { get: { summary: 'List configurable synthetic SLA policies' }, patch: { summary: 'Update severity SLA deadlines' } },
             '/api/sla/status': { get: { summary: 'Authorized ticket SLA status and breach visibility' } },
             '/api/sla/review': { post: { summary: 'Run duplicate-safe overdue detection and escalation review' } },
@@ -569,7 +573,11 @@ export function createServer<Store extends RequestStore>(
       // 2. AUTHENTICATION & DEVELOPMENT OIDC IDENTITY ENDPOINTS
       // ======================================================================
       if(method==='GET'&&pathname==='/api/auth/config') {
-        sendJson(res,200,{mode:isDevelopmentAuthEnabled()?'development':process.env.AUTH_MODE==='oidc'?'enterprise':'unconfigured',ready:isDevelopmentAuthEnabled()||!!enterpriseAuth,loginUrl:enterpriseAuth?'/api/auth/oidc/login':null});return;
+        const ready=isDevelopmentAuthEnabled()||!!enterpriseAuth;
+        // Additive: when sign-in is unavailable, say why (stable code, no configuration values).
+        const finding=ready?null:authDiagnostic();
+        sendJson(res,200,{mode:isDevelopmentAuthEnabled()?'development':process.env.AUTH_MODE==='oidc'?'enterprise':'unconfigured',ready,loginUrl:enterpriseAuth?'/api/auth/oidc/login':null,
+          ...(finding?{diagnostic:{code:finding.code,hint:finding.hint}}:{})});return;
       }
       if(method==='GET'&&pathname==='/api/auth/oidc/login') {
         if(!enterpriseAuth||process.env.AUTH_MODE!=='oidc'){sendError(res,503,'OIDC_NOT_CONFIGURED','Enterprise authentication is not configured.');return;}
@@ -2232,6 +2240,8 @@ export function createServer<Store extends RequestStore>(
             approvals: approvals.filter(item => !isPrivilegedAction(item.actionType) || unlockVisible),
             ...(automation ? { automationRun: run && privilegedDefinition(run.runbookId) && !unlockVisible ? null : run } : {}),
             aiLogs,
+            // Additive: titles for the knowledge versions the AI cited, limited to articles this ticket's business unit may see.
+            citedArticles: citedArticleTitles(events, state.knowledgeArticles, { sbuId: ticket.sbuId, sbuCode: sbu?.code ?? '' }),
           });
           return;
         }
@@ -3384,6 +3394,26 @@ export function createServer<Store extends RequestStore>(
           attachmentCount: (state.ticketAttachments || []).filter((attachment) => ticketIds.has(attachment.ticketId)).length,
           generatedAt: new Date().toISOString(),
         });
+        return;
+      }
+
+      if (method === 'GET' && pathname === '/api/integrations/diagnostics') {
+        if (!['IT_ADMIN', 'CTO'].includes(currentUser.roleName)) {
+          sendError(res, 403, 'FORBIDDEN', 'Only IT Administrators and the CTO may inspect integration diagnostics.');
+          return;
+        }
+        // Offline configuration check only: no identity, directory or mail server is contacted.
+        sendJson(res, 200, { checkedAt: new Date().toISOString(), network: 'not-contacted', findings: integrationDiagnostics() });
+        return;
+      }
+
+      if (method === 'GET' && pathname === '/api/analytics/ai') {
+        if (!['IT_ADMIN', 'CTO'].includes(currentUser.roleName)) {
+          sendError(res, 403, 'FORBIDDEN', 'Only IT Administrators and the CTO may view AI reliability totals.');
+          return;
+        }
+        const state = store.getState();
+        sendJson(res, 200, aiReliabilityTotals(state.auditLogs, currentUser.sbuId));
         return;
       }
 

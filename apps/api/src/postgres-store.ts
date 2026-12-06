@@ -93,7 +93,9 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
     notificationId ? tx.notification.findMany({ where: { id: notificationId } }) : [],
     detail ? tx.aIActionLog.findMany({ where: ticketFilter, orderBy: [...newest] }) : [],
     pathname === '/api/audit-logs' || pathname.startsWith('/api/terminal') ? tx.auditLog.findMany({ orderBy: [...newest], take: 100 })
-      : pathname === '/api/reports/summary' ? tx.auditLog.findMany({ where: { action:'TICKET_STATUS_TRANSITION',details:{path:['toStatus'],equals:'RESOLVED_PENDING_CONFIRMATION'} } }) : [],
+      : pathname === '/api/reports/summary' ? tx.auditLog.findMany({ where: { action:'TICKET_STATUS_TRANSITION',details:{path:['toStatus'],equals:'RESOLVED_PENDING_CONFIRMATION'} } })
+      // All-time AI reliability totals: every AI-bearing audit row, not the latest 100.
+      : pathname === '/api/analytics/ai' ? tx.auditLog.findMany({ where: { action: { in: ['AI_ASSIST_CONVERSATION', 'TICKET_CREATED'] } }, orderBy: [...newest] }) : [],
     creating ? tx.knowledgeArticle.findMany({ where: { isApproved: true }, orderBy: [...oldest] }) : [],
     developmentSessionDigest
       ? tx.authSession.findMany({ where: { id: developmentSessionDigest, kind: null } }) : [],

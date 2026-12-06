@@ -345,6 +345,7 @@ model KnowledgeArticle {
   tags        String[] @default([])
   content     String
   isApproved  Boolean  @default(true)
+  sbuScope    String[] @default([])
   createdAt   DateTime @default(now()) @db.Timestamptz(6)
   updatedAt   DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 }

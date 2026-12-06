@@ -141,7 +141,9 @@ test('PostgreSQL: autonomous runs overlapping agent heartbeats commit exactly on
   assert.equal(pilotJobs.length, 6, 'one dry run and one eviction per round, no duplicates');
   assert.ok(pilotJobs.every(j => j.status === 'SUCCEEDED'), JSON.stringify(pilotJobs.map(j => j.status)));
   assert.ok(pilotJobs.every(j => j.approvalId === null && j.executionMode === 'MODE_A_AI_AUTOMATIC'));
-  assert.deepEqual(pilotJobs.filter(j => (j.parameters as { mode: string }).mode === 'dry_run').map(j => j.id), started);
+  // Date is frozen by mock.timers, so every job shares one createdAt and ORDER BY createdAt cannot rank them.
+  // Compare as sets: exactly the three dry runs this test started, each once.
+  assert.deepEqual(pilotJobs.filter(j => (j.parameters as { mode: string }).mode === 'dry_run').map(j => j.id).sort(), [...started].sort());
   assert.equal(await client.terminalAutonomousAuthorization.count(), 1);
   assert.equal(await client.approval.count({ where: { id: proposed.data.approval.id } }), 1);
   const startAudits = await client.auditLog.count({ where: { action: 'AUTONOMOUS_REPAIR_STARTED' } });

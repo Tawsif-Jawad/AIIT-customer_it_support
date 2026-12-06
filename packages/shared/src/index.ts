@@ -246,6 +246,8 @@ export interface KnowledgeArticle {
   title: string;
   category: string;
   tags: string[];
+  /** Business units (code or id) that may see this article; empty or absent means organisation-wide. `sbu:` tags also apply. */
+  sbuScope?: string[];
   content: string;
   isApproved: boolean;
   createdAt: string;
