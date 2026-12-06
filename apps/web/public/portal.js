@@ -2,18 +2,10 @@
 let overviewSummary = null;
 let cachedEmployeeAssets = [];
 
-const SHORTCUT_ITEMS = [
-  ['internet', '🌐', 'sc_internet', 'sc_internet_desc'],
-  ['wifi', '📶', 'sc_wifi', 'sc_wifi_desc'],
-  ['email', '✉️', 'sc_email', 'sc_email_desc'],
-  ['computer', '💻', 'sc_computer', 'sc_computer_desc'],
-  ['printer', '🖨️', 'sc_printer', 'sc_printer_desc'],
-  ['password', '🔑', 'sc_password', 'sc_password_desc'],
-  ['software', '🧩', 'sc_software', 'sc_software_desc'],
-  ['request-equipment', '📦', 'sc_req_equip', 'sc_req_equip_desc'],
-  ['return-equipment', '↩️', 'sc_ret_equip', 'sc_ret_equip_desc'],
-  ['other', '💬', 'sc_other', 'sc_other_desc'],
-];
+const workspaceNav = document.getElementById('workspace-navigation');
+const navigationGroups = [...workspaceNav.querySelectorAll('.nav-group')];
+
+const HOME_TOPICS = ['wifi', 'email', 'computer', 'printer', 'password', 'equipment'];
 
 function L() {
   return window.AIIT_I18N;
@@ -62,7 +54,12 @@ function applyTranslationsAndRoleChrome() {
   setText('app-header-subtitle', mod.t('appSubtitle'));
   setText('lang-select-label', mod.t('langLabel') + ':');
   setText('support-safety-banner', mod.t('safeSupportBanner'));
-  setText('retry-health', mod.t('retryHealth'));
+  setText('retry-health', mod.t('tryConnectionAgain'));
+  setText('auth-mode-notice', mod.t(signInNoticeKey));
+  renderConnection();
+  for (const group of ['more', 'support', 'devices', 'reports']) {
+    setText('nav-' + group + '-label', mod.t('navGroup_' + group));
+  }
   window.aiitAssistant?.render();
   setText('app-menu', isBn ? '☰ মেনু' : '☰ Menu');
   document.getElementById('app-menu').setAttribute('aria-label', isBn ? 'মূল মেনু খুলুন বা বন্ধ করুন' : 'Toggle workspace navigation');
@@ -190,7 +187,8 @@ function applyTranslationsAndRoleChrome() {
   setText('tab-btn-tickets', role === 'CTO' ? mod.t('navAllRequests') : isStaff ? mod.t('navSupportRequests') : mod.t('navMyRequests'));
   setText('tab-btn-assets', isStaff ? mod.t('navEquipmentMgmt') : role === 'CUSTOMER' ? mod.t('navCustomerEquipment') : mod.t('navMyEquipment'));
   setText('tab-btn-kb', mod.t('navHelpSolutions'));
-  setText('tab-btn-notifications', mod.t('navNotifications'));
+  setText('tab-btn-notifications', mod.t(isStaff ? 'navNotifications' : 'navUpdates'));
+  arrangeWorkspaceNavigation(isStaff);
   setText('tab-btn-assistant', mod.t('navAskAiit'));
   setText('tab-btn-catalog', mod.t('navCommonServices'));
   setText('tab-btn-approvals', mod.t('navApprovals'));
@@ -240,39 +238,49 @@ function renderEmployeeOrCustomerHome(summary) {
   const roleBox = document.getElementById('role-home-summary');
   const secondaryCard = document.getElementById('overview-secondary-card');
 
-  const visibleShortcuts = isCustomer
-    ? SHORTCUT_ITEMS.filter(([key]) => !['request-equipment', 'return-equipment'].includes(key))
-    : SHORTCUT_ITEMS;
+  const topics = isCustomer ? HOME_TOPICS.filter(topic => topic !== 'equipment') : HOME_TOPICS;
+  const ready = summary.byStatus?.RESOLVED_PENDING_CONFIRMATION || 0;
+  const active = Math.max(0, summary.totalAccessibleTickets - (summary.byStatus?.CLOSED || 0) - ready);
+  const formatCount = new Intl.NumberFormat(mod.lang === 'bn' ? 'bn-BD' : 'en');
+  const status = [];
+  if (active || !ready) status.push(mod.t(active === 1 ? 'homeOneActive' : 'homeActive').replace('{count}', formatCount.format(active)));
+  if (ready) status.push(mod.t('homeReady').replace('{count}', formatCount.format(ready)));
 
   heroBox.innerHTML =
-    '<div class="card quick-help-card">' +
-    '<h2>' + escapeHtml(mod.t('quickBoxTitle')) + '</h2>' +
-    '<p style="color:var(--muted);font-size:13px;">' + escapeHtml(mod.t('quickBoxHint')) + '</p>' +
-    '<form id="quick-help-form" class="quick-help-row composer">' +
-      '<label class="sr-only" for="quick-help-input">' + escapeHtml(mod.t('quickBoxTitle')) + '</label>' +
-      '<input id="quick-help-input" type="text" minlength="5" maxlength="500" placeholder="' + escapeHtml(mod.t('quickBoxPlaceholder')) + '" required />' +
-      '<button type="submit" class="btn-primary" id="quick-help-ask">' + escapeHtml(mod.lang === 'bn' ? 'Ask AIIT-কে জিজ্ঞেস করুন' : 'Ask AIIT') + '</button>' +
-      '<button type="submit" class="btn-secondary" id="quick-help-submit">' + escapeHtml(mod.t('quickBoxBtn')) + '</button>' +
-    '</form>' +
-    '<p class="composer-hint">' + escapeHtml(mod.lang === 'bn'
-      ? 'Ask AIIT অনুমোদিত নির্দেশিকা থেকে উত্তর দেয়। পাসওয়ার্ড বা কোড লিখবেন না।'
-      : 'Ask AIIT answers from approved help guides. Never type passwords or codes.') + '</p>' +
-    '<details class="drawer shortcuts-drawer"' + (window.matchMedia('(min-width:768px)').matches ? ' open' : '') + '><summary><span class="drawer-title">' + escapeHtml(mod.t('shortcutsTitle')) + '</span></summary>' +
-    '<div class="shortcut-grid">' +
-      visibleShortcuts
-        .map(
-          ([key, icon, titleKey, descKey]) =>
-            '<button type="button" class="shortcut-tile" data-shortcut="' + escapeHtml(key) + '">' +
-              '<strong><span aria-hidden="true">' + icon + '</span> ' + escapeHtml(mod.t(titleKey)) + '</strong>' +
-              '<span>' + escapeHtml(mod.t(descKey)) + '</span>' +
-            '</button>'
-        )
-        .join('') +
-    '</div></details>' +
-    '</div>';
+    '<section class="guided-home" aria-labelledby="home-welcome">' +
+      '<div class="home-hero">' +
+        supportGraphic('assistant', 'assistant-orb home-orb') +
+        '<h2 id="home-welcome">' + escapeHtml(mod.t('homeWelcome')) + '</h2>' +
+        '<p>' + escapeHtml(mod.t('homeWelcomeHint')) + '</p>' +
+        '<form id="quick-help-form" class="quick-help-row composer">' +
+          '<label class="sr-only" for="quick-help-input">' + escapeHtml(mod.t('quickBoxPlaceholder')) + '</label>' +
+          '<input id="quick-help-input" type="text" minlength="5" maxlength="500" placeholder="' + escapeHtml(mod.t('quickBoxPlaceholder')) + '" required />' +
+          '<button type="submit" class="btn-primary" id="quick-help-ask">Ask AIIT <span aria-hidden="true">↗</span></button>' +
+        '</form>' +
+        '<div class="home-composer-meta">' +
+          '<p>' + escapeHtml(mod.t('homePrivacy')) + '</p>' +
+          '<button type="submit" form="quick-help-form" id="quick-help-submit" class="home-text-button">' + escapeHtml(mod.t('quickBoxBtn')) + '</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="home-topics">' +
+        '<h3>' + escapeHtml(mod.t('shortcutsTitle')) + '</h3>' +
+        '<div class="shortcut-grid">' + topics.map(topic =>
+          '<button type="button" class="shortcut-tile" data-shortcut="' + topic + '">' +
+            '<span class="topic-icon">' + supportGraphic(topic) + '</span>' +
+            '<strong>' + escapeHtml(mod.t('homeTopic_' + topic)) + '</strong>' +
+          '</button>'
+        ).join('') + '</div>' +
+      '</div>' +
+      '<div class="home-status"><button type="button" class="request-status">' + escapeHtml(status.join(' · ')) + '</button></div>' +
+    '</section>';
 
+  heroBox.querySelector('.request-status').onclick = () => switchTab('tickets');
   heroBox.querySelectorAll('[data-shortcut]').forEach(btn => {
-    btn.onclick = () => applyShortcutToForm(btn.getAttribute('data-shortcut'));
+    btn.onclick = () => {
+      const topic = btn.dataset.shortcut;
+      if (topic === 'equipment') applyShortcutToForm('request-equipment');
+      else window.aiitAssistant?.ask(mod.t('homePrompt_' + topic));
+    };
   });
 
   if (draftInput) {
@@ -311,28 +319,29 @@ function renderEmployeeOrCustomerHome(summary) {
   // One compact timeline: what needs the person first, then work in progress, then finished.
   const rank = t => (['RESOLVED_PENDING_CONFIRMATION', 'AWAITING_USER'].includes(t.status) ? 0 : t.status === 'CLOSED' ? 2 : 1);
   const timeline = [...currentTickets].sort((a, b) => rank(a) - rank(b) || String(b.updatedAt || b.createdAt).localeCompare(String(a.updatedAt || a.createdAt))).slice(0, 5);
-  const needsReply = currentTickets.filter(t => rank(t) === 0).length;
   const tone = t => (rank(t) === 0 ? 'warn' : t.status === 'CLOSED' ? 'good' : 'calm');
   roleBox.innerHTML =
     '<section class="card timeline-card">' +
-      '<div class="section-head"><div><h2>' + escapeHtml(mod.t('navMyRequests')) + '</h2>' +
-      '<p>' + escapeHtml(needsReply
-        ? (mod.lang === 'bn' ? needsReply + 'টি অনুরোধে আপনার উত্তর দরকার।' : needsReply + (needsReply === 1 ? ' request needs your reply.' : ' requests need your reply.'))
-        : (mod.lang === 'bn' ? 'এখন আপনার কিছু করার নেই।' : 'Nothing needs you right now.')) + '</p></div>' +
-      '<button type="button" class="btn-secondary" data-go-requests>' + escapeHtml(mod.lang === 'bn' ? 'সব দেখুন' : 'See all') + '</button></div>' +
+      '<div class="section-head"><h2>' + escapeHtml(mod.t('navMyRequests')) + '</h2>' +
+      '<button type="button" class="btn-secondary" data-go-requests>' + escapeHtml(mod.t('viewAllRequests')) + '</button></div>' +
       (timeline.length
         ? '<ol class="request-timeline">' + timeline.map(t => {
             const st = mod.statusInfo(t.status);
+            const compact = { AI_HANDLING: 'compactChecking', ASSIGNED_TO_IT: 'compactWithIt', IN_PROGRESS: 'compactInProgress' };
             return '<li class="tl-item tl-' + tone(t) + '"><span class="tl-dot" aria-hidden="true"></span>' +
               '<button type="button" class="tl-body btn-open-req" data-open-ticket="' + escapeHtml(t.id) + '">' +
               '<span class="tl-title">' + escapeHtml(t.title) + '</span>' +
               '<span class="tl-meta">' + escapeHtml(t.ticketNumber + ' · ' + mod.formatWaitingTime(t.createdAt)) + '</span>' +
-              '<span class="calm-pill pill-' + tone(t) + '">' + escapeHtml(st.label) + '</span></button></li>';
+              '<span class="calm-pill pill-' + tone(t) + '">' + escapeHtml(compact[t.status] ? mod.t(compact[t.status]) : st.label) + '</span></button></li>';
           }).join('') + '</ol>'
-        : '<p class="empty-state">' + escapeHtml(mod.t('inProgressEmpty')) + '</p>') +
+        : '<div class="empty-state illustrated-empty">' + supportGraphic('empty') +
+            '<p>' + escapeHtml(mod.t('homeAllClear')) + '</p>' +
+            '<button type="button" class="btn-secondary" data-empty-help>Ask AIIT</button></div>') +
     '</section>';
   const goRequests = roleBox.querySelector('[data-go-requests]');
   if (goRequests) goRequests.onclick = () => switchTab('tickets');
+  const emptyHelp = roleBox.querySelector('[data-empty-help]');
+  if (emptyHelp) emptyHelp.onclick = () => switchTab('assistant');
   const recentCard = document.getElementById('overview-tickets')?.closest('.card');
   if (recentCard) recentCard.hidden = true;
 
@@ -1234,6 +1243,10 @@ function updateWorkspaceBreadcrumb(name) {
 }
 
 function onWorkspaceTab(name) {
+  for (const group of navigationGroups) {
+    if (group.open && group.contains(document.activeElement)) group.querySelector('summary').focus();
+    group.open = false;
+  }
   updateWorkspaceBreadcrumb(name);
   if (name === 'assistant') window.aiitAssistant?.open();
   if (name === 'notifications') loadNotifications();
@@ -2176,14 +2189,12 @@ if (headerLangSelect && L()) {
   applyTranslationsAndRoleChrome();
 }
 
-document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && document.body.classList.contains('nav-open')) {
-    document.body.classList.remove('nav-open');
-    document.getElementById('app-menu').setAttribute('aria-expanded', 'false');
-    document.getElementById('app-menu').focus();
-    syncNavigation();
-  }
+window.addEventListener('offline', () => {
+  healthState = 'down';
+  renderConnection();
 });
+window.addEventListener('online', () => document.getElementById('retry-health').click());
+
 document.getElementById('quick-create').onclick = () => switchTab('create');
 document.querySelectorAll('[data-go]').forEach(b => (b.onclick = () => switchTab(b.dataset.go)));
 document.getElementById('refresh-notifications').onclick = loadNotifications;
@@ -2240,25 +2251,51 @@ async function sendRequestAttachment(ticketId, file) {
   });
 }
 
-const mobileNavigation = matchMedia('(max-width: 767px)');
-function syncNavigation() {
-  const isMobile = mobileNavigation.matches;
-  const open = isMobile ? document.body.classList.contains('nav-open') : !document.body.classList.contains('nav-collapsed');
-  document.getElementById('workspace-navigation').inert = !open;
-  document.getElementById('app-menu').setAttribute('aria-expanded', String(open));
+function arrangeWorkspaceNavigation(isStaff) {
+  if (document.documentElement.dataset.embed === 'workstation') return;
+  const locations = isStaff ? {
+    'nav-primary': ['dashboard', 'tickets'],
+    'nav-support-items': ['assistant', 'notifications', 'create', 'kb', 'catalog', 'profile'],
+    'nav-devices-items': ['assets', 'approvals', 'terminal'],
+  } : {
+    'nav-primary': ['dashboard', 'assistant', 'tickets', 'notifications'],
+    'nav-more-items': ['create', 'assets', 'kb', 'catalog', 'profile'],
+  };
+  for (const [location, tabs] of Object.entries(locations)) {
+    const container = document.getElementById(location);
+    tabs.forEach((tab, index) => {
+      const button = document.getElementById('tab-btn-' + tab);
+      const occupant = container.children[index];
+      if (occupant !== button) container.insertBefore(button, occupant || null);
+    });
+  }
+  for (const group of navigationGroups) {
+    group.hidden = isStaff === (group.id === 'nav-more');
+    if (group.hidden) group.open = false;
+  }
+  workspaceNav.classList.toggle('staff-navigation', isStaff);
 }
-document.getElementById('app-menu').onclick = () => {
-  if (mobileNavigation.matches) document.body.classList.toggle('nav-open');
-  else document.body.classList.toggle('nav-collapsed');
-  syncNavigation();
-};
-mobileNavigation.addEventListener('change', syncNavigation);
-syncNavigation();
-const originalOnWorkspaceTab = onWorkspaceTab;
-onWorkspaceTab = name => {
-  originalOnWorkspaceTab(name);
-  syncNavigation();
-};
+
+for (const group of navigationGroups) {
+  group.querySelector('summary').addEventListener('click', () => {
+    for (const other of navigationGroups) if (other !== group) other.open = false;
+  });
+}
+
+document.addEventListener('click', event => {
+  if (!workspaceNav.contains(event.target)) navigationGroups.forEach(group => { group.open = false; });
+});
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape') return;
+  const open = navigationGroups.find(group => group.open);
+  if (!open) return;
+  if (open.contains(document.activeElement)) {
+    event.preventDefault();
+    open.querySelector('summary').focus();
+  }
+  open.open = false;
+});
+
 document.getElementById('kb-search').oninput = () => loadKbTab().catch(error => showFeedback(error.message, 'error'));
 
 function resetPrivateViews() {
@@ -2298,6 +2335,5 @@ function resetPrivateViews() {
   document.getElementById('approval-reason').value = '';
   document.getElementById('ticket-title').value = '';
   document.getElementById('ticket-description').value = '';
-  document.getElementById('app-menu').setAttribute('aria-expanded', 'false');
-  syncNavigation();
+  navigationGroups.forEach(group => { group.open = false; });
 }
