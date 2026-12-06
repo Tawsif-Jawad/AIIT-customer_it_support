@@ -1,0 +1,69 @@
+{
+  "cases": [
+    {
+      "id": "spike",
+      "correct": 0,
+      "extra": 0,
+      "missed": 0
+    },
+    {
+      "id": "sustained-cpu",
+      "correct": 2,
+      "extra": 0,
+      "missed": 0
+    },
+    {
+      "id": "memory-only",
+      "correct": 1,
+      "extra": 0,
+      "missed": 0
+    },
+    {
+      "id": "alternating-signals",
+      "correct": 0,
+      "extra": 0,
+      "missed": 0
+    },
+    {
+      "id": "normal-jitter",
+      "correct": 0,
+      "extra": 0,
+      "missed": 0
+    },
+    {
+      "id": "missing-high-sample",
+      "correct": 0,
+      "extra": 0,
+      "missed": 0
+    },
+    {
+      "id": "delayed-duplicate-buffer",
+      "correct": 1,
+      "extra": 0,
+      "missed": 0
+    },
+    {
+      "id": "disconnect-reconnect",
+      "correct": 2,
+      "extra": 0,
+      "missed": 0
+    },
+    {
+      "id": "repeat-incident",
+      "correct": 3,
+      "extra": 0,
+      "missed": 0
+    },
+    {
+      "id": "simultaneous",
+      "correct": 3,
+      "extra": 0,
+      "missed": 0
+    }
+  ],
+  "correct": 12,
+  "extra": 0,
+  "missed": 0,
+  "precision": 1,
+  "recall": 1
+}

@@ -1,0 +1,368 @@
+[
+  {
+    "id": "spike",
+    "samples": [
+      {
+        "at": 0,
+        "cpu": 20,
+        "memory": 55
+      },
+      {
+        "at": 60000,
+        "cpu": 99,
+        "memory": 55
+      },
+      {
+        "at": 120000,
+        "cpu": 40,
+        "memory": 55
+      },
+      {
+        "at": 180000,
+        "cpu": 35,
+        "memory": 55
+      }
+    ],
+    "expected": []
+  },
+  {
+    "id": "sustained-cpu",
+    "samples": [
+      {
+        "at": 0,
+        "cpu": 93,
+        "memory": 50
+      },
+      {
+        "at": 60000,
+        "cpu": 96,
+        "memory": 50
+      },
+      {
+        "at": 120000,
+        "cpu": 99,
+        "memory": 50
+      },
+      {
+        "at": 180000,
+        "cpu": 95,
+        "memory": 50
+      },
+      {
+        "at": 240000,
+        "cpu": 74,
+        "memory": 50
+      },
+      {
+        "at": 300000,
+        "cpu": 70,
+        "memory": 50
+      }
+    ],
+    "expected": [
+      {
+        "at": 120000,
+        "resource": "cpu",
+        "transition": "OPEN"
+      },
+      {
+        "at": 300000,
+        "resource": "cpu",
+        "transition": "RECOVERED"
+      }
+    ]
+  },
+  {
+    "id": "memory-only",
+    "samples": [
+      {
+        "at": 0,
+        "cpu": 19,
+        "memory": 95
+      },
+      {
+        "at": 60000,
+        "cpu": 19,
+        "memory": 96
+      },
+      {
+        "at": 120000,
+        "cpu": 19,
+        "memory": 97
+      },
+      {
+        "at": 180000,
+        "cpu": 19,
+        "memory": 89
+      },
+      {
+        "at": 240000,
+        "cpu": 19,
+        "memory": 88
+      }
+    ],
+    "expected": [
+      {
+        "at": 120000,
+        "resource": "memory",
+        "transition": "OPEN"
+      }
+    ]
+  },
+  {
+    "id": "alternating-signals",
+    "samples": [
+      {
+        "at": 0,
+        "cpu": 95,
+        "memory": 30
+      },
+      {
+        "at": 60000,
+        "cpu": 40,
+        "memory": 98
+      },
+      {
+        "at": 120000,
+        "cpu": 96,
+        "memory": 40
+      },
+      {
+        "at": 180000,
+        "cpu": 40,
+        "memory": 99
+      }
+    ],
+    "expected": []
+  },
+  {
+    "id": "normal-jitter",
+    "samples": [
+      {
+        "at": 0,
+        "cpu": 28,
+        "memory": 51
+      },
+      {
+        "at": 54000,
+        "cpu": 58,
+        "memory": 60
+      },
+      {
+        "at": 123000,
+        "cpu": 35,
+        "memory": 65
+      },
+      {
+        "at": 186000,
+        "cpu": 47,
+        "memory": 54
+      }
+    ],
+    "expected": []
+  },
+  {
+    "id": "missing-high-sample",
+    "samples": [
+      {
+        "at": 0,
+        "cpu": 99,
+        "memory": 99
+      },
+      {
+        "at": 120000,
+        "cpu": 99,
+        "memory": 99
+      },
+      {
+        "at": 180000,
+        "cpu": 99,
+        "memory": 99
+      }
+    ],
+    "expected": []
+  },
+  {
+    "id": "delayed-duplicate-buffer",
+    "samples": [
+      {
+        "at": 120000,
+        "cpu": 98,
+        "memory": 40
+      },
+      {
+        "at": 0,
+        "cpu": 95,
+        "memory": 40
+      },
+      {
+        "at": 60000,
+        "cpu": 95,
+        "memory": 40
+      },
+      {
+        "at": 60000,
+        "cpu": 95,
+        "memory": 40
+      }
+    ],
+    "expected": [
+      {
+        "at": 120000,
+        "resource": "cpu",
+        "transition": "OPEN"
+      }
+    ]
+  },
+  {
+    "id": "disconnect-reconnect",
+    "samples": [
+      {
+        "at": 0,
+        "cpu": 10,
+        "memory": 95
+      },
+      {
+        "at": 60000,
+        "cpu": 10,
+        "memory": 95
+      },
+      {
+        "at": 120000,
+        "cpu": 10,
+        "memory": 95
+      },
+      {
+        "at": 360000,
+        "cpu": 10,
+        "memory": 68
+      },
+      {
+        "at": 420000,
+        "cpu": 10,
+        "memory": 69
+      }
+    ],
+    "expected": [
+      {
+        "at": 120000,
+        "resource": "memory",
+        "transition": "OPEN"
+      },
+      {
+        "at": 420000,
+        "resource": "memory",
+        "transition": "RECOVERED"
+      }
+    ]
+  },
+  {
+    "id": "repeat-incident",
+    "samples": [
+      {
+        "at": 0,
+        "cpu": 90,
+        "memory": 50
+      },
+      {
+        "at": 60000,
+        "cpu": 91,
+        "memory": 50
+      },
+      {
+        "at": 120000,
+        "cpu": 94,
+        "memory": 50
+      },
+      {
+        "at": 180000,
+        "cpu": 71,
+        "memory": 50
+      },
+      {
+        "at": 240000,
+        "cpu": 69,
+        "memory": 50
+      },
+      {
+        "at": 300000,
+        "cpu": 98,
+        "memory": 50
+      },
+      {
+        "at": 360000,
+        "cpu": 99,
+        "memory": 50
+      },
+      {
+        "at": 420000,
+        "cpu": 99,
+        "memory": 50
+      }
+    ],
+    "expected": [
+      {
+        "at": 120000,
+        "resource": "cpu",
+        "transition": "OPEN"
+      },
+      {
+        "at": 240000,
+        "resource": "cpu",
+        "transition": "RECOVERED"
+      },
+      {
+        "at": 420000,
+        "resource": "cpu",
+        "transition": "OPEN"
+      }
+    ]
+  },
+  {
+    "id": "simultaneous",
+    "samples": [
+      {
+        "at": 0,
+        "cpu": 90,
+        "memory": 92
+      },
+      {
+        "at": 60000,
+        "cpu": 91,
+        "memory": 93
+      },
+      {
+        "at": 120000,
+        "cpu": 94,
+        "memory": 94
+      },
+      {
+        "at": 180000,
+        "cpu": 74,
+        "memory": 96
+      },
+      {
+        "at": 240000,
+        "cpu": 70,
+        "memory": 95
+      }
+    ],
+    "expected": [
+      {
+        "at": 120000,
+        "resource": "cpu",
+        "transition": "OPEN"
+      },
+      {
+        "at": 120000,
+        "resource": "memory",
+        "transition": "OPEN"
+      },
+      {
+        "at": 240000,
+        "resource": "cpu",
+        "transition": "RECOVERED"
+      }
+    ]
+  }
+]

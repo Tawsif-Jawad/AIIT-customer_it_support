@@ -6,13 +6,13 @@ export type OutlookResult =
   | { outcome: 'KNOWLEDGE_UNAVAILABLE' | 'OUTLOOK_UNSUPPORTED' };
 
 export async function outlookGuidance(db: Prisma.TransactionClient, ticketId: string): Promise<OutlookResult> {
-  const ticket = await db.ticket.findUnique({ where: { id: ticketId }, select: { title: true, description: true } });
+  const ticket = await db.ticket.findUnique({ where: { id: ticketId }, select: { sbuId:true, title: true, description: true } });
   const topic = ticket && outlookTopic(ticket.title + ' ' + ticket.description);
   if (!topic) return { outcome: 'OUTLOOK_UNSUPPORTED' };
 
   const approved = outlookArticle(topic);
   const article = await db.knowledgeArticle.findUnique({ where: { id: approved.id } });
-  if (!article?.isApproved || article.slug !== approved.slug || article.category !== approved.category || article.content !== approved.content) {
+  if (!article?.isApproved || (article.sbuId != null && article.sbuId !== ticket?.sbuId) || article.slug !== approved.slug || article.category !== approved.category || article.content !== approved.content) {
     return { outcome: 'KNOWLEDGE_UNAVAILABLE' };
   }
   return {

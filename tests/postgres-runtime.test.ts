@@ -55,6 +55,10 @@ async function workflow(app: API) {
   const it = await signIn(app, 3);
   const cto = await signIn(app, 4);
 
+  const unitKnowledge = await check('own unit knowledge','GET','/api/kb?q=unit-only',200,employee);
+  assert.deepEqual(unitKnowledge.items.map((row:{id:string}) => row.id),['unit-kb']);
+  const foreignKnowledge = await check('other unit knowledge','GET','/api/kb?q=unit-only',200,other);
+  assert.deepEqual(foreignKnowledge.items,[]);
   const profile = await check('session profile', 'GET', '/api/auth/me', 200, employee);
   assert.equal(profile.user.roleName, 'EMPLOYEE');
   await check('unauthenticated', 'GET', '/api/tickets', 401);
@@ -163,6 +167,8 @@ test('PostgreSQL HTTP runtime parity, rollback, concurrent numbering, worker and
   const client = await connectPostgres(env);
   t.after(async () => { await client.$disconnect(); cluster.close(); });
   const source = runtimeFixture();
+  source.knowledgeArticles.push({...source.knowledgeArticles[0],id:'unit-kb',slug:'private-unit-article',
+    title:'Unit-only reference',content:'Unit-only procedure',tags:['unit-only'],sbuId:source.users[0].sbuId});
   await importJsonSnapshot(client, source);
   const app = await createPostgresApiServer(client);
 

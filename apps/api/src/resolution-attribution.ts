@@ -39,3 +39,16 @@ export function resolutionAttribution(tickets: Ticket[], events: TicketEvent[], 
   for (const id of active) counts[latest.get(id) ?? 'unattributed']++;
   return counts;
 }
+
+/** Count distinct scoped tickets with a recorded requester response to a proposed resolution. */
+export function requesterFeedback(tickets: Ticket[], events: TicketEvent[]) {
+  const owners = new Map(tickets.map(ticket => [ticket.id,ticket.requesterId]));
+  const confirmed = new Set<string>();
+  const reopened = new Set<string>();
+  for (const event of events) {
+    if (!event.actorId || event.actorId !== owners.get(event.ticketId) || event.fromStatus !== 'RESOLVED_PENDING_CONFIRMATION') continue;
+    if (event.toStatus === 'CLOSED' && event.eventType === 'STATUS_CHANGED_TO_CLOSED') confirmed.add(event.ticketId);
+    if (event.toStatus === 'REOPENED' && event.eventType === 'STATUS_CHANGED_TO_REOPENED') reopened.add(event.ticketId);
+  }
+  return {confirmed:confirmed.size,reopened:reopened.size};
+}
