@@ -32,3 +32,5 @@ Run the diagnostic scorer with the cohort supplied on stdin. Its automatically s
 node --permission --allow-fs-read='*' scripts/ai/evaluate-diagnostic-shadow.ts < fixtures/ai/diagnostic-shadow-dev.json
 node --permission --allow-fs-read='*' scripts/ai/monitoring/evaluate.ts < fixtures/ai/resource-pressure-dev.json
 ```
+
+Development inputs frozen at SHA-256 8a8d77cf6ff0be7a45e33614100d9a4008d2355cf400a505d03ceba68e0025ce for diagnostic shadow and adca226703208fa6d0a807c72fe15abc2280462c9c216e3c7339718617219a58 for resource pressure. The independent reviewer freezes their own input digest separately.

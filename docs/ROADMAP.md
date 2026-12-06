@@ -219,3 +219,5 @@ Next acceptance gates are a timed stakeholder walkthrough with the named pilot p
 ## Advanced AI intelligence
 
 The isolated advanced intelligence branch adds scoped Gemini advisory, a staff diagnostic projection, SBU-aware knowledge retrieval, requester feedback and resource-pressure fixtures. The next engineering milestone depends on review of the diagnostic catalog, separation of SOCC scenario metadata, and independent evaluation. Production model use and real-device monitoring remain gated by owner approval and release security. See the [implementation and qualification record](ai-intelligence/IMPLEMENTATION.md) and [home acceptance procedure](development-reports/milestone-10/HOME_NETWORK_ACCEPTANCE.md).
+
+The 6 December integration candidate has full local Node regression and a clean dependency audit. Both synthetic container scans still block release. Independent multilingual diagnostic evaluation and the owner-operated home pilot are open. [Integrated readiness](ai-intelligence/ADVANCED_AI_INTEGRATION_REPORT.md)
