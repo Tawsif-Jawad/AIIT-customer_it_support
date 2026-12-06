@@ -1,3 +1,4 @@
+import { openWorkspaceTab } from './workspace-navigation.ts';
 import {test as baseTest,expect,type Page} from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -49,8 +50,7 @@ async function signIn(page:Page,email=employee){
  await page.fill('#login-email-input',email);await page.click('#login-submit-btn');await expect(page.locator('#workspace-section')).toBeVisible();
 }
 async function tab(page:Page,name:string){
- if(await page.locator('body').evaluate(el=>innerWidth<768&&!el.classList.contains('nav-open')))await page.click('#app-menu');
- await page.click(`button[data-tab="${name}"]`);await expect(page.locator('#tab-'+name)).toBeVisible();
+ await openWorkspaceTab(page, name);await expect(page.locator('#tab-'+name)).toBeVisible();
 }
 async function shot(page:Page,name:string){if(process.env.AIIT_AUDIT_EVIDENCE_DIR){const dir=path.resolve(process.env.AIIT_AUDIT_EVIDENCE_DIR,'screenshots');fs.mkdirSync(dir,{recursive:true});await page.screenshot({path:path.join(dir,name+'.png'),fullPage:true});}}
 async function create(page:Page,title:string,category='cat-outlook-config'){
@@ -165,7 +165,15 @@ for(const width of [320,390,768,1440])test(`responsive landing/workspace, menu a
  await page.setViewportSize({width,height:900});await page.goto('/');await expect(page.locator('h1')).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  for(const href of await page.locator('a[href^="#"]').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('href')))){if(href&&href!=='#')expect(await page.locator(href).count()).toBeGreaterThan(0);}
  await signIn(page);await tab(page,'catalog');expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
- if(width<768){await page.click('#app-menu');await page.keyboard.press('Escape');await expect(page.locator('#app-menu')).toBeFocused();}
+ const more = page.locator('#nav-more-label');
+ await more.focus();
+ await page.keyboard.press('Enter');
+ await expect(page.locator('#tab-btn-kb')).toBeVisible();
+ await page.keyboard.press('Tab');
+ await expect(page.locator('#tab-btn-create')).toBeFocused();
+ await page.keyboard.press('Escape');
+ await expect(more).toBeFocused();
+ await expect(page.locator('#tab-btn-kb')).toBeHidden();
  await shot(page,'workspace-'+width);
 });
 
@@ -195,7 +203,7 @@ test('ticket filters, pagination, keyboard activation and required form fields w
 test('sampled text contrast is measured without assuming whole-app accessibility',async({page})=>{
  await signIn(page);
  const samples=[];
- for(const selector of ['#workspace-greeting','#workspace-context','#quick-create'])samples.push(await page.locator(selector).evaluate(el=>{
+ for(const selector of ['#home-welcome','.home-hero > p','#quick-help-ask'])samples.push(await page.locator(selector).evaluate(el=>{
   const rgb=(value:string)=>value.match(/[\d.]+/g)!.map(Number);let bg=[255,255,255];let parent:Element|null=el;
   while(parent){const c=rgb(getComputedStyle(parent).backgroundColor);if(c.length<4||c[3]>0){bg=c.slice(0,3).map((n,i)=>n*(c[3]??1)+255*(1-(c[3]??1)));break;}parent=parent.parentElement;}
   const style=getComputedStyle(el),fg=rgb(style.color);const lum=(c:number[])=>c.map(n=>{const s=n/255;return s<=0.04045?s/12.92:((s+0.055)/1.055)**2.4;}).reduce((n,v,i)=>n+v*[0.2126,0.7152,0.0722][i],0);
@@ -271,7 +279,7 @@ test('Support retries authentication after a temporary API outage', async ({ pag
   await page.getByRole('link', { name: /^Get support/ }).click();
   await expect(page.locator('#auth-mode-notice')).toContainText('Sign-in is temporarily unavailable');
   await expect(page.locator('#login-submit-btn')).toBeHidden();
-  await page.getByRole('button', { name: 'Retry health' }).click();
+  await page.getByRole('button', { name: 'Try again', exact: true }).click();
   await expect(page.locator('#login-submit-btn')).toBeEnabled();
   await page.locator('#login-email-input').fill(employee);
   await page.locator('#login-submit-btn').click();

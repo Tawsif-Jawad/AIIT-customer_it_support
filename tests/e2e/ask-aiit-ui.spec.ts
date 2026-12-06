@@ -66,6 +66,36 @@ test('home composer asks AIIT, shows cited guides, keeps the conversation after 
   expect(errors).toEqual([]);
 });
 
+test('Home shows six illustrated topics and opens the selected support path', async ({ page }) => {
+  await signIn(page);
+  await expect(page.locator('.nav-primary .tab-btn')).toHaveCount(4);
+  await expect(page.locator('#metrics-container')).toBeHidden();
+  await expect(page.locator('#retry-health')).toBeHidden();
+  await expect(page.locator('.home-topics button:has(svg use)')).toHaveCount(6);
+
+  await page.getByRole('button', { name: 'Office equipment', exact: true }).click();
+  await expect(page.locator('#ticket-category')).toHaveValue('cat-equipment-handover');
+  await page.locator('#tab-btn-dashboard').click();
+
+  const asked = page.waitForRequest(request => request.url().endsWith('/api/ai/ask'));
+  await page.getByRole('button', { name: 'Wi-Fi & Internet', exact: true }).click();
+  expect((await asked).postDataJSON().message).toContain('Wi-Fi');
+  await expect(page.locator('#tab-assistant')).toBeVisible();
+});
+
+test('the connection notice appears only when support is unavailable and clears on retry', async ({ page }) => {
+  await page.route('**/api/health', route => route.fulfill({
+    status: 503, json: { error: { message: 'Synthetic outage' } },
+  }));
+  await signIn(page);
+  await expect(page.locator('#connection-status')).toHaveAttribute('data-state', 'down');
+  await expect(page.locator('#connection-notice')).toContainText('trouble connecting');
+  await page.unroute('**/api/health');
+  await page.locator('#retry-health').click();
+  await expect(page.locator('#connection-notice')).toBeHidden();
+  await expect(page.locator('#connection-status')).toHaveAttribute('data-state', 'ready');
+});
+
 test('a vague message gets one clarifying question before any request is sent', async ({ page }) => {
   await signIn(page);
   await page.click('button[data-tab="assistant"]');
@@ -129,6 +159,11 @@ test('Bangla conversation and reduced motion', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await signIn(page);
   await page.selectOption('#lang-select', 'bn');
+  const topic = page.getByRole('button', { name: 'ওয়াই-ফাই ও ইন্টারনেট', exact: true });
+  await expect(topic).toBeVisible();
+  expect(await topic.evaluate(el => getComputedStyle(el).animationName)).toBe('none');
+  expect(await topic.evaluate(el => getComputedStyle(el).transitionDuration)).toBe('0s');
+  expect(await page.locator('.home-orb').evaluate(el => getComputedStyle(el).animationName)).toBe('none');
   await page.click('button[data-tab="assistant"]');
   await page.fill('#assistant-input', 'ইন্টারনেট কাজ করছে না');
   await page.press('#assistant-input', 'Enter');

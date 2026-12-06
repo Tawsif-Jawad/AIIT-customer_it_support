@@ -1,3 +1,4 @@
+import { openWorkspaceTab, revealWorkspaceTab } from './workspace-navigation.ts';
 import { test, expect } from '@playwright/test';
 import { DeviceAgentClient, detectHostPlatform, type AgentTransport } from '../../apps/worker/src/device-agent.ts';
 
@@ -19,10 +20,10 @@ test.describe('Terminal & Automation Dashboard End-to-End Browser Slice', () => 
     await page.fill('#login-email-input', 'it@example.test');
     await page.click('#login-submit-btn');
     await expect(page.getByTestId('active-user-badge')).toContainText('Synthetic IT Administrator');
-    await expect(page.locator('#tab-btn-terminal')).toBeVisible();
+    await expect(await revealWorkspaceTab(page, 'terminal')).toBeVisible();
 
     // 3. Open Terminal & Automation dashboard
-    await page.click('#tab-btn-terminal');
+    await openWorkspaceTab(page, 'terminal');
     await expect(page.locator('#tab-terminal')).toBeVisible();
 
     // 4. Issue enrollment token via the Terminal & Automation UI form itself!

@@ -90,6 +90,7 @@
     const text = document.createElement('p');
     text.textContent = view.text;
     body.append(strong, text);
+    el.insertAdjacentHTML('afterbegin', supportGraphic('health', 'device-health-ring'));
     el.append(pill, body);
     if (view.tone === 'warn') {
       const actions = document.createElement('div');

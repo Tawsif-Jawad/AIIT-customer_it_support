@@ -226,26 +226,26 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
           <option value="bn">বাংলা</option>
         </select>
       </label>
+      <div id="connection-status" data-state="checking" role="status">
+        <span id="health-pill" class="sr-only">Checking connection…</span>
+      </div>
       <div id="user-header-controls" style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;"></div>
     </div>
   </header>
 
   <main class="container" role="main">
     ${synthetic ? '<p class="banner-mock" id="synthetic-env-banner"><strong>SYNTHETIC ENVIRONMENT — FICTIONAL DATA</strong></p>' : ''}
-    <div class="banner-mock" role="status">
-      <span id="support-safety-banner">Office IT Support Assistant — Clear step-by-step help, with our IT Support team ready whenever you need a person.</span>
-      <div style="display:flex;gap:10px;align-items:center">
-        <span id="health-pill" class="badge badge-status">Checking connection…</span>
-        <button class="btn-secondary" id="retry-health" type="button" style="padding:6px 12px;min-height:36px;font-size:12px">Retry health</button>
-      </div>
+    <div id="connection-notice" class="connection-notice" hidden>
+      <span id="connection-message" role="status"></span>
+      <button class="btn-secondary" id="retry-health" type="button">Try again</button>
     </div>
+    <span id="support-safety-banner" class="sr-only">Office IT Support Assistant</span>
 
     <div id="global-feedback" aria-live="polite"></div>
 
     <!-- SIGN-IN VIEW -->
     <section id="login-section" class="card" style="max-width: 560px; margin: 2rem auto;">
-      <div class="login-art" aria-hidden="true">✧</div>
-      <div class="eyebrow" style="margin-bottom:14px">Office IT Support</div>
+      <svg class="login-art" viewBox="0 0 320 146" aria-hidden="true"><use href="/assets/support-graphics.svg#signin"/></svg>
       <h2 id="login-heading">Sign in to get IT help</h2>
       <p id="auth-mode-notice" style="color: var(--text-muted); font-size: 0.92rem; margin-bottom: 1.1rem;">
         Checking sign-in options…
@@ -263,7 +263,46 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
     </section>
 
     <!-- AUTHENTICATED WORKSPACE -->
-    <div id="workspace-section" style="display: none;">
+    <div id="workspace-section" style="display: none;" tabindex="-1">
+      <nav class="tabs" id="workspace-navigation" aria-label="Main Support Menu">
+        <div class="nav-primary" id="nav-primary">
+          <button class="tab-btn active" data-tab="dashboard" id="tab-btn-dashboard" type="button">Home</button>
+          <button class="tab-btn" data-tab="assistant" id="tab-btn-assistant" type="button">Ask AIIT</button>
+          <button class="tab-btn" data-tab="tickets" id="tab-btn-tickets" type="button">My Requests</button>
+          <button class="tab-btn" data-tab="notifications" id="tab-btn-notifications" type="button">Notifications</button>
+        </div>
+        <details class="nav-group" id="nav-support" hidden>
+          <summary id="nav-support-label">Support Tools</summary>
+          <div class="nav-popover" id="nav-support-items">
+          </div>
+        </details>
+        <details class="nav-group" id="nav-devices" hidden>
+          <summary id="nav-devices-label">Devices &amp; Approvals</summary>
+          <div class="nav-popover" id="nav-devices-items">
+            <button class="tab-btn" data-tab="approvals" id="tab-btn-approvals" type="button" style="display:none;">Waiting for Approval</button>
+            <button class="tab-btn" data-tab="terminal" id="tab-btn-terminal" type="button" style="display:none;">Terminal &amp; Automation</button>
+          </div>
+        </details>
+        <details class="nav-group" id="nav-reports" hidden>
+          <summary id="nav-reports-label">Admin &amp; Reports</summary>
+          <div class="nav-popover" id="nav-reports-items">
+            <button class="tab-btn" data-tab="sla" id="tab-btn-sla" type="button" style="display:none;">Reports &amp; Support Targets</button>
+            <button class="tab-btn" data-tab="cto" id="tab-btn-cto" type="button" style="display:none;">CTO Review &amp; Critical Issues</button>
+            <button class="tab-btn" data-tab="audit" id="tab-btn-audit" type="button" style="display:none;">Activity History &amp; System Status</button>
+          </div>
+        </details>
+        <details class="nav-group" id="nav-more">
+          <summary id="nav-more-label">More</summary>
+          <div class="nav-popover" id="nav-more-items">
+            <button class="tab-btn" data-tab="create" id="tab-btn-create" type="button">Get IT Help</button>
+            <button class="tab-btn" data-tab="assets" id="tab-btn-assets" type="button">My Equipment</button>
+            <button class="tab-btn" data-tab="kb" id="tab-btn-kb" type="button">Help and Solutions</button>
+            <button class="tab-btn" data-tab="catalog" id="tab-btn-catalog" type="button">Common Services</button>
+            <button class="tab-btn" data-tab="profile" id="tab-btn-profile" type="button">My Profile</button>
+          </div>
+        </details>
+      </nav>
+
       <div class="workspace-heading">
         <div>
           <div class="eyebrow" id="workspace-breadcrumb">Home</div>
@@ -275,27 +314,10 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
 
       <div class="grid-metrics" id="metrics-container"></div>
 
-      <nav class="tabs" id="workspace-navigation" aria-label="Main Support Menu">
-        <button class="tab-btn active" data-tab="dashboard" id="tab-btn-dashboard" type="button">Home</button>
-        <button class="tab-btn" data-tab="create" id="tab-btn-create" type="button">Get IT Help</button>
-        <button class="tab-btn" data-tab="tickets" id="tab-btn-tickets" type="button">My Requests</button>
-        <button class="tab-btn" data-tab="assets" id="tab-btn-assets" type="button">My Equipment</button>
-        <button class="tab-btn" data-tab="kb" id="tab-btn-kb" type="button">Help and Solutions</button>
-        <button class="tab-btn" data-tab="notifications" id="tab-btn-notifications" type="button">Notifications</button>
-        <button class="tab-btn" data-tab="assistant" id="tab-btn-assistant" type="button">Ask AIIT</button>
-        <button class="tab-btn" data-tab="catalog" id="tab-btn-catalog" type="button">Common Services</button>
-        <button class="tab-btn" data-tab="approvals" id="tab-btn-approvals" type="button" style="display:none;">Waiting for Approval</button>
-        <button class="tab-btn" data-tab="terminal" id="tab-btn-terminal" type="button" style="display:none;">Terminal &amp; Automation</button>
-        <button class="tab-btn" data-tab="sla" id="tab-btn-sla" type="button" style="display:none;">Reports &amp; Support Targets</button>
-        <button class="tab-btn" data-tab="cto" id="tab-btn-cto" type="button" style="display:none;">CTO Review &amp; Critical Issues</button>
-        <button class="tab-btn" data-tab="audit" id="tab-btn-audit" type="button" style="display:none;">Activity History &amp; System Status</button>
-        <button class="tab-btn" data-tab="profile" id="tab-btn-profile" type="button">My Profile</button>
-      </nav>
-
       <!-- TAB: HOME / OVERVIEW -->
       <section id="tab-dashboard" class="tab-panel" style="display:none">
-        <div id="device-health-banner" class="health-banner-slot" aria-live="polite"></div>
         <div id="employee-home-hero"></div>
+        <div id="device-health-banner" class="health-banner-slot" aria-live="polite"></div>
         <div id="role-home-summary"></div>
         <div id="device-health-panel"></div>
         <div class="overview-grid" id="default-overview-grid">
@@ -314,7 +336,7 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
       <section id="tab-assistant" class="tab-panel" style="display:none">
         <div class="ask-aiit">
           <div class="ask-header">
-            <span class="ask-avatar" aria-hidden="true">A</span>
+            <svg class="assistant-orb ask-avatar" viewBox="0 0 96 96" aria-hidden="true"><use href="/assets/support-graphics.svg#assistant"/></svg>
             <div><h2 id="assistant-heading">Ask AIIT</h2><p id="assistant-subtitle">Your personal IT assistant</p></div>
             <div class="ask-actions">
               <button class="btn-secondary" id="assistant-new" type="button">New conversation</button>
@@ -547,7 +569,9 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
     let ticketPage = 1;
     let ticketPages = 1;
     let lastSummary = null;
-    let lastHealth = null;
+    let healthState = 'checking';
+    let signInNoticeKey = 'signingInCheck';
+    let signInUnavailable = false;
 
     function i18n() {
       return (typeof window !== 'undefined' && window.AIIT_I18N) ? window.AIIT_I18N : null;
@@ -560,7 +584,7 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
     function showFeedback(message, type = 'success') {
       const box = document.getElementById('global-feedback');
       if (!box) return;
-      box.innerHTML = '<div class="' + (type === 'error' ? 'alert-error' : 'alert-success') + '" role="alert">' + escapeHtml(message) + '</div>';
+      box.innerHTML = '<div class="' + (type === 'error' ? 'alert-error' : 'alert-success') + '" role="alert">' + (type === 'error' ? '' : supportGraphic('check', 'feedback-check')) + escapeHtml(message) + '</div>';
       const shown = box.firstElementChild;
       setTimeout(() => { if (shown?.parentElement === box) shown.remove(); }, 7000);
     }
@@ -615,30 +639,36 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
       return data;
     }
 
+    function supportGraphic(name, className = '') {
+      return '<svg class="' + className + '" aria-hidden="true" focusable="false"><use href="/assets/support-graphics.svg#' + name + '"/></svg>';
+    }
+
+    function renderConnection() {
+      const keys = { checking: 'healthChecking', ready: 'healthReady', degraded: 'healthDegraded', down: 'healthDown' };
+      const unavailable = signInUnavailable && !currentUser;
+      const label = trText(unavailable ? 'signInUnavailable' : keys[healthState]);
+      const status = document.getElementById('connection-status');
+      status.dataset.state = unavailable ? 'down' : healthState;
+      status.title = label;
+      document.getElementById('health-pill').textContent = label;
+      document.getElementById('connection-message').textContent = label;
+      document.getElementById('connection-notice').hidden = !unavailable && healthState !== 'degraded' && healthState !== 'down';
+    }
+
     async function loadHealth() {
       try {
         const health = await apiFetch('/api/health', { acceptError: true });
         if (typeof health.status !== 'string') throw new Error('Invalid health response');
-        lastHealth = health;
-        const pill = document.getElementById('health-pill');
-        if (pill) {
-          pill.textContent = health.status === 'DEGRADED'
-            ? trText('healthDegraded', 'Support Partially Available')
-            : trText('healthReady', 'Support System Online');
-          pill.className = 'badge ' + (health.status === 'DEGRADED' ? 'badge-it' : 'badge-resolved');
-        }
+        healthState = health.status === 'DEGRADED' ? 'degraded' : 'ready';
         const healthBox = document.getElementById('connector-health-box');
         if (healthBox) {
           healthBox.innerHTML = '<pre style="background:#24232a;color:#f4f1fa;padding:0.85rem;border-radius:8px;overflow:auto;font-size:0.8rem;">' +
             escapeHtml(JSON.stringify({ status: health.status, components: health.components }, null, 2)) + '</pre>';
         }
-      } catch (e) {
-        const pill = document.getElementById('health-pill');
-        if (pill) {
-          pill.textContent = trText('healthDown', 'Support Connection Issue — Try Again');
-          pill.className = 'badge badge-it';
-        }
+      } catch {
+        healthState = 'down';
       }
+      renderConnection();
     }
 
     async function initAuth() {
@@ -647,6 +677,8 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
       void loadHealth();
       const config = await apiFetch('/api/auth/config').catch(() => null);
       const development = config?.mode === 'development';
+      signInUnavailable = !development && !config?.ready;
+      renderConnection();
       const enterpriseButton = document.getElementById('enterprise-login-btn');
       const devIdentityGroup = document.getElementById('dev-identity-group');
       const devEmailGroup = document.getElementById('dev-email-group');
@@ -659,9 +691,8 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
       } else {
         document.getElementById('login-identity-select').style.display = 'none';
         document.getElementById('login-email-input').style.display = 'none';
-        document.getElementById('auth-mode-notice').textContent = config?.mode === 'enterprise'
-          ? (config.ready ? trText('enterpriseNoticeReady', 'Enterprise sign-in is active. Sign in with your office email and password.') : 'Enterprise sign-in is configured, but not ready right now.')
-          : trText('signInUnavailable', 'Sign-in is temporarily unavailable. Please wait a moment and click "Retry health" to try again.');
+        signInNoticeKey = config?.mode === 'enterprise' && config.ready ? 'signInSub' : 'signInUnavailable';
+        document.getElementById('auth-mode-notice').textContent = trText(signInNoticeKey);
       }
       const existing = await apiFetch('/api/auth/me', { acceptError: true }).catch(() => null);
       if (existing?.error?.code === 'WORKSTATION_IDENTITY_DENIED' && window.blockWorkstationIdentity) {
@@ -691,7 +722,8 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
         '<option value="' + escapeHtml(u.email) + '">' + escapeHtml(u.displayName) + ' (' + escapeHtml(u.roleName) + ' - ' + escapeHtml(u.sbuCode) + ')</option>'
       ).join('');
       if (previousEmail && data.identities.some(u => u.email === previousEmail)) select.value = previousEmail;
-      document.getElementById('auth-mode-notice').textContent = trText('devNoticeReady', 'Test mode is active. Choose a test account or enter an email address to sign in.');
+      signInNoticeKey = 'devNoticeReady';
+      document.getElementById('auth-mode-notice').textContent = trText(signInNoticeKey);
     }
 
     document.getElementById('retry-health').onclick = () => {
@@ -714,8 +746,8 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
         });
         authToken = ''; csrfToken = res.csrfToken || ''; sessionEpoch++;
         currentUser = res.user;
-        showFeedback((i18n()?.lang === 'bn' ? 'স্বাগতম, ' : 'Welcome, ') + currentUser.displayName + '!');
         await renderAuthenticatedWorkspace();
+        document.getElementById('workspace-section').focus();
       } catch (err) {
         showFeedback(err.message, 'error');
       } finally { button.disabled = false; }
@@ -729,6 +761,7 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
       document.getElementById('workspace-section').style.display = 'none';
 
       const isAdminOrCto = currentUser.roleName === 'IT_ADMIN' || currentUser.roleName === 'CTO';
+      document.body.classList.toggle('staff-workspace', isAdminOrCto);
       document.getElementById('tab-btn-approvals').style.display = isAdminOrCto ? 'inline-block' : 'none';
       document.getElementById('tab-btn-terminal').style.display = isAdminOrCto ? 'inline-block' : 'none';
       document.getElementById('tab-btn-sla').style.display = isAdminOrCto ? 'inline-block' : 'none';
@@ -779,14 +812,7 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
           '<div class="metric-card"><div class="metric-label">' + (isBn ? 'আইটি সাপোর্ট পরিচালনা করছে' : 'Handled by IT Support') + '</div><div class="metric-value">' + summary.assignedToIT + '</div></div>' +
           '<div class="metric-card"><div class="metric-label">' + (isBn ? 'সিটিও পর্যালোচনায়' : 'Sent to CTO for Review') + '</div><div class="metric-value" style="color:var(--critical);">' + summary.escalatedToCTO + '</div></div>';
       } else {
-        const isBn = i18n()?.lang === 'bn';
-        const closedCount = summary.byStatus?.CLOSED || 0;
-        const activeCount = Math.max(0, summary.totalAccessibleTickets - closedCount - summary.aiResolvedPendingConfirmation);
-        metricsBox.innerHTML =
-          '<div class="metric-card"><div class="metric-label">' + (isBn ? 'আমার মোট অনুরোধ' : 'My Total Requests') + '</div><div class="metric-value" data-testid="metric-total">' + summary.totalAccessibleTickets + '</div></div>' +
-          '<div class="metric-card"><div class="metric-label">' + (isBn ? 'আপনার মতামত প্রয়োজন' : 'Needs Your Reply') + '</div><div class="metric-value">' + summary.aiResolvedPendingConfirmation + '</div></div>' +
-          '<div class="metric-card"><div class="metric-label">' + (isBn ? 'বর্তমানে কাজ চলছে' : 'Being Handled Now') + '</div><div class="metric-value">' + activeCount + '</div></div>' +
-          '<div class="metric-card"><div class="metric-label">' + (isBn ? 'সমাধান সম্পন্ন' : 'Completed Requests') + '</div><div class="metric-value">' + closedCount + '</div></div>';
+        metricsBox.innerHTML = '<span class="sr-only" data-testid="metric-total">' + summary.totalAccessibleTickets + '</span>';
       }
 
       ticketPages = ticketsRes.pagination.totalPages;
@@ -810,7 +836,14 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
     function renderTicketList() {
       const container = document.getElementById('ticket-list-container');
       if (currentTickets.length === 0) {
-        container.innerHTML = '<p style="color:var(--text-muted);padding:1rem 0;">' + escapeHtml(trText('noRequestsMatch', 'No support requests match your current filter.')) + '</p>';
+        const filtered = ['filter-search', 'filter-status', 'filter-severity'].some(id => document.getElementById(id).value) ||
+          document.getElementById('filter-assigned-to-me').checked;
+        const canAsk = !document.body.classList.contains('staff-workspace');
+        container.innerHTML = '<div class="empty-state illustrated-empty">' + supportGraphic('empty') + '<p>' +
+          escapeHtml(trText(filtered || !canAsk ? 'noRequestsMatch' : 'homeAllClear')) + '</p>' +
+          (canAsk && !filtered ? '<button class="btn-secondary" type="button">Ask AIIT</button>' : '') + '</div>';
+        const button = container.querySelector('button');
+        if (button) button.onclick = () => switchTab('assistant');
         return;
       }
       const mod = i18n();
@@ -970,15 +1003,16 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
     }
 
     function switchTab(tabName) {
-      document.body.classList.remove('nav-open');
-      document.getElementById('app-menu').setAttribute('aria-expanded', 'false');
-      if (typeof onWorkspaceTab === 'function') onWorkspaceTab(tabName);
       document.querySelectorAll('.tab-btn').forEach(b => {
-        b.classList.toggle('active', b.getAttribute('data-tab') === tabName);
+        const active = b.dataset.tab === tabName;
+        b.classList.toggle('active', active);
+        if (active) b.setAttribute('aria-current', 'page');
+        else b.removeAttribute('aria-current');
       });
       document.querySelectorAll('.tab-panel').forEach(p => {
         p.style.display = p.id === 'tab-' + tabName ? 'block' : 'none';
       });
+      if (typeof onWorkspaceTab === 'function') onWorkspaceTab(tabName);
       if (tabName === 'assets') loadPanel(loadAssetsTab, 'assets-container');
       if (tabName === 'kb') loadPanel(loadKbTab, 'kb-container');
       if (tabName === 'approvals') loadPanel(loadApprovalsTab, 'approvals-container');
@@ -1064,6 +1098,7 @@ export function createWebServer(apiTargetUrl = API_URL, synthetic = false): http
       '/assets/workstation-embed.js': ['workstation-embed.js', 'text/javascript'],
       '/assets/workstation-embed.css': ['workstation-embed.css', 'text/css'],
       '/assets/grain.svg': ['grain.svg', 'image/svg+xml'],
+      '/assets/support-graphics.svg': ['support-graphics.svg', 'image/svg+xml'],
       '/assets/atmosphere.svg': ['atmosphere.svg', 'image/svg+xml'],
     };
     const requestUrl = new URL(url, 'http://localhost');

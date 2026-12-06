@@ -1,3 +1,4 @@
+import { openWorkspaceTab } from './workspace-navigation.ts';
 import { test as base, expect } from "@playwright/test";
 import { connectPostgres } from "../../apps/api/src/postgres-runtime.ts";
 import { disposablePostgres } from "../support/disposable-postgres.ts";
@@ -37,7 +38,7 @@ test("enterprise sign-in restores a cookie session, creates an authorized reques
   await expect(page.locator("#enterprise-login-btn")).toBeVisible();
   await expect(page.locator("#login-submit-btn")).toBeHidden();
   await expect(page.locator("#auth-mode-notice")).toContainText(
-    "Enterprise sign-in",
+    "Use your office account",
   );
   await page.click("#enterprise-login-btn");
   await expect(page.locator("#workspace-section")).toBeVisible();
@@ -55,7 +56,7 @@ test("enterprise sign-in restores a cookie session, creates an authorized reques
   ).not.toContain("SYNTHETIC_ACCESS");
   await page.reload();
   await expect(page.locator("#workspace-section")).toBeVisible();
-  await page.click('button[data-tab="create"]');
+  await openWorkspaceTab(page, 'create');
   await page.selectOption("#ticket-category", "cat-outlook-config");
     await page.selectOption('#ticket-service-osPlatform', 'macOS');
   await page.fill("#ticket-title", "OIDC browser isolated request");

@@ -26,3 +26,8 @@ body.app-page.aiit-embed.authenticated .container,
 body.app-page.aiit-embed .container { padding: 8px 16px 16px !important; }
 body.app-page.aiit-embed .app-menu { display: none !important; }
 body.app-page.aiit-embed header { min-height: 0; }
+
+/* The embedded workstation supplies its own navigation and connection chrome. */
+body.aiit-embed #connection-status,
+body.aiit-embed #connection-notice,
+body.aiit-embed #workspace-navigation > :is(.nav-primary, .nav-group) { display: none !important; }

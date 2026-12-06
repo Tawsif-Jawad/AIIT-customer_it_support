@@ -213,6 +213,7 @@
     byId('assistant-contact').disabled = busy || state.submitting;
     byId('assistant-new').disabled = busy;
     input.disabled = busy || state.submitting;
+    byId('tab-assistant').classList.toggle('assistant-is-thinking', thinking);
     log.replaceChildren();
     const previousDisclosure = summary.querySelector('details');
     summary.replaceChildren();
@@ -387,6 +388,9 @@
           notes: note || (status === 'CLOSED' ? 'Requester confirmed the result in Ask AIIT.' : 'Requester still needs help after checking the result.'),
         }) });
         ticket = result.ticket;
+        if (status === 'CLOSED') {
+          showFeedback(say('Glad it’s working! Your request is complete.', 'এখন কাজ করছে! আপনার অনুরোধ সম্পন্ন হয়েছে।'));
+        }
       } catch (error) {
         if (error.status === 409) await refreshTicket();
         throw error;
