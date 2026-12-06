@@ -198,3 +198,16 @@ test('reduce motion is a persistent account setting and the account menu closes 
   await page.reload();
   expect(await page.evaluate(() => document.documentElement.dataset.motion)).toBe('reduced');
 });
+
+test('Ask AIIT rejects a credential from the home composer before saving the draft', async ({page}) => {
+  await page.goto('/app');
+  await page.locator('#login-email-input').fill('employee@example.test');
+  await page.locator('#login-submit-btn').click();
+  const input = page.locator('#quick-help-input');
+  await input.fill('My password is fixture-secret');
+  await input.press('Enter');
+  await expect(page.locator('#assistant-feedback')).toContainText('Please remove passwords');
+  const history = await page.evaluate(() => Object.entries(sessionStorage)
+    .filter(([key]) => key.startsWith('aiit-ask:')).map(([,value]) => value).join(''));
+  expect(history).not.toContain('fixture-secret');
+});
