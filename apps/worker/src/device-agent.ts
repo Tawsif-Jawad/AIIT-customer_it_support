@@ -36,11 +36,24 @@ import {
   resolvePlatformExecutionArgs,
   sanitizeTerminalOutput,
   validateCommandParameters,
+  type AgentHeartbeatTelemetrySummary,
+  type AgentTelemetryReport,
   type DeviceCapability,
   type SignedAgentJobEnvelope,
   type SupportedPlatform,
 } from '../../../packages/shared/src/index.ts';
-import { verifyAgentJobEnvelope } from '../../../packages/shared/src/agent-envelope.ts';
+import { signAgentTelemetryEnvelope, verifyAgentJobEnvelope } from '../../../packages/shared/src/agent-envelope.ts';
+import {
+  OfflineTelemetryBuffer,
+  collectEndpointTelemetrySnapshot,
+  createDefaultTelemetryDeps,
+  telemetryCollectorConfigFromEnv,
+  type CpuTickSnapshot,
+  type TelemetryCollectorConfig,
+  type TelemetryCollectorDeps,
+} from './telemetry/index.ts';
+
+export * from './telemetry/index.ts';
 
 function measureApprovedCache(tempRootDir = os.tmpdir()) {
   try {
@@ -79,10 +92,11 @@ export function detectHostCapabilities(platform = detectHostPlatform()): DeviceC
   return {
     shells,
     diagnosticCategories: ['NETWORK', 'SYSTEM', 'SERVICES', 'ENTERPRISE'],
+    telemetryProtocolVersion: '1.0',
     ...(platform === 'linux' ? { storageDiagnosticVersion: '1.0.0' } : {}),
     repairCapable: true,
     elevatedHelperConfigured: false,
-    agentVersion: '1.1.0',
+    agentVersion: '1.2.0',
     arch: os.arch(),
     osRelease: `${os.type()} ${os.release()}`,
   };
@@ -752,8 +766,23 @@ export function loadAgentCredentialsFile(filePath: string): AgentCredentials {
   return parsed;
 }
 
+export interface DeviceAgentTelemetryOptions {
+  /** Force telemetry on (`true`), off (`false`), or negotiate via server heartbeat (`undefined`). */
+  enabled?: boolean;
+  /** Polling cadence for multi-signal telemetry collection (ms). */
+  intervalMs?: number;
+  /** Durable `0600` offline buffer path. Defaults to `<stateFilePath>.telemetry-buffer.json` if stateFilePath is set. */
+  bufferFilePath?: string;
+  maxBufferedItems?: number;
+  maxBufferedAgeMs?: number;
+  collectorConfig?: TelemetryCollectorConfig;
+  collectorDeps?: Partial<TelemetryCollectorDeps>;
+  now?: () => number;
+}
+
 /**
  * Stateful Device Agent instance capable of enrolling, sending heartbeats,
+ * collecting continuous multi-signal OS telemetry with offline buffering,
  * persisting replay nonces across restarts, claiming signed jobs, streaming sanitized output,
  * and handling cancellation/emergency stop.
  */
@@ -764,6 +793,13 @@ export class DeviceAgentClient {
   private readonly activeAbortControllers = new Map<string, AbortController>();
   private readonly tempRootDir?: string;
   private readonly stateFilePath?: string;
+  private readonly telemetryOptions?: DeviceAgentTelemetryOptions;
+  private readonly telemetryBuffer: OfflineTelemetryBuffer;
+  private readonly collectorDeps: TelemetryCollectorDeps;
+  private readonly collectorConfig: TelemetryCollectorConfig;
+  private readonly nowFn: () => number;
+  private previousCpuTicks: CpuTickSnapshot | null = null;
+  private latestCollectorErrors: string[] = [];
   private timer: NodeJS.Timeout | null = null;
   private runningLoop = false;
 
@@ -772,14 +808,34 @@ export class DeviceAgentClient {
     transport?: AgentTransport,
     tempRootDir?: string,
     stateFilePath?: string,
-    tlsOptions?: TlsTransportOptions
+    tlsOptions?: TlsTransportOptions,
+    telemetryOptions?: DeviceAgentTelemetryOptions
   ) {
     this.credentials = credentials;
     this.transport = transport || new HttpLoopbackAgentTransport(credentials.apiBaseUrl, tlsOptions);
     this.tempRootDir = tempRootDir;
     this.stateFilePath = stateFilePath;
+    this.telemetryOptions = telemetryOptions;
+    this.nowFn = telemetryOptions?.now ?? (() => Date.now());
+    const startedMs = this.nowFn();
+    this.collectorDeps = createDefaultTelemetryDeps(credentials.platform, startedMs, {
+      now: this.nowFn,
+      ...telemetryOptions?.collectorDeps,
+    });
+    this.collectorConfig = telemetryOptions?.collectorConfig ?? telemetryCollectorConfigFromEnv();
+    const defaultBufPath =
+      telemetryOptions?.bufferFilePath ?? (stateFilePath ? `${path.resolve(stateFilePath)}.telemetry-buffer.json` : undefined);
+    this.telemetryBuffer = new OfflineTelemetryBuffer({
+      filePath: defaultBufPath,
+      maxItems: telemetryOptions?.maxBufferedItems,
+      maxAgeMs: telemetryOptions?.maxBufferedAgeMs,
+      now: this.nowFn,
+    });
+    if (telemetryOptions?.intervalMs && telemetryOptions.intervalMs >= 1_000) {
+      this.telemetryIntervalMs = telemetryOptions.intervalMs;
+    }
 
-    const now = Date.now();
+    const now = this.nowFn();
     for (const item of credentials.seenNonces || []) {
       if (item && typeof item.nonce === 'string' && item.expiresAtMs > now) {
         this.seenNonces.set(item.nonce, item.expiresAtMs);
@@ -810,6 +866,7 @@ export class DeviceAgentClient {
     tempRootDir?: string;
     stateFilePath?: string;
     tlsOptions?: TlsTransportOptions;
+    telemetryOptions?: DeviceAgentTelemetryOptions;
   }): Promise<DeviceAgentClient> {
     const platform = params.platform || detectHostPlatform();
     const hostname = params.hostname || os.hostname();
@@ -846,7 +903,7 @@ export class DeviceAgentClient {
       saveAgentCredentialsFile(params.stateFilePath, creds);
     }
 
-    return new DeviceAgentClient(creds, transport, params.tempRootDir, params.stateFilePath, params.tlsOptions);
+    return new DeviceAgentClient(creds, transport, params.tempRootDir, params.stateFilePath, params.tlsOptions, params.telemetryOptions);
   }
 
   public getIdentity() {
@@ -884,34 +941,157 @@ export class DeviceAgentClient {
 
   private healthIntervalMs: number | null = null;
   private lastHealthSampleMs = Number.NEGATIVE_INFINITY;
+  private telemetryIntervalMs: number | null = null;
+  private lastTelemetrySampleAtMs = Number.NEGATIVE_INFINITY;
+
+  public getBufferedTelemetryCount(): number {
+    return this.telemetryBuffer.size();
+  }
+
+  private isMultiSignalTelemetryActive(): boolean {
+    if (this.telemetryOptions?.enabled === false) return false;
+    return this.telemetryOptions?.enabled === true || this.telemetryIntervalMs !== null;
+  }
+
+  public async collectTelemetrySample(nowMs = this.nowFn()): Promise<AgentTelemetryReport> {
+    const capabilities = detectHostCapabilities(this.credentials.platform);
+    const snapshot = await collectEndpointTelemetrySnapshot(
+      this.collectorDeps,
+      this.collectorConfig,
+      this.previousCpuTicks
+    );
+    this.previousCpuTicks = snapshot.nextCpuTicks;
+    this.latestCollectorErrors = snapshot.collectorErrors;
+    this.lastTelemetrySampleAtMs = nowMs;
+
+    return this.telemetryBuffer.enqueue({
+      schemaVersion: '1.0',
+      sampledAt: new Date(nowMs).toISOString(),
+      buffered: false,
+      platform: this.credentials.platform,
+      agentVersion: capabilities.agentVersion,
+      signals: snapshot.signals,
+    });
+  }
+
+  public async flushTelemetryBuffer(nowMs = this.nowFn()): Promise<{ sentCount: number; remainingCount: number; ok: boolean }> {
+    const batch = this.telemetryBuffer.peekBatch(16, nowMs);
+    if (batch.length === 0) {
+      return { sentCount: 0, remainingCount: 0, ok: true };
+    }
+    const key = Buffer.from(this.credentials.jobVerificationKeyHex, 'hex');
+    const envelopes = batch.map(report =>
+      signAgentTelemetryEnvelope(
+        {
+          deviceId: this.credentials.deviceId,
+          report,
+          issuedAtMs: nowMs,
+        },
+        key
+      )
+    );
+
+    try {
+      const res = await this.transport.request(
+        'POST',
+        '/api/terminal/agent/telemetry',
+        { envelopes },
+        this.authHeaders()
+      );
+      if (res.status === 200) {
+        const lastSeq = batch[batch.length - 1]!.sequenceNumber;
+        this.telemetryBuffer.acknowledgeUpToSequence(lastSeq);
+        return { sentCount: batch.length, remainingCount: this.telemetryBuffer.size(), ok: true };
+      }
+    } catch {
+      // Transient offline drop: mark pending snapshots buffered for reconnect flush
+    }
+    this.telemetryBuffer.markAllRemainingBuffered();
+    return { sentCount: 0, remainingCount: this.telemetryBuffer.size(), ok: false };
+  }
+
+  private async maybeCollectTelemetryOnTick(nowMs = this.nowFn()): Promise<boolean> {
+    if (!this.isMultiSignalTelemetryActive()) return false;
+    const effectiveInterval = this.telemetryIntervalMs ?? this.telemetryOptions?.intervalMs ?? 30_000;
+    if (nowMs - this.lastTelemetrySampleAtMs < effectiveInterval) return false;
+    await this.collectTelemetrySample(nowMs);
+    return true;
+  }
+
+  private buildHeartbeatTelemetrySummary(nowMs = this.nowFn()): AgentHeartbeatTelemetrySummary | undefined {
+    if (!this.isMultiSignalTelemetryActive()) return undefined;
+    const uptimeSec = Math.max(0, Math.floor((nowMs - this.collectorDeps.agentStartedAtMs) / 1000));
+    return {
+      postureHint: this.latestCollectorErrors.length > 0 ? 'DEGRADED' : 'HEALTHY',
+      agentUptimeSeconds: uptimeSec,
+      bufferedQueueDepth: this.telemetryBuffer.size(),
+      collectorErrors: [...this.latestCollectorErrors],
+    };
+  }
 
   public async pollOnce(): Promise<{ heartbeatOk: boolean; executedJobId: string | null; rejectedReason?: string }> {
     const capabilities = detectHostCapabilities(this.credentials.platform);
     const monotonicNow = performance.now();
+    const wallNow = this.nowFn();
     let healthSample;
     if (this.credentials.platform === 'linux' && this.healthIntervalMs !== null &&
         monotonicNow - this.lastHealthSampleMs >= this.healthIntervalMs) {
       this.lastHealthSampleMs = monotonicNow;
       const scope = measureApprovedCache(this.tempRootDir);
-      healthSample = { at: Date.now(), freePercent: scope ? scope.freeBytes / scope.totalBytes * 100 : null };
+      healthSample = { at: wallNow, freePercent: scope ? scope.freeBytes / scope.totalBytes * 100 : null };
     }
-    const hb = await this.transport.request(
-      'POST',
-      '/api/terminal/agent/heartbeat',
-      { osVersion: capabilities.osRelease, capabilities, healthSample },
-      this.authHeaders()
-    );
+
+    const heartbeatTelemetry = this.buildHeartbeatTelemetrySummary(wallNow);
+    let hb: { status: number; data: Record<string, any> };
+    try {
+      hb = await this.transport.request(
+        'POST',
+        '/api/terminal/agent/heartbeat',
+        {
+          osVersion: capabilities.osRelease,
+          capabilities,
+          healthSample,
+          ...(heartbeatTelemetry ? { heartbeatTelemetry } : {}),
+        },
+        this.authHeaders()
+      );
+    } catch (err) {
+      // Offline resilience: still sample local telemetry on schedule and buffer locally while disconnected
+      if (this.isMultiSignalTelemetryActive()) {
+        const collected = await this.maybeCollectTelemetryOnTick(this.nowFn());
+        if (collected) this.telemetryBuffer.markAllRemainingBuffered();
+      }
+      throw err;
+    }
 
     if (hb.status !== 200) {
+      if (this.isMultiSignalTelemetryActive()) {
+        const collected = await this.maybeCollectTelemetryOnTick(this.nowFn());
+        if (collected) this.telemetryBuffer.markAllRemainingBuffered();
+      }
       return { heartbeatOk: false, executedJobId: null };
     }
 
     const interval = hb.data.healthSampleIntervalMs;
     this.healthIntervalMs = Number.isInteger(interval) && interval >= 10_000 && interval <= 3_600_000 ? interval : null;
 
+    const telemInterval = hb.data.telemetryIntervalMs;
+    if (Number.isInteger(telemInterval) && telemInterval >= 5_000 && telemInterval <= 3_600_000) {
+      this.telemetryIntervalMs = telemInterval;
+    } else if (telemInterval === null && this.telemetryOptions?.intervalMs === undefined) {
+      this.telemetryIntervalMs = null;
+    }
+
     if (hb.data.emergencyStop) {
       for (const controller of this.activeAbortControllers.values()) controller.abort();
       return { heartbeatOk: true, executedJobId: null };
+    }
+
+    if (this.isMultiSignalTelemetryActive()) {
+      await this.maybeCollectTelemetryOnTick(this.nowFn());
+      if (this.telemetryBuffer.size() > 0) {
+        await this.flushTelemetryBuffer(this.nowFn());
+      }
     }
 
     for (const cancelId of hb.data.cancelJobIds || []) {

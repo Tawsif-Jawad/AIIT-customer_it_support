@@ -65,7 +65,7 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
   const notificationRead = /^\/api\/notifications\/([^/]+)\/read$/.exec(pathname);
   let notificationId: string | undefined;
   try { if (notificationRead) notificationId = decodeURIComponent(notificationRead[1]); } catch { /* HTTP validation handles malformed input */ }
-  const terminalScope = pathname === '/api/audit-logs' || pathname === '/api/device-health' || pathname.startsWith('/api/terminal') || pathname.startsWith('/api/approvals') || creating || !!ticketKey;
+  const terminalScope = pathname === '/api/audit-logs' || pathname.startsWith('/api/device-health') || pathname.startsWith('/api/terminal') || pathname.startsWith('/api/approvals') || creating || !!ticketKey;
   const [users, sbus, roles, categories, tickets, events, comments, attachments, assets, approvals, notifications, aiLogs, audits, articles, sessions, counter, devices, enrollTokens, terminalJobs, terminalPolicyRow, autonomousAuths] = await Promise.all([
     !scopedRead || developmentSessionDigest
       ? tx.user.findMany({

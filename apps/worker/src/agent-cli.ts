@@ -11,6 +11,8 @@ import {
   DeviceAgentClient,
   detectHostPlatform,
   loadAgentCredentialsFile,
+  telemetryCollectorConfigFromEnv,
+  type DeviceAgentTelemetryOptions,
   type TlsTransportOptions,
 } from './device-agent.ts';
 
@@ -20,6 +22,19 @@ async function main() {
   const enrollmentToken = process.env.AIIT_ENROLLMENT_TOKEN;
   const hostname = process.env.AIIT_AGENT_HOSTNAME || os.hostname();
   const pollMs = Math.max(500, Number(process.env.AIIT_AGENT_POLL_MS || 1500));
+  const configuredTelemetrySeconds = Number(process.env.AIIT_AGENT_TELEMETRY_INTERVAL_SECONDS);
+  const telemetryOptions: DeviceAgentTelemetryOptions = {
+    ...(process.env.AIIT_AGENT_TELEMETRY === '0'
+      ? { enabled: false }
+      : process.env.AIIT_AGENT_TELEMETRY === '1'
+        ? { enabled: true }
+        : {}),
+    ...(Number.isFinite(configuredTelemetrySeconds) && configuredTelemetrySeconds >= 5
+      ? { intervalMs: configuredTelemetrySeconds * 1000 }
+      : {}),
+    ...(process.env.AIIT_AGENT_BUFFER_FILE ? { bufferFilePath: path.resolve(process.env.AIIT_AGENT_BUFFER_FILE) } : {}),
+    collectorConfig: telemetryCollectorConfigFromEnv(),
+  };
 
   const tlsOptions: TlsTransportOptions = {
     ...(process.env.AIIT_AGENT_CA_FILE ? { caCertPem: fs.readFileSync(process.env.AIIT_AGENT_CA_FILE) } : {}),
@@ -39,6 +54,7 @@ async function main() {
       platform: detectHostPlatform(),
       stateFilePath: statePath,
       tlsOptions,
+      telemetryOptions,
     });
     console.log(
       JSON.stringify({
@@ -51,7 +67,7 @@ async function main() {
   } else if (fs.existsSync(statePath)) {
     const saved = loadAgentCredentialsFile(statePath);
     saved.apiBaseUrl = apiBaseUrl;
-    agent = new DeviceAgentClient(saved, undefined, undefined, statePath, tlsOptions);
+    agent = new DeviceAgentClient(saved, undefined, undefined, statePath, tlsOptions, telemetryOptions);
     console.log(
       JSON.stringify({
         event: 'DEVICE_AGENT_LOADED',

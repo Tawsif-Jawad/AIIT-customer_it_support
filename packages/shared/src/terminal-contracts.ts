@@ -92,6 +92,8 @@ export interface EndpointStorageHealth {
 
 export interface DeviceCapability {
   storageHealth?: EndpointStorageHealth;
+  endpointHealth?: EndpointMultiSignalHealthState;
+  telemetryProtocolVersion?: '1.0';
   storageDiagnosticVersion?: string;
   shells: string[];
   diagnosticCategories: CommandCategory[];
@@ -488,3 +490,208 @@ export interface TerminalAutonomousAuthorization {
   createdAt: string;
   updatedAt: string;
 }
+
+// ============================================================================
+// Continuous Multi-Signal Endpoint Health Monitoring & Proactive Alerting
+// ============================================================================
+
+export type EndpointSignalKind = 'cpu' | 'memory' | 'storage' | 'network' | 'services';
+
+export const ENDPOINT_SIGNAL_KINDS: readonly EndpointSignalKind[] = [
+  'cpu',
+  'memory',
+  'storage',
+  'network',
+  'services',
+] as const;
+
+export type ProactiveIncidentSeverity = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+
+export type EndpointSignalState = 'HEALTHY' | 'WATCHING' | 'BREACHED';
+
+/**
+ * Distinguishes transport reachability (`OFFLINE`) from live device health (`UNHEALTHY`, `WATCHING`, `HEALTHY`).
+ */
+export type EndpointHealthPosture =
+  | 'HEALTHY'
+  | 'WATCHING'
+  | 'UNHEALTHY'
+  | 'RECOVERED'
+  | 'OFFLINE'
+  | 'UNKNOWN'
+  | 'REVOKED';
+
+export interface RunawayProcessSample {
+  pid: number;
+  /** Strictly the executable basename (never arguments, file paths, or user data). */
+  commandName: string;
+  cpuPercent: number;
+}
+
+export interface CpuHealthSignal {
+  utilizationPercent: number;
+  loadAvg1m: number;
+  coreCount: number;
+  runawayProcess: RunawayProcessSample | null;
+}
+
+export interface MemoryHealthSignal {
+  totalBytes: number;
+  availableBytes: number;
+  usedPercent: number;
+  swapTotalBytes: number;
+  swapUsedBytes: number;
+  swapUsedPercent: number;
+}
+
+export interface MountCapacitySample {
+  mountPoint: string;
+  fstype?: string;
+  totalBytes: number;
+  availableBytes: number;
+  usedPercent: number;
+  inodesTotal: number | null;
+  inodesAvailable: number | null;
+  inodeUsedPercent: number | null;
+}
+
+export interface StorageHealthSignal {
+  mounts: MountCapacitySample[];
+  worstUsedPercent: number;
+  worstInodeUsedPercent: number | null;
+  criticalMount: string | null;
+}
+
+export interface NetworkHealthSignal {
+  gatewayReachable: boolean;
+  gatewayTarget: string | null;
+  gatewayLatencyMs: number | null;
+  dnsReachable: boolean;
+  dnsResolver: string | null;
+  dnsLatencyMs: number | null;
+}
+
+export interface MonitoredServiceSample {
+  name: string;
+  state: 'RUNNING' | 'STOPPED' | 'FAILED' | 'UNSUPPORTED';
+  exitCode?: number | null;
+}
+
+export interface ServiceHealthSignal {
+  checkedServices: MonitoredServiceSample[];
+  failedServices: string[];
+  agentUptimeSeconds: number;
+  collectorErrors: string[];
+}
+
+export interface EndpointTelemetrySignals {
+  cpu?: CpuHealthSignal;
+  memory?: MemoryHealthSignal;
+  storage?: StorageHealthSignal;
+  network?: NetworkHealthSignal;
+  services?: ServiceHealthSignal;
+}
+
+export interface AgentTelemetryReport {
+  schemaVersion: '1.0';
+  sequenceNumber: number;
+  sampledAt: string;
+  buffered: boolean;
+  platform: SupportedPlatform;
+  agentVersion: string;
+  signals: EndpointTelemetrySignals;
+}
+
+export interface SignedAgentTelemetryEnvelope {
+  deviceId: string;
+  nonce: string;
+  issuedAt: string;
+  expiresAt: string;
+  report: AgentTelemetryReport;
+  signature: string;
+}
+
+export interface AgentHeartbeatTelemetrySummary {
+  postureHint: 'HEALTHY' | 'DEGRADED';
+  agentUptimeSeconds: number;
+  bufferedQueueDepth: number;
+  collectorErrors: string[];
+}
+
+export interface SignalEvaluationState {
+  signal: EndpointSignalKind;
+  state: EndpointSignalState;
+  breachCount: number;
+  recoveryCount: number;
+  lastSampledAt: string;
+  lastReceivedAt: string;
+  summary: string;
+  activeIncidentId: string | null;
+  cooldownUntil: string | null;
+  suppressedByCooldownCount: number;
+}
+
+export interface ProactiveHealthIncident {
+  id: string;
+  deviceId: string;
+  hostname: string;
+  displayName: string;
+  sbuId: string;
+  assignedUserId: string | null;
+  signal: EndpointSignalKind;
+  severity: ProactiveIncidentSeverity;
+  status: 'OPEN' | 'RECOVERED';
+  title: string;
+  employeeSummary: string;
+  technicalSummary: string;
+  metricsSnapshot: Record<string, unknown>;
+  recommendedDiagnosticCommandIds: string[];
+  diagnosticJobIds: string[];
+  openedAt: string;
+  lastConfirmedAt: string;
+  recoveredAt: string | null;
+  acknowledgedAt: string | null;
+  acknowledgedById: string | null;
+  confirmationCount: number;
+  employeeNotificationId: string | null;
+  itNotificationId: string | null;
+  recoveryEmployeeNotificationId: string | null;
+  recoveryItNotificationId: string | null;
+}
+
+export interface EndpointMultiSignalHealthState {
+  assignedEmployeeId: string | null;
+  lastSequenceNumber: number;
+  lastSampledAtMs: number;
+  lastReceivedAtMs: number;
+  latestSignals: EndpointTelemetrySignals;
+  signalStates: Partial<Record<EndpointSignalKind, SignalEvaluationState>>;
+  incidents: ProactiveHealthIncident[];
+  seenTelemetryNonces: Array<{ nonce: string; expiresAtMs: number }>;
+  heartbeatTelemetry?: AgentHeartbeatTelemetrySummary;
+}
+
+export interface ProactiveHealthIncidentView {
+  id: string;
+  deviceId: string;
+  hostname: string;
+  displayName: string;
+  sbuId: string;
+  assignedUserId: string | null;
+  signal: EndpointSignalKind;
+  severity: ProactiveIncidentSeverity;
+  status: 'OPEN' | 'RECOVERED';
+  title: string;
+  summary: string;
+  openedAt: string;
+  lastConfirmedAt: string;
+  recoveredAt: string | null;
+  acknowledgedAt: string | null;
+  confirmationCount: number;
+  /** Included only for IT_ADMIN and CTO viewers. */
+  technicalSummary?: string;
+  metricsSnapshot?: Record<string, unknown>;
+  recommendedDiagnosticCommandIds?: string[];
+  diagnosticJobIds?: string[];
+}
+

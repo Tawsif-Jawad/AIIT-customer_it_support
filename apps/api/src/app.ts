@@ -51,6 +51,15 @@ import { EnterpriseDataStore, type RequestStore } from './store.ts';
 import { issueOIDCToken, verifyOIDCToken, isDevelopmentAuthEnabled } from './auth.ts';
 import { advanceStorageInvestigation, allowInvestigationClaim, investigationView, isProactiveJob, reconcileOfflineInvestigations } from './proactive-investigation.ts';
 import { endpointHealthPolicy, observeEndpointHealth } from './endpoint-health.ts';
+import {
+  canUserViewDeviceHealth,
+  computeDeviceHealthPosture,
+  formatIncidentForViewer,
+  ingestSignedTelemetryEnvelopes,
+  proactiveMonitoringPolicy,
+  recordHeartbeatTelemetrySummary,
+  sanitizeSignalsForViewer,
+} from './proactive-monitoring.ts';
 import { NotificationQueueProcessor } from './queue.ts';
 import { TerminalExecutionService, verifyStorageEvidence } from './terminal-service.ts';
 import { revalidateRepairForDispatch, terminalBindingDigest } from './repair-authorization.ts';
@@ -358,7 +367,7 @@ export function createServer<Store extends RequestStore>(
     // Machine agents authenticate with enrollment tokens or per-device credentials.
     // Browser requests to those routes still use the browser Origin and CSRF checks.
     const machineAgentRequest = method === 'POST' && !origin && !req.headers.cookie &&
-      (pathname === '/api/terminal/devices/enroll' || /^\/api\/terminal\/agent\/(?:heartbeat|claim|rotate-credential|jobs\/[a-z0-9-]+\/(?:output|complete))$/.test(pathname));
+      (pathname === '/api/terminal/devices/enroll' || /^\/api\/terminal\/agent\/(?:heartbeat|telemetry|claim|rotate-credential|jobs\/[a-z0-9-]+\/(?:output|complete))$/.test(pathname));
     if(process.env.AUTH_MODE==='oidc' && !['GET','HEAD','OPTIONS'].includes(method) && !machineAgentRequest) {
       if(!enterpriseAuth || origin!==enterpriseAuth.publicUrl) {
         sendError(res,403,'ORIGIN_DENIED','A verified same-origin request is required.');return;
@@ -514,6 +523,11 @@ export function createServer<Store extends RequestStore>(
             '/api/terminal/devices/enroll': { post: { summary: 'Enroll a managed device agent using a one-time enrollment token' } },
             '/api/terminal/devices/{id}/revoke': { post: { summary: 'Revoke a managed device and cancel active executions' } },
             '/api/terminal/agent/heartbeat': { post: { summary: 'Authenticated device agent heartbeat & status telemetry' } },
+            '/api/terminal/agent/telemetry': { post: { summary: 'Ingest cryptographically signed multi-signal endpoint health telemetry batch' } },
+            '/api/device-health': { get: { summary: 'List enrolled device health posture, signals, and proactive incidents (Employee / IT / CTO)' } },
+            '/api/device-health/summary': { get: { summary: 'Fleet health posture and open proactive incident summary (Employee / IT / CTO)' } },
+            '/api/device-health/incidents': { get: { summary: 'Filterable proactive endpoint health incident feed for AI/RAG and IT operations' } },
+            '/api/device-health/incidents/{id}/acknowledge': { post: { summary: 'Acknowledge a proactive endpoint health incident (IT_ADMIN / CTO)' } },
             '/api/terminal/agent/claim': { post: { summary: 'Claim next cryptographically signed execution job for authenticated agent' } },
             '/api/terminal/agent/rotate-credential': { post: { summary: 'Rotate device agent shared credential and signing key' } },
             '/api/terminal/agent/jobs/{id}/output': { post: { summary: 'Stream sanitized stdout/stderr output chunks from agent' } },
@@ -732,14 +746,54 @@ export function createServer<Store extends RequestStore>(
             osVersion: typeof body.osVersion === 'string' ? body.osVersion : undefined,
             capabilities: (body.capabilities && typeof body.capabilities === 'object' ? body.capabilities : undefined) as Record<string, unknown> | undefined,
           });
+          recordHeartbeatTelemetrySummary(agentDevice, body.heartbeatTelemetry);
           observeEndpointHealth(state, agentDevice, body.healthSample);
           advanceStorageInvestigation(state, terminalService, agentDevice);
           advanceIncidentRepair(state, terminalService, agentDevice);
           result.pendingJobCount = (state.terminalExecutionJobs ?? []).filter(job =>
             job.deviceId === agentDevice.id && job.status === 'QUEUED').length;
+          const monPolicy = proactiveMonitoringPolicy();
           store.persist();
-          sendJson(res, 200, { ...result, healthSampleIntervalMs: agentDevice.platform === 'linux' && !result.emergencyStop
-            ? endpointHealthPolicy()?.intervalMs ?? null : null });
+          sendJson(res, 200, {
+            ...result,
+            healthSampleIntervalMs: agentDevice.platform === 'linux' && !result.emergencyStop
+              ? endpointHealthPolicy()?.intervalMs ?? null : null,
+            telemetryIntervalMs: !result.emergencyStop && monPolicy.enabled
+              ? monPolicy.telemetryIntervalMs : null,
+          });
+          return;
+        }
+
+        if (method === 'POST' && pathname === '/api/terminal/agent/telemetry') {
+          const body = await readBody(req);
+          const rawBatch = Array.isArray(body.envelopes)
+            ? body.envelopes
+            : body.envelope
+              ? [body.envelope]
+              : [];
+          const outcome = ingestSignedTelemetryEnvelopes(state, terminalService, agentDevice, rawBatch, clientIp);
+          if (!outcome.ok) {
+            recordAudit({
+              actor: null,
+              action: 'AGENT_TELEMETRY_REJECTED',
+              resource: 'ManagedDevice',
+              resourceId: agentDevice.id,
+              sbuId: agentDevice.sbuId,
+              ipAddress: clientIp,
+              details: { errorCode: outcome.errorCode, message: outcome.message },
+            });
+            store.persist();
+            sendError(res, outcome.httpStatus, outcome.errorCode || 'INVALID_TELEMETRY', outcome.message || 'Telemetry rejected.');
+            return;
+          }
+          store.persist();
+          sendJson(res, 200, {
+            acceptedCount: outcome.acceptedCount,
+            lastSequenceNumber: outcome.lastSequenceNumber,
+            openedIncidents: outcome.openedIncidents,
+            recoveredIncidents: outcome.recoveredIncidents,
+            suppressedByCooldown: outcome.suppressedByCooldown,
+          });
           return;
         }
 
@@ -2916,23 +2970,155 @@ export function createServer<Store extends RequestStore>(
       // ======================================================================
       // 7. NOTIFICATIONS, ANALYTICS DASHBOARD & AUDIT LOGS
       // ======================================================================
-      const healthAcknowledgement = /^\/api\/device-health\/([a-f0-9-]{36})\/acknowledge$/.exec(pathname);
-      if (method === 'POST' && healthAcknowledgement) {
+      const proactiveIncAckMatch = /^\/api\/device-health\/incidents\/(pinc-[a-f0-9-]{36})\/acknowledge$/.exec(pathname);
+      const healthAcknowledgement = /^\/api\/device-health\/((?:pinc-)?[a-f0-9-]{36})\/acknowledge$/.exec(pathname);
+      if (method === 'POST' && (proactiveIncAckMatch || healthAcknowledgement)) {
+        const targetId = (proactiveIncAckMatch?.[1] ?? healthAcknowledgement?.[1])!;
         const state = store.getState();
+        if (!['IT_ADMIN', 'CTO'].includes(currentUser.roleName)) {
+          sendError(res, 404, 'INCIDENT_NOT_FOUND', 'The routed incident is unavailable.');
+          return;
+        }
+        if (targetId.startsWith('pinc-')) {
+          const device = state.managedDevices?.find(
+            item => item.sbuId === currentUser.sbuId &&
+              item.capabilities.endpointHealth?.incidents?.some(inc => inc.id === targetId)
+          );
+          const targetInc = device?.capabilities.endpointHealth?.incidents?.find(inc => inc.id === targetId);
+          if (!device || !targetInc) {
+            sendError(res, 404, 'INCIDENT_NOT_FOUND', 'The proactive incident is unavailable.');
+            return;
+          }
+          if (!targetInc.acknowledgedAt) {
+            targetInc.acknowledgedAt = new Date().toISOString();
+            targetInc.acknowledgedById = currentUser.id;
+            recordAudit({
+              actor: currentUser,
+              action: 'PROACTIVE_HEALTH_INCIDENT_ACKNOWLEDGED',
+              resource: 'ManagedDevice',
+              resourceId: device.id,
+              sbuId: device.sbuId,
+              ipAddress: clientIp,
+              details: { incidentId: targetId, signal: targetInc.signal },
+            });
+            store.persist();
+          }
+          sendJson(res, 200, { acknowledgedAt: targetInc.acknowledgedAt, incidentId: targetInc.id });
+          return;
+        }
+
         const device = state.managedDevices?.find(item => item.sbuId === currentUser.sbuId &&
-          item.capabilities.storageHealth?.incident?.id === healthAcknowledgement[1]);
+          item.capabilities.storageHealth?.incident?.id === targetId);
         const investigation = device?.capabilities.storageHealth?.incident?.investigation;
-        if (!['IT_ADMIN','CTO'].includes(currentUser.roleName) || !device || !investigation?.routedAt) {
+        if (!device || !investigation?.routedAt) {
           sendError(res, 404, 'INCIDENT_NOT_FOUND', 'The routed incident is unavailable.');
           return;
         }
         if (!investigation.acknowledgedAt) {
           investigation.acknowledgedAt = new Date().toISOString();
           recordAudit({ actor:currentUser,action:'PROACTIVE_STORAGE_ACKNOWLEDGED',resource:'ManagedDevice',
-            resourceId:device.id,sbuId:device.sbuId,ipAddress:clientIp,details:{incidentId:healthAcknowledgement[1]} });
+            resourceId:device.id,sbuId:device.sbuId,ipAddress:clientIp,details:{incidentId:targetId} });
           store.persist();
         }
         sendJson(res,200,{ acknowledgedAt:investigation.acknowledgedAt });
+        return;
+      }
+
+      if (method === 'GET' && pathname === '/api/device-health/incidents') {
+        if (!['EMPLOYEE', 'IT_ADMIN', 'CTO'].includes(currentUser.roleName)) {
+          sendError(res, 403, 'FORBIDDEN', 'Device health incidents are restricted to employees and IT staff.');
+          return;
+        }
+        const state = store.getState();
+        const statusFilter = parsedUrl.searchParams.get('status')?.toUpperCase() || 'ALL';
+        const signalFilter = parsedUrl.searchParams.get('signal')?.toLowerCase() || null;
+        const deviceFilter = parsedUrl.searchParams.get('deviceId') || null;
+
+        const visibleDevices = (state.managedDevices || []).filter(d => canUserViewDeviceHealth(currentUser, d));
+        const allIncidents = visibleDevices.flatMap(device => {
+          const multi = device.capabilities.endpointHealth;
+          if (!multi || multi.assignedEmployeeId !== (device.assignedUserId ?? null)) return [];
+          return (multi.incidents || []).map(inc => formatIncidentForViewer(inc, currentUser));
+        });
+
+        const filtered = allIncidents
+          .filter(inc => (statusFilter === 'ALL' ? true : inc.status === statusFilter))
+          .filter(inc => (signalFilter ? inc.signal === signalFilter : true))
+          .filter(inc => (deviceFilter ? inc.deviceId === deviceFilter : true))
+          .sort((a, b) => b.openedAt.localeCompare(a.openedAt));
+
+        const bySeverity: Record<string, number> = { LOW: 0, MEDIUM: 0, HIGH: 0, CRITICAL: 0 };
+        const bySignal: Record<string, number> = { cpu: 0, memory: 0, storage: 0, network: 0, services: 0 };
+        let open = 0;
+        let recovered = 0;
+        for (const inc of filtered) {
+          if (inc.status === 'OPEN') {
+            open += 1;
+            bySeverity[inc.severity] = (bySeverity[inc.severity] || 0) + 1;
+            bySignal[inc.signal] = (bySignal[inc.signal] || 0) + 1;
+          } else {
+            recovered += 1;
+          }
+        }
+        sendJson(res, 200, {
+          items: filtered,
+          counts: { total: filtered.length, open, recovered, bySeverity, bySignal },
+        });
+        return;
+      }
+
+      if (method === 'GET' && pathname === '/api/device-health/summary') {
+        if (!['EMPLOYEE', 'IT_ADMIN', 'CTO'].includes(currentUser.roleName)) {
+          sendError(res, 403, 'FORBIDDEN', 'Device health summary is restricted to employees and IT staff.');
+          return;
+        }
+        const state = store.getState();
+        const policy = terminalService.getPolicy(state);
+        const monPolicy = proactiveMonitoringPolicy();
+        const visibleDevices = (state.managedDevices || []).filter(d => canUserViewDeviceHealth(currentUser, d));
+        let onlineHealthy = 0;
+        let onlineWatching = 0;
+        let onlineUnhealthy = 0;
+        let offline = 0;
+        let unknown = 0;
+        let openIncidents = 0;
+        let criticalOpenIncidents = 0;
+        const bySignal: Record<string, number> = { cpu: 0, memory: 0, storage: 0, network: 0, services: 0 };
+
+        for (const device of visibleDevices) {
+          const view = terminalService.sanitizeDeviceForViewer(device, policy);
+          const posture = computeDeviceHealthPosture(device, view.status, policy, monPolicy);
+          if (posture.healthPosture === 'OFFLINE') offline += 1;
+          else if (posture.healthPosture === 'UNHEALTHY') onlineUnhealthy += 1;
+          else if (posture.healthPosture === 'WATCHING') onlineWatching += 1;
+          else if (posture.healthPosture === 'HEALTHY') onlineHealthy += 1;
+          else unknown += 1;
+
+          const multi = device.capabilities.endpointHealth;
+          if (multi && multi.assignedEmployeeId === (device.assignedUserId ?? null)) {
+            for (const inc of multi.incidents || []) {
+              if (inc.status === 'OPEN') {
+                openIncidents += 1;
+                if (inc.severity === 'CRITICAL') criticalOpenIncidents += 1;
+                bySignal[inc.signal] = (bySignal[inc.signal] || 0) + 1;
+              }
+            }
+          }
+        }
+
+        sendJson(res, 200, {
+          monitoringEnabled: monPolicy.enabled || Boolean(endpointHealthPolicy()),
+          telemetryIntervalMs: monPolicy.enabled ? monPolicy.telemetryIntervalMs : null,
+          totalDevices: visibleDevices.length,
+          onlineHealthy,
+          onlineWatching,
+          onlineUnhealthy,
+          offline,
+          unknown,
+          openIncidents,
+          criticalOpenIncidents,
+          bySignal,
+        });
         return;
       }
 
@@ -2940,20 +3126,60 @@ export function createServer<Store extends RequestStore>(
         const state = store.getState();
         const policy = terminalService.getPolicy(state);
         const monitoring = endpointHealthPolicy();
+        const monPolicy = proactiveMonitoringPolicy();
         const items = (state.managedDevices || []).filter(device =>
-          currentUser.roleName === 'EMPLOYEE' && device.assignedUserId === currentUser.id && device.sbuId === currentUser.sbuId ||
-          ['IT_ADMIN', 'CTO'].includes(currentUser.roleName) && device.sbuId === currentUser.sbuId
+          canUserViewDeviceHealth(currentUser, device)
         ).map(device => {
           const view = terminalService.sanitizeDeviceForViewer(device, policy);
           const health = device.capabilities.storageHealth;
           const sample = health?.employeeId === device.assignedUserId ? health : undefined;
           const fresh = sample && monitoring && Date.now() - sample.receivedAt <= monitoring.intervalMs * 2.5;
-          const status = view.status !== 'ONLINE' ? view.status :
+          const multiRaw = device.capabilities.endpointHealth;
+          const multi = multiRaw && multiRaw.assignedEmployeeId === (device.assignedUserId ?? null) ? multiRaw : undefined;
+          const posture = computeDeviceHealthPosture(device, view.status, policy, monPolicy);
+          const proactiveIncidents = (multi?.incidents || []).slice(0, 20).map(inc => formatIncidentForViewer(inc, currentUser));
+          const hasOpenMulti = proactiveIncidents.some(inc => inc.status === 'OPEN');
+          const hasRecoveredMulti = !hasOpenMulti && proactiveIncidents.some(inc => inc.status === 'RECOVERED');
+
+          const legacyStatus = view.status !== 'ONLINE' ? view.status :
             !fresh || sample?.freePercent == null || device.emergencyStopped || policy.emergencyStopActive ? 'UNKNOWN' :
             sample.incident && !sample.incident.recoveredAt ? 'ACTIONABLE' :
             sample.lowCount ? 'WATCHING' : sample.incident?.recoveredAt ? 'RECOVERED' : 'HEALTHY';
-          return { deviceId: device.id, displayName: device.displayName, status,
-            lastObservedAt: sample ? new Date(sample.receivedAt).toISOString() : null,
+
+          const status =
+            view.status !== 'ONLINE' || device.emergencyStopped || policy.emergencyStopActive
+              ? legacyStatus
+              : legacyStatus === 'ACTIONABLE' || hasOpenMulti || posture.healthPosture === 'UNHEALTHY'
+                ? 'ACTIONABLE'
+                : legacyStatus === 'WATCHING' || posture.healthPosture === 'WATCHING'
+                  ? 'WATCHING'
+                  : legacyStatus === 'RECOVERED' || (legacyStatus === 'UNKNOWN' && hasRecoveredMulti && posture.telemetryFresh)
+                    ? 'RECOVERED'
+                    : legacyStatus === 'HEALTHY' || posture.healthPosture === 'HEALTHY'
+                      ? 'HEALTHY'
+                      : 'UNKNOWN';
+
+          const lastObservedMs = Math.max(
+            sample?.receivedAt ?? 0,
+            multi?.lastReceivedAtMs ?? 0
+          );
+
+          return {
+            deviceId: device.id,
+            hostname: device.hostname,
+            platform: device.platform,
+            osVersion: device.osVersion,
+            agentVersion: device.agentVersion,
+            sbuId: device.sbuId,
+            assignedUserId: device.assignedUserId,
+            displayName: device.displayName,
+            status,
+            connectivity: posture.connectivity,
+            healthPosture: posture.healthPosture,
+            lastHeartbeatAt: device.lastHeartbeatAt,
+            lastObservedAt: lastObservedMs > 0 ? new Date(lastObservedMs).toISOString() : null,
+            signals: sanitizeSignalsForViewer(multi, currentUser),
+            proactiveIncidents,
             incident: sample?.incident ? {
               id: sample.incident.id, openedAt: sample.incident.openedAt, recoveredAt: sample.incident.recoveredAt,
               investigation: investigationView(sample.incident.investigation, sample.incident.openedAt, view.status === 'ONLINE'),
@@ -2967,9 +3193,10 @@ export function createServer<Store extends RequestStore>(
               } : {}),
               repair: repairView(sample.incident.investigation?.repair, state, currentUser),
               ...(currentUser.roleName !== 'EMPLOYEE' ? { latestManifest: latestManifestView(state, device.id) } : {}),
-            } : null };
+            } : null,
+          };
         });
-        sendJson(res, 200, { monitoringEnabled: Boolean(monitoring), items });
+        sendJson(res, 200, { monitoringEnabled: Boolean(monitoring) || monPolicy.enabled, items });
         return;
       }
 

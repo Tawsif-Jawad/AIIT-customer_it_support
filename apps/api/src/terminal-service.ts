@@ -193,7 +193,7 @@ export class TerminalExecutionService {
   public sanitizeDeviceForViewer(device: ManagedDevice, policy: TerminalSystemPolicy): Omit<ManagedDevice, 'credentialHash'> {
     const effective = this.computeEffectiveDeviceStatus(device, policy);
     const { credentialHash: _secret, ...publicView } = effective;
-    const { storageHealth: _health, ...publicCapabilities } = publicView.capabilities;
+    const { storageHealth: _health, endpointHealth: _multi, ...publicCapabilities } = publicView.capabilities;
     return { ...publicView, capabilities: publicCapabilities };
   }
 
@@ -328,6 +328,7 @@ export class TerminalExecutionService {
     const capabilities: DeviceCapability = {
       shells: Array.isArray(input.capabilities?.shells) ? input.capabilities.shells.map(String).slice(0, 6) : [],
       diagnosticCategories: ['NETWORK', 'SYSTEM', 'SERVICES', 'ENTERPRISE'],
+      ...(input.capabilities?.telemetryProtocolVersion === '1.0' ? { telemetryProtocolVersion: '1.0' } : {}),
       ...(input.platform === 'linux' && input.capabilities?.storageDiagnosticVersion === '1.0.0'
         ? { storageDiagnosticVersion: '1.0.0' } : {}),
       repairCapable: Boolean(input.capabilities?.repairCapable ?? true),
@@ -455,6 +456,9 @@ export class TerminalExecutionService {
       device.osVersion = payload.osVersion.trim().slice(0, 128);
     }
     if (payload.capabilities && typeof payload.capabilities === 'object') {
+      if (payload.capabilities.telemetryProtocolVersion === '1.0') {
+        device.capabilities.telemetryProtocolVersion = '1.0';
+      }
       if (device.platform === 'linux' && payload.capabilities.storageDiagnosticVersion === '1.0.0') {
         device.capabilities.storageDiagnosticVersion = '1.0.0';
       } else {
