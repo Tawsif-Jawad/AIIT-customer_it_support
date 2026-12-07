@@ -707,3 +707,38 @@ model TerminalAutonomousAuthorization {
   approval       Approval  @relation(fields: [approvalId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   @@index([status])
 }
+
+// Shared AI runtime state for multiple API replicas (cache, circuit breaker, daily budget).
+// Written only by apps/api/src/postgres-ai-state.ts with short standalone statements, never inside a
+// business transaction and never across a model HTTP call.
+model AIStateEpoch {
+  id    String @id
+  epoch BigInt @default(0)
+}
+
+model AIAdvisoryCache {
+  namespace String
+  key       String
+  epoch     BigInt
+  value     Json
+  expiresAt BigInt
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+
+  @@id([namespace, key])
+  @@index([expiresAt])
+  @@index([namespace, createdAt])
+}
+
+model AICircuitBreaker {
+  provider   String @id
+  failures   Int    @default(0)
+  state      String @default("CLOSED")
+  openedAt   BigInt @default(0)
+  probeUntil BigInt @default(0)
+}
+
+model AIDailyBudget {
+  day      String @id
+  spent    BigInt @default(0)
+  reserved BigInt @default(0)
+}

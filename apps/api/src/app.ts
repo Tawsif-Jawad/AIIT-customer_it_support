@@ -46,7 +46,7 @@ import {
 } from '../../../packages/connectors/src/index.ts';
 import { sha256Params } from './functional-extension.ts';
 import { planTicketCreation, ticketNumberFor, escalationNotification, aiRuntimeAudit } from './ticket-workflow.ts';
-import { aiProviderStatus, createAIOrchestrator, newAIRequestId, readAIRuntimeConfig, type RuntimeAIOrchestrator } from '../../../packages/connectors/src/ai-runtime.ts';
+import { aiProviderStatus, createAIOrchestrator, newAIRequestId, readAIRuntimeConfig, type AIRuntimeStateStore, type RuntimeAIOrchestrator } from '../../../packages/connectors/src/ai-runtime.ts';
 import { conversationRequestBodySchema, type ConversationOutcome, type ConversationRequest } from '../../../packages/shared/src/ai-orchestrator-contract.ts';
 import { isVisibleTo, retrieveKnowledge, type ScopedKnowledgeArticle } from './knowledge-rag.ts';
 import { KbError, canAuthor, canView, createGuide, createGuideSchema, managedView, statusOf, updateGuide, updateGuideSchema, type ManagedArticle } from './kb-authoring.ts';
@@ -126,7 +126,7 @@ export function createServer<Store extends RequestStore>(
   abuse: AbuseCounter = new LocalAbuseCounter(),
   loginFlows?: LoginFlowStore,
   automation?: { repository: AutomationRepository; transaction(): Prisma.TransactionClient; admit(input: AutomationAdmission): void },
-  aiOptions?: { aiRuntime?: RuntimeAIOrchestrator },
+  aiOptions?: { aiRuntime?: RuntimeAIOrchestrator; aiState?: AIRuntimeStateStore },
 ): AppInstance<Store> {
   if (process.env.MAIL_PROVIDER && process.env.MAIL_PROVIDER !== 'mock') throw new Error(durableAuth ? 'POSTGRES_REQUIRES_MOCK_MAIL' : 'JSON_MODE_REQUIRES_MOCK_MAIL');
   const ingress = authenticatedForwarders(process.env.API_TRUSTED_PROXY_IPS, process.env.API_PROXY_TOKEN);
@@ -153,7 +153,13 @@ export function createServer<Store extends RequestStore>(
   const aiConfig = readAIRuntimeConfig();
   const aiRuntime: RuntimeAIOrchestrator = aiOptions?.aiRuntime ?? createAIOrchestrator(aiConfig, aiOrchestrator, {
     log: (event, details) => logStructured('WARN', event, details),
+    ...(aiOptions?.aiState ? { state: aiOptions.aiState } : {}),
   });
+  /** A knowledge change must reach every API replica before the response, so the next question uses it. */
+  async function invalidateAIKnowledge() {
+    try { await aiRuntime.invalidateKnowledge?.(); }
+    catch { logStructured('ERROR', 'AI_CACHE_INVALIDATION_FAILED'); }
+  }
   const aiPreflights = new WeakMap<http.IncomingMessage, AIPreflight>();
   const adAdapter = new MockActiveDirectoryAdapter();
   const emailTransport = new DevelopmentEmailTransport({
@@ -1182,7 +1188,7 @@ export function createServer<Store extends RequestStore>(
             const view = managedView(article, currentUser, state.sbus);
             recordAudit({ actor: currentUser, action: article.status === 'APPROVED' ? 'KB_ARTICLE_APPROVED' : 'KB_ARTICLE_CREATED', resource: 'KnowledgeArticle',
               resourceId: article.id, ipAddress: clientIp, details: { status: view.status, sbuScope: view.sbuScope, version: view.version, created: true } });
-            aiRuntime.invalidateKnowledge?.();
+            await invalidateAIKnowledge();
             sendJson(res, 201, { item: view });
             return;
           }
@@ -1196,7 +1202,7 @@ export function createServer<Store extends RequestStore>(
           recordAudit({ actor: currentUser, action: change.action, resource: 'KnowledgeArticle', resourceId: change.article.id, ipAddress: clientIp,
             details: { from: change.from, to: change.to, previousVersion: change.previousVersion, version: change.version, sbuScope: view.sbuScope } });
           // Ask AIIT must use a newly approved guide, and stop citing an archived one, on the next question.
-          aiRuntime.invalidateKnowledge?.();
+          await invalidateAIKnowledge();
           sendJson(res, 200, { item: view });
           return;
         } catch (error) {
