@@ -20,6 +20,7 @@
     "packages/**/*",
     "tests/**/*",
     "scripts/**/*.ts",
+    "ml/**/*.ts",
     "playwright.config.ts"
   ],
   "exclude": [

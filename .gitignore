@@ -33,3 +33,7 @@ test-results/
 .vscode/
 *.swp
 *.swo
+
+# aiit-brain generated training data (regenerate with npm run ml:dataset; the manifest is committed)
+ml/aiit-brain/data/*.jsonl
+ml/aiit-brain/models/

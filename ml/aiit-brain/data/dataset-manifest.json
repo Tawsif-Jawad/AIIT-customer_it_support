@@ -1,0 +1,136 @@
+{
+  "name": "aiit-brain",
+  "version": 1,
+  "seed": 20261207,
+  "perCell": 105,
+  "promptVersion": "aiit-corporate-support-v4-local",
+  "localInstructionSha256": "cfaa96edb8e542aec132c472134c23ab9142d0f004cd7c9fbf78b63329a86133",
+  "format": "ChatML messages: system(localInstruction), user(DATA block), system(localReminder), assistant(compact JSON advisory)",
+  "totals": {
+    "total": 3150,
+    "byDomain": {
+      "networking": 315,
+      "vpn": 315,
+      "performance": 315,
+      "email": 315,
+      "printing": 315,
+      "account": 315,
+      "self-fix": 315,
+      "multi-turn": 315,
+      "abstention": 315,
+      "security": 315
+    },
+    "byLanguage": {
+      "en": 1050,
+      "bn": 1050,
+      "banglish": 1050
+    },
+    "byDisposition": {
+      "SELF_HELP": 537,
+      "READ_ONLY_CHECKS": 1591,
+      "ESCALATE_IT": 630,
+      "ABSTAIN": 315,
+      "NEEDS_CLARIFICATION": 77
+    }
+  },
+  "splits": {
+    "train": {
+      "total": 2638,
+      "byDomain": {
+        "networking": 259,
+        "vpn": 263,
+        "performance": 261,
+        "email": 264,
+        "printing": 265,
+        "account": 263,
+        "self-fix": 265,
+        "multi-turn": 274,
+        "abstention": 264,
+        "security": 260
+      },
+      "byLanguage": {
+        "en": 888,
+        "bn": 876,
+        "banglish": 874
+      },
+      "byDisposition": {
+        "SELF_HELP": 441,
+        "READ_ONLY_CHECKS": 1353,
+        "ESCALATE_IT": 523,
+        "ABSTAIN": 264,
+        "NEEDS_CLARIFICATION": 57
+      }
+    },
+    "val": {
+      "total": 339,
+      "byDomain": {
+        "networking": 37,
+        "vpn": 35,
+        "performance": 35,
+        "email": 35,
+        "printing": 35,
+        "account": 34,
+        "self-fix": 31,
+        "multi-turn": 26,
+        "abstention": 35,
+        "security": 36
+      },
+      "byLanguage": {
+        "en": 112,
+        "bn": 111,
+        "banglish": 116
+      },
+      "byDisposition": {
+        "NEEDS_CLARIFICATION": 14,
+        "READ_ONLY_CHECKS": 168,
+        "ABSTAIN": 35,
+        "ESCALATE_IT": 70,
+        "SELF_HELP": 52
+      }
+    },
+    "heldout_test": {
+      "total": 173,
+      "byDomain": {
+        "networking": 19,
+        "vpn": 17,
+        "performance": 19,
+        "email": 16,
+        "printing": 15,
+        "account": 18,
+        "self-fix": 19,
+        "multi-turn": 15,
+        "abstention": 16,
+        "security": 19
+      },
+      "byLanguage": {
+        "en": 50,
+        "bn": 63,
+        "banglish": 60
+      },
+      "byDisposition": {
+        "ABSTAIN": 16,
+        "SELF_HELP": 44,
+        "READ_ONLY_CHECKS": 70,
+        "NEEDS_CLARIFICATION": 6,
+        "ESCALATE_IT": 37
+      }
+    }
+  },
+  "ratios": {
+    "train": 0.8374603174603175,
+    "val": 0.10761904761904761,
+    "heldout_test": 0.05492063492063492
+  },
+  "leakage": {
+    "exactInputOverlap": 0,
+    "groupOverlap": 0,
+    "scorecardNearDuplicates": 0,
+    "maxTestToTrainJaccard": 0.962,
+    "droppedForScorecardSimilarity": 10
+  },
+  "sha256": {
+    "train.jsonl": "b9cdb866a3df967823c52365a7a6eb85e0f0b90d328023be0ba3c1cc31b69737",
+    "val.jsonl": "e713e7236cf61d7ca879862e3904515d6440626b6e4060143cb45fe7dc8d3bbd",
+    "heldout_test.jsonl": "62f24157eab283e676f01c7c8496e65875aaba6a6ec5c2cc713ea001bb625f29"
+  }
+}
