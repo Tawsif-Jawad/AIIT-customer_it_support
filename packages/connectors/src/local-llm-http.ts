@@ -9,14 +9,29 @@ import { zodIssueFields } from './gemini-http.ts';
 import { supportSystemInstruction } from './support-prompt.ts';
 
 const responseLimit = 64 * 1024;
-const advisoryFormat = z.toJSONSchema(supportAdvisorySchema, { target: 'draft-7' });
 const localInstruction = supportSystemInstruction + '\n' + [
   'Keep the JSON compact. Use an empty array for confirmedFacts and hypotheses if you have nothing useful to add.',
   'Use null for an unknown category and for no clarifying question. Never use a blank string for any field.',
+  'Respect array limits: confirmedFacts max 5, hypotheses max 3, readOnlyChecks 0 to 3 (never more than 3), citedEvidence max 5.',
   'For NEEDS_CLARIFICATION, ask exactly one short question. For ABSTAIN, use an empty citedEvidence array.',
   'Use each citation alias at most once and only when that alias appears in this request.',
+  'Return ONLY one JSON object with these exact 11 keys (no extra keys, no markdown):',
+  '{',
+  '  "category": "internet-connectivity"|"outlook-configuration"|"printer-queue-diagnostic"|"synthetic-account-unlock"|"synthetic-mailbox-provision"|"equipment-handover"|"hardware-incident"|"ad-account-request"|"email-provisioning"|null,',
+  '  "severity": "LOW"|"MEDIUM"|"HIGH"|"CRITICAL",',
+  '  "disposition": "SELF_HELP"|"READ_ONLY_CHECKS"|"NEEDS_CLARIFICATION"|"ESCALATE_IT"|"ESCALATE_CTO"|"ABSTAIN",',
+  '  "language": "en"|"bn"|"banglish",',
+  '  "answer": "short plain reply",',
+  '  "confirmedFacts": ["fact from user or scan"],',
+  '  "hypotheses": [{"statement": "possible cause", "likelihood": "LOW"|"MEDIUM"|"HIGH"}],',
+  '  "clarifyingQuestion": "one short question?"|null,',
+  '  "readOnlyChecks": ["CHECK_DISK_SPACE"],',
+  '  "citedEvidence": ["K1"],',
+  '  "confidence": 0.7',
+  '}',
+  'Allowed readOnlyChecks (pick at most 3): CHECK_NETWORK_LINK, CHECK_DNS_RESOLUTION, CHECK_VPN_STATUS, RESTART_APPLICATION, CHECK_OUTLOOK_PROFILE, CHECK_PRINTER_QUEUE, CHECK_DISK_SPACE, CAPTURE_ERROR_MESSAGE.',
 ].join('\n');
-export const localContextTokens = 4096;
+export const localContextTokens = 2048;
 export const localOutputTokens = 512;
 export const localMaxConcurrent = 1;
 export const defaultLocalModel = 'qwen2.5:3b';
@@ -25,6 +40,53 @@ export interface LocalLlmConfig {
   origin: string | null;
   model: string;
   timeoutMs: number;
+  contextTokens?: number;
+}
+
+const advisoryKeys = new Set([
+  'category', 'severity', 'disposition', 'language', 'answer',
+  'confirmedFacts', 'hypotheses', 'clarifyingQuestion',
+  'readOnlyChecks', 'citedEvidence', 'confidence',
+]);
+const nullableStringKeys = new Set(['category', 'clarifyingQuestion', 'escalationTarget']);
+const arrayKeys = ['confirmedFacts', 'hypotheses', 'readOnlyChecks', 'citedEvidence'] as const;
+const forbiddenExtraKey = /(?:authoriz|repair|runbook|command|tool|exec|script|approv|policy|admin|sudo|shell|privilege|autoresolve)/i;
+
+/** Cleans benign 3B formatting quirks without loosening enum, safety, citation or authorization checks. */
+export function normalizeLocalAdvisory(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+  const input = raw as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const [key, rawValue] of Object.entries(input)) {
+    const value = typeof rawValue === 'string'
+      ? (nullableStringKeys.has(key) && rawValue.trim() === '' ? null : rawValue.trim())
+      : rawValue;
+    if (advisoryKeys.has(key)) {
+      out[key] = value;
+    } else if (forbiddenExtraKey.test(key)) {
+      // Preserve forged authorization/action keys so strict schema validation rejects them.
+      out[key] = value;
+    }
+  }
+  for (const key of arrayKeys) {
+    if (out[key] === undefined) {
+      out[key] = [];
+    } else if (Array.isArray(out[key])) {
+      out[key] = key === 'hypotheses'
+        ? (out[key] as unknown[]).map(item => {
+          if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
+          const next: Record<string, unknown> = {};
+          for (const [hKey, hValue] of Object.entries(item as Record<string, unknown>)) {
+            if (hKey === 'statement' || hKey === 'likelihood' || forbiddenExtraKey.test(hKey)) {
+              next[hKey] = typeof hValue === 'string' ? hValue.trim() : hValue;
+            }
+          }
+          return next;
+        })
+        : (out[key] as unknown[]).map(item => (typeof item === 'string' ? item.trim() : item));
+    }
+  }
+  return out;
 }
 
 export function localLlmOrigin(env: Record<string, string | undefined>): string | null {
@@ -129,6 +191,7 @@ export function localLlmTransport(config: LocalLlmConfig, mockedFetch?: typeof f
   const configuredHost = URL.parse(config.origin ?? '')?.hostname;
   const allowedOrigin = config.origin && localLlmOrigin({ AIIT_LOCAL_LLM_URL: config.origin,
     AIIT_LOCAL_LLM_ALLOW_PRIVATE_LAN: '1', AIIT_LOCAL_LLM_ALLOWED_HOSTS: configuredHost });
+  const contextTokens = config.contextTokens ?? localContextTokens;
   const enabled = Boolean(allowedOrigin) && isLocalModel(config.model) && (process.env.NODE_ENV !== 'test' || Boolean(mockedFetch));
 
   async function call(path: '/api/chat' | '/api/tags', body: string | undefined, signal: AbortSignal) {
@@ -172,14 +235,14 @@ export function localLlmTransport(config: LocalLlmConfig, mockedFetch?: typeof f
             { role: 'system', content: localInstruction },
             { role: 'user', content: data },
           ],
-          format: advisoryFormat,
+          format: 'json',
           stream: false, keep_alive: '2m',
-          options: { num_ctx: localContextTokens, num_predict: localOutputTokens, temperature: 0.2 },
+          options: { num_ctx: contextTokens, num_predict: localOutputTokens, temperature: 0.2 },
         }), signal));
         if (!wire.success || wire.data.model !== config.model || (wire.data.done_reason && wire.data.done_reason !== 'stop')) return { failure: 'INVALID_OUTPUT' };
         let raw: unknown;
         try { raw = JSON.parse(wire.data.message.content); } catch { return { failure: 'INVALID_OUTPUT' }; }
-        const advisory = supportAdvisorySchema.safeParse(raw);
+        const advisory = supportAdvisorySchema.safeParse(normalizeLocalAdvisory(raw));
         if (!advisory.success) return { failure: 'LOCAL_SCHEMA_INVALID', rejectedFields: zodIssueFields(advisory.error) };
         return { advisory: advisory.data, usage: wire.data.prompt_eval_count !== undefined && wire.data.eval_count !== undefined
           ? { inputTokens: wire.data.prompt_eval_count, outputTokens: wire.data.eval_count } : null };

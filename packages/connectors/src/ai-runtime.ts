@@ -24,7 +24,7 @@ import {
 } from '../../shared/src/ai-orchestrator-contract.ts';
 import { createGeminiHttpTransport, zodIssueFields, type GeminiFailure, type GeminiResponse } from './gemini-http.ts';
 import { citationsFor, deterministicConversation, deviceScanReadout, deterministicTriage, renderChecks } from './deterministic-advisor.ts';
-import { defaultLocalModel, isLocalModel, localLlmOrigin, localLlmTransport, localMaxConcurrent, localOutputTokens, type LocalLlmConfig } from './local-llm-http.ts';
+import { defaultLocalModel, isLocalModel, localContextTokens, localLlmOrigin, localLlmTransport, localMaxConcurrent, localOutputTokens, type LocalLlmConfig } from './local-llm-http.ts';
 import { conversationPayload, supportPromptVersion, triagePayload } from './support-prompt.ts';
 import { DeterministicMockAIOrchestrator, type AIOrchestrationResult } from './index.ts';
 
@@ -111,7 +111,8 @@ export function readAIRuntimeConfig(env: Record<string, string | undefined> = pr
   return {
     mode, apiKey, model, pinnedVersion,
     local: { origin: localLlmOrigin(env), model: isLocalModel(localModel) ? localModel : '',
-      timeoutMs: int(env.AIIT_LOCAL_LLM_TIMEOUT_MS, 25000, 250, 30000) },
+      timeoutMs: int(env.AIIT_LOCAL_LLM_TIMEOUT_MS, 45000, 250, 120000),
+      contextTokens: int(env.AIIT_LOCAL_LLM_CTX, localContextTokens, 512, 8192) },
     attemptTimeoutMs: int(env.AIIT_AI_ATTEMPT_TIMEOUT_MS, 6000, 250, 30000),
     totalDeadlineMs: int(env.AIIT_AI_TOTAL_DEADLINE_MS, 9000, 250, 30000),
     maxRetries: int(env.AIIT_AI_MAX_RETRIES, 2, 0, 3),

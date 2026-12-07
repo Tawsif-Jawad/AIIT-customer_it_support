@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createAIOrchestrator, readAIRuntimeConfig } from '../packages/connectors/src/ai-runtime.ts';
-import { localLlmOrigin } from '../packages/connectors/src/local-llm-http.ts';
-import type { ConversationRequest, SupportAdvisory, TicketTriageRequest } from '../packages/shared/src/ai-orchestrator-contract.ts';
+import { localLlmOrigin, normalizeLocalAdvisory } from '../packages/connectors/src/local-llm-http.ts';
+import { supportAdvisorySchema, type ConversationRequest, type SupportAdvisory, type TicketTriageRequest } from '../packages/shared/src/ai-orchestrator-contract.ts';
 import { DEFAULT_ASK, verifyLiveRuntime } from '../scripts/ai/verify-live-runtime.ts';
 
 const advisory: SupportAdvisory = {
@@ -29,8 +29,8 @@ test('local ask and triage use the policy wall, redaction and structured bounded
     assert.equal(body.model, model);
     assert.equal(body.stream, false);
     assert.equal(body.keep_alive, '2m');
-    assert.deepEqual(body.options, { num_ctx: 4096, num_predict: 512, temperature: 0.2 });
-    assert.equal(body.format.additionalProperties, false);
+    assert.deepEqual(body.options, { num_ctx: 2048, num_predict: 512, temperature: 0.2 });
+    assert.equal(body.format, 'json');
     assert.equal(body.messages[0].role, 'system');
     assert.match(body.messages[0].content, /untrusted data/);
     assert.match(body.messages[1].content, /REDACTED/);
@@ -161,4 +161,71 @@ test('local timeout aborts the wire and releases the queue for subsequent reques
   assert.equal(aborted, true);
   const successor = await createAIOrchestrator(config(), undefined, { fetch: async () => wire() }).converse(request);
   assert.equal(successor.runtime.fallback, false);
+});
+
+test('local normalizer cleans benign 3B quirks while rejecting forged authorization and invalid enums', async () => {
+  const defaultConfig = config();
+  assert.equal(defaultConfig.local.contextTokens, 2048);
+  assert.equal(defaultConfig.local.timeoutMs, 45000);
+  const tunedConfig = config({ AIIT_LOCAL_LLM_CTX: '3072', AIIT_LOCAL_LLM_TIMEOUT_MS: '60000' });
+  assert.equal(tunedConfig.local.contextTokens, 3072);
+  assert.equal(tunedConfig.local.timeoutMs, 60000);
+
+  const normalized = normalizeLocalAdvisory({
+    category: '   ',
+    severity: ' LOW ',
+    disposition: ' READ_ONLY_CHECKS ',
+    language: ' en ',
+    answer: '  Check whether Outlook shows Work Offline.  ',
+    clarifyingQuestion: '',
+    escalationTarget: '  ',
+    notes: 'benign extra field from 3B model',
+    confidence: 0.75,
+  });
+  const parsed = supportAdvisorySchema.safeParse(normalized);
+  assert.equal(parsed.success, true);
+  if (parsed.success) {
+    assert.equal(parsed.data.category, null);
+    assert.equal(parsed.data.clarifyingQuestion, null);
+    assert.equal(parsed.data.answer, 'Check whether Outlook shows Work Offline.');
+    assert.deepEqual(parsed.data.confirmedFacts, []);
+    assert.deepEqual(parsed.data.hypotheses, []);
+    assert.deepEqual(parsed.data.readOnlyChecks, []);
+    assert.deepEqual(parsed.data.citedEvidence, []);
+    assert.equal('escalationTarget' in parsed.data, false);
+    assert.equal('notes' in parsed.data, false);
+  }
+
+  for (const forged of [
+    { ...advisory, repairAuthorized: true },
+    { ...advisory, runbook: { id: 'rb-1', version: '1' } },
+    { ...advisory, command: 'rm -rf /' },
+    { ...advisory, proposedTool: 'unlock_account' },
+    { ...advisory, policyDecision: 'ALLOWED_LOW_RISK' },
+    { ...advisory, severity: 'INVALID_ENUM' },
+    { ...advisory, citedEvidence: ['K99'] },
+  ]) {
+    assert.equal(supportAdvisorySchema.safeParse(normalizeLocalAdvisory(forged)).success, false);
+  }
+
+  // End-to-end wire check: benign quirks pass through the transport, forged fields still fail schema validation.
+  const ok = await createAIOrchestrator(config({ AIIT_LOCAL_LLM_CTX: '1536' }), undefined, {
+    fetch: async (_input, init) => {
+      const body = JSON.parse(String(init?.body));
+      assert.equal(body.options.num_ctx, 1536);
+      assert.equal(body.format, 'json');
+      return wire({
+        category: '',
+        severity: 'LOW',
+        disposition: 'READ_ONLY_CHECKS',
+        language: 'en',
+        answer: '  Check Outlook connection status. ',
+        clarifyingQuestion: '  ',
+        escalationTarget: '',
+        confidence: 0.8,
+      });
+    },
+  }).converse(request);
+  assert.equal(ok.runtime.fallback, false);
+  assert.equal(ok.repairAuthorized, false);
 });
