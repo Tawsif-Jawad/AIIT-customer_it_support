@@ -2,9 +2,23 @@
 
 Evidence recorded 7 December 2026. **Release verdict: NO-GO. Corporate pilot verdict: NO-GO.**
 
-Owner approval on 7 December 2026 confirmed the personal `origin` and a draft PR into `development`. The approved implementation is commit `6ffbc3c2a225c2ea62d1aeddc9e4c5192a758861`. The following documentation commit records that immutable implementation SHA. Use the draft PR head and its checks for the exact hosted verification revision.
+The production image and Ubuntu terminal changes were validated at `ef5f9004323c2a2c1df7530448b749edd6b5dabe` in [Draft PR #25](https://github.com/Tawsif-Jawad/AIIT-customer_it_support/pull/25), targeting personal `origin/development`. The owner-approved gate changes were implemented at `6ffbc3c2a225c2ea62d1aeddc9e4c5192a758861`.
 
-The production image gate remains blocked until the API, web, and worker build definitions exist and the resulting image digests pass the blocking scan. The synthetic lab image findings remain open. Independent Gemini evaluation, Windows hardware validation, signed macOS distribution, and backup verification are also outstanding.
+The application and production image checks are green. Keep the PR in draft while the lab security findings and required-check policy are unresolved. Production worker startup remains separately blocked by the existing PostgreSQL environment boundary. Corporate pilot approval also depends on independent Gemini evaluation, Windows hardware, signed macOS distribution, and verified backup restoration.
+
+## Ubuntu terminal and production image verification
+
+The service restart test tried Ubuntu's real `systemctl` against a synthetic service absent from the runner. It now supplies a local, stateful service fixture at the agent execution boundary. The real DNS diagnostic, signed dispatch, independent approval, blocked pre-approval poll, single-use approval, and post-repair verification remain covered. The stalled-writer test expected a repair failure to overwrite the earlier diagnostic's handoff reason. It now verifies the exact failed execution in the ticket timeline, records the lease refusal and reservation release, checks that the files remain, and confirms IT assignment.
+
+Local verification passed typecheck, lint, build, explicit-schema Prisma validation, full and production-only workspace audits, the image runtime dependency audit, and all **529** Node and PostgreSQL tests with zero skips. The isolated API/web package-layout smoke returned HTTP 200 for the portal, CSS, and proxied API health without an external provider.
+
+| Check | Result | Hosted evidence |
+| --- | --- | --- |
+| Application quality, tests, browser and database | PASS | [PR application verification](https://github.com/Tawsif-Jawad/AIIT-customer_it_support/actions/runs/47760510650) · [Database job](https://github.com/Tawsif-Jawad/AIIT-customer_it_support/actions/runs/47760510650/job/146433618197) |
+| Production API, web and worker images | PASS | Each image reported 0 critical and 0 high under `Grype --fail-on high`. [Production runtime job](https://github.com/Tawsif-Jawad/AIIT-customer_it_support/actions/runs/47760510650/job/146433618865) |
+| Synthetic lab security | FAIL | Latest lab scan recorded Keycloak 1 critical / 4 high and Samba Trixie 5 critical / 126 high. Keycloak and LDAPS smoke passed. [Lab workflow](https://github.com/Tawsif-Jawad/AIIT-customer_it_support/actions/runs/47760510637) |
+
+The earlier Ubuntu runs at `16c273517adf7b5e4d74eb5a6ffb1e02c0c0ef32` failed both terminal tests. The intermediate implementation at `ef0e4317621259c62ee6db82e4755fc2825ea09a` passed those tests but its Debian runtime base produced 11 high findings per image. [Original PR CI](https://github.com/Tawsif-Jawad/AIIT-customer_it_support/actions/runs/47758122958) · [Original push CI](https://github.com/Tawsif-Jawad/AIIT-customer_it_support/actions/runs/47758090411) · [Intermediate production scan](https://github.com/Tawsif-Jawad/AIIT-customer_it_support/actions/runs/47760075485/job/146432262291)
 
 ## Git and remote alignment
 
@@ -13,7 +27,7 @@ The production image gate remains blocked until the API, web, and worker build d
 | Previously validated consolidation | `release/v1.0-realworld-candidate` at `840249dce7615272cff6e4324448cf0794339935` |
 | Integration base | Local and remote `development` at `187ee3d02b1d6294241f12caad0503f772fd87b3` |
 | Source branch | Local and remote `feat/user-consented-autofix` at `9b4e0e43d2ca35bc6c876a35bb5afdc6c8292479` |
-| Consolidation | Conflict-free merge at `8f8c068033690bb998645f74b92c0cae8f9c7a55`. The final commit restores `verify.yml` byte-for-byte from `development` after the feature merge dropped four steps. These were the production-only dependency audit, the full Node suite, Chromium installation, and PostgreSQL Playwright. Both candidate workflow files match `development`. |
+| Consolidation | Conflict-free merge at `8f8c068033690bb998645f74b92c0cae8f9c7a55`. The consolidation commit restores `verify.yml` byte-for-byte from `development` after the feature merge dropped four steps. These were the production-only dependency audit, the full Node suite, Chromium installation, and PostgreSQL Playwright. Both workflow files matched `development` at the consolidation SHA. |
 | Personal repository | `origin` fetch and push use `https://github.com/Tawsif-Jawad/AIIT-customer_it_support.git`. This repository advertises the active `development` and `main` refs. Remote `main` was `b6fae621ad52d3fc6b633ad923db6df1a8de1fb8` at inspection. |
 | Organization repository | `https://github.com/Upstra-Communications-Limited/AI-Based-Customer-IT-Support` advertises `HEAD` and `feature/secure-terminal-integration` at `64e546f40e0a97a65c4c3be991df4ac0d5cef055`. Git transport advertised neither `development` nor `main`. The organization head descends from the personal `development` SHA and is an ancestor of the personal PR #20 head, which is 13 commits ahead. The repositories share Git history. The owner confirmed the personal remote for this draft PR. Organization write access is outside this release step. |
 | Protected PR #20 | Open and ready for review, `feature/secure-terminal-integration` at `06a3d43b713da6a065e30f1614b903ca3127ce32` into personal `main`. [PR #20](https://github.com/Tawsif-Jawad/AIIT-customer_it_support/pull/20) |
@@ -51,15 +65,22 @@ Local checks ran in a detached worktree at consolidation SHA `840249dce7615272cf
 | `npm run desktop:build:macos` | PASS | Built the arm64 `dist/desktop/AIIT.app`. `plutil -lint dist/desktop/AIIT.app/Contents/Info.plist` and `codesign --verify --strict dist/desktop/AIIT.app` exited 0. The app has an ad-hoc development signature. |
 | Production dependency audit with pnpm 9.15.0 | PASS | `pnpm audit --prod --audit-level=moderate` exited 0. |
 | Full dependency audit with pnpm 9.15.0 | FAIL | `pnpm audit --audit-level=moderate` exited 1. `cross-spawn` and `minimatch` account for 1 critical, 3 high, and 2 moderate findings. The source feature's hosted quality job also failed the audit. [Feature head CI](https://github.com/Tawsif-Jawad/AIIT-customer_it_support/actions/runs/47647558706) |
-| Hosted CI and review | PENDING at report commit | Use the draft PR checks for the owner-approved head and its merge validation. The table records only the prior consolidation baseline. |
 
 ## Container security boundary
 
-`.github/workflows/verify.yml` is the application CI workflow. The tracked tree has no AIIT production image definitions for API, web, or worker and supplies no immutable production artifacts with matching scan evidence. The two tracked Dockerfiles, `Samba.Dockerfile` and `Samba.Bookworm.Dockerfile`, are under `infra/synthetic-enterprise/` and have pinned base images. That lab's compose file pins the official Quay Keycloak image. The local support compose stack and the virtual-office compose emulator are test and development infrastructure.
+The three production Dockerfiles use a pinned Debian builder and a pinned Chainguard Node 26 runtime source. They run as UID and GID 65532, and their final images exclude npm, node-gyp, development dependencies, and local environment data. The final filesystem retains vendor package inventory for scanning. The API and web keep their loopback binding and authenticated HTTPS ingress design. A read-only deployment of the JSON API needs a writable mount at `/app/.data`. The worker's existing guard rejects PostgreSQL with `NODE_ENV=production`. The scan pass verifies image contents and does not authorize changing that guard.
+
+| Stage | Exact base reference for all three images |
+| --- | --- |
+| Builder | `docker.io/library/node:26.8.1-trixie-slim@sha256:c0753125a3789977aefe869cbebccf70e3cfd7ea84ca48547458f02e4f1d7146` |
+| Runtime source | `cgr.dev/chainguard/node:latest@sha256:dfb7a1e2b45044c6c52630bf9b706c6d1702c2babbb5702aa2c0092b51b7330a` |
+| Final assembly | Docker `scratch`, populated from the pinned runtime stage after removal of package-management and build tooling. |
+
+The pinned Keycloak and Samba images belong to the separate synthetic lab. The development support stack and virtual-office emulator also remain outside production.
 
 | Gate | Status | Evidence |
 | --- | --- | --- |
-| AIIT production runtime images | BLOCKED | The blocking job now runs for PRs into `development` and `main`. The candidate lacks API, web, and worker Dockerfiles or release image digests to assess under `Grype --fail-on high`. |
+| AIIT production runtime images | PASS | All three production images passed the blocking Linux amd64 Grype scan. The workflow stores image identity, SBOM, scanner database, and per-image results. A future deployment must bind the assessed image digests to its release artifacts. [Production image evidence](https://github.com/Tawsif-Jawad/AIIT-customer_it_support/actions/runs/47760510650) |
 | Lab Keycloak | FAIL | 1 critical and 4 high in the historical Draft PR #24 scan. [Selected-image scan](https://github.com/Tawsif-Jawad/AIIT-customer_it_support/actions/runs/47609583402/job/145955942146) |
 | Lab Samba Trixie | FAIL | 5 critical and 109 high in the same scan. The selected Trixie image passed the isolated federation LDAPS smoke test. [Selected-image scan](https://github.com/Tawsif-Jawad/AIIT-customer_it_support/actions/runs/47609583402/job/145955942146) · [Federation smoke](https://github.com/Tawsif-Jawad/AIIT-customer_it_support/actions/runs/47609583402/job/145956520516) |
 | Lab Samba Bookworm candidate | FAIL | 3 critical and 118 high. Federation validation did not run against this candidate. [Bookworm scan](https://github.com/Tawsif-Jawad/AIIT-customer_it_support/actions/runs/47609583402/job/145955942396) |
@@ -77,4 +98,4 @@ Historical scan counts are from the named jobs. The earlier inventory identifies
 | External backup | PENDING | Owner to provide the external backup location, a verified checksum manifest, and a restore verification record. No migration was performed. |
 | Controlled corporate pilot | BLOCKED | Clear or formally resolve all applicable gates, approve the image and lab boundary, record the exact reviewed release SHA and rollback procedure, and give written authorization for a defined pilot scope and isolation controls. |
 
-**Next owner action.** Assign and review the API, web, and worker build definitions with digest-pinned bases, then bind the resulting scanned digests to deployment. Resolve the lab image findings with separately verified vendor images and review the required check names. Require green hosted CI and review on the exact drafted revision before promoting through `development`, PR, review, CI, and `main`. Corporate pilot authorization remains a separate written decision after all pilot gates close.
+**Next owner action.** Confirm how the failing lab-only check applies to the draft PR, resolve the lab findings for any required check, and obtain review before merging into `development`. Before deployment, bind the scanned image digests to the release and review production worker storage configuration within the isolation policy. Promotion to `main` follows the permanent PR, review, and CI process. Corporate pilot authorization remains a separate written decision after the pilot gates close.
