@@ -27,11 +27,12 @@ import { citationsFor, deterministicConversation, deviceScanReadout, determinist
 import { defaultLocalModel, isLocalModel, localContextTokens, localLlmOrigin, localLlmTransport, localMaxConcurrent, localOutputTokens, type LocalLlmConfig } from './local-llm-http.ts';
 import { conversationPayload, supportPromptVersion, triagePayload } from './support-prompt.ts';
 import { askWhenVague, polishAdvisory, symptomOf } from './advisory-polish.ts';
+import { cacheKey, InMemoryAIStateStore, type AIRuntimeStateStore, type BreakerPolicy, type BreakerState } from './ai-state-store.ts';
 import { DeterministicMockAIOrchestrator, type AIOrchestrationResult } from './index.ts';
 
 export type RuntimeAIOrchestrator = AIOrchestrator<AIOrchestrationResult> & {
-  /** Drops cached advisories so newly approved or archived knowledge takes effect immediately. */
-  invalidateKnowledge?(): void;
+  /** Drops cached advisories (on every replica sharing the state store) so knowledge changes take effect immediately. */
+  invalidateKnowledge?(): void | Promise<void>;
   checkLocalModel?(): Promise<boolean>;
   localModelAvailable?(): boolean;
 };
@@ -131,99 +132,22 @@ export function readAIRuntimeConfig(env: Record<string, string | undefined> = pr
 }
 
 // ---------------------------------------------------------------------------
-// Circuit breaker
+// Circuit breaker, daily budget and evidence-bound cache live in an AIRuntimeStateStore
+// (in-memory by default, PostgreSQL when the API runs with STORAGE_MODE=postgres).
 // ---------------------------------------------------------------------------
-export type BreakerState = 'CLOSED' | 'OPEN' | 'HALF_OPEN';
+export type { AIRuntimeStateStore, BreakerState };
+export { cacheKey, InMemoryAIStateStore };
 
-export class CircuitBreaker {
-  private failures = 0;
-  private openedAt = 0;
-  private probing = false;
-  private state: BreakerState = 'CLOSED';
-  private readonly threshold: number;
-  private readonly cooldownMs: number;
-  private readonly now: () => number;
-  constructor(threshold: number, cooldownMs: number, now: () => number = Date.now) {
-    this.threshold = threshold;
-    this.cooldownMs = cooldownMs;
-    this.now = now;
+/**
+ * State-store calls are short standalone operations made before or after a model call, never during one.
+ * A store failure never blocks advice: cache misses, the breaker admits the call. The budget is the one
+ * exception: if spend cannot be reserved, a paid call does not happen.
+ */
+async function quietly<T>(work: () => Promise<T>, fallback: T, log?: (event: string, details: Record<string, unknown>) => void): Promise<T> {
+  try { return await work(); } catch (error) {
+    log?.('AI_STATE_STORE_ERROR', { error: error instanceof Error ? error.name : 'Error' });
+    return fallback;
   }
-  get current(): BreakerState {
-    if (this.state === 'OPEN' && this.now() - this.openedAt >= this.cooldownMs) this.state = 'HALF_OPEN';
-    return this.state;
-  }
-  /** Returns true when a call may proceed. In HALF_OPEN only one probe is admitted. */
-  tryAcquire(): boolean {
-    const state = this.current;
-    if (state === 'CLOSED') return true;
-    if (state === 'HALF_OPEN' && !this.probing) { this.probing = true; return true; }
-    return false;
-  }
-  success() { this.failures = 0; this.probing = false; this.state = 'CLOSED'; }
-  failure() {
-    this.probing = false;
-    if (this.state === 'HALF_OPEN') { this.state = 'OPEN'; this.openedAt = this.now(); return; }
-    this.failures++;
-    if (this.failures >= this.threshold) { this.state = 'OPEN'; this.openedAt = this.now(); }
-  }
-  /** A non-upstream outcome (e.g. schema rejection) releases a probe without changing health. */
-  release() { this.probing = false; }
-}
-
-// ---------------------------------------------------------------------------
-// Budget (rolling UTC day, per process) and evidence-bound cache
-// ---------------------------------------------------------------------------
-export class TokenBudget {
-  private day = '';
-  private spent = 0;
-  private reserved = 0;
-  private readonly limit: number;
-  private readonly now: () => number;
-  constructor(limitMicroUsd: number, now: () => number = Date.now) { this.limit = limitMicroUsd; this.now = now; }
-  private roll() {
-    const day = new Date(this.now()).toISOString().slice(0, 10);
-    if (day !== this.day) { this.day = day; this.spent = 0; this.reserved = 0; }
-  }
-  reserve(microUsd: number): boolean {
-    this.roll();
-    if (this.spent + this.reserved + microUsd > this.limit) return false;
-    this.reserved += microUsd;
-    return true;
-  }
-  settle(reservedMicroUsd: number, actualMicroUsd: number) {
-    this.roll();
-    this.reserved = Math.max(0, this.reserved - reservedMicroUsd);
-    this.spent += actualMicroUsd;
-  }
-  get spentMicroUsd() { this.roll(); return this.spent; }
-}
-
-export class EvidenceBoundCache<T> {
-  private readonly entries = new Map<string, { value: T; expires: number }>();
-  private readonly ttlMs: number;
-  private readonly max: number;
-  private readonly now: () => number;
-  constructor(ttlMs: number, max: number, now: () => number = Date.now) { this.ttlMs = ttlMs; this.max = max; this.now = now; }
-  static key(parts: { kind: string; sbuCode: string; evidenceHash: string; knowledgeVersion: string; promptVersion: string; model: string; modelVersion: string }) {
-    return createHash('sha256').update(JSON.stringify([parts.kind, parts.sbuCode, parts.evidenceHash, parts.knowledgeVersion,
-      parts.promptVersion, parts.model, parts.modelVersion])).digest('hex');
-  }
-  clear() { this.entries.clear(); }
-  get(key: string): T | undefined {
-    const hit = this.entries.get(key);
-    if (!hit) return undefined;
-    if (hit.expires <= this.now()) { this.entries.delete(key); return undefined; }
-    this.entries.delete(key);
-    this.entries.set(key, hit);
-    return structuredClone(hit.value);
-  }
-  set(key: string, value: T) {
-    if (this.ttlMs <= 0 || this.max <= 0) return;
-    this.entries.delete(key);
-    this.entries.set(key, { value: structuredClone(value), expires: this.now() + this.ttlMs });
-    while (this.entries.size > this.max) this.entries.delete(this.entries.keys().next().value!);
-  }
-  get size() { return this.entries.size; }
 }
 
 export function knowledgeVersionOf(evidence: KnowledgeEvidence[]) {
@@ -285,6 +209,8 @@ export interface GeminiRuntimeDeps {
   random?: () => number;
   now?: () => number;
   log?: (event: string, details: Record<string, unknown>) => void;
+  /** Shared cache, breaker and budget state. Defaults to a private in-memory store. */
+  state?: AIRuntimeStateStore;
 }
 
 type Inference = { ok: true; advisory: SupportAdvisory; meta: Partial<AIRuntimeMetadata> }
@@ -429,9 +355,8 @@ abstract class AdvisoryRuntime implements RuntimeAIOrchestrator {
 
 export class GeminiRuntimeOrchestrator extends AdvisoryRuntime {
   public readonly providerName = 'gemini-runtime';
-  public readonly breaker: CircuitBreaker;
-  public readonly budget: TokenBudget;
-  private readonly cache: EvidenceBoundCache<{ advisory: SupportAdvisory; meta: Partial<AIRuntimeMetadata> }>;
+  public readonly state: AIRuntimeStateStore;
+  private readonly breakerPolicy: BreakerPolicy;
   private readonly config: AIRuntimeConfig;
   private readonly mocked: boolean;
   private readonly call: ReturnType<typeof createGeminiHttpTransport>;
@@ -447,16 +372,18 @@ export class GeminiRuntimeOrchestrator extends AdvisoryRuntime {
     this.sleep = deps.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)));
     this.random = deps.random ?? Math.random;
     this.log = deps.log ?? (() => {});
-    this.breaker = new CircuitBreaker(config.breakerThreshold, config.breakerCooldownMs, this.now);
-    this.budget = new TokenBudget(config.dailyBudgetMicroUsd, this.now);
-    this.cache = new EvidenceBoundCache(config.cacheTtlMs, config.cacheMaxEntries, this.now);
+    this.state = deps.state ?? new InMemoryAIStateStore();
+    this.breakerPolicy = { threshold: config.breakerThreshold, cooldownMs: config.breakerCooldownMs, probeLeaseMs: config.totalDeadlineMs + 5000 };
   }
+
+  breakerState() { return this.state.breakerState(this.providerName, this.breakerPolicy, this.now()); }
+  spentMicroUsd() { return this.state.budgetSpent(this.now()); }
 
   private cost(usage: { inputTokens: number; outputTokens: number }) {
     return Math.ceil((usage.inputTokens * this.config.priceInput + usage.outputTokens * this.config.priceOutput) / 100);
   }
 
-  invalidateKnowledge() { this.cache.clear(); }
+  invalidateKnowledge() { return this.state.invalidateKnowledge(); }
 
   /** Runs one advisory inference with cache, budget, breaker and bounded retry. Never throws. */
   protected async infer(kind: string, sbuCode: string, payload: string | null, evidence: KnowledgeEvidence[],
@@ -467,16 +394,20 @@ export class GeminiRuntimeOrchestrator extends AdvisoryRuntime {
     });
     if (this.config.configurationError || (process.env.NODE_ENV === 'test' && !this.mocked)) return { ok: false, reason: 'NOT_CONFIGURED', meta: meta() };
     if (!payload) return { ok: false, reason: 'TOKEN_LIMIT', meta: meta() };
-    const key = EvidenceBoundCache.key({
+    const key = cacheKey({
       kind, sbuCode, evidenceHash: createHash('sha256').update(payload).digest('hex'),
       knowledgeVersion: knowledgeVersionOf(evidence), promptVersion: supportPromptVersion,
       model: this.config.model, modelVersion: this.config.pinnedVersion,
     });
-    const hit = this.cache.get(key);
-    if (hit) return { ok: true, advisory: hit.advisory, meta: { ...hit.meta, cached: true, latencyMs: this.now() - started, attempts: 0, estimatedCostMicroUsd: 0 } };
-    if (!this.breaker.tryAcquire()) return { ok: false, reason: 'CIRCUIT_OPEN', meta: meta() };
-    const reservation = this.cost({ inputTokens: this.config.maxInputTokens, outputTokens: this.config.maxOutputTokens });
-    if (!this.budget.reserve(reservation)) { this.breaker.release(); return { ok: false, reason: 'BUDGET_EXHAUSTED', meta: meta() }; }
+    const provider = this.providerName;
+    const read = this.config.cacheTtlMs > 0 ? await quietly(() => this.state.cacheGet<{ advisory: unknown; meta: Partial<AIRuntimeMetadata> }>(provider, key, this.now()), null, this.log) : null;
+    const hit = read?.value;
+    const cachedAdvisory = hit && supportAdvisorySchema.safeParse(hit.advisory);
+    if (hit && cachedAdvisory?.success) return { ok: true, advisory: cachedAdvisory.data, meta: { ...hit.meta, cached: true, latencyMs: this.now() - started, attempts: 0, estimatedCostMicroUsd: 0 } };
+    if (!await quietly(() => this.state.breakerTryAcquire(provider, this.breakerPolicy, this.now()), true, this.log)) return { ok: false, reason: 'CIRCUIT_OPEN', meta: meta() };
+    const estimate = this.cost({ inputTokens: this.config.maxInputTokens, outputTokens: this.config.maxOutputTokens });
+    const reservation = await quietly(() => this.state.budgetReserve(estimate, this.config.dailyBudgetMicroUsd, this.now()), null, this.log);
+    if (!reservation) { await quietly(() => this.state.breakerRelease(provider), undefined, this.log); return { ok: false, reason: 'BUDGET_EXHAUSTED', meta: meta() }; }
 
     let attempts = 0;
     let last: GeminiResponse | undefined;
@@ -512,25 +443,26 @@ export class GeminiRuntimeOrchestrator extends AdvisoryRuntime {
         await this.sleep(delay);
       }
     } finally {
-      this.budget.settle(reservation, spent);
+      // After the HTTP call has finished: settle the reservation with the real spend.
+      await quietly(() => this.state.budgetSettle(reservation, spent), undefined, this.log);
     }
     const base = meta({
       attempts, modelVersion: last?.modelVersion ?? null, usage: last?.usage ?? null, estimatedCostMicroUsd: spent,
     });
     if (!last || 'failure' in last) {
       const failure = last && 'failure' in last ? last.failure : 'PROVIDER_ERROR';
-      if (upstream.has(failure)) this.breaker.failure(); else this.breaker.release();
+      await quietly(() => upstream.has(failure) ? this.state.breakerFailure(provider, this.breakerPolicy, this.now()) : this.state.breakerRelease(provider), undefined, this.log);
       this.log('AI_PROVIDER_FALLBACK', {
         failure, attempts, httpStatus: last?.httpStatus ?? null, providerStatus: last?.providerStatus ?? null,
-        rejectedFields: last?.rejectedFields ?? [], breaker: this.breaker.current,
+        rejectedFields: last?.rejectedFields ?? [], breaker: await quietly(() => this.breakerState(), 'CLOSED' as BreakerState),
       });
       const reason: AIFailureCode = failure === 'LOCAL_SCHEMA_INVALID' && last?.rejectedFields?.includes('citedEvidence:UNKNOWN_CITATION')
         ? 'UNKNOWN_CITATION' : failure;
       return { ok: false, reason, meta: { ...base, rejectedFields: last?.rejectedFields ?? [] } };
     }
-    this.breaker.success();
+    await quietly(() => this.state.breakerSuccess(provider), undefined, this.log);
     const advisory = supportAdvisorySchema.parse(JSON.parse(last.text));
-    this.cache.set(key, { advisory, meta: base });
+    if (read) await quietly(() => this.state.cacheSet(provider, key, { advisory, meta: base }, this.now() + this.config.cacheTtlMs, this.config.cacheMaxEntries, read.epoch), undefined, this.log);
     return { ok: true, advisory, meta: { ...base, cached: false } };
   }
 
@@ -572,8 +504,11 @@ export class LocalLlmRuntimeOrchestrator extends AdvisoryRuntime {
   public readonly providerName = 'local-llm-runtime';
   private readonly local: LocalLlmConfig;
   private readonly transport: ReturnType<typeof localLlmTransport>;
-  private readonly breaker: CircuitBreaker;
-  private readonly cache: EvidenceBoundCache<{ advisory: SupportAdvisory; usage: AIRuntimeMetadata['usage'] }>;
+  public readonly state: AIRuntimeStateStore;
+  private readonly breakerPolicy: BreakerPolicy;
+  private readonly cacheTtlMs: number;
+  private readonly cacheMaxEntries: number;
+  private readonly log?: (event: string, details: Record<string, unknown>) => void;
   private modelDigest: string | null = null;
   private available = false;
   private probeExpires = 0;
@@ -583,11 +518,23 @@ export class LocalLlmRuntimeOrchestrator extends AdvisoryRuntime {
     super(config.local.model, fallback, deps, { outputTokens: localOutputTokens, promptChars: 9000 });
     this.local = config.local;
     this.transport = localLlmTransport(config.local, deps.fetch, deps.onLocalRequest);
-    this.breaker = new CircuitBreaker(config.breakerThreshold, config.breakerCooldownMs, this.now);
-    this.cache = new EvidenceBoundCache(config.cacheTtlMs, config.cacheMaxEntries, this.now);
+    this.state = deps.state ?? new InMemoryAIStateStore();
+    this.breakerPolicy = { threshold: config.breakerThreshold, cooldownMs: config.breakerCooldownMs, probeLeaseMs: config.local.timeoutMs + 5000 };
+    this.cacheTtlMs = config.cacheTtlMs;
+    this.cacheMaxEntries = config.cacheMaxEntries;
+    this.log = deps.log;
   }
 
-  invalidateKnowledge() { this.cache.clear(); }
+  invalidateKnowledge() { return this.state.invalidateKnowledge(); }
+  breakerState() { return this.state.breakerState(this.providerName, this.breakerPolicy, this.now()); }
+
+  /** Cache read; `epoch` is null when caching is off or the store is unreachable (then nothing is written back). */
+  private async cached(key: string) {
+    if (this.cacheTtlMs <= 0) return { hit: undefined, epoch: null };
+    const read = await quietly(() => this.state.cacheGet<{ advisory: unknown; usage: AIRuntimeMetadata['usage'] }>(this.providerName, key, this.now()), null, this.log);
+    const advisory = read?.value && supportAdvisorySchema.safeParse(read.value.advisory);
+    return { hit: read?.value && advisory?.success ? { advisory: advisory.data, usage: read.value.usage } : undefined, epoch: read?.epoch ?? null };
+  }
 
   localModelAvailable() { return this.available; }
 
@@ -595,7 +542,7 @@ export class LocalLlmRuntimeOrchestrator extends AdvisoryRuntime {
     if (this.probe) return this.probe;
     if (this.now() < this.probeExpires) return this.available;
     this.probe = this.transport.probe().then(({ available, digest }) => {
-      if (digest !== this.modelDigest || !available) this.cache.clear();
+      // Cache keys carry the model digest, so a changed model never reuses an old answer on any replica.
       this.available = available;
       this.modelDigest = digest;
       this.probeExpires = this.now() + 5000;
@@ -615,36 +562,39 @@ export class LocalLlmRuntimeOrchestrator extends AdvisoryRuntime {
     if (!payload) return fallback('TOKEN_LIMIT');
     const { contents } = JSON.parse(payload) as { contents: [{ parts: [{ text: string }] }] };
     const modelVersion = this.modelDigest;
-    const key = EvidenceBoundCache.key({
+    const key = cacheKey({
       kind, sbuCode, evidenceHash: createHash('sha256').update(payload).digest('hex'),
       knowledgeVersion: knowledgeVersionOf(evidence), promptVersion: supportPromptVersion,
       model: this.modelName, modelVersion: modelVersion ?? '',
     });
-    const hit = this.cache.get(key);
+    const { hit } = await this.cached(key);
     if (hit) return { ok: true, advisory: hit.advisory, meta: meta({ usage: hit.usage, modelVersion, cached: true, attempts: 0 }) };
     const deadline = AbortSignal.timeout(this.local.timeoutMs);
     const signal = caller ? AbortSignal.any([caller, deadline]) : deadline;
     try {
       return await localQueue.run(signal, async () => {
-        const queuedHit = this.cache.get(key);
+        const { hit: queuedHit, epoch } = await this.cached(key);
         if (queuedHit) return { ok: true, advisory: queuedHit.advisory, meta: meta({ usage: queuedHit.usage, modelVersion, cached: true, attempts: 0 }) };
-        if (!this.breaker.tryAcquire()) return fallback('CIRCUIT_OPEN');
+        const provider = this.providerName;
+        if (!await quietly(() => this.state.breakerTryAcquire(provider, this.breakerPolicy, this.now()), true, this.log)) return fallback('CIRCUIT_OPEN');
         const result = await this.transport.chat(contents[0].parts[0].text, signal);
         if ('failure' in result) {
           if (result.failure === 'NETWORK_ERROR' || result.failure === 'UNAVAILABLE' || result.failure === 'PROVIDER_ERROR' || deadline.aborted) {
-            this.breaker.failure();
+            await quietly(() => this.state.breakerFailure(provider, this.breakerPolicy, this.now()), undefined, this.log);
             this.available = false;
             this.probeExpires = 0;
-          } else this.breaker.release();
+          } else await quietly(() => this.state.breakerRelease(provider), undefined, this.log);
           const reason = caller?.aborted ? 'CANCELLED' : deadline.aborted ? 'TIMEOUT' : result.failure;
           return fallback(reason, { attempts: result.failure === 'NOT_CONFIGURED' ? 0 : 1, rejectedFields: result.rejectedFields ?? [] });
         }
         if (result.advisory.citedEvidence.some(alias => !citationsAllowed.has(alias))) {
-          this.breaker.release();
+          await quietly(() => this.state.breakerRelease(provider), undefined, this.log);
           return fallback('UNKNOWN_CITATION', { attempts: 1, rejectedFields: ['citedEvidence:UNKNOWN_CITATION'] });
         }
-        this.breaker.success();
-        if (modelVersion === this.modelDigest) this.cache.set(key, result);
+        await quietly(() => this.state.breakerSuccess(provider), undefined, this.log);
+        if (modelVersion === this.modelDigest && epoch !== null) {
+          await quietly(() => this.state.cacheSet(provider, key, { advisory: result.advisory, usage: result.usage }, this.now() + this.cacheTtlMs, this.cacheMaxEntries, epoch), undefined, this.log);
+        }
         return { ok: true, advisory: result.advisory, meta: meta({ usage: result.usage, modelVersion, attempts: 1, cached: false }) };
       });
     } catch {
@@ -670,6 +620,7 @@ export function groundAdvisory(advisory: SupportAdvisory, evidence: KnowledgeEvi
 export function createAIOrchestrator(config: AIRuntimeConfig = readAIRuntimeConfig(),
   deterministic = new DeterministicMockAIOrchestrator(), deps: GeminiRuntimeDeps = {}): RuntimeAIOrchestrator {
   if (config.mode === 'deterministic') return deterministic;
+  deps = { ...deps, state: deps.state ?? new InMemoryAIStateStore() };
   if (!usesLocalLlm(config.mode)) return new GeminiRuntimeOrchestrator(config, deterministic, deps);
   const local = new LocalLlmRuntimeOrchestrator(config, deterministic, deps);
   if (config.mode === 'local-with-fallback') return local;
@@ -692,7 +643,7 @@ export function createAIOrchestrator(config: AIRuntimeConfig = readAIRuntimeConf
     providerName: first.providerName, modelName: first.modelName, external: true,
     checkLocalModel: () => local.checkLocalModel(),
     localModelAvailable: () => local.localModelAvailable(),
-    invalidateKnowledge: () => { local.invalidateKnowledge(); gemini.invalidateKnowledge(); },
+    invalidateKnowledge: () => deps.state!.invalidateKnowledge(),
     async triage(request, signal) {
       const bounded = hybridSignal(signal);
       const outcome = await first.triage(request, bounded);

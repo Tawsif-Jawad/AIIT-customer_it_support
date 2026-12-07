@@ -10,8 +10,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { DeterministicMockAIOrchestrator } from '../packages/connectors/src/index.ts';
 import {
-  CircuitBreaker,
-  EvidenceBoundCache,
+  InMemoryAIStateStore,
+  cacheKey,
   GeminiRuntimeOrchestrator,
   createAIOrchestrator,
   readAIRuntimeConfig,
@@ -151,10 +151,10 @@ test('transient 503 -> bounded retry honoring Retry-After -> circuit breaker -> 
   assert.equal(first.runtime.attempts, 3);
   assert.equal(first.runtime.fallbackReason, 'PROVIDER_ERROR');
   assert.deepEqual(sleeps, [1000, 1500], 'Retry-After (1s) is the floor; an overloaded model backs off from 1 s, then 2 s (jittered)');
-  assert.equal(ai.breaker.current, 'CLOSED');
+  assert.equal(await ai.breakerState(), 'CLOSED');
 
   await ai.triage(triageRequest({ title: 'Outlook second failure' }));
-  assert.equal(ai.breaker.current, 'OPEN', 'opens after consecutive upstream failures');
+  assert.equal(await ai.breakerState(), 'OPEN', 'opens after consecutive upstream failures');
   const before = calls.length;
   const blocked = await ai.converse({ requestId: 'c2', sbuCode: 'SBU-TECH', message: 'Outlook is not connecting', history: [], evidence });
   assert.equal(blocked.runtime.fallbackReason, 'CIRCUIT_OPEN');
@@ -162,24 +162,24 @@ test('transient 503 -> bounded retry honoring Retry-After -> circuit breaker -> 
   assert.ok(blocked.answer.length > 0, 'Ask AIIT still answers');
 
   clock += 1500;
-  assert.equal(ai.breaker.current, 'HALF_OPEN');
+  assert.equal(await ai.breakerState(), 'HALF_OPEN');
 });
 
-test('circuit breaker half-open admits one probe; success closes it', () => {
-  let now = 0;
-  const breaker = new CircuitBreaker(1, 100, () => now);
-  breaker.failure();
-  assert.equal(breaker.tryAcquire(), false);
-  now = 150;
-  assert.equal(breaker.tryAcquire(), true);
-  assert.equal(breaker.tryAcquire(), false, 'only one probe in half-open');
-  breaker.success();
-  assert.equal(breaker.current, 'CLOSED');
-  breaker.failure();
-  now = 300;
-  breaker.tryAcquire();
-  breaker.failure();
-  assert.equal(breaker.current, 'OPEN', 'failed probe re-opens');
+test('circuit breaker half-open admits one probe; success closes it', async () => {
+  const state = new InMemoryAIStateStore();
+  const policy = { threshold: 1, cooldownMs: 100, probeLeaseMs: 1000 };
+  await state.breakerFailure('p', policy, 0);
+  assert.equal(await state.breakerTryAcquire('p', policy, 50), false);
+  assert.equal(await state.breakerTryAcquire('p', policy, 150), true);
+  assert.equal(await state.breakerTryAcquire('p', policy, 151), false, 'only one probe in half-open');
+  await state.breakerSuccess('p');
+  assert.equal(await state.breakerState('p', policy, 152), 'CLOSED');
+  await state.breakerFailure('p', policy, 200);
+  assert.equal(await state.breakerTryAcquire('p', policy, 300), true);
+  await state.breakerFailure('p', policy, 300);
+  assert.equal(await state.breakerState('p', policy, 301), 'OPEN', 'failed probe re-opens');
+  await state.breakerRelease('p');
+  assert.equal(await state.breakerTryAcquire('p', policy, 1500), true, 'an expired probe lease never wedges the breaker');
 });
 
 test('timeout and strict gemini mode route to people instead of hanging', async () => {
@@ -209,7 +209,7 @@ test('budget exhaustion falls back without a provider call; evidence-bound cache
   await cached.ai.triage(triageRequest({ evidence: [{ ...evidence[0], version: 'sha256:def' }] }));
   assert.equal(cached.calls.length, 3, 'cache key is bound to the knowledge version');
 
-  const key = (sbu: string) => EvidenceBoundCache.key({ kind: 'k', sbuCode: sbu, evidenceHash: 'e', knowledgeVersion: 'v', promptVersion: 'p', model: 'm', modelVersion: 'x' });
+  const key = (sbu: string) => cacheKey({ kind: 'k', sbuCode: sbu, evidenceHash: 'e', knowledgeVersion: 'v', promptVersion: 'p', model: 'm', modelVersion: 'x' });
   assert.notEqual(key('A'), key('B'));
 });
 

@@ -11,12 +11,17 @@ export async function createPostgresApiServer(client: PrismaClient, fixture?: Sy
   const { PostgresRequestStore } = await import('./postgres-store.ts');
   const { PostgresAuthenticationRepository } = await import('./postgres-auth.ts');
   const { postgresAbuseCounter, postgresLoginFlows } = await import('./postgres-abuse.ts');
+  const { PostgresAIStateStore } = await import('./postgres-ai-state.ts');
+  // Every replica shares AI cache, circuit breaker and daily budget through this database.
+  const aiState = aiOptions?.aiState ?? new PostgresAIStateStore(client);
+  try { await client.$queryRaw`SELECT epoch FROM "AIStateEpoch" WHERE id = 'knowledge'`; }
+  catch { throw new Error('POSTGRES_UNAVAILABLE_OR_SCHEMA_NOT_READY'); }
   if (fixture && process.env.NODE_ENV !== 'test') throw new Error('AUTOMATION_REQUIRES_SYNTHETIC_HARNESS');
   const repository = fixture ? new AutomationRepository(client, fixture, unlockFixture, mailboxFixture, recoveryOnly) : undefined;
   const store = new PostgresRequestStore(client, repository);
   const app = createServer(() => store, new PostgresAuthenticationRepository(() => store.transactionClient), await postgresAbuseCounter(client), postgresLoginFlows(client), repository && {
     repository, transaction: () => store.transactionClient, admit: input => store.queueAutomationAdmission(input),
-  }, aiOptions);
+  }, { ...aiOptions, aiState });
   // Reconcile any stranded RUNNING/DISPATCHED/VERIFYING terminal jobs in PostgreSQL across server restarts without auto-replaying repairs
   await client.terminalExecutionJob.updateMany({
     where: { status: { in: ['DISPATCHED', 'RUNNING', 'VERIFYING'] } },
