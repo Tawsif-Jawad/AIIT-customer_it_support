@@ -14,7 +14,8 @@ test('generated browser JavaScript parses, AIIT renders without JS, requests hav
   assert.doesNotThrow(() => new vm.Script(script));
   assert.match(html, /<span class="brand-badge">AIIT<\/span>/);
   assert.doesNotMatch(html.match(/<section id="login-section"[^>]*>/)![0], /display: none/);
-  assert.match(script, /controller.abort\(\), 8000/);
+  assert.match(script, /controller.abort\(\), aiSubmission \? 45000 : 8000/);
+  assert.match(script, /options.method === 'POST' && \(path === '\/api\/ai\/ask' \|\| path === '\/api\/tickets'\)/);
 });
 
 test('production rejects development identity enumeration and email-only sign-in', async () => {

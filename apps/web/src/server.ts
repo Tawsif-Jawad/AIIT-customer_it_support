@@ -604,10 +604,10 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
       const requestToken = authToken;
       const requestEpoch = sessionEpoch;
       const controller = new AbortController();
-      // Every request has a deadline; Ask AIIT may extend it by at most 12 s for the AI provider.
-      const timeout = setTimeout(() => controller.abort(), 8000 + Math.min(Number(options.extendDeadlineMs) || 0, 12000));
+      const aiSubmission = options.method === 'POST' && (path === '/api/ai/ask' || path === '/api/tickets');
+      const timeout = setTimeout(() => controller.abort(), aiSubmission ? 45000 : 8000);
       const init = Object.assign({}, options, { headers, signal: controller.signal });
-      delete init.extendDeadlineMs; delete init.acceptError;
+      delete init.acceptError;
       let res, data;
       try {
         res = await fetch(API_BASE + path, init);
@@ -1218,8 +1218,12 @@ export function createWebServer(apiTargetUrl = API_URL, synthetic = false): http
         }
       );
       const isStream = pathname.endsWith('/stream');
-      proxyReq.setTimeout(isStream ? 35000 : 10000, () => proxyReq.destroy(new Error('Backend request timed out')));
+      const aiSubmission = req.method === 'POST' && (pathname === '/api/ai/ask' || pathname === '/api/tickets' ||
+        pathname === '/api/workstation/api/ai/ask' || pathname === '/api/workstation/api/tickets');
+      res.once('close', () => { if (!res.writableFinished) proxyReq.destroy(); });
+      proxyReq.setTimeout(aiSubmission ? 43000 : isStream ? 35000 : 10000, () => proxyReq.destroy(new Error('Backend request timed out')));
       proxyReq.on('error', () => {
+        if (res.destroyed) return;
         res.writeHead(502, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: { code: 'BAD_GATEWAY', message: 'Backend API is unavailable.' } }));
       });

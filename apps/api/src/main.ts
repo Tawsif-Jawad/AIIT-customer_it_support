@@ -16,7 +16,9 @@ try {
     process.exitCode = 1;
     void client?.$disconnect();
   });
-  const aiMode = aiProviderStatus(readAIRuntimeConfig());
+  const localAvailable = await app.aiRuntime.checkLocalModel?.();
+  const aiMode = aiProviderStatus(readAIRuntimeConfig(), process.env, localAvailable);
+  console.log(JSON.stringify({ event: 'AI_PROVIDER_STATUS', aiProviderMode: aiMode }));
   if (aiMode === 'fallback-missing-key' || aiMode === 'fallback-misconfigured') {
     console.warn(JSON.stringify({ event: 'AI_PROVIDER_NOT_LIVE', aiProviderMode: aiMode,
       hint: aiMode === 'fallback-missing-key'
@@ -25,7 +27,7 @@ try {
     console.warn('\n*** WARNING: AIIT is NOT using live Gemini (' + aiMode + '). See /api/health aiProviderMode. ***\n');
   }
   // Non-blocking: explain why sign-in, directory or mail is unavailable instead of failing silently.
-  for (const finding of integrationDiagnostics()) {
+  for (const finding of integrationDiagnostics(process.env, localAvailable)) {
     if (finding.level === 'warn' || finding.level === 'error') console.warn(JSON.stringify({ event: 'INTEGRATION_DIAGNOSTIC', ...finding }));
   }
   app.server.listen(port, '127.0.0.1', () => {

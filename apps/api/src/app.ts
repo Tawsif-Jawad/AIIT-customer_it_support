@@ -97,7 +97,7 @@ export interface AppInstance<Store extends RequestStore = EnterpriseDataStore> {
   }) => Promise<{ status: number; headers: Record<string, string>; data: Record<string, any> }>;
   store: Store;
   aiOrchestrator: DeterministicMockAIOrchestrator;
-  /** Configured runtime provider (deterministic, gemini or gemini-with-fallback). */
+  /** Configured runtime advisory provider. */
   aiRuntime: RuntimeAIOrchestrator;
   adAdapter: MockActiveDirectoryAdapter;
   emailTransport: DevelopmentEmailTransport;
@@ -151,7 +151,6 @@ export function createServer<Store extends RequestStore>(
 
   const aiOrchestrator = new DeterministicMockAIOrchestrator();
   const aiConfig = readAIRuntimeConfig();
-  const aiProviderMode = aiOptions?.aiRuntime ? (aiOptions.aiRuntime.external ? 'injected-external' : 'injected-deterministic') : aiProviderStatus(aiConfig);
   const aiRuntime: RuntimeAIOrchestrator = aiOptions?.aiRuntime ?? createAIOrchestrator(aiConfig, aiOrchestrator, {
     log: (event, details) => logStructured('WARN', event, details),
   });
@@ -446,6 +445,9 @@ export function createServer<Store extends RequestStore>(
       // 1. HEALTH, READINESS & OPENAPI SPECIFICATION
       // ======================================================================
       if (method === 'GET' && pathname === '/api/health') {
+        const aiProviderMode = aiOptions?.aiRuntime
+          ? (aiRuntime.external ? 'injected-external' : 'injected-deterministic')
+          : aiProviderStatus(aiConfig, process.env, await aiRuntime.checkLocalModel?.());
         const dbHealthy = await store.isHealthy();
         const queueHealth = queueProcessor.getQueueHealth();
         const adHealth = await adAdapter.getHealth();
@@ -456,7 +458,6 @@ export function createServer<Store extends RequestStore>(
           status: dbHealthy ? 'MOCK MODE' : 'DEGRADED',
           service: 'it-support-api',
           version: '1.0.0-milestone1',
-          // Additive: live-gemini | fallback-missing-key | fallback-misconfigured | deterministic-test | deterministic-explicit
           aiProviderMode,
           components: {
             database: dbHealthy ? { status: 'CONNECTED', mode: postgres ? 'postgres' : 'local-json-development-store' } : { status: 'UNAVAILABLE' },
@@ -470,7 +471,8 @@ export function createServer<Store extends RequestStore>(
             activeDirectory: adHealth,
             emailSystem: mailHealth,
             aiOrchestrator: aiRuntime.external ? {
-              status: 'LIVE_PROVIDER_WITH_POLICY_FALLBACK',
+              status: aiProviderMode.startsWith('fallback-') ? 'POLICY_FALLBACK' : 'LIVE_PROVIDER_WITH_POLICY_FALLBACK',
+              ...(aiProviderMode === 'fallback-local-unavailable' ? { hint: 'Start Ollama with the configured local model. The offline advisor is available.' } : {}),
               provider: aiRuntime.providerName,
               model: aiRuntime.modelName,
               note: 'External advisory model; policy decisions stay deterministic and inference runs outside database transactions.',
@@ -3559,7 +3561,9 @@ export function createServer<Store extends RequestStore>(
           return;
         }
         // Offline configuration check only: no identity, directory or mail server is contacted.
-        sendJson(res, 200, { checkedAt: new Date().toISOString(), network: 'not-contacted', findings: integrationDiagnostics() });
+        const localAvailable = aiRuntime.localModelAvailable?.();
+        sendJson(res, 200, { checkedAt: new Date().toISOString(), network: 'not-contacted',
+          aiProviderMode: aiProviderStatus(aiConfig, process.env, localAvailable), findings: integrationDiagnostics(process.env, localAvailable) });
         return;
       }
 
@@ -4216,7 +4220,7 @@ export function createServer<Store extends RequestStore>(
       let ready: AIPreflight | null = null;
       try { ready = await aiPrepare(req, pathname, postgres && token ? sessionDigest(token) : undefined); }
       finally { done?.(); done = undefined; }
-      if (ready) await aiInfer(req, ready);
+      if (ready) await aiInfer(req, res, ready);
     }
     await acquireSerialSlot();
     let code = 200;
@@ -4490,13 +4494,17 @@ export function createServer<Store extends RequestStore>(
   }
 
   /** Outside every transaction: external inference with retry, breaker, budget and fallback. */
-  async function aiInfer(req: http.IncomingMessage, ready: AIPreflight) {
+  async function aiInfer(req: http.IncomingMessage, res: http.ServerResponse, ready: AIPreflight) {
+    const caller = new AbortController();
+    const disconnect = () => caller.abort();
+    res.once?.('close', disconnect);
+    if (res.destroyed) disconnect();
     try {
-      if (ready.kind === 'triage') aiPreflights.set(req, { ...ready, outcome: await aiRuntime.triage(ready.request) });
-      else aiPreflights.set(req, { ...ready, outcome: await aiRuntime.converse(ready.request) });
+      if (ready.kind === 'triage') aiPreflights.set(req, { ...ready, outcome: await aiRuntime.triage(ready.request, caller.signal) });
+      else aiPreflights.set(req, { ...ready, outcome: await aiRuntime.converse(ready.request, caller.signal) });
     } catch {
       logStructured('WARN', 'AI_PREFLIGHT_FAILED', { kind: ready.kind });
-    }
+    } finally { res.off?.('close', disconnect); }
   }
 
   let inFlight = 0;

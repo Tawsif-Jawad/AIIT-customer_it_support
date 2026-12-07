@@ -1,6 +1,5 @@
 /**
- * Runtime AI orchestration: provider selection, Gemini runtime provider with bounded retry,
- * circuit breaker, budget accounting, evidence-bound cache and automatic deterministic fallback.
+ * Local and Gemini advisory inference, with shared policy checks and deterministic fallback.
  *
  * Inference performs network I/O. Callers must invoke triage()/converse() outside any
  * database transaction and persist the returned outcome afterwards.
@@ -25,20 +24,26 @@ import {
 } from '../../shared/src/ai-orchestrator-contract.ts';
 import { createGeminiHttpTransport, zodIssueFields, type GeminiFailure, type GeminiResponse } from './gemini-http.ts';
 import { citationsFor, deterministicConversation, deviceScanReadout, deterministicTriage, renderChecks } from './deterministic-advisor.ts';
+import { defaultLocalModel, isLocalModel, localLlmOrigin, localLlmTransport, localMaxConcurrent, localOutputTokens, type LocalLlmConfig } from './local-llm-http.ts';
 import { conversationPayload, supportPromptVersion, triagePayload } from './support-prompt.ts';
 import { DeterministicMockAIOrchestrator, type AIOrchestrationResult } from './index.ts';
 
 export type RuntimeAIOrchestrator = AIOrchestrator<AIOrchestrationResult> & {
   /** Drops cached advisories so newly approved or archived knowledge takes effect immediately. */
   invalidateKnowledge?(): void;
+  checkLocalModel?(): Promise<boolean>;
+  localModelAvailable?(): boolean;
 };
-export type AIProviderMode = 'deterministic' | 'gemini' | 'gemini-with-fallback';
+export type AIProviderMode = 'deterministic' | 'gemini' | 'gemini-with-fallback' | 'local-with-fallback' | 'local-then-gemini' | 'gemini-then-local';
+
+export const usesLocalLlm = (mode: AIProviderMode) => mode === 'local-with-fallback' || mode === 'local-then-gemini' || mode === 'gemini-then-local';
 
 // ---------------------------------------------------------------------------
 // Configuration (environment only; no credentials in code)
 // ---------------------------------------------------------------------------
 export interface AIRuntimeConfig {
   mode: AIProviderMode;
+  local: LocalLlmConfig;
   apiKey: string;
   model: string;
   pinnedVersion: string;
@@ -71,34 +76,42 @@ function int(value: string | undefined, fallback: number, min: number, max: numb
 }
 
 export function defaultAIProvider(env: Record<string, string | undefined> = process.env): AIProviderMode {
-  return (env.NODE_ENV ?? process.env.NODE_ENV) === 'test' ? 'deterministic' : 'gemini-with-fallback';
+  return (env.NODE_ENV ?? process.env.NODE_ENV) === 'test' ? 'deterministic' : 'local-with-fallback';
 }
 
-/** What the runtime will really do, so health and startup logs never pretend a mock is live Gemini. */
-export function aiProviderStatus(config: AIRuntimeConfig, env: Record<string, string | undefined> = process.env):
-  'live-gemini' | 'fallback-missing-key' | 'fallback-misconfigured' | 'deterministic-test' | 'deterministic-explicit' {
+/** Reports local availability from a bounded probe, rather than from configuration alone. */
+export function aiProviderStatus(config: AIRuntimeConfig, env: Record<string, string | undefined> = process.env, localAvailable = false):
+  'live-local-llm' | 'fallback-local-unavailable' | 'live-gemini' | 'fallback-missing-key' | 'fallback-misconfigured' | 'deterministic-test' | 'deterministic-explicit' {
   if (config.mode === 'deterministic') return (env.NODE_ENV ?? process.env.NODE_ENV) === 'test' && !env.AIIT_AI_PROVIDER ? 'deterministic-test' : 'deterministic-explicit';
+  if (config.mode === 'gemini-then-local' && !config.configurationError) return 'live-gemini';
+  if (usesLocalLlm(config.mode)) {
+    if (localAvailable) return 'live-local-llm';
+    if (config.mode === 'local-then-gemini' && !config.configurationError) return 'live-gemini';
+    return 'fallback-local-unavailable';
+  }
   if (!config.configurationError) return 'live-gemini';
   return config.apiKey.trim() ? 'fallback-misconfigured' : 'fallback-missing-key';
 }
 
 export function readAIRuntimeConfig(env: Record<string, string | undefined> = process.env): AIRuntimeConfig {
-  // Runtime rule: outside automated tests the default is real Gemini with policy fallback.
-  // Deterministic is the default only under NODE_ENV=test (or when explicitly requested).
   const requested = (env.AIIT_AI_PROVIDER ?? defaultAIProvider(env)).trim();
-  const mode: AIProviderMode = requested === 'gemini' || requested === 'gemini-with-fallback' ? requested : 'deterministic';
+  const mode: AIProviderMode = ['gemini', 'gemini-with-fallback', 'local-with-fallback', 'local-then-gemini', 'gemini-then-local'].includes(requested)
+    ? requested as AIProviderMode : 'deterministic';
   const model = (env.AIIT_GEMINI_MODEL ?? 'gemini-3.5-flash-lite').trim();
   const pinnedVersion = (env.AIIT_GEMINI_MODEL_VERSION ?? '').trim();
   const apiKey = env.GEMINI_API_KEY ?? '';
   const price = knownPricing[model];
+  const localModel = (env.AIIT_LOCAL_LLM_MODEL ?? defaultLocalModel).trim();
   const usd = Number(env.AIIT_AI_DAILY_BUDGET_USD ?? '1');
   let configurationError: AIFailureCode | null = null;
   if (requested !== 'deterministic' && mode === 'deterministic' && env.AIIT_AI_PROVIDER) configurationError = 'NOT_CONFIGURED';
-  if (mode !== 'deterministic' && (!apiKey.trim() || !/^gemini-[a-z0-9.-]{1,60}$/.test(model) || !/^[a-zA-Z0-9._-]{1,128}$/.test(pinnedVersion))) {
+  if (mode !== 'deterministic' && mode !== 'local-with-fallback' && (!apiKey.trim() || !/^gemini-[a-z0-9.-]{1,60}$/.test(model) || !/^[a-zA-Z0-9._-]{1,128}$/.test(pinnedVersion))) {
     configurationError = 'NOT_CONFIGURED';
   }
   return {
     mode, apiKey, model, pinnedVersion,
+    local: { origin: localLlmOrigin(env), model: isLocalModel(localModel) ? localModel : '',
+      timeoutMs: int(env.AIIT_LOCAL_LLM_TIMEOUT_MS, 25000, 250, 30000) },
     attemptTimeoutMs: int(env.AIIT_AI_ATTEMPT_TIMEOUT_MS, 6000, 250, 30000),
     totalDeadlineMs: int(env.AIIT_AI_TOTAL_DEADLINE_MS, 9000, 250, 30000),
     maxRetries: int(env.AIIT_AI_MAX_RETRIES, 2, 0, 3),
@@ -265,6 +278,7 @@ const upstream = new Set<GeminiFailure>(['PROVIDER_ERROR', 'NETWORK_ERROR', 'TIM
 
 export interface GeminiRuntimeDeps {
   fetch?: typeof fetch;
+  onLocalRequest?: () => void;
   sleep?: (ms: number) => Promise<void>;
   random?: () => number;
   now?: () => number;
@@ -274,29 +288,158 @@ export interface GeminiRuntimeDeps {
 type Inference = { ok: true; advisory: SupportAdvisory; meta: Partial<AIRuntimeMetadata> }
   | { ok: false; reason: AIFailureCode; meta: Partial<AIRuntimeMetadata> };
 
-export class GeminiRuntimeOrchestrator implements RuntimeAIOrchestrator {
-  public readonly providerName = 'gemini-runtime';
+abstract class AdvisoryRuntime implements RuntimeAIOrchestrator {
+  abstract readonly providerName: string;
   public readonly modelName: string;
   public readonly external = true;
+  protected readonly strict: boolean;
+  protected readonly fallback: DeterministicMockAIOrchestrator;
+  protected readonly now: () => number;
+  protected readonly outputTokens: number;
+  protected readonly promptChars: number;
+
+  constructor(modelName: string, fallback: DeterministicMockAIOrchestrator, deps: GeminiRuntimeDeps,
+    limits: { outputTokens: number; promptChars: number; strict?: boolean }) {
+    this.modelName = modelName;
+    this.fallback = fallback;
+    this.now = deps.now ?? Date.now;
+    this.outputTokens = limits.outputTokens;
+    this.promptChars = limits.promptChars;
+    this.strict = limits.strict ?? false;
+  }
+
+  protected abstract infer(kind: string, sbuCode: string, payload: string | null, evidence: KnowledgeEvidence[],
+    citationsAllowed: Set<string>, caller?: AbortSignal): Promise<Inference>;
+
+  private fallbackMeta(runtime: AIRuntimeMetadata, reason: AIFailureCode, meta: Partial<AIRuntimeMetadata>): AIRuntimeMetadata {
+    return {
+      ...runtime, ...meta, provider: this.fallback.providerName, model: this.fallback.modelName,
+      fallback: true, fallbackReason: reason, cached: false, grounded: runtime.grounded,
+      citedArticleVersions: runtime.citedArticleVersions, language: runtime.language, promptVersion: runtime.promptVersion,
+    };
+  }
+
+  async triage(request: TicketTriageRequest, signal?: AbortSignal): Promise<TriageOutcome<AIOrchestrationResult>> {
+    const started = this.now();
+    const language = detectSupportLanguage(request.title + ' ' + request.description);
+    const evaluate = this.fallback.evaluateTicket.bind(this.fallback);
+    const baseline = deterministicTriage(evaluate, this.fallback.providerName, this.fallback.modelName, request, null, started);
+    // Security/policy blocks never reach the model.
+    if (baseline.decision.policyDecision === 'BLOCKED_BY_POLICY') {
+      return { ...baseline, runtime: { ...baseline.runtime, fallback: true, fallbackReason: 'POLICY_SHORT_CIRCUIT' } };
+    }
+    const aliases = new Set(request.evidence.slice(0, 5).map(item => item.alias));
+    const result = await this.infer('ticket-triage', request.sbuCode,
+      triagePayload(request, language, this.outputTokens, { maxPromptChars: this.promptChars }),
+      request.evidence, aliases, signal);
+    if (!result.ok) {
+      if (this.strict) {
+        // Strict mode: no deterministic reasoning; route safely to people.
+        this.fallback.setSimulateUnavailable(true);
+        try {
+          const unavailable = deterministicTriage(evaluate, this.fallback.providerName, this.fallback.modelName, request, result.reason, started);
+          return { ...unavailable, citations: [], runtime: this.fallbackMeta({ ...unavailable.runtime, citedArticleVersions: [], grounded: false }, result.reason, result.meta) };
+        } finally { this.fallback.setSimulateUnavailable(false); }
+      }
+      return { ...baseline, runtime: this.fallbackMeta(baseline.runtime, result.reason, result.meta) };
+    }
+    const advisory = groundAdvisory(result.advisory, request.evidence);
+    const citations = citationsFor(request.evidence, advisory.citedEvidence);
+    const merged = mergeAdvisoryIntoDecision(baseline.decision, advisory, citations, request.categorySlug);
+    merged.decision.provider = this.providerName;
+    merged.decision.modelName = result.meta.modelVersion ? `${this.modelName}@${result.meta.modelVersion}` : this.modelName;
+    return {
+      decision: merged.decision, advisory, citations,
+      followUpQuestion: advisory.clarifyingQuestion ? sanitizeForModel(advisory.clarifyingQuestion, 240) : null,
+      runtime: {
+        provider: this.providerName, model: this.modelName, modelVersion: result.meta.modelVersion ?? null,
+        promptVersion: supportPromptVersion, fallback: false, fallbackReason: null, rejectedFields: merged.rejectedFields,
+        attempts: result.meta.attempts ?? 0, usage: result.meta.usage ?? null, estimatedCostMicroUsd: result.meta.estimatedCostMicroUsd ?? 0,
+        latencyMs: this.now() - started, cached: result.meta.cached ?? false, grounded: citations.length > 0,
+        citedArticleVersions: citations.map(({ articleId, version }) => ({ articleId, version })), language: advisory.language,
+      },
+    };
+  }
+
+  async converse(request: ConversationRequest, signal?: AbortSignal): Promise<ConversationOutcome> {
+    const started = this.now();
+    const language = detectSupportLanguage(request.message);
+    const evaluate = this.fallback.evaluateTicket.bind(this.fallback);
+    const baseline = deterministicConversation(evaluate, this.fallback.providerName, this.fallback.modelName, request, null, started);
+    const transcript = [...request.history.filter(turn => turn.role === 'user').map(turn => turn.text), request.message].join('\n');
+    if (evaluate({ title: request.message.slice(0, 200), description: transcript, categorySlug: 'general', sbuCode: request.sbuCode, knowledgeBase: [] })
+      .policyDecision === 'BLOCKED_BY_POLICY') {
+      return { ...baseline, runtime: { ...baseline.runtime, fallback: true, fallbackReason: 'POLICY_SHORT_CIRCUIT' } };
+    }
+    if (request.deviceScans?.length === 0) return baseline;
+    const aliases = new Set(request.evidence.slice(0, 5).map(item => item.alias));
+    const result = await this.infer('conversation', request.sbuCode,
+      conversationPayload(request, language, this.outputTokens, { maxPromptChars: this.promptChars }),
+      request.evidence, aliases, signal);
+    if (!result.ok) {
+      if (this.strict && request.deviceScans === undefined) {
+        const words = language === 'bn' ? 'AI সহায়তা এই মুহূর্তে পাওয়া যাচ্ছে না। আইটি সাপোর্ট আপনাকে সরাসরি সাহায্য করবে।'
+          : language === 'banglish' ? 'AI help ekhon paowa jacche na. IT Support shorasori help korbe.'
+          : 'AI Help is temporarily unavailable. IT Support can help you directly.';
+        return {
+          ...baseline, answer: words, disposition: 'ESCALATE_IT', followUpQuestion: null, recommendedChecks: [], citations: [],
+          escalate: true, escalationTarget: 'IT', abstained: false,
+          runtime: this.fallbackMeta({ ...baseline.runtime, citedArticleVersions: [], grounded: false }, result.reason, result.meta),
+        };
+      }
+      return { ...baseline, runtime: this.fallbackMeta(baseline.runtime, result.reason, result.meta) };
+    }
+    const advisory = groundAdvisory(result.advisory, request.evidence);
+    const citations = citationsFor(request.evidence, advisory.citedEvidence);
+    // Policy floor from the deterministic engine: advice can add caution, never remove it.
+    const severity = severityRank[advisory.severity] >= severityRank[baseline.severity] ? advisory.severity : baseline.severity;
+    const escalateByPolicy = baseline.escalationTarget !== null && ['ESCALATE_IT', 'ESCALATE_CTO'].includes(baseline.disposition);
+    const disposition = escalateByPolicy && !['ESCALATE_IT', 'ESCALATE_CTO'].includes(advisory.disposition) ? baseline.disposition : advisory.disposition;
+    const target = disposition === 'ESCALATE_CTO' ? 'CTO' : ['ESCALATE_IT', 'ABSTAIN'].includes(disposition) || severityRank[severity] >= severityRank.HIGH ? 'IT' : null;
+    const unsafe = unsafeAdvice.test(advisory.answer);
+    const baselineRequired = unsafe || (escalateByPolicy && disposition === baseline.disposition && disposition !== advisory.disposition);
+    const scan = request.deviceScans?.[0];
+    const modelAnswer = sanitizeForModel(advisory.answer, scan ? 820 : 1600);
+    const answer = baselineRequired ? baseline.answer : scan
+      ? `${deviceScanReadout(scan, advisory.language)}\n${modelAnswer}`.slice(0, 1600) : modelAnswer;
+    return {
+      answer,
+      disposition, severity,
+      confirmedFacts: advisory.confirmedFacts.map(fact => sanitizeForModel(fact, 200)),
+      hypotheses: advisory.hypotheses.map(item => ({ ...item, statement: sanitizeForModel(item.statement, 200) })),
+      followUpQuestion: advisory.clarifyingQuestion ? sanitizeForModel(advisory.clarifyingQuestion, 240) : null,
+      recommendedChecks: renderChecks(advisory.readOnlyChecks, advisory.language),
+      escalate: target !== null, escalationTarget: target, abstained: disposition === 'ABSTAIN', repairAuthorized: false, citations,
+      runtime: {
+        provider: this.providerName, model: this.modelName, modelVersion: result.meta.modelVersion ?? null,
+        promptVersion: supportPromptVersion, fallback: false, fallbackReason: null, rejectedFields: unsafe ? ['answer:UNSAFE_CONTENT'] : [],
+        attempts: result.meta.attempts ?? 0, usage: result.meta.usage ?? null, estimatedCostMicroUsd: result.meta.estimatedCostMicroUsd ?? 0,
+        latencyMs: this.now() - started, cached: result.meta.cached ?? false, grounded: citations.length > 0,
+        citedArticleVersions: citations.map(({ articleId, version }) => ({ articleId, version })), language: advisory.language,
+      },
+    };
+  }
+}
+
+export class GeminiRuntimeOrchestrator extends AdvisoryRuntime {
+  public readonly providerName = 'gemini-runtime';
   public readonly breaker: CircuitBreaker;
   public readonly budget: TokenBudget;
   private readonly cache: EvidenceBoundCache<{ advisory: SupportAdvisory; meta: Partial<AIRuntimeMetadata> }>;
   private readonly config: AIRuntimeConfig;
-  private readonly fallback: DeterministicMockAIOrchestrator;
+  private readonly mocked: boolean;
   private readonly call: ReturnType<typeof createGeminiHttpTransport>;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly random: () => number;
-  private readonly now: () => number;
   private readonly log: (event: string, details: Record<string, unknown>) => void;
 
   constructor(config: AIRuntimeConfig, fallback: DeterministicMockAIOrchestrator, deps: GeminiRuntimeDeps = {}) {
+    super(config.model, fallback, deps, { outputTokens: config.maxOutputTokens, promptChars: config.maxInputTokens * 3, strict: config.mode === 'gemini' });
     this.config = config;
-    this.fallback = fallback;
-    this.modelName = config.model;
+    this.mocked = Boolean(deps.fetch);
     this.call = createGeminiHttpTransport(deps.fetch ?? fetch);
     this.sleep = deps.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)));
     this.random = deps.random ?? Math.random;
-    this.now = deps.now ?? Date.now;
     this.log = deps.log ?? (() => {});
     this.breaker = new CircuitBreaker(config.breakerThreshold, config.breakerCooldownMs, this.now);
     this.budget = new TokenBudget(config.dailyBudgetMicroUsd, this.now);
@@ -310,13 +453,13 @@ export class GeminiRuntimeOrchestrator implements RuntimeAIOrchestrator {
   invalidateKnowledge() { this.cache.clear(); }
 
   /** Runs one advisory inference with cache, budget, breaker and bounded retry. Never throws. */
-  private async infer(kind: string, sbuCode: string, payload: string | null, evidence: KnowledgeEvidence[],
+  protected async infer(kind: string, sbuCode: string, payload: string | null, evidence: KnowledgeEvidence[],
     citationsAllowed: Set<string>, caller?: AbortSignal): Promise<Inference> {
     const started = this.now();
     const meta = (extra: Partial<AIRuntimeMetadata> = {}): Partial<AIRuntimeMetadata> => ({
       latencyMs: this.now() - started, ...extra,
     });
-    if (this.config.configurationError) return { ok: false, reason: this.config.configurationError, meta: meta() };
+    if (this.config.configurationError || (process.env.NODE_ENV === 'test' && !this.mocked)) return { ok: false, reason: 'NOT_CONFIGURED', meta: meta() };
     if (!payload) return { ok: false, reason: 'TOKEN_LIMIT', meta: meta() };
     const key = EvidenceBoundCache.key({
       kind, sbuCode, evidenceHash: createHash('sha256').update(payload).digest('hex'),
@@ -385,113 +528,122 @@ export class GeminiRuntimeOrchestrator implements RuntimeAIOrchestrator {
     return { ok: true, advisory, meta: { ...base, cached: false } };
   }
 
-  private fallbackMeta(runtime: AIRuntimeMetadata, reason: AIFailureCode, meta: Partial<AIRuntimeMetadata>): AIRuntimeMetadata {
-    return {
-      ...runtime, ...meta, provider: this.fallback.providerName, model: this.fallback.modelName,
-      fallback: true, fallbackReason: reason, cached: false, grounded: runtime.grounded,
-      citedArticleVersions: runtime.citedArticleVersions, language: runtime.language, promptVersion: runtime.promptVersion,
-    };
-  }
+}
 
-  async triage(request: TicketTriageRequest, signal?: AbortSignal): Promise<TriageOutcome<AIOrchestrationResult>> {
-    const started = this.now();
-    const language = detectSupportLanguage(request.title + ' ' + request.description);
-    const evaluate = this.fallback.evaluateTicket.bind(this.fallback);
-    const baseline = deterministicTriage(evaluate, this.fallback.providerName, this.fallback.modelName, request, null, started);
-    // Security/policy blocks never reach the model.
-    if (baseline.decision.policyDecision === 'BLOCKED_BY_POLICY') {
-      return { ...baseline, runtime: { ...baseline.runtime, fallback: true, fallbackReason: 'POLICY_SHORT_CIRCUIT' } };
-    }
-    const aliases = new Set(request.evidence.map(item => item.alias));
-    const result = await this.infer('ticket-triage', request.sbuCode,
-      triagePayload(request, language, this.config.maxOutputTokens, { maxPromptChars: this.config.maxInputTokens * 3 }),
-      request.evidence, aliases, signal);
-    if (!result.ok) {
-      if (this.config.mode === 'gemini') {
-        // Strict mode: no deterministic reasoning; route safely to people.
-        this.fallback.setSimulateUnavailable(true);
-        try {
-          const unavailable = deterministicTriage(evaluate, this.fallback.providerName, this.fallback.modelName, request, result.reason, started);
-          return { ...unavailable, citations: [], runtime: this.fallbackMeta({ ...unavailable.runtime, citedArticleVersions: [], grounded: false }, result.reason, result.meta) };
-        } finally { this.fallback.setSimulateUnavailable(false); }
-      }
-      return { ...baseline, runtime: this.fallbackMeta(baseline.runtime, result.reason, result.meta) };
-    }
-    const advisory = groundAdvisory(result.advisory, request.evidence);
-    const citations = citationsFor(request.evidence, advisory.citedEvidence);
-    const merged = mergeAdvisoryIntoDecision(baseline.decision, advisory, citations, request.categorySlug);
-    merged.decision.provider = this.providerName;
-    merged.decision.modelName = `${this.config.model}@${this.config.pinnedVersion}`;
-    return {
-      decision: merged.decision, advisory, citations,
-      followUpQuestion: advisory.clarifyingQuestion ? sanitizeForModel(advisory.clarifyingQuestion, 240) : null,
-      runtime: {
-        provider: this.providerName, model: this.config.model, modelVersion: this.config.pinnedVersion,
-        promptVersion: supportPromptVersion, fallback: false, fallbackReason: null, rejectedFields: merged.rejectedFields,
-        attempts: result.meta.attempts ?? 0, usage: result.meta.usage ?? null, estimatedCostMicroUsd: result.meta.estimatedCostMicroUsd ?? 0,
-        latencyMs: this.now() - started, cached: result.meta.cached ?? false, grounded: citations.length > 0,
-        citedArticleVersions: citations.map(({ articleId, version }) => ({ articleId, version })), language: advisory.language,
-      },
-    };
-  }
+class LocalInferenceQueue {
+  private active = 0;
+  private readonly waiting: Array<() => void> = [];
 
-  async converse(request: ConversationRequest, signal?: AbortSignal): Promise<ConversationOutcome> {
-    const started = this.now();
-    const language = detectSupportLanguage(request.message);
-    const evaluate = this.fallback.evaluateTicket.bind(this.fallback);
-    const baseline = deterministicConversation(evaluate, this.fallback.providerName, this.fallback.modelName, request, null, started);
-    const transcript = [...request.history.filter(turn => turn.role === 'user').map(turn => turn.text), request.message].join('\n');
-    if (evaluate({ title: request.message.slice(0, 200), description: transcript, categorySlug: 'general', sbuCode: request.sbuCode, knowledgeBase: [] })
-      .policyDecision === 'BLOCKED_BY_POLICY') {
-      return { ...baseline, runtime: { ...baseline.runtime, fallback: true, fallbackReason: 'POLICY_SHORT_CIRCUIT' } };
-    }
-    if (request.deviceScans?.length === 0) return baseline;
-    const aliases = new Set(request.evidence.map(item => item.alias));
-    const result = await this.infer('conversation', request.sbuCode,
-      conversationPayload(request, language, this.config.maxOutputTokens, { maxPromptChars: this.config.maxInputTokens * 3 }),
-      request.evidence, aliases, signal);
-    if (!result.ok) {
-      if (this.config.mode === 'gemini' && request.deviceScans === undefined) {
-        const words = language === 'bn' ? 'AI সহায়তা এই মুহূর্তে পাওয়া যাচ্ছে না। আইটি সাপোর্ট আপনাকে সরাসরি সাহায্য করবে।'
-          : language === 'banglish' ? 'AI help ekhon paowa jacche na. IT Support shorasori help korbe.'
-          : 'AI Help is temporarily unavailable. IT Support can help you directly.';
-        return {
-          ...baseline, answer: words, disposition: 'ESCALATE_IT', followUpQuestion: null, recommendedChecks: [], citations: [],
-          escalate: true, escalationTarget: 'IT', abstained: false,
-          runtime: this.fallbackMeta({ ...baseline.runtime, citedArticleVersions: [], grounded: false }, result.reason, result.meta),
+  async run<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> {
+    signal.throwIfAborted();
+    if (this.active >= localMaxConcurrent) {
+      if (this.waiting.length >= 8) throw new Error('LOCAL_QUEUE_FULL');
+      await new Promise<void>((resolve, reject) => {
+        const acquire = () => { signal.removeEventListener('abort', abort); resolve(); };
+        const abort = () => {
+          const index = this.waiting.indexOf(acquire);
+          if (index >= 0) this.waiting.splice(index, 1);
+          reject(signal.reason);
         };
-      }
-      return { ...baseline, runtime: this.fallbackMeta(baseline.runtime, result.reason, result.meta) };
+        this.waiting.push(acquire);
+        signal.addEventListener('abort', abort, { once: true });
+      });
+    } else this.active++;
+    try {
+      signal.throwIfAborted();
+      return await work();
+    } finally {
+      const next = this.waiting.shift();
+      if (next) next();
+      else this.active--;
     }
-    const advisory = groundAdvisory(result.advisory, request.evidence);
-    const citations = citationsFor(request.evidence, advisory.citedEvidence);
-    // Policy floor from the deterministic engine: advice can add caution, never remove it.
-    const severity = severityRank[advisory.severity] >= severityRank[baseline.severity] ? advisory.severity : baseline.severity;
-    const escalateByPolicy = baseline.escalationTarget !== null && ['ESCALATE_IT', 'ESCALATE_CTO'].includes(baseline.disposition);
-    const disposition = escalateByPolicy && !['ESCALATE_IT', 'ESCALATE_CTO'].includes(advisory.disposition) ? baseline.disposition : advisory.disposition;
-    const target = disposition === 'ESCALATE_CTO' ? 'CTO' : ['ESCALATE_IT', 'ABSTAIN'].includes(disposition) || severityRank[severity] >= severityRank.HIGH ? 'IT' : null;
-    const unsafe = unsafeAdvice.test(advisory.answer);
-    const baselineRequired = unsafe || (escalateByPolicy && disposition === baseline.disposition && disposition !== advisory.disposition);
-    const scan = request.deviceScans?.[0];
-    const modelAnswer = sanitizeForModel(advisory.answer, scan ? 820 : 1600);
-    const answer = baselineRequired ? baseline.answer : scan
-      ? `${deviceScanReadout(scan, advisory.language)}\n${modelAnswer}`.slice(0, 1600) : modelAnswer;
-    return {
-      answer,
-      disposition, severity,
-      confirmedFacts: advisory.confirmedFacts.map(fact => sanitizeForModel(fact, 200)),
-      hypotheses: advisory.hypotheses.map(item => ({ ...item, statement: sanitizeForModel(item.statement, 200) })),
-      followUpQuestion: advisory.clarifyingQuestion ? sanitizeForModel(advisory.clarifyingQuestion, 240) : null,
-      recommendedChecks: renderChecks(advisory.readOnlyChecks, advisory.language),
-      escalate: target !== null, escalationTarget: target, abstained: disposition === 'ABSTAIN', repairAuthorized: false, citations,
-      runtime: {
-        provider: this.providerName, model: this.config.model, modelVersion: this.config.pinnedVersion,
-        promptVersion: supportPromptVersion, fallback: false, fallbackReason: null, rejectedFields: unsafe ? ['answer:UNSAFE_CONTENT'] : [],
-        attempts: result.meta.attempts ?? 0, usage: result.meta.usage ?? null, estimatedCostMicroUsd: result.meta.estimatedCostMicroUsd ?? 0,
-        latencyMs: this.now() - started, cached: result.meta.cached ?? false, grounded: citations.length > 0,
-        citedArticleVersions: citations.map(({ articleId, version }) => ({ articleId, version })), language: advisory.language,
-      },
-    };
+  }
+}
+
+const localQueue = new LocalInferenceQueue();
+
+export class LocalLlmRuntimeOrchestrator extends AdvisoryRuntime {
+  public readonly providerName = 'local-llm-runtime';
+  private readonly local: LocalLlmConfig;
+  private readonly transport: ReturnType<typeof localLlmTransport>;
+  private readonly breaker: CircuitBreaker;
+  private readonly cache: EvidenceBoundCache<{ advisory: SupportAdvisory; usage: AIRuntimeMetadata['usage'] }>;
+  private modelDigest: string | null = null;
+  private available = false;
+  private probeExpires = 0;
+  private probe?: Promise<boolean>;
+
+  constructor(config: AIRuntimeConfig, fallback: DeterministicMockAIOrchestrator, deps: GeminiRuntimeDeps = {}) {
+    super(config.local.model, fallback, deps, { outputTokens: localOutputTokens, promptChars: 9000 });
+    this.local = config.local;
+    this.transport = localLlmTransport(config.local, deps.fetch, deps.onLocalRequest);
+    this.breaker = new CircuitBreaker(config.breakerThreshold, config.breakerCooldownMs, this.now);
+    this.cache = new EvidenceBoundCache(config.cacheTtlMs, config.cacheMaxEntries, this.now);
+  }
+
+  invalidateKnowledge() { this.cache.clear(); }
+
+  localModelAvailable() { return this.available; }
+
+  async checkLocalModel(): Promise<boolean> {
+    if (this.probe) return this.probe;
+    if (this.now() < this.probeExpires) return this.available;
+    this.probe = this.transport.probe().then(({ available, digest }) => {
+      if (digest !== this.modelDigest || !available) this.cache.clear();
+      this.available = available;
+      this.modelDigest = digest;
+      this.probeExpires = this.now() + 5000;
+      return available;
+    }).finally(() => { this.probe = undefined; });
+    return this.probe;
+  }
+
+  protected async infer(kind: string, sbuCode: string, payload: string | null, evidence: KnowledgeEvidence[],
+    citationsAllowed: Set<string>, caller?: AbortSignal): Promise<Inference> {
+    const started = this.now();
+    const meta = (extra: Partial<AIRuntimeMetadata> = {}) => ({
+      latencyMs: this.now() - started, estimatedCostMicroUsd: 0, ...extra,
+    });
+    const fallback = (reason: AIFailureCode, extra?: Partial<AIRuntimeMetadata>): Inference => ({ ok: false, reason, meta: meta(extra) });
+    if (caller?.aborted) return fallback('CANCELLED');
+    if (!payload) return fallback('TOKEN_LIMIT');
+    const { contents } = JSON.parse(payload) as { contents: [{ parts: [{ text: string }] }] };
+    const modelVersion = this.modelDigest;
+    const key = EvidenceBoundCache.key({
+      kind, sbuCode, evidenceHash: createHash('sha256').update(payload).digest('hex'),
+      knowledgeVersion: knowledgeVersionOf(evidence), promptVersion: supportPromptVersion,
+      model: this.modelName, modelVersion: modelVersion ?? '',
+    });
+    const hit = this.cache.get(key);
+    if (hit) return { ok: true, advisory: hit.advisory, meta: meta({ usage: hit.usage, modelVersion, cached: true, attempts: 0 }) };
+    const deadline = AbortSignal.timeout(this.local.timeoutMs);
+    const signal = caller ? AbortSignal.any([caller, deadline]) : deadline;
+    try {
+      return await localQueue.run(signal, async () => {
+        const queuedHit = this.cache.get(key);
+        if (queuedHit) return { ok: true, advisory: queuedHit.advisory, meta: meta({ usage: queuedHit.usage, modelVersion, cached: true, attempts: 0 }) };
+        if (!this.breaker.tryAcquire()) return fallback('CIRCUIT_OPEN');
+        const result = await this.transport.chat(contents[0].parts[0].text, signal);
+        if ('failure' in result) {
+          if (result.failure === 'NETWORK_ERROR' || result.failure === 'UNAVAILABLE' || result.failure === 'PROVIDER_ERROR' || deadline.aborted) {
+            this.breaker.failure();
+            this.available = false;
+            this.probeExpires = 0;
+          } else this.breaker.release();
+          const reason = caller?.aborted ? 'CANCELLED' : deadline.aborted ? 'TIMEOUT' : result.failure;
+          return fallback(reason, { attempts: result.failure === 'NOT_CONFIGURED' ? 0 : 1, rejectedFields: result.rejectedFields ?? [] });
+        }
+        if (result.advisory.citedEvidence.some(alias => !citationsAllowed.has(alias))) {
+          this.breaker.release();
+          return fallback('UNKNOWN_CITATION', { attempts: 1, rejectedFields: ['citedEvidence:UNKNOWN_CITATION'] });
+        }
+        this.breaker.success();
+        if (modelVersion === this.modelDigest) this.cache.set(key, result);
+        return { ok: true, advisory: result.advisory, meta: meta({ usage: result.usage, modelVersion, attempts: 1, cached: false }) };
+      });
+    } catch {
+      return fallback(caller?.aborted ? 'CANCELLED' : deadline.aborted ? 'TIMEOUT' : 'UNAVAILABLE');
+    }
   }
 }
 
@@ -511,7 +663,41 @@ export function groundAdvisory(advisory: SupportAdvisory, evidence: KnowledgeEvi
 // ---------------------------------------------------------------------------
 export function createAIOrchestrator(config: AIRuntimeConfig = readAIRuntimeConfig(),
   deterministic = new DeterministicMockAIOrchestrator(), deps: GeminiRuntimeDeps = {}): RuntimeAIOrchestrator {
-  return config.mode === 'deterministic' ? deterministic : new GeminiRuntimeOrchestrator(config, deterministic, deps);
+  if (config.mode === 'deterministic') return deterministic;
+  if (!usesLocalLlm(config.mode)) return new GeminiRuntimeOrchestrator(config, deterministic, deps);
+  const local = new LocalLlmRuntimeOrchestrator(config, deterministic, deps);
+  if (config.mode === 'local-with-fallback') return local;
+  const gemini = new GeminiRuntimeOrchestrator(config, deterministic, deps);
+  const [first, second] = config.mode === 'local-then-gemini' ? [local, gemini] : [gemini, local];
+  const hybridSignal = (caller?: AbortSignal) => {
+    const deadline = AbortSignal.timeout(40000);
+    return caller ? AbortSignal.any([caller, deadline]) : deadline;
+  };
+  const combined = <T extends { runtime: AIRuntimeMetadata }>(firstOutcome: T, secondOutcome: T): T => ({
+    ...secondOutcome, runtime: { ...secondOutcome.runtime,
+      latencyMs: firstOutcome.runtime.latencyMs + secondOutcome.runtime.latencyMs,
+      attempts: firstOutcome.runtime.attempts + secondOutcome.runtime.attempts,
+      estimatedCostMicroUsd: (firstOutcome.runtime.estimatedCostMicroUsd ?? 0) + (secondOutcome.runtime.estimatedCostMicroUsd ?? 0),
+    },
+  });
+  const shouldTrySecond = (runtime: AIRuntimeMetadata, signal?: AbortSignal) => runtime.fallback && !signal?.aborted &&
+    runtime.fallbackReason !== 'POLICY_SHORT_CIRCUIT' && runtime.fallbackReason !== 'CANCELLED';
+  return {
+    providerName: first.providerName, modelName: first.modelName, external: true,
+    checkLocalModel: () => local.checkLocalModel(),
+    localModelAvailable: () => local.localModelAvailable(),
+    invalidateKnowledge: () => { local.invalidateKnowledge(); gemini.invalidateKnowledge(); },
+    async triage(request, signal) {
+      const bounded = hybridSignal(signal);
+      const outcome = await first.triage(request, bounded);
+      return shouldTrySecond(outcome.runtime, bounded) ? combined(outcome, await second.triage(request, bounded)) : outcome;
+    },
+    async converse(request, signal) {
+      const bounded = hybridSignal(signal);
+      const outcome = await first.converse(request, bounded);
+      return shouldTrySecond(outcome.runtime, bounded) ? combined(outcome, await second.converse(request, bounded)) : outcome;
+    },
+  };
 }
 
 export function newAIRequestId() { return `ai-${randomUUID()}`; }

@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { PrismaClient } from '@prisma/client';
 import { DeterministicMockAIOrchestrator } from '../packages/connectors/src/index.ts';
-import { GeminiRuntimeOrchestrator, readAIRuntimeConfig } from '../packages/connectors/src/ai-runtime.ts';
+import { GeminiRuntimeOrchestrator, LocalLlmRuntimeOrchestrator, readAIRuntimeConfig } from '../packages/connectors/src/ai-runtime.ts';
 import { connectPostgres, createPostgresApiServer } from '../apps/api/src/postgres-runtime.ts';
 import { PostgresRepository } from '../apps/api/src/postgres-repository.ts';
 import { importJsonSnapshot } from '../scripts/json-import.ts';
@@ -21,7 +21,7 @@ const advisory = {
   clarifyingQuestion: null, readOnlyChecks: ['CHECK_OUTLOOK_PROFILE'], citedEvidence: ['K1'], confidence: 0.8,
 };
 
-function instrument(client: PrismaClient) {
+function instrument(client: PrismaClient, local = false) {
   let open = 0;
   const original = client.$transaction.bind(client) as (...args: unknown[]) => Promise<unknown>;
   (client as unknown as { $transaction: unknown }).$transaction = async (...args: unknown[]) => {
@@ -31,13 +31,15 @@ function instrument(client: PrismaClient) {
   const seen: number[] = [];
   const fetcher = (async () => {
     seen.push(open);
+    if (local) return Response.json({ model: 'qwen2.5:3b', done: true, message: { role: 'assistant', content: JSON.stringify(advisory) } });
     return new Response(JSON.stringify({
       modelVersion: PINNED, usageMetadata: { promptTokenCount: 800, candidatesTokenCount: 90 },
       candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(advisory) }] } }],
     }), { status: 200 });
   }) as unknown as typeof fetch;
-  const runtime = new GeminiRuntimeOrchestrator(readAIRuntimeConfig({
-    AIIT_AI_PROVIDER: 'gemini-with-fallback', GEMINI_API_KEY: 'test-key-not-real', AIIT_GEMINI_MODEL_VERSION: PINNED,
+  const Runtime = local ? LocalLlmRuntimeOrchestrator : GeminiRuntimeOrchestrator;
+  const runtime = new Runtime(readAIRuntimeConfig({
+    AIIT_AI_PROVIDER: local ? 'local-with-fallback' : 'gemini-with-fallback', GEMINI_API_KEY: 'test-key-not-real', AIIT_GEMINI_MODEL_VERSION: PINNED,
   }), new DeterministicMockAIOrchestrator(), { fetch: fetcher, sleep: async () => {} });
   return { runtime, seen, open: () => open };
 }
@@ -84,4 +86,27 @@ test('PostgreSQL: Gemini inference runs with no Serializable transaction open, t
     const started = await client.ticketEvent.findFirstOrThrow({ where: { ticketId: ticket.id, eventType: 'AI_HANDLING_STARTED' } });
     assert.equal(started.actorName, 'AIIT AI Orchestrator (gemini-runtime)');
   });
+});
+
+test('PostgreSQL: local Ollama fetch runs outside transactions for both ticket intake and Ask AIIT', { skip, timeout: 180000 }, async t => {
+  const cluster = await disposablePostgres();
+  const client = await connectPostgres({ NODE_ENV: 'test', STORAGE_MODE: 'postgres', DATABASE_URL: cluster.url });
+  t.after(async () => { await client.$disconnect(); cluster.close(); });
+  await importJsonSnapshot(client, runtimeFixture());
+  const { runtime, seen } = instrument(client, true);
+  const app = await createPostgresApiServer(client, undefined, undefined, undefined, false, { aiRuntime: runtime });
+  const login = await app.inject({ method: 'POST', url: '/api/auth/login', body: { email: fixtureIdentities[0].email } });
+  assert.equal(login.status, 200);
+  const token = login.data.token as string;
+  const ticket = await app.inject({ method: 'POST', url: '/api/tickets', token, body: {
+    title: 'Outlook not connecting', description: 'Outlook keeps asking for settings and does not connect to mail.',
+    serviceCategoryId: 'cat-outlook-config', customFormPayload: { osPlatform: 'macOS' },
+  } });
+  assert.equal(ticket.status, 201);
+  assert.equal(ticket.data.aiRuntime.provider, 'local-llm-runtime');
+  const reply = await app.inject({ method: 'POST', url: '/api/ai/ask', token, body: { message: 'Outlook is not connecting to mail' } });
+  assert.equal(reply.status, 200);
+  assert.equal(reply.data.aiRuntime.provider, 'local-llm-runtime');
+  assert.equal(reply.data.repairAuthorized, false);
+  assert.deepEqual(seen, [0, 0]);
 });

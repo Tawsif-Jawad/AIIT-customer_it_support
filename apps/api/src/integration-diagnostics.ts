@@ -6,10 +6,11 @@
  * Every finding is a stable code plus a plain hint. No value of a variable is ever echoed,
  * so secrets, hostnames and bind DNs cannot leak through this report.
  */
+import { readAIRuntimeConfig, usesLocalLlm } from '../../../packages/connectors/src/ai-runtime.ts';
 import { readEnterpriseSettings } from './enterprise-auth.ts';
 
 export type DiagnosticLevel = 'ok' | 'info' | 'warn' | 'error';
-export interface IntegrationFinding { integration: 'auth' | 'directory' | 'mail'; level: DiagnosticLevel; code: string; hint: string }
+export interface IntegrationFinding { integration: 'auth' | 'directory' | 'mail' | 'ai'; level: DiagnosticLevel; code: string; hint: string }
 
 const errorCode = (error: unknown) => error instanceof Error && /^[A-Z_]+$/.test(error.message) ? error.message : 'CONFIGURATION_INVALID';
 
@@ -44,7 +45,7 @@ export function authDiagnostic(env: NodeJS.ProcessEnv = process.env): Integratio
   return { integration: 'auth', level: 'error', code: 'AUTH_MODE_UNKNOWN', hint: 'AUTH_MODE must be dev_oidc or oidc.' };
 }
 
-export function integrationDiagnostics(env: NodeJS.ProcessEnv = process.env): IntegrationFinding[] {
+export function integrationDiagnostics(env: NodeJS.ProcessEnv = process.env, localAvailable?: boolean): IntegrationFinding[] {
   const findings: IntegrationFinding[] = [authDiagnostic(env)];
 
   const adRequested = env.AD_ENABLED === 'true' || (env.AD_PROVIDER !== undefined && env.AD_PROVIDER !== 'mock');
@@ -70,6 +71,14 @@ export function integrationDiagnostics(env: NodeJS.ProcessEnv = process.env): In
   }
   if (provider === 'mock' && env.SMTP_HOST && !/^(localhost|127\.0\.0\.1|\[?::1\]?)$/i.test(env.SMTP_HOST)) {
     findings.push({ integration: 'mail', level: 'warn', code: 'SMTP_HOST_IGNORED', hint: 'SMTP_HOST points at a non-loopback host and is ignored in mock mode.' });
+  }
+  const ai = readAIRuntimeConfig(env);
+  if ((env.NODE_ENV ?? process.env.NODE_ENV) !== 'test' && usesLocalLlm(ai.mode)) {
+    findings.push(localAvailable === true
+      ? { integration: 'ai', level: 'ok', code: 'LOCAL_LLM_AVAILABLE', hint: 'The configured Ollama model is installed and reachable.' }
+      : localAvailable === false || !ai.local.origin
+        ? { integration: 'ai', level: 'warn', code: 'LOCAL_LLM_UNAVAILABLE', hint: 'Start Ollama with the configured local model on an approved endpoint. The advisor can still answer.' }
+        : { integration: 'ai', level: 'info', code: 'LOCAL_LLM_CONFIGURED', hint: 'Check API health for Ollama reachability.' });
   }
   return findings;
 }

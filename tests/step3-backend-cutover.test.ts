@@ -40,7 +40,7 @@ test('LDAPS and SMTP diagnostics are offline, non-blocking and never leak secret
     MAIL_ENABLED: 'true', SMTP_HOST: 'smtp.corp.example', SMTP_PASSWORD: secret,
   });
   const codes = findings.map(item => item.code);
-  assert.deepEqual(codes, ['DEV_AUTH_READY', 'LDAPS_REQUIRES_TLS', 'MAIL_ENABLED_WITH_MOCK_PROVIDER', 'SMTP_HOST_IGNORED']);
+  assert.deepEqual(codes, ['DEV_AUTH_READY', 'LDAPS_REQUIRES_TLS', 'MAIL_ENABLED_WITH_MOCK_PROVIDER', 'SMTP_HOST_IGNORED', 'LOCAL_LLM_CONFIGURED']);
   assert.doesNotMatch(JSON.stringify(findings), /corp\.example|bind-password/);
   assert.equal(integrationDiagnostics({ AD_PROVIDER: 'ldaps', AD_LDAPS_URL: 'ldaps://dc.example:636' })[1].code, 'LDAPS_BRIDGE_NOT_ENABLED');
   assert.equal(integrationDiagnostics({ MAIL_PROVIDER: 'smtp' })[2].code, 'SMTP_PROVIDER_DENIED');
@@ -189,19 +189,22 @@ test('owner live check: one request, pinned version verified, key never printed 
   assert.equal(redactReport('key=' + key, key), 'key=[REDACTED]');
 });
 
-test('runtime rule: real Gemini by default outside tests, deterministic only under NODE_ENV=test, never silently live', async () => {
+test('runtime rule: local Ollama by default outside tests, with opt-in pinned Gemini', async () => {
   const { aiProviderStatus, defaultAIProvider, readAIRuntimeConfig } = await import('../packages/connectors/src/ai-runtime.ts');
   const { loadDotEnv } = await import('../apps/api/src/load-env.ts');
-  assert.equal(defaultAIProvider({ NODE_ENV: 'development' }), 'gemini-with-fallback');
-  assert.equal(defaultAIProvider({ NODE_ENV: 'production' }), 'gemini-with-fallback');
+  assert.equal(defaultAIProvider({ NODE_ENV: 'development' }), 'local-with-fallback');
+  assert.equal(defaultAIProvider({ NODE_ENV: 'production' }), 'local-with-fallback');
   assert.equal(defaultAIProvider({ NODE_ENV: 'test' }), 'deterministic');
-  const live = { NODE_ENV: 'development', GEMINI_API_KEY: 'test-key-not-real-0000', AIIT_GEMINI_MODEL_VERSION: 'gemini-3.5-flash-lite-001' };
+  const live = { NODE_ENV: 'development', AIIT_AI_PROVIDER: 'gemini-with-fallback', GEMINI_API_KEY: 'test-key-not-real-0000', AIIT_GEMINI_MODEL_VERSION: 'gemini-3.5-flash-lite-001' };
   assert.equal(readAIRuntimeConfig(live).mode, 'gemini-with-fallback');
   assert.equal(aiProviderStatus(readAIRuntimeConfig(live), live), 'live-gemini');
-  const noKey = { NODE_ENV: 'development' };
+  const noKey = { ...live, GEMINI_API_KEY: '' };
   assert.equal(aiProviderStatus(readAIRuntimeConfig(noKey), noKey), 'fallback-missing-key');
-  const noPin = { NODE_ENV: 'development', GEMINI_API_KEY: 'k-not-real' };
+  const noPin = { ...live, AIIT_GEMINI_MODEL_VERSION: '' };
   assert.equal(aiProviderStatus(readAIRuntimeConfig(noPin), noPin), 'fallback-misconfigured');
+  const local = { NODE_ENV: 'development' };
+  assert.equal(aiProviderStatus(readAIRuntimeConfig(local), local, true), 'live-local-llm');
+  assert.equal(aiProviderStatus(readAIRuntimeConfig(local), local, false), 'fallback-local-unavailable');
   const tests = { NODE_ENV: 'test' };
   assert.equal(aiProviderStatus(readAIRuntimeConfig(tests), tests), 'deterministic-test');
   const explicit = { NODE_ENV: 'development', AIIT_AI_PROVIDER: 'deterministic' };

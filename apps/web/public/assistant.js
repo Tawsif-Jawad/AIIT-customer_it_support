@@ -547,7 +547,7 @@
     render();
     let reply = null;
     try {
-      reply = await apiFetch('/api/ai/ask', { method: 'POST', extendDeadlineMs: 7000,
+      reply = await apiFetch('/api/ai/ask', { method: 'POST',
         body: JSON.stringify({ message: text.slice(0, 2000), history }) });
     } catch { reply = null; }
     if (seq !== askSeq || account !== owner) return;
