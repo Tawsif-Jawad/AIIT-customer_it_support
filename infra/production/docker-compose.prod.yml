@@ -1,0 +1,331 @@
+# ============================================================================
+# AIIT Production Deployment Stack (Turnkey Corporate Server Bundle)
+# ============================================================================
+# Security boundaries enforced by this compose file:
+#   - Every external image is pinned by immutable SHA-256 digest.
+#   - API, Web, and Ollama share the `ingress` loopback namespace so:
+#       * Caddy terminates HTTPS on :443 and forwards to Web on 127.0.0.1:3000
+#         with the authenticated `x-aiit-ingress-token` header.
+#       * Web proxies /api/* to API on 127.0.0.1:4000 with WEB_API_PROXY_TOKEN.
+#       * API reaches co-located Ollama strictly on http://127.0.0.1:11434
+#         (OLLAMA_NO_CLOUD=1, zero LAN/public exposure).
+#   - PostgreSQL and the production worker reside only on the internal-only
+#     `aiit-internal` network (no host ports published).
+#   - Worker connects to PostgreSQL with strict TLS verification
+#     (sslmode=require&sslaccept=strict + mounted CA certificate).
+#   - Zero hardcoded secrets: provide all credentials via
+#     `infra/production/.env.production` (mode 0600, never committed) and
+#     mounted certificate files.
+# ============================================================================
+
+name: aiit-production
+
+networks:
+  aiit-edge:
+    driver: bridge
+  aiit-internal:
+    driver: bridge
+    internal: true
+
+volumes:
+  postgres_data:
+  ollama_models:
+  api_data:
+  caddy_data:
+  caddy_config:
+
+services:
+  # --------------------------------------------------------------------------
+  # 1. HTTPS Ingress Reverse Proxy (Caddy — sole public entry point on :443)
+  # --------------------------------------------------------------------------
+  ingress:
+    image: docker.io/library/caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    networks:
+      - aiit-edge
+      - aiit-internal
+    ports:
+      - "${INGRESS_HTTPS_BIND:-0.0.0.0:443}:443"
+    environment:
+      APP_PUBLIC_HOST: ${APP_PUBLIC_HOST:?Set APP_PUBLIC_HOST (e.g. aiit.corp.example)}
+      WEB_PROXY_TOKEN: ${WEB_PROXY_TOKEN:?Set WEB_PROXY_TOKEN (32-128 URL-safe chars)}
+    volumes:
+      - ${INGRESS_CADDYFILE_PATH:-./Caddyfile}:/etc/caddy/Caddyfile:ro
+      - ${INGRESS_TLS_CERT_DIR:-./certs/ingress}:/run/certs:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    healthcheck:
+      test: ["CMD", "caddy", "version"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 256M
+
+  # --------------------------------------------------------------------------
+  # 2. AIIT Web Portal (0/0 Grype Chainguard scratch runtime, non-root 65532)
+  # --------------------------------------------------------------------------
+  web:
+    image: ${AIIT_WEB_IMAGE:-aiit-production-web:local}
+    build:
+      context: ../..
+      dockerfile: infra/production/web.Dockerfile
+    restart: unless-stopped
+    user: "65532:65532"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    network_mode: "service:ingress"
+    depends_on:
+      ingress:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      WEB_PORT: "3000"
+      NEXT_PUBLIC_API_URL: "http://127.0.0.1:4000"
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:?Set APP_PUBLIC_URL (https://...)}
+      WEB_TRUSTED_PROXY_IPS: ${WEB_TRUSTED_PROXY_IPS:-127.0.0.1}
+      WEB_PROXY_TOKEN: ${WEB_PROXY_TOKEN:?Set WEB_PROXY_TOKEN}
+      WEB_API_PROXY_TOKEN: ${WEB_API_PROXY_TOKEN:?Set WEB_API_PROXY_TOKEN}
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "/usr/bin/node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/app').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+
+  # --------------------------------------------------------------------------
+  # 3. AIIT API Server (0/0 Grype Chainguard scratch runtime, non-root 65532)
+  # --------------------------------------------------------------------------
+  api:
+    image: ${AIIT_API_IMAGE:-aiit-production-api:local}
+    build:
+      context: ../..
+      dockerfile: infra/production/api.Dockerfile
+    restart: unless-stopped
+    user: "65532:65532"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    network_mode: "service:ingress"
+    depends_on:
+      ingress:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    tmpfs:
+      - /tmp:size=64M,noexec,nosuid,nodev
+    volumes:
+      - api_data:/app/.data
+      - ${CORPORATE_CA_CERT_PATH:-./certs/ca.pem}:/run/certs/corporate-ca.pem:ro
+    environment:
+      NODE_ENV: production
+      AIIT_SKIP_DOTENV: "1"
+      API_PORT: "4000"
+      STORAGE_MODE: ${API_STORAGE_MODE:-json}
+      API_PUBLIC_ORIGIN: ${APP_PUBLIC_URL:?Set APP_PUBLIC_URL (https://...)}
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:?Set APP_PUBLIC_URL (https://...)}
+      API_TRUSTED_PROXY_IPS: ${API_TRUSTED_PROXY_IPS:-127.0.0.1}
+      API_PROXY_TOKEN: ${WEB_API_PROXY_TOKEN:?Set WEB_API_PROXY_TOKEN}
+      # Enterprise OIDC (fail-closed in production; never dev_oidc)
+      AUTH_MODE: ${AUTH_MODE:-oidc}
+      OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:?Set OIDC_ISSUER_URL (https://...)}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?Set OIDC_CLIENT_ID}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_SESSION_SECONDS: ${OIDC_SESSION_SECONDS:-1800}
+      OIDC_ALLOW_INSECURE_LOOPBACK: "false"
+      # Active Directory LDAPS (disabled until corporate bind is approved)
+      AD_ENABLED: ${AD_ENABLED:-false}
+      AD_PROVIDER: ${AD_PROVIDER:-mock}
+      AD_LDAPS_URL: ${AD_LDAPS_URL:-}
+      AD_BASE_DN: ${AD_BASE_DN:-}
+      AD_BIND_DN: ${AD_BIND_DN:-}
+      AD_BIND_PASSWORD: ${AD_BIND_PASSWORD:-}
+      AD_TLS_CA_CERT_PATH: /run/certs/corporate-ca.pem
+      AD_REQUIRE_APPROVAL_FOR_WRITES: "true"
+      # Corporate SMTP (disabled until approved relay is configured)
+      MAIL_ENABLED: ${MAIL_ENABLED:-false}
+      MAIL_PROVIDER: ${API_MAIL_PROVIDER:-disabled}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_REQUIRE_TLS: "true"
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-}
+      # Local-First Offline Ollama (loopback-only sidecar in shared pod)
+      AIIT_AI_PROVIDER: ${AIIT_AI_PROVIDER:-local-with-fallback}
+      AIIT_LOCAL_LLM_URL: "http://127.0.0.1:11434"
+      AIIT_LOCAL_LLM_MODEL: ${AIIT_LOCAL_LLM_MODEL:-qwen2.5:7b}
+      AIIT_LOCAL_LLM_CTX: ${AIIT_LOCAL_LLM_CTX:-2048}
+      AIIT_LOCAL_LLM_TIMEOUT_MS: ${AIIT_LOCAL_LLM_TIMEOUT_MS:-45000}
+      # Optional Gemini hybrid failover (only active if AIIT_AI_PROVIDER uses gemini)
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      AIIT_GEMINI_MODEL: ${AIIT_GEMINI_MODEL:-gemini-3.5-flash-lite}
+      AIIT_GEMINI_MODEL_VERSION: ${AIIT_GEMINI_MODEL_VERSION:-}
+      AIIT_AI_DAILY_BUDGET_USD: ${AIIT_AI_DAILY_BUDGET_USD:-1}
+      # Rate limits & abuse controls
+      API_RATE_LIMIT: ${API_RATE_LIMIT:-250}
+      API_RATE_WINDOW_SECONDS: ${API_RATE_WINDOW_SECONDS:-60}
+      API_MAX_IN_FLIGHT: ${API_MAX_IN_FLIGHT:-128}
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "/usr/bin/node",
+          "-e",
+          "fetch('http://127.0.0.1:4000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 1G
+
+  # --------------------------------------------------------------------------
+  # 4. Co-located Ollama Sidecar (loopback-only, offline, never public)
+  # --------------------------------------------------------------------------
+  ollama:
+    image: docker.io/ollama/ollama:0.6.5@sha256:96b7667cb536ab69bfd5cc0c2bd1e29602218e076fe6d34f402b786f17b4fde0
+    restart: unless-stopped
+    user: "65532:65532"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    network_mode: "service:ingress"
+    depends_on:
+      ingress:
+        condition: service_healthy
+    environment:
+      HOME: /var/lib/ollama
+      OLLAMA_HOST: "127.0.0.1:11434"
+      OLLAMA_NO_CLOUD: "1"
+      OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_KEEP_ALIVE: "2m"
+    volumes:
+      - ollama_models:/var/lib/ollama
+    healthcheck:
+      test: ["CMD", "/bin/ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: ${OLLAMA_CPU_LIMIT:-4.0}
+          memory: ${OLLAMA_MEMORY_LIMIT:-8G}
+
+  # --------------------------------------------------------------------------
+  # 5. PostgreSQL 16 (Internal-only network, TLS-enabled, non-fixture role)
+  # --------------------------------------------------------------------------
+  postgres:
+    image: docker.io/library/postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    restart: unless-stopped
+    user: "70:70"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    networks:
+      - aiit-internal
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/run/certs/server.crt
+      - -c
+      - ssl_key_file=/run/certs/server.key
+      - -c
+      - ssl_ca_file=/run/certs/ca.pem
+      - -c
+      - ssl_min_protocol_version=TLSv1.2
+    environment:
+      # Must NOT be 'postgres' or 'aiit_test' (enforced by worker postgres-config.ts)
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB (e.g. aiit_prod)}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER (dedicated non-fixture role, e.g. aiit_worker)}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ${POSTGRES_TLS_CERT_DIR:-./certs/postgres}:/run/certs:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2G
+
+  # --------------------------------------------------------------------------
+  # 6. AIIT Production Worker (0/0 Grype Chainguard scratch, strict PG TLS)
+  # --------------------------------------------------------------------------
+  worker:
+    image: ${AIIT_WORKER_IMAGE:-aiit-production-worker:local}
+    build:
+      context: ../..
+      dockerfile: infra/production/worker.Dockerfile
+    restart: unless-stopped
+    user: "65532:65532"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    networks:
+      - aiit-internal
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ${POSTGRES_CA_CERT_PATH:-./certs/postgres/ca.pem}:/run/certs/postgres-ca.pem:ro
+    environment:
+      NODE_ENV: production
+      AIIT_SKIP_DOTENV: "1"
+      STORAGE_MODE: postgres
+      MAIL_PROVIDER: disabled
+      # Must include sslmode=require&sslaccept=strict&sslcert=/run/certs/postgres-ca.pem
+      DATABASE_URL: ${WORKER_DATABASE_URL:?Set WORKER_DATABASE_URL with sslmode=require&sslaccept=strict&sslcert=/run/certs/postgres-ca.pem}
+      AIIT_WORKER_POSTGRES_ALLOWED_HOST: ${AIIT_WORKER_POSTGRES_ALLOWED_HOST:-postgres}
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
