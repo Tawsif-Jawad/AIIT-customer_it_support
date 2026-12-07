@@ -6,11 +6,11 @@ import crypto from 'node:crypto';
 export class NotificationWorker {
   private readonly outbox: PostgresOutbox;
   private readonly client: PrismaClient;
-  private readonly transport: Pick<EmailTransportAdapter, 'sendEmail' | 'reconcileEmail'>;
+  private readonly transport?: Pick<EmailTransportAdapter, 'sendEmail' | 'reconcileEmail'>;
 
   constructor(
     client: PrismaClient,
-    transport: Pick<EmailTransportAdapter, 'sendEmail' | 'reconcileEmail'>,
+    transport?: Pick<EmailTransportAdapter, 'sendEmail' | 'reconcileEmail'>,
   ) {
     this.client = client;
     this.transport = transport;
@@ -19,6 +19,8 @@ export class NotificationWorker {
 
   async runOnce(): Promise<boolean> {
     if (await this.processSlaOnce()) return true;
+    // Without a production mail adapter, leave delivery jobs available for reconciliation.
+    if (!this.transport) return false;
     const job = await this.outbox.claim();
     if (!job?.leaseToken) {
       const pending = await this.outbox.claimReconciliation();

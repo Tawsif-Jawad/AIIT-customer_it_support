@@ -19,7 +19,7 @@ ENTRYPOINT ["/usr/bin/node"]
 ENV NODE_ENV=production AIIT_SKIP_DOTENV=1
 COPY --from=dependencies /runtime/node_modules ./node_modules
 COPY apps/worker/package.json ./apps/worker/package.json
-COPY apps/worker/src/main.ts apps/worker/src/office-diagnostic-worker.ts apps/worker/src/notification-worker.ts apps/worker/src/rehearsal-smtp.ts ./apps/worker/src/
+COPY apps/worker/src/main.ts apps/worker/src/office-diagnostic-worker.ts apps/worker/src/notification-worker.ts apps/worker/src/rehearsal-smtp.ts apps/worker/src/postgres-config.ts ./apps/worker/src/
 COPY apps/api/package.json ./apps/api/package.json
 COPY apps/api/src ./apps/api/src
 COPY packages/shared/package.json ./packages/shared/package.json

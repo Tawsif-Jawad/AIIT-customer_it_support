@@ -50,6 +50,11 @@ export async function connectPostgres(env = process.env): Promise<PrismaClient> 
     throw new Error('INVALID_POSTGRES_DATABASE_URL');
   }
   if (!disposablePostgresUrl(url)) throw new Error('POSTGRES_DESTINATION_DENIED');
+  return connectPostgresWithRuntimeChecks(url);
+}
+
+/** Connect after the caller validates its deployment-specific destination and credentials. */
+export async function connectPostgresWithRuntimeChecks(url: URL): Promise<PrismaClient> {
   const { PrismaClient } = await import('@prisma/client');
   const client = new PrismaClient({ datasourceUrl: url.href });
   try {
