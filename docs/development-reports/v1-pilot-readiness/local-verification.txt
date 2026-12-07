@@ -1,0 +1,31 @@
+Candidate SHA
+840249dce7615272cff6e4324448cf0794339935
+
+Local command results
+0  npm run typecheck
+0  npm run lint
+0  npm run build
+1  npx prisma validate
+0  npx --no-install prisma validate --schema apps/api/prisma/schema.prisma
+0  LC_ALL=C LANG=C TMPDIR=/tmp npm test
+   529 tests, 529 passed, 0 failed, 0 skipped
+0  AIIT_E2E_PORT=4183 npx --no-install playwright test
+   49 passed, 7 skipped
+0  AIIT_E2E_POSTGRES=true DB_REQUIRED=true npx --no-install playwright test audit.spec.ts oidc.spec.ts network-automation.spec.ts outlook-automation.spec.ts printer-automation.spec.ts synthetic-mailbox.spec.ts synthetic-unlock.spec.ts unlock-reconciliation.spec.ts
+   29 passed, 0 skipped
+0  npm run desktop:build:macos
+0  plutil -lint dist/desktop/AIIT.app/Contents/Info.plist
+0  codesign --verify --strict dist/desktop/AIIT.app
+0  pnpm audit --prod --audit-level=moderate (pnpm 9.15.0)
+1  pnpm audit --audit-level=moderate (pnpm 9.15.0)
+   1 critical, 3 high, 2 moderate
+0  git apply --check (four patches individually and as a bundle)
+
+Seven PostgreSQL-gated browser cases from the passing run
+network-automation.spec.ts:6 employee sees fixture-backed diagnostic evidence and rejects a proposed recovery
+outlook-automation.spec.ts:6 Outlook guidance shows its source and waits for employee confirmation
+printer-automation.spec.ts:6 printer queue evidence shows recovery and allows the requester to ask for IT
+synthetic-mailbox.spec.ts:6 employee requests fictional mailbox, IT approves the bound address and readback verifies it
+synthetic-unlock.spec.ts:6 employee submits fictional unlock, scoped IT reviews exact action and verifies completion
+unlock-reconciliation.spec.ts:5 fresh scoped IT review closes an unknown investigation without changing the outcome
+oidc.spec.ts:135 synthetic office sign-in supports three fictional roles at mobile width

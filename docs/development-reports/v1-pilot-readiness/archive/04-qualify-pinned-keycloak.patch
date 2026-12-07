@@ -1,0 +1,52 @@
+diff --git a/infra/synthetic-enterprise/scan-images.sh b/infra/synthetic-enterprise/scan-images.sh
+--- a/infra/synthetic-enterprise/scan-images.sh
++++ b/infra/synthetic-enterprise/scan-images.sh
+@@ -42,7 +42,15 @@
+   return "$status"
+ }
+ 
+-if [[ "${1:-}" == bookworm ]]; then
++if [[ "${1:-}" == keycloak-candidate ]]; then
++  candidate="${AIIT_KEYCLOAK_CANDIDATE_IMAGE:-}"
++  if [[ ! "$candidate" =~ ^quay\.io/keycloak/keycloak:[A-Za-z0-9][A-Za-z0-9_.-]*@sha256:[0-9a-f]{64}$ ]]; then
++    echo "An official Quay Keycloak image pinned by digest is required." >&2
++    exit 1
++  fi
++  docker pull --platform linux/amd64 "$candidate"
++  scan keycloak-candidate "$candidate" >"$evidence/keycloak-candidate-summary.json"
++elif [[ "${1:-}" == bookworm ]]; then
+   docker build -f Samba.Bookworm.Dockerfile -t aiit-day13-samba-bookworm-candidate .
+   scan samba-bookworm aiit-day13-samba-bookworm-candidate
+ else
+diff --git a/.github/workflows/keycloak-lab-candidate.yml b/.github/workflows/keycloak-lab-candidate.yml
+new file mode 100644
+--- /dev/null
++++ b/.github/workflows/keycloak-lab-candidate.yml
+@@ -0,0 +1,27 @@
++name: Qualify a pinned Keycloak lab image
++on:
++  workflow_dispatch:
++    inputs:
++      image:
++        description: Official Quay Keycloak tag and sha256 digest
++        type: string
++        required: true
++permissions:
++  contents: read
++jobs:
++  keycloak-candidate-security:
++    runs-on: ubuntu-24.04
++    timeout-minutes: 12
++    steps:
++      - uses: actions/checkout@v4
++        with:
++          persist-credentials: false
++      - run: bash infra/synthetic-enterprise/scan-images.sh keycloak-candidate
++        env:
++          AIIT_KEYCLOAK_CANDIDATE_IMAGE: ${{ inputs.image }}
++      - uses: actions/upload-artifact@v4
++        if: always()
++        with:
++          name: keycloak-candidate-security-evidence
++          path: image-security-evidence/
++          if-no-files-found: error
