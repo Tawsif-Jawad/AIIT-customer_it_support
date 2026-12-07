@@ -1,0 +1,14 @@
+{
+  "restartMs": 618,
+  "restoreMs": 2184,
+  "startedAt": "2026-11-25T06:41:40.361Z",
+  "completedAt": "2026-11-25T06:41:42.545Z",
+  "backupBytes": 95628,
+  "backupAgeMs": 2041.352294921875,
+  "tickets": 4,
+  "ticketEvents": 8,
+  "auditEntries": 9,
+  "sessions": 4,
+  "notifications": 1,
+  "jobs": 1
+}

@@ -58,6 +58,7 @@ export interface User {
   oidcSubject: string;
   oidcIssuer?: string;
   adDistinguishedName?: string;
+  preferredLanguage?: 'en' | 'bn';
   sbuId: string;
   roleId: string;
   roleName: RoleName;
@@ -245,6 +246,8 @@ export interface KnowledgeArticle {
   title: string;
   category: string;
   tags: string[];
+  /** Business units (code or id) that may see this article; empty or absent means organisation-wide. `sbu:` tags also apply. */
+  sbuScope?: string[];
   content: string;
   isApproved: boolean;
   createdAt: string;
@@ -436,7 +439,7 @@ export function validateCreateTicketInput(payload: unknown): CreateTicketInput {
 export function redactSensitiveData(input: string): string {
   return input
     .replace(/(password|passwd|secret|token|api[_-]?key)\s*[:=]\s*\S+/gi, '$1=[REDACTED_SECRET]')
-    .replace(/\b(?:\d[ -]*?){13,16}\b/g, '[REDACTED_CARD]')
+    .replace(/\b(?:\d{13,16}|\d{4}([ -])\d{4}\1\d{4}\1\d{1,4}|\d{4}([ -])\d{6}\2\d{4,5})\b/g, '[REDACTED_CARD]')
     .replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, 'Bearer [REDACTED_TOKEN]');
 }
 
@@ -496,3 +499,10 @@ export function validateServicePayload(fields: ServiceFormField[], payload: Reco
 
 /** Largest sequence representable by the existing PostgreSQL ticket counter. */
 export const MAX_TICKET_SEQUENCE = 2_147_483_647;
+
+export * from './terminal-contracts.ts';
+export * from './agent-envelope.ts';
+export * from './command-registry.ts';
+export * from './repair-policy.ts';
+export * from './cleanup-contract.ts';
+

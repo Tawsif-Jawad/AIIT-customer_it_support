@@ -45,3 +45,22 @@ jobs:
       - uses: ./.github/actions/setup
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:e2e
+  production-runtime-image-scan:
+    name: Production runtime images (Grype high)
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.base_ref == 'development' || github.base_ref == 'main' ||
+      github.ref == 'refs/heads/development' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash infra/production/scan-runtime-images.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aiit-production-image-evidence
+          path: production-image-evidence/
+          if-no-files-found: error

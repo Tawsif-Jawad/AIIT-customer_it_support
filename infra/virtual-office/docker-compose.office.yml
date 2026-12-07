@@ -1,0 +1,228 @@
+# SOCC 3.0 — Isolated Docker Office Service Layer Blueprint
+# Networks are strictly internal (`internal: true`) with zero host-network mode,
+# zero privileged containers, zero Docker socket mounts, and loopback-only management ports.
+# On macOS Apple Silicon hosts without Docker Desktop installed (or constrained to 8 GiB RAM),
+# SOCC 3.0 automatically runs the equivalent isolated services inside the Apple
+# Virtualization.framework Linux Office VM while reporting Docker status truthfully.
+
+name: socc-v3-virtual-office
+
+services:
+  office-router:
+    image: alpine:3.23.8
+    container_name: socc-v3-router
+    hostname: router.office.test
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+    security_opt:
+      - no-new-privileges:true
+    command: ["/bin/sh", "/etc/socc-router/entrypoint.sh"]
+    volumes:
+      - ./router:/etc/socc-router:ro
+    networks:
+      office_srv_net:
+        ipv4_address: 10.220.20.1
+      office_mail_net:
+        ipv4_address: 10.220.22.1
+      office_dir_net:
+        ipv4_address: 10.220.21.1
+      office_emp_net:
+        ipv4_address: 10.220.17.1
+    healthcheck:
+      test: ["CMD", "ip", "route", "show"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  office-dns:
+    image: alpine:3.23.8
+    container_name: socc-v3-dns
+    hostname: dns.office.test
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      office-router:
+        condition: service_healthy
+    command:
+      - dnsmasq
+      - --keep-in-foreground
+      - --no-resolv
+      - --no-hosts
+      - --local=/office.test/
+      - --address=/office.test/10.220.20.2
+      - --address=/intranet.office.test/10.220.20.2
+      - --address=/directory.office.test/10.220.21.2
+      - --address=/files.office.test/10.220.21.2
+      - --address=/mail.office.test/10.220.22.2
+    networks:
+      office_srv_net:
+        ipv4_address: 10.220.20.2
+    healthcheck:
+      test: ["CMD", "nslookup", "mail.office.test", "127.0.0.1"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  office-mail:
+    image: alpine:3.23.8
+    container_name: socc-v3-mail
+    hostname: mail.office.test
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      office-dns:
+        condition: service_healthy
+    command: ["/bin/sh", "/etc/socc-mail/start-postfix-dovecot.sh"]
+    volumes:
+      - ./mail:/etc/socc-mail:ro
+      - socc_v3_mail_data:/var/mail/vhosts
+    networks:
+      office_mail_net:
+        ipv4_address: 10.220.22.2
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "993"]
+      interval: 10s
+      timeout: 4s
+      retries: 5
+
+  office-directory:
+    build:
+      context: ../synthetic-enterprise
+      dockerfile: Samba.Bookworm.Dockerfile
+    container_name: socc-v3-directory
+    hostname: directory.office.test
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      office-dns:
+        condition: service_healthy
+    volumes:
+      - socc_v3_ad_data:/var/lib/samba
+      - socc_v3_shares_data:/srv/office-shares
+    networks:
+      office_dir_net:
+        ipv4_address: 10.220.21.2
+    healthcheck:
+      test: ["CMD", "smbclient", "-L", "//127.0.0.1", "-N"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  office-intranet:
+    image: nginx:1.27.4-alpine
+    container_name: socc-v3-intranet
+    hostname: intranet.office.test
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      office-dns:
+        condition: service_healthy
+    networks:
+      office_srv_net:
+        ipv4_address: 10.220.20.10
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:80/"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  aiit-postgres:
+    image: postgres:18.6-alpine
+    container_name: socc-v3-postgres
+    hostname: postgres.aiit.internal
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      POSTGRES_USER: aiit_lab
+      POSTGRES_DB: aiit_virtual_office
+      POSTGRES_PASSWORD_FILE: /run/secrets/aiit_pg_password
+    secrets:
+      - aiit_pg_password
+    volumes:
+      - socc_v3_pg_data:/var/lib/postgresql/data
+    networks:
+      aiit_app_net:
+        ipv4_address: 10.221.10.2
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aiit_lab -d aiit_virtual_office"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  synthetic-endpoint-01:
+    image: alpine:3.23.8
+    container_name: socc-v3-endpoint-01
+    hostname: workstation-docker-01
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      office-router:
+        condition: service_healthy
+      office-mail:
+        condition: service_healthy
+    dns:
+      - 10.220.20.2
+    command: ["/bin/sh", "-c", "ip route replace default via 10.220.17.1 && sleep infinity"]
+    networks:
+      office_emp_net:
+        ipv4_address: 10.220.17.11
+    healthcheck:
+      test: ["CMD", "ping", "-c", "1", "-W", "1", "10.220.17.1"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+
+secrets:
+  aiit_pg_password:
+    file: ./secrets/aiit_pg_password.example
+
+volumes:
+  socc_v3_mail_data:
+  socc_v3_ad_data:
+  socc_v3_shares_data:
+  socc_v3_pg_data:
+
+networks:
+  socc_mgmt_net:
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.222.0.0/24
+  aiit_app_net:
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.221.10.0/24
+  office_srv_net:
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.220.20.0/24
+  office_dir_net:
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.220.21.0/24
+  office_mail_net:
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.220.22.0/24
+  office_emp_net:
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.220.17.0/24

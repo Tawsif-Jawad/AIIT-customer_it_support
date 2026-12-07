@@ -1,0 +1,1 @@
+{"intakeMs":34,"readbackMs":1110,"state":"measured","evidence":{"cpuBusyPercent":0,"memoryTotalKiB":734068,"testDiskFreeBytes":2097152,"memoryAvailableKiB":387080,"testDiskTotalBytes":2097152,"companionAppRunning":true},"rawEvidenceHidden":true,"ticketStatus":"ASSIGNED_TO_IT","workerEvidenceCount":1}

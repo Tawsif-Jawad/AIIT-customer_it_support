@@ -1,0 +1,214 @@
+{
+  "executedAt": "2026-11-30T05:48:22.243Z",
+  "officeTopology": {
+    "employees": 350,
+    "businessUnits": 6,
+    "departments": 30
+  },
+  "progressiveWorkloads": [
+    {
+      "workloadSize": 10,
+      "incidentsCreated": 10,
+      "ticketsDelivered": 10,
+      "uniqueTickets": 10,
+      "duplicateTickets": 0,
+      "lostIncidents": 0,
+      "failedOperations": 0,
+      "autonomousRepairsVerified": 4,
+      "routedToHumanItOrApproval": 10,
+      "falseResolutionClaims": 0,
+      "injectionDurationMs": 65,
+      "bridgeProcessingDurationMs": 552,
+      "totalDurationMs": 617,
+      "avgTimePerIncidentMs": 61.7,
+      "cpuUserMs": 277,
+      "cpuSystemMs": 26,
+      "rssMemoryMiB": 161.73,
+      "heapUsedMiB": 69.66,
+      "verdict": "PASS"
+    },
+    {
+      "workloadSize": 25,
+      "incidentsCreated": 25,
+      "ticketsDelivered": 25,
+      "uniqueTickets": 25,
+      "duplicateTickets": 0,
+      "lostIncidents": 0,
+      "failedOperations": 0,
+      "autonomousRepairsVerified": 12,
+      "routedToHumanItOrApproval": 25,
+      "falseResolutionClaims": 0,
+      "injectionDurationMs": 143,
+      "bridgeProcessingDurationMs": 1278,
+      "totalDurationMs": 1422,
+      "avgTimePerIncidentMs": 56.88,
+      "cpuUserMs": 736,
+      "cpuSystemMs": 75,
+      "rssMemoryMiB": 178.45,
+      "heapUsedMiB": 117.58,
+      "verdict": "PASS"
+    },
+    {
+      "workloadSize": 50,
+      "incidentsCreated": 50,
+      "ticketsDelivered": 50,
+      "uniqueTickets": 50,
+      "duplicateTickets": 0,
+      "lostIncidents": 0,
+      "failedOperations": 0,
+      "autonomousRepairsVerified": 20,
+      "routedToHumanItOrApproval": 50,
+      "falseResolutionClaims": 0,
+      "injectionDurationMs": 317,
+      "bridgeProcessingDurationMs": 2422,
+      "totalDurationMs": 2739,
+      "avgTimePerIncidentMs": 54.78,
+      "cpuUserMs": 1382,
+      "cpuSystemMs": 164,
+      "rssMemoryMiB": 195.72,
+      "heapUsedMiB": 111.49,
+      "verdict": "PASS"
+    },
+    {
+      "workloadSize": 100,
+      "incidentsCreated": 100,
+      "ticketsDelivered": 100,
+      "uniqueTickets": 100,
+      "duplicateTickets": 0,
+      "lostIncidents": 0,
+      "failedOperations": 0,
+      "autonomousRepairsVerified": 40,
+      "routedToHumanItOrApproval": 100,
+      "falseResolutionClaims": 0,
+      "injectionDurationMs": 612,
+      "bridgeProcessingDurationMs": 4857,
+      "totalDurationMs": 5469,
+      "avgTimePerIncidentMs": 54.69,
+      "cpuUserMs": 2625,
+      "cpuSystemMs": 314,
+      "rssMemoryMiB": 188.7,
+      "heapUsedMiB": 126.17,
+      "verdict": "PASS"
+    },
+    {
+      "workloadSize": 200,
+      "incidentsCreated": 200,
+      "ticketsDelivered": 200,
+      "uniqueTickets": 200,
+      "duplicateTickets": 0,
+      "lostIncidents": 0,
+      "failedOperations": 0,
+      "autonomousRepairsVerified": 80,
+      "routedToHumanItOrApproval": 200,
+      "falseResolutionClaims": 0,
+      "injectionDurationMs": 1325,
+      "bridgeProcessingDurationMs": 10159,
+      "totalDurationMs": 11484,
+      "avgTimePerIncidentMs": 57.42,
+      "cpuUserMs": 5149,
+      "cpuSystemMs": 599,
+      "rssMemoryMiB": 192.81,
+      "heapUsedMiB": 116.96,
+      "verdict": "PASS"
+    },
+    {
+      "workloadSize": 300,
+      "incidentsCreated": 300,
+      "ticketsDelivered": 300,
+      "uniqueTickets": 300,
+      "duplicateTickets": 0,
+      "lostIncidents": 0,
+      "failedOperations": 0,
+      "autonomousRepairsVerified": 120,
+      "routedToHumanItOrApproval": 300,
+      "falseResolutionClaims": 0,
+      "injectionDurationMs": 2223,
+      "bridgeProcessingDurationMs": 17285,
+      "totalDurationMs": 19509,
+      "avgTimePerIncidentMs": 65.03,
+      "cpuUserMs": 8129,
+      "cpuSystemMs": 1228,
+      "rssMemoryMiB": 152.34,
+      "heapUsedMiB": 108.59,
+      "verdict": "PASS"
+    }
+  ],
+  "chaosAndFailureScenarios": [
+    {
+      "scenario": "1. Complete office network outage",
+      "verdict": "PASS",
+      "details": {
+        "dnsBeforeRepair": false,
+        "dnsAfterAutoRepair": true,
+        "ticketsCreated": 3
+      }
+    },
+    {
+      "scenario": "2. Multiple server failures",
+      "verdict": "PASS",
+      "details": {
+        "fileServerAutoRestored": true,
+        "dbEscalatedToHuman": "ASSIGNED_TO_IT"
+      }
+    },
+    {
+      "scenario": "3. Email and directory failures occurring together",
+      "verdict": "PASS",
+      "details": {
+        "smtpAutoRestored": true,
+        "directoryGatedByApproval": true,
+        "lockedAccountGatedByApproval": true
+      }
+    },
+    {
+      "scenario": "4. AI service unavailable / non-auto fallback",
+      "verdict": "PASS",
+      "details": {
+        "ticketStatus": "ASSIGNED_TO_IT",
+        "initialProposalRejected": true
+      }
+    },
+    {
+      "scenario": "5. Integration bridge disconnected and reconnected",
+      "verdict": "PASS",
+      "details": {
+        "ticketCount": 1,
+        "ticketIdPreserved": true,
+        "repairedOnReconnect": true
+      }
+    },
+    {
+      "scenario": "6. Application restart persistence",
+      "verdict": "PASS",
+      "details": {
+        "activeIncidentPreserved": true,
+        "automationDisabledOnBoot": true
+      }
+    },
+    {
+      "scenario": "7. Database snapshot and recovery",
+      "verdict": "PASS",
+      "details": {
+        "liveTicketCount": 936,
+        "restoredSnapshotTicketCount": 936,
+        "exactMatch": true
+      }
+    },
+    {
+      "scenario": "8. Emergency stop enforcement",
+      "verdict": "PASS",
+      "details": {
+        "bridgeState": "paused",
+        "recordsProcessedWhilePaused": 0
+      }
+    },
+    {
+      "scenario": "9. Office reset and history archive",
+      "verdict": "PASS",
+      "details": {
+        "activeAfterReset": 0,
+        "archiveId": "cd75508b-cd2e-4be3-baa3-d66a0d8975c4"
+      }
+    }
+  ]
+}

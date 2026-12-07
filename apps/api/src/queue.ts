@@ -4,9 +4,18 @@
  * with DevelopmentEmailTransport (Mock / Mailpit).
  */
 
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { DevelopmentEmailTransport } from '../../../packages/connectors/src/index.ts';
 import type { RequestStore } from './store.ts';
+
+function eventNotificationId(event: string, recipient: string) {
+  const bytes = createHash('sha256').update(JSON.stringify(['notification-v1',event,recipient])).digest().subarray(0,16);
+  // UUID-shaped stable ID for native receipt correlation.
+  bytes[6] = (bytes[6] & 15) | 0x40;
+  bytes[8] = (bytes[8] & 63) | 0x80;
+  const hex = bytes.toString('hex');
+  return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
+}
 
 export class NotificationQueueProcessor {
   private isProcessing = false;
@@ -49,10 +58,14 @@ export class NotificationQueueProcessor {
     recipientEmail: string;
     subject: string;
     body: string;
+    eventKey?: string;
   }) {
     const state = this.store.getState();
+    const stableId = this.durable && params.eventKey ? eventNotificationId(params.eventKey,params.recipientId) : null;
+    const existing = stableId && state.notifications.find(row => row.id === stableId);
+    if (existing) return existing;
     const notification = {
-      id: this.durable ? randomUUID() : `notif-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      id: this.durable ? stableId ?? randomUUID() : `notif-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       ticketId: params.ticketId,
       recipientId: params.recipientId,
       recipientEmail: params.recipientEmail,

@@ -2,18 +2,10 @@
 let overviewSummary = null;
 let cachedEmployeeAssets = [];
 
-const SHORTCUT_ITEMS = [
-  ['internet', '🌐', 'sc_internet', 'sc_internet_desc'],
-  ['wifi', '📶', 'sc_wifi', 'sc_wifi_desc'],
-  ['email', '✉️', 'sc_email', 'sc_email_desc'],
-  ['computer', '💻', 'sc_computer', 'sc_computer_desc'],
-  ['printer', '🖨️', 'sc_printer', 'sc_printer_desc'],
-  ['password', '🔑', 'sc_password', 'sc_password_desc'],
-  ['software', '🧩', 'sc_software', 'sc_software_desc'],
-  ['request-equipment', '📦', 'sc_req_equip', 'sc_req_equip_desc'],
-  ['return-equipment', '↩️', 'sc_ret_equip', 'sc_ret_equip_desc'],
-  ['other', '💬', 'sc_other', 'sc_other_desc'],
-];
+const workspaceNav = document.getElementById('workspace-navigation');
+const navigationGroups = [...workspaceNav.querySelectorAll('.nav-group')];
+
+const HOME_TOPICS = ['wifi', 'email', 'computer', 'printer', 'password', 'equipment'];
 
 function L() {
   return window.AIIT_I18N;
@@ -27,9 +19,7 @@ function setText(id, text) {
 function populateCategorySelects() {
   const mod = L();
   const ticketSel = document.getElementById('ticket-category');
-  const assistSel = document.getElementById('assistant-category');
   const prevTicket = ticketSel.value;
-  const prevAssist = assistSel.value;
 
   const optsHtml = catalogCategories
     .map(c => {
@@ -48,9 +38,7 @@ function populateCategorySelects() {
     .join('');
 
   ticketSel.innerHTML = optsHtml;
-  assistSel.innerHTML = optsHtml;
   if (prevTicket && catalogCategories.some(c => c.id === prevTicket)) ticketSel.value = prevTicket;
-  if (prevAssist && catalogCategories.some(c => c.id === prevAssist)) assistSel.value = prevAssist;
 }
 
 function applyTranslationsAndRoleChrome() {
@@ -66,6 +54,20 @@ function applyTranslationsAndRoleChrome() {
   setText('app-header-subtitle', mod.t('appSubtitle'));
   setText('lang-select-label', mod.t('langLabel') + ':');
   setText('support-safety-banner', mod.t('safeSupportBanner'));
+  setText('retry-health', mod.t('tryConnectionAgain'));
+  setText('auth-mode-notice', mod.t(signInNoticeKey));
+  renderConnection();
+  for (const group of ['more', 'support', 'devices', 'reports']) {
+    setText('nav-' + group + '-label', mod.t('navGroup_' + group));
+  }
+  window.aiitAssistant?.render();
+  setText('app-menu', isBn ? '☰ মেনু' : '☰ Menu');
+  document.getElementById('app-menu').setAttribute('aria-label', isBn ? 'মূল মেনু খুলুন বা বন্ধ করুন' : 'Toggle workspace navigation');
+  document.getElementById('workspace-navigation').setAttribute('aria-label', isBn ? 'সহায়তার মূল মেনু' : 'Main Support Menu');
+  setText('recent-requests-heading', ['IT_ADMIN', 'CTO'].includes(currentUser?.roleName)
+    ? (isBn ? 'অগ্রাধিকার তালিকা' : 'Priority queue')
+    : (isBn ? 'সাম্প্রতিক অনুরোধ' : 'Recent Support Requests'));
+  setText('btn-view-all-requests', mod.t('viewAllRequests'));
   setText('login-heading', mod.t('signInHeading'));
   setText('dev-identity-label', mod.t('devIdentityLabel'));
   setText('login-email-label', mod.t('emailLabel'));
@@ -185,14 +187,17 @@ function applyTranslationsAndRoleChrome() {
   setText('tab-btn-tickets', role === 'CTO' ? mod.t('navAllRequests') : isStaff ? mod.t('navSupportRequests') : mod.t('navMyRequests'));
   setText('tab-btn-assets', isStaff ? mod.t('navEquipmentMgmt') : role === 'CUSTOMER' ? mod.t('navCustomerEquipment') : mod.t('navMyEquipment'));
   setText('tab-btn-kb', mod.t('navHelpSolutions'));
-  setText('tab-btn-notifications', mod.t('navNotifications'));
+  setText('tab-btn-notifications', mod.t(isStaff ? 'navNotifications' : 'navUpdates'));
+  arrangeWorkspaceNavigation(isStaff);
   setText('tab-btn-assistant', mod.t('navAskAiit'));
   setText('tab-btn-catalog', mod.t('navCommonServices'));
   setText('tab-btn-approvals', mod.t('navApprovals'));
+  setText('tab-btn-terminal', mod.t('navTerminal'));
   setText('tab-btn-sla', mod.t('navReports'));
   setText('tab-btn-cto', mod.t('navCtoReview'));
   setText('tab-btn-audit', mod.t('navActivityHistory'));
   setText('tab-btn-profile', mod.t('navProfile'));
+  updateWorkspaceBreadcrumb(document.querySelector('.tab-btn.active')?.dataset.tab || 'dashboard');
 
   setText('tickets-list-heading', isStaff ? mod.t('requestsListHeadingIt') : mod.t('requestsListHeadingEmp'));
   document.getElementById('filter-search').placeholder = isStaff ? mod.t('searchPlaceholderIt') : mod.t('searchPlaceholderEmp');
@@ -200,8 +205,7 @@ function applyTranslationsAndRoleChrome() {
   setText('assets-sub', isStaff ? mod.t('equipSubIt') : mod.t('equipSubEmp'));
 
   populateCategorySelects();
-  renderServiceFields('ticket');
-  renderServiceFields('assistant');
+  renderServiceFields('ticket', true);
   renderQuickFilterPills();
 }
 
@@ -229,44 +233,71 @@ function renderEmployeeOrCustomerHome(summary) {
   const mod = L();
   const isCustomer = currentUser.roleName === 'CUSTOMER';
   const heroBox = document.getElementById('employee-home-hero');
+  const draftInput = heroBox.querySelector('#quick-help-input');
+  const draftHadFocus = draftInput && document.activeElement === draftInput;
   const roleBox = document.getElementById('role-home-summary');
   const secondaryCard = document.getElementById('overview-secondary-card');
 
-  const visibleShortcuts = isCustomer
-    ? SHORTCUT_ITEMS.filter(([key]) => !['request-equipment', 'return-equipment'].includes(key))
-    : SHORTCUT_ITEMS;
+  const topics = isCustomer ? HOME_TOPICS.filter(topic => topic !== 'equipment') : HOME_TOPICS;
+  const ready = summary.byStatus?.RESOLVED_PENDING_CONFIRMATION || 0;
+  const active = Math.max(0, summary.totalAccessibleTickets - (summary.byStatus?.CLOSED || 0) - ready);
+  const formatCount = new Intl.NumberFormat(mod.lang === 'bn' ? 'bn-BD' : 'en');
+  const status = [];
+  if (active || !ready) status.push(mod.t(active === 1 ? 'homeOneActive' : 'homeActive').replace('{count}', formatCount.format(active)));
+  if (ready) status.push(mod.t('homeReady').replace('{count}', formatCount.format(ready)));
 
   heroBox.innerHTML =
-    '<div class="card quick-help-card">' +
-    '<h2>' + escapeHtml(mod.t('quickBoxTitle')) + '</h2>' +
-    '<p style="color:var(--muted);font-size:13px;">' + escapeHtml(mod.t('quickBoxHint')) + '</p>' +
-    '<form id="quick-help-form" class="quick-help-row">' +
-      '<label class="sr-only" for="quick-help-input">' + escapeHtml(mod.t('quickBoxTitle')) + '</label>' +
-      '<input id="quick-help-input" type="text" minlength="5" maxlength="500" placeholder="' + escapeHtml(mod.t('quickBoxPlaceholder')) + '" required />' +
-      '<button type="submit" class="btn-primary" id="quick-help-submit">' + escapeHtml(mod.t('quickBoxBtn')) + '</button>' +
-    '</form>' +
-    '<h3 style="font-size:14px;margin-top:20px;color:var(--muted);">' + escapeHtml(mod.t('shortcutsTitle')) + '</h3>' +
-    '<div class="shortcut-grid">' +
-      visibleShortcuts
-        .map(
-          ([key, icon, titleKey, descKey]) =>
-            '<button type="button" class="shortcut-tile" data-shortcut="' + escapeHtml(key) + '">' +
-              '<strong><span aria-hidden="true">' + icon + '</span> ' + escapeHtml(mod.t(titleKey)) + '</strong>' +
-              '<span>' + escapeHtml(mod.t(descKey)) + '</span>' +
-            '</button>'
-        )
-        .join('') +
-    '</div>' +
-    '</div>';
+    '<section class="guided-home" aria-labelledby="home-welcome">' +
+      '<div class="home-hero">' +
+        supportGraphic('assistant', 'assistant-orb home-orb') +
+        '<h2 id="home-welcome">' + escapeHtml(mod.t('homeWelcome')) + '</h2>' +
+        '<p>' + escapeHtml(mod.t('homeWelcomeHint')) + '</p>' +
+        '<form id="quick-help-form" class="quick-help-row composer">' +
+          '<label class="sr-only" for="quick-help-input">' + escapeHtml(mod.t('quickBoxPlaceholder')) + '</label>' +
+          '<input id="quick-help-input" type="text" minlength="5" maxlength="500" placeholder="' + escapeHtml(mod.t('quickBoxPlaceholder')) + '" required />' +
+          '<button type="submit" class="btn-primary" id="quick-help-ask">Ask AIIT <span aria-hidden="true">↗</span></button>' +
+        '</form>' +
+        '<div class="home-composer-meta">' +
+          '<p>' + escapeHtml(mod.t('homePrivacy')) + '</p>' +
+          '<button type="submit" form="quick-help-form" id="quick-help-submit" class="home-text-button">' + escapeHtml(mod.t('quickBoxBtn')) + '</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="home-topics">' +
+        '<h3>' + escapeHtml(mod.t('shortcutsTitle')) + '</h3>' +
+        '<div class="shortcut-grid">' + topics.map(topic =>
+          '<button type="button" class="shortcut-tile" data-shortcut="' + topic + '">' +
+            '<span class="topic-icon">' + supportGraphic(topic) + '</span>' +
+            '<strong>' + escapeHtml(mod.t('homeTopic_' + topic)) + '</strong>' +
+          '</button>'
+        ).join('') + '</div>' +
+      '</div>' +
+      '<div class="home-status"><button type="button" class="request-status">' + escapeHtml(status.join(' · ')) + '</button></div>' +
+    '</section>';
 
+  heroBox.querySelector('.request-status').onclick = () => switchTab('tickets');
   heroBox.querySelectorAll('[data-shortcut]').forEach(btn => {
-    btn.onclick = () => applyShortcutToForm(btn.getAttribute('data-shortcut'));
+    btn.onclick = () => {
+      const topic = btn.dataset.shortcut;
+      if (topic === 'equipment') applyShortcutToForm('request-equipment');
+      else window.aiitAssistant?.ask(mod.t('homePrompt_' + topic));
+    };
   });
+
+  if (draftInput) {
+    const newInput = document.getElementById('quick-help-input');
+    draftInput.placeholder = newInput.placeholder;
+    newInput.replaceWith(draftInput);
+    if (draftHadFocus) draftInput.focus({ preventScroll: true });
+  }
 
   document.getElementById('quick-help-form').onsubmit = e => {
     e.preventDefault();
     const raw = document.getElementById('quick-help-input').value.trim();
     if (!raw) return;
+    if (e.submitter?.id !== 'quick-help-submit' && window.aiitAssistant?.ask) {
+      if (window.aiitAssistant.ask(raw) !== false) document.getElementById('quick-help-input').value = '';
+      return;
+    }
     const inferred = mod.inferCategoryFromFreeText(raw, catalogCategories);
     const catSelect = document.getElementById('ticket-category');
     if (catalogCategories.some(c => c.id === inferred.categoryId)) {
@@ -281,37 +312,38 @@ function renderEmployeeOrCustomerHome(summary) {
     document.getElementById('ticket-description').value = raw.length >= 10 ? raw : raw + ' — Please help me resolve this issue.';
     document.getElementById('quick-help-input').value = '';
     switchTab('create');
-    document.getElementById('submit-ticket-btn').focus();
+    const firstMissing = document.querySelector('#ticket-service-fields :invalid');
+    (firstMissing || document.getElementById('ticket-title')).focus();
   };
 
-  // Bucket user's current tickets into clear human categories
-  const needsReply = currentTickets.filter(t => t.status === 'RESOLVED_PENDING_CONFIRMATION' || t.status === 'AWAITING_USER');
-  const beingHandled = currentTickets.filter(t => !['RESOLVED_PENDING_CONFIRMATION', 'AWAITING_USER', 'CLOSED'].includes(t.status));
-  const recentlySolved = currentTickets.filter(t => t.status === 'CLOSED');
-
-  const renderMiniRows = (items, emptyText) =>
-    items.length
-      ? items
-          .slice(0, 3)
-          .map(t => {
-            const st = mod.statusInfo(t.status);
-            return (
-              '<div class="activity-row" style="align-items:center;">' +
-              '<div><strong>' + escapeHtml(t.ticketNumber) + '</strong><p style="margin-top:3px;color:var(--ink);">' + escapeHtml(t.title) + '</p></div>' +
-              '<button type="button" class="btn-secondary btn-open-req" data-open-ticket="' + escapeHtml(t.id) + '" style="padding:6px 12px;min-height:36px;font-size:12px;">' +
-              escapeHtml(st.label) +
-              '</button></div>'
-            );
-          })
-          .join('')
-      : '<p class="empty-state" style="padding:18px 8px;">' + escapeHtml(emptyText) + '</p>';
-
+  // One compact timeline: what needs the person first, then work in progress, then finished.
+  const rank = t => (['RESOLVED_PENDING_CONFIRMATION', 'AWAITING_USER'].includes(t.status) ? 0 : t.status === 'CLOSED' ? 2 : 1);
+  const timeline = [...currentTickets].sort((a, b) => rank(a) - rank(b) || String(b.updatedAt || b.createdAt).localeCompare(String(a.updatedAt || a.createdAt))).slice(0, 5);
+  const tone = t => (rank(t) === 0 ? 'warn' : t.status === 'CLOSED' ? 'good' : 'calm');
   roleBox.innerHTML =
-    '<div class="home-columns">' +
-      '<div class="card"><h2>' + escapeHtml(mod.t('needAttentionTitle')) + ' (' + needsReply.length + ')</h2>' + renderMiniRows(needsReply, mod.t('needAttentionEmpty')) + '</div>' +
-      '<div class="card"><h2>' + escapeHtml(mod.t('inProgressTitle')) + ' (' + beingHandled.length + ')</h2>' + renderMiniRows(beingHandled, mod.t('inProgressEmpty')) + '</div>' +
-      '<div class="card"><h2>' + escapeHtml(mod.t('recentlySolvedTitle')) + ' (' + recentlySolved.length + ')</h2>' + renderMiniRows(recentlySolved, mod.t('recentlySolvedEmpty')) + '</div>' +
-    '</div>';
+    '<section class="card timeline-card">' +
+      '<div class="section-head"><h2>' + escapeHtml(mod.t('navMyRequests')) + '</h2>' +
+      '<button type="button" class="btn-secondary" data-go-requests>' + escapeHtml(mod.t('viewAllRequests')) + '</button></div>' +
+      (timeline.length
+        ? '<ol class="request-timeline">' + timeline.map(t => {
+            const st = mod.statusInfo(t.status);
+            const compact = { AI_HANDLING: 'compactChecking', ASSIGNED_TO_IT: 'compactWithIt', IN_PROGRESS: 'compactInProgress' };
+            return '<li class="tl-item tl-' + tone(t) + '"><span class="tl-dot" aria-hidden="true"></span>' +
+              '<button type="button" class="tl-body btn-open-req" data-open-ticket="' + escapeHtml(t.id) + '">' +
+              '<span class="tl-title">' + escapeHtml(t.title) + '</span>' +
+              '<span class="tl-meta">' + escapeHtml(t.ticketNumber + ' · ' + mod.formatWaitingTime(t.createdAt)) + '</span>' +
+              '<span class="calm-pill pill-' + tone(t) + '">' + escapeHtml(compact[t.status] ? mod.t(compact[t.status]) : st.label) + '</span></button></li>';
+          }).join('') + '</ol>'
+        : '<div class="empty-state illustrated-empty">' + supportGraphic('empty') +
+            '<p>' + escapeHtml(mod.t('homeAllClear')) + '</p>' +
+            '<button type="button" class="btn-secondary" data-empty-help>Ask AIIT</button></div>') +
+    '</section>';
+  const goRequests = roleBox.querySelector('[data-go-requests]');
+  if (goRequests) goRequests.onclick = () => switchTab('tickets');
+  const emptyHelp = roleBox.querySelector('[data-empty-help]');
+  if (emptyHelp) emptyHelp.onclick = () => switchTab('assistant');
+  const recentCard = document.getElementById('overview-tickets')?.closest('.card');
+  if (recentCard) recentCard.hidden = true;
 
   roleBox.querySelectorAll('[data-open-ticket]').forEach(btn => {
     btn.onclick = () => {
@@ -319,9 +351,6 @@ function renderEmployeeOrCustomerHome(summary) {
       inspectTicket(btn.getAttribute('data-open-ticket')).catch(err => showFeedback(err.message, 'error'));
     };
   });
-
-  setText('recent-requests-heading', mod.lang === 'bn' ? 'সাম্প্রতিক অনুরোধসমূহ' : 'Recent Support Requests');
-  setText('btn-view-all-requests', mod.t('viewAllRequests'));
 
   if (isCustomer) {
     secondaryCard.style.display = 'none';
@@ -369,6 +398,8 @@ function renderStaffOverview(summary) {
   secondaryCard.style.display = 'block';
   setText('overview-secondary-heading', isBn ? 'অবস্থা অনুযায়ী অনুরোধের বিভাজন' : 'Support Requests by Stage');
 
+  const recentCard = document.getElementById('overview-tickets')?.closest('.card');
+  if (recentCard) recentCard.hidden = false;
   const roleBox = document.getElementById('role-home-summary');
   if (isCto) {
     roleBox.innerHTML =
@@ -384,6 +415,10 @@ function renderStaffOverview(summary) {
     roleBox.querySelectorAll('[data-cto-jump]').forEach(btn => {
       btn.onclick = () => switchTab(btn.getAttribute('data-cto-jump'));
     });
+    const usage = document.createElement('div');
+    usage.id = 'cto-home-insights';
+    roleBox.append(usage);
+    window.aiitInsights?.renderAiUsage(usage).catch(() => {});
   } else {
     roleBox.innerHTML =
       '<div class="card">' +
@@ -442,8 +477,15 @@ function renderOverview(summary) {
   overviewSummary = summary;
   const mod = L();
   const box = document.getElementById('overview-tickets');
+  const staffView = currentUser && ['IT_ADMIN', 'CTO'].includes(currentUser.roleName);
+  const severityRank = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 };
+  const queue = staffView
+    ? currentTickets.filter(t => t.status !== 'CLOSED')
+        .sort((a, b) => (severityRank[a.severity] ?? 4) - (severityRank[b.severity] ?? 4) || String(a.createdAt).localeCompare(String(b.createdAt)))
+    : currentTickets;
+  if (staffView) setText('recent-requests-heading', mod?.lang === 'bn' ? 'অগ্রাধিকার তালিকা' : 'Priority queue');
   box.innerHTML =
-    currentTickets
+    queue
       .slice(0, 5)
       .map(t => {
         const st = mod ? mod.statusInfo(t.status) : { icon: '●', badge: 'badge-status', label: t.status };
@@ -471,6 +513,7 @@ function renderOverview(summary) {
   } else if (currentUser) {
     renderEmployeeOrCustomerHome(summary);
   }
+  window.aiitInsights?.renderHome();
 }
 
 function renderQuickFilterPills() {
@@ -516,12 +559,34 @@ function renderQuickFilterPills() {
   });
 }
 
-function renderServiceFields(form) {
+function renderServiceFields(form, preserve = false) {
   const mod = L();
   const categoryId = document.getElementById(form + '-category').value;
   const category = catalogCategories.find(item => item.id === categoryId);
   const container = document.getElementById(form + '-service-fields');
+  const previous = preserve && container.dataset.category === categoryId
+    ? new Map([...container.querySelectorAll('[data-field-key]')].map(input => [input.dataset.fieldKey, input.value]))
+    : new Map();
+  container.dataset.category = categoryId;
   container.replaceChildren();
+  const banglaLabels = {
+    osPlatform: 'আপনার ডিভাইসে কোন সিস্টেম চলছে?',
+    outlookVersion: 'Outlook-এর সংস্করণ',
+    connectionType: 'কীভাবে ইন্টারনেটে সংযোগ করেন?',
+    floorLocation: 'কোথায় কাজ করছেন?',
+    handoverType: 'সরঞ্জাম নিয়ে কী করতে চান?',
+    equipmentType: 'কোন সরঞ্জাম?',
+    targetAdGroup: 'কোন অ্যাকাউন্ট বা ফোল্ডারে ঢুকতে চান?',
+    businessJustification: 'কাজের জন্য এটি কেন দরকার?',
+    impactedSystems: 'কোন ডিভাইস বা সফটওয়্যারে সমস্যা হচ্ছে?',
+    sbuWideImpact: 'পুরো বিভাগের কাজে কি সমস্যা হচ্ছে?',
+  };
+  const banglaOptions = {
+    'Corporate Wi-Fi': 'অফিসের Wi-Fi', 'Wired Ethernet': 'তার দিয়ে সংযোগ', 'Remote VPN': 'অফিসের VPN',
+    'New Handover': 'নতুন সরঞ্জাম চাই', 'Equipment Return / Takeover': 'সরঞ্জাম ফেরত দিতে চাই',
+    'Replacement': 'সরঞ্জাম বদলাতে চাই', 'Laptop': 'ল্যাপটপ', 'Monitor': 'মনিটর',
+    'Docking Station': 'ডকিং স্টেশন', 'Security Key': 'নিরাপত্তা চাবি',
+  };
 
   for (const field of category?.formSchema || []) {
     const group = document.createElement('div');
@@ -535,7 +600,8 @@ function renderServiceFields(form) {
     input.required = field.required;
     label.htmlFor = input.id;
     // Preserve exact English label text in English mode for Playwright E2E form validation compatibility
-    label.textContent = field.label + (field.required ? ' (required)' : '');
+    label.textContent = (mod?.lang === 'bn' ? banglaLabels[field.key] || field.label : field.label) +
+      (field.required ? (mod?.lang === 'bn' ? ' (দিতে হবে)' : ' (required)') : '');
     if (isSelect) {
       input.add(new Option(mod?.lang === 'bn' ? 'একটি বিকল্প বেছে নিন' : 'Choose an option', ''));
       const options =
@@ -544,7 +610,7 @@ function renderServiceFields(form) {
               [mod?.lang === 'bn' ? 'হ্যাঁ (Yes)' : 'Yes', 'true'],
               [mod?.lang === 'bn' ? 'না (No)' : 'No', 'false'],
             ]
-          : (field.options || []).map(value => [value, value]);
+          : (field.options || []).map(value => [mod?.lang === 'bn' ? banglaOptions[value] || value : value, value]);
       for (const [text, value] of options) input.add(new Option(text, value));
     } else {
       input.maxLength = 5000;
@@ -554,6 +620,7 @@ function renderServiceFields(form) {
         input.setCustomValidity(field.required && input.value && !input.value.trim() ? 'Please fill in this field.' : '');
       });
     }
+    if (previous.has(field.key)) input.value = previous.get(field.key);
     group.append(label, input);
     const hintText = mod ? mod.fieldHint(field.key) : '';
     if (hintText) {
@@ -575,15 +642,12 @@ function collectServiceFields(form) {
   );
 }
 
-for (const form of ['ticket', 'assistant']) {
-  document.getElementById(form + '-category').addEventListener('change', () => renderServiceFields(form));
-}
+document.getElementById('ticket-category').addEventListener('change', () => renderServiceFields('ticket'));
 
 function setupWorkspace() {
   const mod = L();
   populateCategorySelects();
-  renderServiceFields('ticket');
-  renderServiceFields('assistant');
+  renderServiceFields('ticket', true);
   const grid = document.getElementById('catalog-grid');
   grid.innerHTML = catalogCategories
     .map((c, i) => {
@@ -645,13 +709,81 @@ function renderRichTicketDetail(detail) {
   const guidanceFeedback = detail.automationRun?.outcome === 'GUIDANCE_DELIVERED' && !t.resolvedAt;
   const printerFeedback = detail.automationRun?.outcome === 'PRINTER_RECOVERED' && !t.resolvedAt;
 
+  const liveEnterprise=detail.events.some(event=>/^SOCC_LIVE_(ACCOUNT|SHARE|SMTP|IMAP|EMP_SMTP|EMP_IMAP)_ADMITTED$/.test(event.eventType));
+  const lifecycle = t.serviceCategoryId==='cat-socc-lifecycle';
+  const lifecycleApproved = detail.events.some(event=>event.eventType==='SOCC_LIFECYCLE_APPROVED');
+  const lifecycleRequested = detail.events.find(event=>event.eventType==='SOCC_LIFECYCLE_REQUESTED');
+  function liveEvidence(event) {
+    if(isStaff&&['SOCC_OFFICE_DIAGNOSTICS','SOCC_SYSTEM_HEALTH','SOCC_VPN_HEALTH','SOCC_SOFTWARE_FINISHED'].includes(event.eventType)){
+      return '<details><summary>Measured guest evidence</summary><pre>'+
+        escapeHtml(JSON.stringify(event.metadata,null,2))+'</pre></details>';
+    }
+
+    if (isStaff && event.eventType==='SOCC_REASONING_ADVISORY') {
+      const details=event.metadata;
+      return '<details><summary>Local fixture recommendation</summary><pre>' +
+        escapeHtml(JSON.stringify(details,null,2)) + '</pre></details>';
+    }
+    if (isStaff && event.eventType==='SOCC_LIFECYCLE_FINISHED') {
+      return '<details><summary>Account and equipment checks</summary><pre>' +
+        escapeHtml(JSON.stringify(event.metadata,null,2)) + '</pre></details>';
+    }
+    const service=event.metadata?.enterpriseProbes;
+    if (isStaff && service) {
+      return '<details><summary>Measured service evidence</summary><p>' +
+        escapeHtml([event.metadata.target,event.metadata.action,event.metadata.executionOutcome].join(' · ')) +
+        '</p><pre>' + escapeHtml(JSON.stringify(service,null,2)) + '</pre></details>';
+    }
+    const evidence = event.metadata?.scopedProbes;
+    if (!isStaff || !Array.isArray(evidence?.before)) return '';
+    const meta = event.metadata;
+    const show = rows => rows ? rows.map(row => {
+      const state = [row.linkUp, row.gatewayReachable, row.dns, row.http, row.application]
+        .map(value => value ? '✓' : '×').join(' / ');
+      return row.employeeId + ' · ' + row.segment + ' · ' + row.address + ' · ' + state +
+        (row.httpMs === null ? '' : ' · ' + row.httpMs + ' ms');
+    }).join('\n') : 'No independent readback available';
+    return '<details><summary>Infrastructure evidence</summary><p>' +
+      escapeHtml([meta.target, meta.action, meta.executionOutcome].join(' · ')) +
+      '</p><p>' + escapeHtml(meta.authorization === 'staff-review-required' ? 'A staff decision is required before a write.' :
+        meta.executionAccepted ? 'The runner acknowledged the authorized operation.' : 'The authorized operation has no runner acknowledgement.') +
+      '</p><p>' + escapeHtml('Incident ' + meta.incidentId + ' · Group ' + meta.groupId) +
+      '</p><p>Probe order is link, gateway, DNS, HTTP and application.</p><pre>' +
+      escapeHtml('Baseline\n' + show(evidence.baseline) + '\n\nBefore\n' + show(evidence.before) +
+        '\n\nAfter\n' + show(evidence.after)) +
+      '</pre>' + (meta.nextStep ? '<p>' + escapeHtml(meta.nextStep) + '</p>' : '') + '</details>';
+  }
+
   let actionsHtml = '';
+  if (currentUser.roleName==='IT_ADMIN' && lifecycle && t.status==='AI_HANDLING' && lifecycleRequested) {
+    if (!lifecycleApproved && lifecycleRequested.actorId!==currentUser.id) {
+      actionsHtml += '<button class="btn-primary" id="btn-lifecycle-approve" type="button">' +
+        escapeHtml(isBn?'পরিবর্তন অনুমোদন করুন':'Approve account change')+'</button>';
+    } else if (lifecycleApproved) {
+      actionsHtml += '<button class="btn-primary" id="btn-lifecycle-run" type="button">' +
+        escapeHtml(isBn?'অনুমোদিত পরিবর্তন শুরু করুন':'Run approved change')+'</button> '+
+        '<button class="btn-secondary" id="btn-lifecycle-read" type="button">'+
+        escapeHtml(isBn?'যাচাইয়ের ফল দেখুন':'Check verified result')+'</button>';
+    }
+  }
+  if(currentUser.roleName==='IT_ADMIN'&&t.serviceCategoryId==='cat-socc-software-request'&&t.status==='ASSIGNED_TO_IT'&&
+      t.customFormPayload?.software==='SOCC Office Diagnostic'&&['Install','Remove'].includes(t.customFormPayload?.problemType)&&
+      detail.approvals?.some(approval=>approval.status==='APPROVED')&&
+      !detail.events.some(event=>event.eventType==='SOCC_SOFTWARE_FINISHED')){
+    actionsHtml+='<button class="btn-primary" id="btn-software-run" type="button">Run approved software change</button> '+
+      '<button class="btn-secondary" id="btn-software-check" type="button">Check software result</button>';
+  }
+  if (currentUser.roleName==='IT_ADMIN' && liveEnterprise && t.status==='AI_HANDLING' &&
+      !detail.events.some(event=>event.eventType==='SOCC_ENTERPRISE_APPROVED')) {
+    actionsHtml += '<button class="btn-primary" id="btn-approve-live" type="button">' +
+      escapeHtml(isBn?'সমাধান অনুমোদন করুন':'Approve measured repair')+'</button>';
+  }
   if (t.status === 'RESOLVED_PENDING_CONFIRMATION' && (t.requesterId === currentUser.id || isStaff)) {
     if ((!guidanceFeedback && !printerFeedback) || t.requesterId === currentUser.id) {
       const confirmLabel = guidanceFeedback
-        ? 'The guidance worked · Close request'
+        ? (isBn ? 'ধাপগুলো কাজে দিয়েছে' : 'The guidance worked · Close request')
         : printerFeedback
-          ? 'Printing works · Close request'
+          ? (isBn ? 'এখন প্রিন্ট হচ্ছে' : 'Printing works · Close request')
           : mod.t('btnYesSolved');
       actionsHtml += '<button class="btn-success" id="btn-confirm-close" type="button">' + escapeHtml(confirmLabel) + '</button> ';
     }
@@ -668,7 +800,7 @@ function renderRichTicketDetail(detail) {
     if (t.status === 'ASSIGNED_TO_IT') {
       actionsHtml += '<button class="btn-primary" id="btn-start-progress" type="button">' + escapeHtml(mod.t('btnStartWork')) + '</button> ';
     }
-    actionsHtml += '<button class="btn-success" id="btn-it-resolve" type="button">' + escapeHtml(mod.t('btnMarkSolved')) + '</button> ';
+    if (!liveEnterprise && !lifecycle) actionsHtml += '<button class="btn-success" id="btn-it-resolve" type="button">' + escapeHtml(mod.t('btnMarkSolved')) + '</button> ';
   }
   if (isStaff && t.status !== 'ESCALATED_TO_CTO' && t.status !== 'CLOSED') {
     actionsHtml += '<button class="btn-danger" id="btn-escalate-cto" type="button">' + escapeHtml(mod.t('btnSendToCto')) + '</button>';
@@ -677,10 +809,15 @@ function renderRichTicketDetail(detail) {
     actionsHtml += '<button class="btn-success" id="btn-cto-resolve" type="button">' + escapeHtml(mod.t('btnCtoResolve')) + '</button>';
   }
 
+  if (!isStaff && t.requesterId === currentUser.id) {
+    actionsHtml += '<button class="btn-secondary" type="button" id="btn-ask-about-request">' +
+      escapeHtml(isBn ? 'AIIT-এর সাথে এই অনুরোধ নিয়ে কথা বলুন' : 'Continue in Ask AIIT') + '</button>';
+  }
+
   // 4-stage visual lifecycle bar
   const stepLabels = isBn
-    ? ['১. গৃহীত', '২. পরীক্ষা চলছে', '৩. সমাধান চলছে', '৪. সম্পন্ন']
-    : ['1. Received', '2. Checking', '3. Working on Fix', '4. Solved'];
+    ? ['১. গৃহীত', '২. পরীক্ষা চলছে', '৩. সমাধান চলছে', t.status === 'CLOSED' ? '৪. সম্পন্ন' : '৪. ফল যাচাই করুন']
+    : ['1. Received', '2. Checking', '3. Working on Fix', t.status === 'CLOSED' ? '4. Complete' : '4. Check the result'];
   const stepperHtml =
     '<div class="lifecycle-steps" aria-label="Request progress">' +
     stepLabels
@@ -750,9 +887,31 @@ function renderRichTicketDetail(detail) {
         '<button type="submit" class="btn-secondary">Save assignment</button></form>'
       : '';
 
+  // AI advisory provenance for IT staff: provider, pinned version, fallback, usage and cited versions.
+  const aiStart = detail.events.find(ev => ev.eventType === 'AI_HANDLING_STARTED' && ev.metadata?.ai);
+  const aiMeta = aiStart?.metadata.ai;
+  const aiAdvisoryHtml = isStaff && aiMeta
+    ? '<details class="drawer ai-advisory-drawer" data-testid="ai-advisory-drawer"><summary>' +
+      '<span class="calm-pill ' + (aiMeta.fallback ? 'pill-warn' : 'pill-calm') + '">' + escapeHtml(aiMeta.fallback ? (isBn ? 'বিকল্প নিয়ম' : 'Fallback') : (isBn ? 'AI পরামর্শ' : 'AI advisory')) + '</span>' +
+      '<span class="drawer-title">' + escapeHtml(isBn ? 'AI পরামর্শের উৎস ও প্রমাণ' : 'AI advisory provenance') + '</span>' +
+      '<span class="drawer-meta">' + escapeHtml(String(aiMeta.provider || '')) + '</span></summary><div class="drawer-body"><dl class="evidence-grid">' +
+      [
+        [isBn ? 'প্রদানকারী' : 'Provider', aiMeta.provider],
+        [isBn ? 'মডেল' : 'Model', aiMeta.model],
+        [isBn ? 'নির্দিষ্ট সংস্করণ' : 'Pinned version', aiMeta.modelVersion || '—'],
+        [isBn ? 'প্রম্পট' : 'Prompt', aiMeta.promptVersion],
+        [isBn ? 'বিকল্প' : 'Fallback', aiMeta.fallback ? (aiMeta.fallbackReason || 'yes') : 'no'],
+        [isBn ? 'সময়' : 'Latency', aiMeta.latencyMs != null ? aiMeta.latencyMs + ' ms' : '—'],
+        [isBn ? 'টোকেন' : 'Usage', aiMeta.usage ? aiMeta.usage.input + ' in / ' + aiMeta.usage.output + ' out' : '—'],
+        [isBn ? 'নির্দেশিকা-ভিত্তিক' : 'Grounded', aiMeta.grounded ? 'yes' : 'no'],
+        [isBn ? 'উদ্ধৃত সংস্করণ' : 'Cited versions', (aiMeta.citedArticleVersions || []).map(v => (v.articleId || '') + '@' + String(v.version || '').slice(0, 15)).join(', ') || '—'],
+      ].map(([k, v]) => '<div><dt>' + escapeHtml(k) + '</dt><dd>' + escapeHtml(String(v ?? '—')) + '</dd></div>').join('') +
+      '</dl><p class="muted-line">' + escapeHtml(isBn ? 'AI শুধু পরামর্শ দেয়; মেরামত নীতি ও অনুমোদন অনুযায়ী হয়।' : 'AI output is advisory only; repairs follow policy and approval.') + '</p></div></details>'
+    : '';
+
   // Progressive disclosure: technical details expandable for IT/CTO, hidden from ordinary users
   const techDetailsHtml = isStaff
-    ? '<details class="tech-disclosure">' +
+    ? aiAdvisoryHtml + '<details class="tech-disclosure">' +
       '<summary>' + escapeHtml(mod.t('techDetailsToggle')) + '</summary>' +
       '<div style="margin-top:10px;font-size:12.5px;line-height:1.6;">' +
       '<p><strong>Internal Status:</strong> <code>' + escapeHtml(t.status) + '</code> · <strong>SBU:</strong> <code>' + escapeHtml(t.sbuCode) + '</code></p>' +
@@ -797,7 +956,10 @@ function renderRichTicketDetail(detail) {
           '<strong style="display:block;margin-bottom:6px;">' + escapeHtml(isStaff ? mod.t('aiTriedTitle') : mod.t('aiHelpTitle')) + '</strong>' +
           escapeHtml(t.aiSuggestedFix) +
           '<span class="sr-only"> ' + escapeHtml(t.aiSummary || '') + '</span>' +
-        '</div>'
+        '</div>' +
+        (isStaff ? '' : '<p class="advice-note">' + escapeHtml(isBn
+          ? 'এটি AIIT-এর পরামর্শ। আপনার অনুমতি ছাড়া ডিভাইসে কিছু পরিবর্তন করা হয়নি।'
+          : 'This is guidance from AIIT. Nothing on your device was changed by giving this advice.') + '</p>')
       : '') +
     (t.escalationReason
       ? '<div class="alert-success" style="background:#f5f2fc;border-color:#d8cef0;color:#3f2d6d;"><strong>' +
@@ -823,6 +985,7 @@ function renderRichTicketDetail(detail) {
           '<div class="timeline-item">' +
             '<strong>' + escapeHtml(mod.eventLabel(ev.eventType)) + '</strong>' +
             (isStaff ? ' <span style="font-size:11px;color:var(--muted);">(' + escapeHtml(ev.eventType) + ')</span>' : '<span class="sr-only"> ' + escapeHtml(ev.eventType) + '</span>') +
+            liveEvidence(ev) +
             (ev.eventType === 'TICKET_REASSIGNED' && ev.metadata?.reason ? '<div>' + escapeHtml(ev.metadata.reason) + '</div>' : '') +
             '<div style="color:var(--text-muted);font-size:0.78rem;">' +
               escapeHtml(ev.actorName || 'AIIT Support') +
@@ -871,21 +1034,88 @@ function renderRichTicketDetail(detail) {
     };
   }
 
+  let transitionPending = false;
+  const requestTransition = async (targetStatus, notes) => apiFetch('/api/tickets/' + encodeURIComponent(t.id) + '/transition', {
+    method: 'POST', body: JSON.stringify({
+      status: targetStatus, notes, expectedStatus: t.status, expectedUpdatedAt: t.updatedAt,
+    }),
+  });
+  const transitionFailure = async error => {
+    if (error.status === 409 && selectedTicketId === t.id) {
+      try {
+        await inspectTicket(t.id);
+        if (selectedTicketId === t.id) {
+          showFeedback(isBn ? 'অনুরোধের সর্বশেষ অবস্থা দেখানো হচ্ছে।' : 'The request now shows its latest status.');
+        }
+        return;
+      } catch {
+        // Keep the original action error when authoritative details could not be loaded.
+      }
+    }
+    showFeedback(error.message, 'error');
+  };
   const bindTransition = (btnId, targetStatus, notesPrompt, successMsg) => {
     const el = document.getElementById(btnId);
     if (!el) return;
     el.onclick = async () => {
+      if (transitionPending) return;
+      transitionPending = true;
+      el.disabled = true;
       try {
-        await apiFetch('/api/tickets/' + encodeURIComponent(t.id) + '/transition', {
-          method: 'POST',
-          body: JSON.stringify({ status: targetStatus, notes: notesPrompt }),
-        });
+        await requestTransition(targetStatus, notesPrompt);
         showFeedback(successMsg);
         await refreshAllData();
-      } catch (err) {
-        showFeedback(err.message, 'error');
+      } catch (error) {
+        await transitionFailure(error);
+      } finally {
+        transitionPending = false;
+        el.disabled = false;
       }
     };
+  };
+
+  for (const [id,operation] of [['btn-lifecycle-approve','approve'],['btn-lifecycle-run','run'],['btn-lifecycle-read','reconcile']]) {
+    const button=document.getElementById(id);
+    if (!button) continue;
+    button.onclick=async()=>{
+      button.disabled=true;
+      try {
+        const response=await apiFetch('/api/tickets/'+encodeURIComponent(t.id)+'/lifecycle',{
+          method:'POST',body:JSON.stringify({operation}),
+        });
+        await inspectTicket(t.id);
+        showFeedback(response.state==='running'?'The change is running. Check again for independent verification.':
+          response.state==='approved'?'Approval recorded. The scoped change is ready to run.':'The request now shows its latest account checks.');
+      } catch(error) {await transitionFailure(error);}
+      finally {button.disabled=false;}
+    };
+  }
+
+  for(const [id,operation] of [['btn-software-run','run'],['btn-software-check','reconcile']]){
+    const button=document.getElementById(id);
+    if(!button)continue;
+    button.onclick=async()=>{
+      button.disabled=true;
+      try{
+        const response=await apiFetch('/api/tickets/'+encodeURIComponent(t.id)+'/socc-software',
+          {method:'POST',body:JSON.stringify({operation})});
+        await inspectTicket(t.id);
+        showFeedback(response.verified?'The software change was verified.':
+          response.state?'Waiting for independent package verification.':'IT Support will investigate the software change.');
+      }catch(error){await transitionFailure(error);}
+      finally{button.disabled=false;}
+    };
+  }
+
+  const approveLive=document.getElementById('btn-approve-live');
+  if (approveLive) approveLive.onclick=async ()=>{
+    approveLive.disabled=true;
+    try {
+      await apiFetch('/api/tickets/'+encodeURIComponent(t.id)+'/socc-approve',{method:'POST',body:'{}'});
+      await inspectTicket(t.id);
+      showFeedback(isBn?'অনুমোদন নথিভুক্ত হয়েছে।':'Approval recorded. The repair will be checked independently.');
+    } catch(error) {await transitionFailure(error);}
+    finally {approveLive.disabled=false;}
   };
 
   bindTransition(
@@ -922,48 +1152,45 @@ function renderRichTicketDetail(detail) {
   const dontUnderstandBtn = document.getElementById('btn-dont-understand');
   if (dontUnderstandBtn) {
     dontUnderstandBtn.onclick = async () => {
+      if (transitionPending) return;
+      transitionPending = true;
+      dontUnderstandBtn.disabled = true;
       try {
-        await apiFetch('/api/tickets/' + encodeURIComponent(t.id) + '/comments', {
-          method: 'POST',
-          body: JSON.stringify({
-            body: isBn
-              ? 'আমি প্রস্তাবিত ধাপগুলো বুঝতে পারছি না। অনুগ্রহ করে একজন আইটি সাপোর্ট কর্মী আমাকে সহজভাবে সাহায্য করুন।'
-              : 'I do not understand these steps and would like a person from IT Support to help me directly.',
-            isInternal: false,
-          }),
-        });
-        if (t.status === 'RESOLVED_PENDING_CONFIRMATION') {
-          await apiFetch('/api/tickets/' + encodeURIComponent(t.id) + '/transition', {
-            method: 'POST',
-            body: JSON.stringify({ status: 'REOPENED', notes: 'User asked for simpler human assistance from IT Support.' }),
-          });
-        }
-        showFeedback(
-          isBn
-            ? 'কোনো সমস্যা নেই! আমরা আইটি সাপোর্ট টিমকে জানিয়েছি যেন একজন কর্মী আপনাকে সরাসরি সাহায্য করেন।'
-            : 'No problem at all — we let IT Support know so a person can guide you step by step.'
-        );
+        await requestTransition('REOPENED', isBn
+          ? 'আমি প্রস্তাবিত ধাপগুলো বুঝতে পারছি না। আইটি সাপোর্টের সাহায্য চাই।'
+          : 'I do not understand these steps and would like help from IT Support.');
+        showFeedback(isBn ? 'অনুরোধটি আইটি সাপোর্টে পাঠানো হয়েছে।' : 'Your request has been sent to IT Support.');
         await refreshAllData();
-      } catch (err) {
-        showFeedback(err.message, 'error');
+      } catch (error) {
+        await transitionFailure(error);
+      } finally {
+        transitionPending = false;
+        dontUnderstandBtn.disabled = false;
       }
     };
   }
+
+  const chatButton = document.getElementById('btn-ask-about-request');
+  if (chatButton) chatButton.onclick = () => window.aiitAssistant?.adopt(t);
 
   const contactItBtn = document.getElementById('btn-contact-it');
   if (contactItBtn) {
     contactItBtn.onclick = async () => {
       if (t.status === 'RESOLVED_PENDING_CONFIRMATION') {
+        if (transitionPending) return;
+        transitionPending = true;
+        contactItBtn.disabled = true;
         try {
-          await apiFetch('/api/tickets/' + encodeURIComponent(t.id) + '/transition', {
-            method: 'POST',
-            body: JSON.stringify({ status: 'REOPENED', notes: 'User requested direct contact with IT Support.' }),
-          });
+          await requestTransition('REOPENED', 'User requested direct contact with IT Support.');
           showFeedback(isBn ? 'আপনার অনুরোধটি সরাসরি আইটি সাপোর্টে পাঠানো হয়েছে।' : 'Your request has been sent directly to IT Support.');
           await refreshAllData();
           return;
-        } catch (err) {
-          showFeedback(err.message, 'error');
+        } catch (error) {
+          await transitionFailure(error);
+          return;
+        } finally {
+          transitionPending = false;
+          contactItBtn.disabled = false;
         }
       }
       const commentBox = document.getElementById('ticket-comment');
@@ -993,7 +1220,7 @@ function renderRichTicketDetail(detail) {
   }
 }
 
-function onWorkspaceTab(name) {
+function updateWorkspaceBreadcrumb(name) {
   const mod = L();
   const isBn = mod?.lang === 'bn';
   const titles = {
@@ -1006,12 +1233,22 @@ function onWorkspaceTab(name) {
     kb: mod ? mod.t('navHelpSolutions') : 'Help and Solutions',
     notifications: mod ? mod.t('navNotifications') : 'Notifications',
     approvals: mod ? mod.t('navApprovals') : 'Waiting for Approval',
+    terminal: mod ? mod.t('navTerminal') : 'Terminal & Automation',
     sla: mod ? mod.t('navReports') : 'Reports',
     cto: mod ? mod.t('navCtoReview') : 'CTO Review',
     audit: mod ? mod.t('navActivityHistory') : 'Activity History',
     profile: mod ? mod.t('navProfile') : 'My Profile',
   };
   document.getElementById('workspace-breadcrumb').textContent = (isBn ? 'মেনু / ' : 'Menu / ') + (titles[name] || name);
+}
+
+function onWorkspaceTab(name) {
+  for (const group of navigationGroups) {
+    if (group.open && group.contains(document.activeElement)) group.querySelector('summary').focus();
+    group.open = false;
+  }
+  updateWorkspaceBreadcrumb(name);
+  if (name === 'assistant') window.aiitAssistant?.open();
   if (name === 'notifications') loadNotifications();
   if (name === 'sla') loadSlaStatus();
   if (name === 'profile') renderProfileTab();
@@ -1023,18 +1260,127 @@ async function loadNotifications() {
   const box = document.getElementById('notifications-list');
   box.innerHTML = '<p class="loading-note">' + (isBn ? 'আপডেট লোড হচ্ছে…' : 'Loading your notifications…') + '</p>';
   try {
-    const data = await apiFetch('/api/notifications');
+    const [data, health] = await Promise.all([
+      apiFetch('/api/notifications'),
+      ['EMPLOYEE', 'IT_ADMIN', 'CTO'].includes(currentUser?.roleName) ? apiFetch('/api/device-health').catch(() => null) : null,
+    ]);
+    const healthByIncident = new Map((health?.items || []).filter(item => item.incident).map(item => [item.incident.id, item]));
+    const healthStatus = {
+      ACTIONABLE: isBn ? 'স্টোরেজ কম' : 'Storage is low',
+      RECOVERED: isBn ? 'স্টোরেজ স্বাভাবিক হয়েছে' : 'Storage has recovered',
+      OFFLINE: isBn ? 'ডিভাইস অফলাইন' : 'Device is offline',
+      UNKNOWN: isBn ? 'বর্তমান অবস্থা জানা যায়নি' : 'Current status is unavailable',
+      REVOKED: isBn ? 'ডিভাইস আর পরিচালিত নয়' : 'Device is no longer managed',
+    };
+    const staff = ['IT_ADMIN', 'CTO'].includes(currentUser?.roleName);
+    const progress = {
+      PENDING: 'AIIT is preparing to investigate.',
+      DIAGNOSTICS_RUNNING: 'AIIT is checking the device.',
+      AWAITING_ENDPOINT: 'AIIT is waiting for the device to reconnect.',
+      IT_REQUIRED: 'AIIT confirmed that low storage may prevent apps from saving files. IT review is required.',
+      INCONCLUSIVE: 'AIIT could not confirm a solution. IT should review the device.',
+      RECOVERED: 'Recent device checks show storage has recovered.',
+    };
+    const repairText = {
+      AWAITING_APPROVAL: 'An approved cleanup is waiting for independent IT approval.',
+      APPROVED: 'The cleanup was approved and will run shortly.',
+      QUEUED: 'The approved cleanup is queued for your device.',
+      EXECUTING: 'The approved cleanup is running on your device.',
+      AWAITING_VERIFICATION: 'The cleanup finished. AIIT is checking that storage has really recovered.',
+      PARTIAL_EXECUTION: 'The cleanup finished only partly. AIIT is checking the result.',
+      OUTCOME_UNCERTAIN: 'AIIT could not confirm what the cleanup did and is checking the device.',
+      RECOVERY_VERIFIED: 'The approved cleanup is complete and AIIT verified that storage is available again.',
+      VERIFICATION_FAILED: 'The cleanup ran, but storage is still low. IT will follow up.',
+      RECOVERY_INCONCLUSIVE: 'AIIT could not verify the result. IT will follow up.',
+      REPAIR_FAILED: 'The cleanup could not be completed. IT will follow up.',
+      IT_REQUIRED: 'IT assistance is required to finish fixing this problem.',
+      CANCELLED: 'The cleanup was cancelled before it ran.',
+      APPROVAL_EXPIRED: 'The cleanup approval expired before it ran.',
+    };
+    function repairSection(incident) {
+      const repair = incident.repair;
+      if (!staff) return repair ? '<p>' + escapeHtml(repairText[repair.state] || repair.state) + '</p>' : '';
+      const manifest = incident.latestManifest;
+      const bytes = value => value == null ? 'unknown' : Number(value).toLocaleString() + ' bytes';
+      if (!repair) {
+        if (incident.recoveredAt || !incident.candidate) return '';
+        return '<div class="repair-panel"><p><strong>Bounded cleanup</strong> (repair.system.cleanup_approved_temp@1.3.0). ' +
+          'Removes only files listed in a reviewed manifest, each verified in an agent-only quarantine first: at most 10 files and 1 MiB, each older than 24 hours.</p>' +
+          (manifest ? '<p>' + escapeHtml('Latest manifest: ' + (manifest.outcome || manifest.status) + ' · ' + manifest.files + ' file(s) · ' +
+            bytes(manifest.bytes) + (manifest.finishedAt ? ' · ' + new Date(manifest.finishedAt).toLocaleString() : '')) + '</p>' +
+            (manifest.projection ? '<p>' + escapeHtml('Projected free space after cleanup: ' + bytes(manifest.projection.projectedFreeBytes) +
+              (manifest.projection.meetsRecoveryCriterion ? ' (meets the recovery criterion)' : ' (would NOT meet the recovery criterion)')) + '</p>' : '') : '') +
+          '<button type="button" class="btn-secondary btn-repair-manifest" data-incident-id="' + escapeHtml(incident.id) + '">Run read-only manifest</button> ' +
+          (manifest && manifest.outcome === 'MANIFEST_READY' && manifest.manifestDigest
+            ? '<button type="button" class="btn-secondary btn-repair-request" data-incident-id="' + escapeHtml(incident.id) +
+              '" data-digest="' + escapeHtml(manifest.manifestDigest) + '">Request approval for this manifest</button>' : '') + '</div>';
+      }
+      const approval = repair.approval;
+      const rows = [
+        'State: ' + repair.state,
+        'Runbook: ' + repair.commandId + '@' + repair.commandVersion,
+        'Manifest: ' + repair.manifestFiles + ' file(s), ' + bytes(repair.manifestBytes) + ' · ' + String(repair.manifestDigest).slice(0, 16) + '…',
+        approval ? 'Approval: ' + approval.status + ' · requires ' + approval.requiredRole +
+          (approval.expiresAt ? ' · expires ' + new Date(approval.expiresAt).toLocaleString() : '') : 'Approval: not required',
+        repair.execution ? 'Execution: ' + repair.execution.outcome + ' · removed ' + repair.execution.removedCount + ' file(s), ' + bytes(repair.execution.freedBytes) : '',
+        repair.before ? 'Free space before: ' + bytes(repair.before.freeBytes) : '',
+        repair.after ? 'Free space after (independently verified): ' + bytes(repair.after.freeBytes) +
+          (repair.after.mountUsedPercent != null ? ' · filesystem ' + repair.after.mountUsedPercent + '% used' : '') : '',
+      ].filter(Boolean).map(row => '<li>' + escapeHtml(row) + '</li>').join('');
+      const history = (repair.history || []).map(h => '<li>' + escapeHtml(new Date(h.at).toLocaleString() + ' · ' + h.state) + '</li>').join('');
+      const pending = approval && approval.status === 'PENDING';
+      return '<div class="repair-panel"><ul>' + rows + '</ul>' + (history ? '<details><summary>Repair history</summary><ul>' + history + '</ul></details>' : '') +
+        (repair.selfApprovalProhibited && pending ? '<p>You requested this repair, so an independent ' + escapeHtml(approval.requiredRole === 'CTO' ? 'CTO' : 'IT administrator or CTO') +
+          ' must approve it. Requesters can never approve their own repairs.</p>' : '') +
+        (repair.viewerMayApprove ? '<button type="button" class="btn-secondary btn-repair-decide" data-approval-id="' + escapeHtml(approval.id) +
+          '" data-decision="APPROVED">Approve this exact cleanup</button> <button type="button" class="btn-secondary btn-repair-decide" data-approval-id="' +
+          escapeHtml(approval.id) + '" data-decision="REJECTED">Reject</button> ' : '') +
+        (approval && (pending || (approval.status === 'APPROVED' && ['APPROVED', 'QUEUED'].includes(repair.state)))
+          ? '<button type="button" class="btn-secondary btn-repair-revoke" data-approval-id="' + escapeHtml(approval.id) + '">Revoke before it runs</button>' : '') +
+        '</div>';
+    }
+    function details(endpoint) {
+      const incident = endpoint.incident;
+      const state = progress[incident.investigation] || healthStatus[endpoint.status] || healthStatus.UNKNOWN;
+      const findings = staff ? (incident.findings || []).map(row => escapeHtml(row.mount + ' · ' + row.usedPercent + '% used')).join('<br>') : '';
+      const candidate = staff && incident.candidate
+        ? '<p>' + escapeHtml(incident.candidate.runbookId + '@' + incident.candidate.version + ' · ' + incident.candidate.eligibility) + '</p>'
+        : '';
+      return '<details class="health-incident" style="margin-top:8px"><summary>' +
+        escapeHtml(isBn ? 'ডিভাইসের অবস্থা' : 'Device health') + '</summary><p>' +
+        escapeHtml(endpoint.displayName + ' · ' + new Date(incident.openedAt).toLocaleString()) + '</p><p>' +
+        escapeHtml(state) + '</p>' + (findings ? '<p>' + findings + '</p>' : '') + candidate + repairSection(incident) +
+        (staff ? '<p>' + escapeHtml(incident.routing === 'UNIT_QUEUE' ? 'Awaiting assignment in the business-unit queue' :
+          incident.routing === 'CTO' ? 'Routed to the CTO' : incident.routing === 'IT_ADMIN' ? 'Routed to IT Support' : 'Routing pending') + '</p>' +
+          (incident.acknowledgedAt ? '<p>IT acknowledged this incident.</p>' : incident.routing
+            ? '<button type="button" class="btn-secondary btn-health-ack" data-health-id="' + escapeHtml(incident.id) +
+              '">Acknowledge review</button>' : '') :
+          '<button type="button" class="btn-secondary btn-health-ask">Continue in Ask AIIT</button> ' +
+          '<button type="button" class="btn-secondary btn-health-help">Request IT assistance</button>') + '</details>';
+    }
     box.innerHTML =
       data.items
         .map(n => {
           const isRead = Boolean(n.readAt);
           const ownNotif = currentUser && n.recipientId === currentUser.id;
+          const repairKey = n.id.startsWith('repair-') ? [...healthByIncident.keys()].find(id => n.id.includes('-' + id + '-')) : undefined;
+          const endpoint = ownNotif ? healthByIncident.get(repairKey || n.id.replace(/^health-it-/, '')) : undefined;
           return (
             '<article class="activity-row" style="align-items:flex-start;">' +
               '<div>' +
                 '<strong>' + escapeHtml(n.subject) + '</strong>' +
                 '<p style="white-space:pre-wrap;font-size:13.5px;margin:8px 0;color:var(--ink);">' + escapeHtml(n.body) + '</p>' +
+                (n.errorDetails === 'SMTP_OUTCOME_UNKNOWN'
+                  ? '<small style="display:block;color:var(--muted);">' +
+                    escapeHtml(isBn ? 'ইমেইল পৌঁছেছে কি না নিশ্চিত নয়। আপডেটটি এখানে আছে।'
+                      : 'Email delivery could not be confirmed. This update is available here.') + '</small>'
+                  : '') +
                 '<small style="color:var(--muted);">' + escapeHtml(new Date(n.createdAt).toLocaleString()) + '</small>' +
+                (endpoint ? details(endpoint) : '') +
+                (ownNotif && n.ticketId
+                  ? '<div><button type="button" class="btn-secondary btn-open-notice" data-ticket-id="' + escapeHtml(n.ticketId) + '">' +
+                    escapeHtml(isBn ? 'অনুরোধটি খুলুন' : 'Open support request') + '</button></div>'
+                  : '') +
               '</div>' +
               '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;">' +
                 '<span class="badge ' + (isRead ? 'badge-resolved' : 'badge-status') + '">' +
@@ -1051,6 +1397,72 @@ async function loadNotifications() {
         })
         .join('') || '<div class="empty-state">' + escapeHtml(mod ? mod.t('notifEmpty') : 'You have no notifications right now.') + '</div>';
 
+    if (staff && healthByIncident.size) {
+      const incidents = [...healthByIncident.values()];
+      const open = incidents.filter(endpoint => !endpoint.incident.recoveredAt).length;
+      const list = incidents.map(details).join('');
+      box.insertAdjacentHTML('beforeend', '<section aria-label="Device health incidents"><h3>Device health incidents</h3><p>' +
+        escapeHtml(String(open) + ' open') + '</p>' + list + '</section>');
+    }
+    const repairAction = (selector, run) => box.querySelectorAll(selector).forEach(button => {
+      button.onclick = async () => {
+        button.disabled = true;
+        try {
+          if (await run(button) !== false) await loadNotifications();
+          else button.disabled = false;
+        } catch (error) {
+          showFeedback(error.message, 'error');
+          button.disabled = false;
+        }
+      };
+    });
+    repairAction('.btn-repair-manifest', button => apiFetch('/api/terminal/incidents/' + encodeURIComponent(button.dataset.incidentId) +
+      '/cleanup-manifest', { method: 'POST', body: '{}' }));
+    repairAction('.btn-repair-request', button => {
+      const justification = window.prompt('Why should this exact cleanup run? An independent approver will review it.');
+      if (!justification) return false;
+      return apiFetch('/api/terminal/incidents/' + encodeURIComponent(button.dataset.incidentId) + '/repair-request',
+        { method: 'POST', body: JSON.stringify({ manifestDigest: button.dataset.digest, justification }) });
+    });
+    repairAction('.btn-repair-decide', button => {
+      const decisionNotes = window.prompt(button.dataset.decision === 'APPROVED'
+        ? 'Confirm you reviewed the device, incident, manifest and limits. Rationale:' : 'Reason for rejecting:');
+      if (!decisionNotes) return false;
+      return apiFetch('/api/approvals/' + encodeURIComponent(button.dataset.approvalId) + '/decide',
+        { method: 'POST', body: JSON.stringify({ decision: button.dataset.decision, decisionNotes }) });
+    });
+    repairAction('.btn-repair-revoke', button => {
+      const reason = window.prompt('Reason for revoking this repair before it runs:');
+      if (!reason) return false;
+      return apiFetch('/api/approvals/' + encodeURIComponent(button.dataset.approvalId) + '/revoke', { method: 'POST', body: JSON.stringify({ reason }) });
+    });
+    box.querySelectorAll('.btn-health-ack').forEach(button => {
+      button.onclick = async () => {
+        button.disabled = true;
+        try {
+          await apiFetch('/api/device-health/' + encodeURIComponent(button.dataset.healthId) + '/acknowledge', { method:'POST', body:'{}' });
+          await loadNotifications();
+        } catch (error) {
+          showFeedback(error.message, 'error');
+          button.disabled = false;
+        }
+      };
+    });
+    box.querySelectorAll('.btn-health-ask').forEach(button => {
+      button.onclick = () => window.aiitAssistant?.draftStorageHelp();
+    });
+    box.querySelectorAll('.btn-health-help').forEach(button => {
+      button.onclick = () => {
+        if (window.aiitAssistant?.draftStorageHelp) window.aiitAssistant.draftStorageHelp(true);
+        else switchTab('create');
+      };
+    });
+    box.querySelectorAll('.btn-open-notice').forEach(button => {
+      button.onclick = () => {
+        switchTab('tickets');
+        inspectTicket(button.dataset.ticketId).catch(error => showFeedback(error.message, 'error'));
+      };
+    });
     box.querySelectorAll('.btn-mark-read').forEach(btn => {
       btn.onclick = async () => {
         try {
@@ -1074,7 +1486,7 @@ async function renderRichAssetsTab() {
 
   if (currentUser.roleName === 'CUSTOMER') {
     actionsBar.innerHTML = '';
-    box.innerHTML = '<p class="empty-state">No equipment is assigned to customer accounts. Use "Get IT Help" whenever you need assistance.</p>';
+    box.innerHTML = '<p class="empty-state">' + escapeHtml(isBn ? 'গ্রাহকের অ্যাকাউন্টে অফিসের সরঞ্জাম দেখানো হয় না। সাহায্য লাগলে আইটি সহায়তা নিন।' : 'This account has no office equipment. You can still ask IT Support for help.') + '</p>';
     return;
   }
 
@@ -1092,7 +1504,7 @@ async function renderRichAssetsTab() {
 
   const data = await apiFetch('/api/assets');
   if (!data.items.length) {
-    box.innerHTML = '<p class="empty-state">No equipment is available in your authorized inventory.</p>';
+    box.innerHTML = '<p class="empty-state">' + escapeHtml(isBn ? 'এখানে দেখানোর মতো কোনো সরঞ্জাম নেই।' : 'There is no equipment to show here yet.') + '</p>';
     return;
   }
 
@@ -1381,7 +1793,11 @@ async function renderRichCtoDashboard() {
 
   if (execSummary && report && summary) {
     const sbuEntries = Object.entries(summary.bySbu || {});
-    const aiHelped = summary.aiResolvedPendingConfirmation + (summary.byStatus?.CLOSED || 0);
+    const closedOrAwaitingConfirmation = summary.aiResolvedPendingConfirmation + (summary.byStatus?.CLOSED || 0);
+    const attribution = report.resolutionAttribution;
+    const attributionLabels = isBn
+      ? ['AIIT-এর সহায়তায়', 'আইটি কর্মীদের সমাধান', 'সিটিওর সমাধান', 'সমাধানকারী অজানা']
+      : ['AIIT-assisted resolutions', 'IT resolutions', 'CTO resolutions', 'Unattributed resolutions'];
     execSummary.innerHTML =
       '<div class="grid-metrics">' +
         '<div class="metric-card"><div class="metric-label">' + (isBn ? 'মোট অনুরোধ' : 'Total Support Requests') + '</div><div class="metric-value">' + report.ticketTotal + '</div></div>' +
@@ -1389,7 +1805,10 @@ async function renderRichCtoDashboard() {
         '<div class="metric-card"><div class="metric-label">' + (isBn ? 'অনুমোদনের অপেক্ষায়' : 'Waiting for Approval') + '</div><div class="metric-value">' + report.pendingApprovals + '</div></div>' +
         '<div class="metric-card"><div class="metric-label">' + (isBn ? 'বিলম্বিত অনুরোধ' : 'Delayed Requests') + '</div><div class="metric-value">' + report.slaBreaches + '</div></div>' +
         '<div class="metric-card"><div class="metric-label">' + (isBn ? 'ব্যবহৃত অফিস সরঞ্জাম' : 'Equipment Assigned') + '</div><div class="metric-value">' + report.assignedAssets + ' / ' + report.assetTotal + '</div></div>' +
-        '<div class="metric-card"><div class="metric-label">' + (isBn ? 'সমাধান ও AI সহায়তা' : 'Solved / Guided by AIIT') + '</div><div class="metric-value">' + aiHelped + '</div></div>' +
+        '<div class="metric-card"><div class="metric-label">' + (isBn ? 'বন্ধ বা নিশ্চিতকরণের অপেক্ষায়' : 'Closed or Awaiting Confirmation') + '</div><div class="metric-value">' + closedOrAwaitingConfirmation + '</div></div>' +
+        (attribution ? ['aiit','it','cto','unattributed'].map((key,index) =>
+          '<div class="metric-card"><div class="metric-label">' + attributionLabels[index] +
+          '</div><div class="metric-value">' + attribution[key] + '</div></div>').join('') : '') +
       '</div>' +
       (sbuEntries.length
         ? '<div class="card" style="background:#faf9fc;"><h3>' + (isBn ? 'বিভাগভিত্তিক (SBU) অনুরোধের সংখ্যা' : 'Requests by Office Division (SBU)') + '</h3>' +
@@ -1462,6 +1881,7 @@ function renderProfileTab() {
 
   document.getElementById('profile-lang-select').onchange = e => {
     mod.setLang(e.target.value);
+    saveNotificationLanguage(mod.lang);
     applyTranslationsAndRoleChrome();
     refreshAllData().catch(() => {});
     renderProfileTab();
@@ -1725,17 +2145,8 @@ function renderTicketExtras(detail) {
     event.preventDefault();
     const file = attachmentForm.querySelector('input[type=file]').files?.[0];
     if (!file) return;
-    if (file.size > 1024 * 1024) {
-      showFeedback(isBn ? 'ফাইলের আকার ১ মেগাবাইটের কম হতে হবে।' : 'Please choose a file smaller than 1 MB.', 'error');
-      return;
-    }
-    const bytes = await file.arrayBuffer();
-    const contentBase64 = btoa(String.fromCharCode(...new Uint8Array(bytes)));
     try {
-      await apiFetch('/api/tickets/' + encodeURIComponent(detail.ticket.id) + '/attachments', {
-        method: 'POST',
-        body: JSON.stringify({ fileName: file.name, mimeType: file.type || 'application/octet-stream', contentBase64 }),
-      });
+      await sendRequestAttachment(detail.ticket.id, file);
       showFeedback(isBn ? 'ফাইলটি যুক্ত করা হয়েছে।' : 'File attached successfully.');
       await refreshAttachmentList(detail.ticket.id);
     } catch (error) {
@@ -1745,30 +2156,45 @@ function renderTicketExtras(detail) {
   refreshAttachmentList(detail.ticket.id);
 }
 
+let languageSave = Promise.resolve();
+function saveNotificationLanguage(language) {
+  if (!currentUser) return;
+  const owner = currentUser.id;
+  languageSave = languageSave.then(async () => {
+    if (currentUser?.id === owner) await apiFetch('/api/auth/language', {
+      method: 'POST', body: JSON.stringify({ language }),
+    });
+  }).catch(error => {
+    if (currentUser?.id === owner) showFeedback(error.message, 'error');
+  });
+}
+
 // Language selector event binding
 const headerLangSelect = document.getElementById('lang-select');
 if (headerLangSelect && L()) {
   headerLangSelect.value = L().lang;
   headerLangSelect.onchange = () => {
     L().setLang(headerLangSelect.value);
+    saveNotificationLanguage(L().lang);
     applyTranslationsAndRoleChrome();
     void loadHealth();
     if (currentUser) {
       setupWorkspace();
       refreshAllData().catch(() => {});
+      if (document.querySelector('.tab-btn[data-tab="kb"].active')) {
+        loadKbTab().catch(error => showFeedback(error.message, 'error'));
+      }
     }
   };
   applyTranslationsAndRoleChrome();
 }
 
-document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && document.body.classList.contains('nav-open')) {
-    document.body.classList.remove('nav-open');
-    document.getElementById('app-menu').setAttribute('aria-expanded', 'false');
-    document.getElementById('app-menu').focus();
-    syncNavigation();
-  }
+window.addEventListener('offline', () => {
+  healthState = 'down';
+  renderConnection();
 });
+window.addEventListener('online', () => document.getElementById('retry-health').click());
+
 document.getElementById('quick-create').onclick = () => switchTab('create');
 document.querySelectorAll('[data-go]').forEach(b => (b.onclick = () => switchTab(b.dataset.go)));
 document.getElementById('refresh-notifications').onclick = loadNotifications;
@@ -1810,92 +2236,72 @@ document.getElementById('next-page').onclick = () => {
 document.getElementById('previous-page').setAttribute('aria-label', 'Previous request page');
 document.getElementById('next-page').setAttribute('aria-label', 'Next request page');
 
-document.getElementById('assistant-form').onsubmit = async e => {
-  e.preventDefault();
-  const mod = L();
-  const isBn = mod?.lang === 'bn';
-  const input = document.getElementById('assistant-input');
-  const button = e.target.querySelector('button');
-  const messages = document.getElementById('assistant-messages');
-  if (button.disabled || !e.currentTarget.reportValidity()) return;
-  button.disabled = true;
-  button.textContent = isBn ? 'পাঠানো হচ্ছে…' : 'Sending…';
-  const user = document.createElement('div');
-  user.className = 'bubble user';
-  user.innerHTML = '<strong>' + (isBn ? 'আপনি' : 'YOU') + '</strong><p>' + escapeHtml(input.value) + '</p>';
-  messages.append(user);
-  try {
-    const result = await apiFetch('/api/tickets', {
-      method: 'POST',
-      body: JSON.stringify({
-        serviceCategoryId: document.getElementById('assistant-category').value,
-        title: input.value.trim().slice(0, 100),
-        description: input.value.trim(),
-        severity: 'LOW',
-        customFormPayload: collectServiceFields('assistant'),
-      }),
-    });
-    const t = result.ticket;
-    const st = mod ? mod.statusInfo(t.status) : { badge: 'badge-status', label: t.status };
-    const answer = document.createElement('div');
-    answer.className = 'bubble';
-    answer.innerHTML =
-      '<strong>AIIT Support Assistant<span class="sr-only"> MOCK AI RECOMMENDATION</span></strong><p>' +
-      escapeHtml(t.aiSuggestedFix || t.escalationReason || 'We received your request and sent it to IT Support.') +
-      '</p>';
-    messages.append(answer);
-    input.value = '';
-    renderServiceFields('assistant');
-    selectedTicketId = t.id;
-    document.getElementById('assistant-context').innerHTML =
-      '<p style="font-size:13px;font-weight:600;margin-bottom:8px">' +
-      escapeHtml(t.ticketNumber) +
-      '</p><span class="badge ' +
-      st.badge +
-      '">' +
-      escapeHtml(st.label) +
-      '</span><div><button class="btn-secondary" id="assistant-view-ticket" type="button" style="margin-top:14px">' +
-      (isBn ? 'অনুরোধের বিস্তারিত দেখুন ↗' : 'Open Request & Confirm ↗') +
-      '</button></div>';
-    document.getElementById('assistant-view-ticket').onclick = () => {
-      switchTab('tickets');
-      inspectTicket(t.id).catch(err => showFeedback(err.message, 'error'));
-    };
-    await refreshAllData().catch(error => showFeedback('Request saved. ' + error.message, 'error'));
-    messages.scrollTop = messages.scrollHeight;
-  } catch (error) {
-    const answer = document.createElement('div');
-    answer.className = 'alert-error';
-    answer.textContent = error.message + (isBn ? ' আপনার লেখাটি রয়ে গেছে; আবার চেষ্টা করুন।' : ' Your message was kept so you can try again.');
-    messages.append(answer);
-  } finally {
-    button.disabled = false;
-    button.textContent = isBn ? 'AIIT-কে পাঠান ও সহায়তা নিন' : 'Ask AIIT & Get Help';
+async function sendRequestAttachment(ticketId, file) {
+  if (file.size > 1024 * 1024) {
+    throw new Error(L()?.lang === 'bn' ? '১ মেগাবাইটের চেয়ে ছোট ফাইল বেছে নিন।' : 'Please choose a file no larger than 1 MB.');
   }
-};
-
-const mobileNavigation = matchMedia('(max-width: 767px)');
-function syncNavigation() {
-  const isMobile = mobileNavigation.matches;
-  const open = isMobile ? document.body.classList.contains('nav-open') : !document.body.classList.contains('nav-collapsed');
-  document.getElementById('workspace-navigation').inert = !open;
-  document.getElementById('app-menu').setAttribute('aria-expanded', String(open));
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = '';
+  for (let start = 0; start < bytes.length; start += 8192) {
+    binary += String.fromCharCode(...bytes.subarray(start, start + 8192));
+  }
+  await apiFetch('/api/tickets/' + encodeURIComponent(ticketId) + '/attachments', {
+    method: 'POST',
+    body: JSON.stringify({ fileName: file.name, mimeType: file.type || 'application/octet-stream', contentBase64: btoa(binary) }),
+  });
 }
-document.getElementById('app-menu').onclick = () => {
-  if (mobileNavigation.matches) document.body.classList.toggle('nav-open');
-  else document.body.classList.toggle('nav-collapsed');
-  syncNavigation();
-};
-mobileNavigation.addEventListener('change', syncNavigation);
-syncNavigation();
-const originalOnWorkspaceTab = onWorkspaceTab;
-onWorkspaceTab = name => {
-  originalOnWorkspaceTab(name);
-  syncNavigation();
-};
+
+function arrangeWorkspaceNavigation(isStaff) {
+  if (document.documentElement.dataset.embed === 'workstation') return;
+  const locations = isStaff ? {
+    'nav-primary': ['dashboard', 'tickets'],
+    'nav-support-items': ['assistant', 'notifications', 'create', 'kb', 'catalog', 'profile'],
+    'nav-devices-items': ['assets', 'approvals', 'terminal'],
+  } : {
+    'nav-primary': ['dashboard', 'assistant', 'tickets', 'notifications'],
+    'nav-more-items': ['create', 'assets', 'kb', 'catalog', 'profile'],
+  };
+  for (const [location, tabs] of Object.entries(locations)) {
+    const container = document.getElementById(location);
+    tabs.forEach((tab, index) => {
+      const button = document.getElementById('tab-btn-' + tab);
+      const occupant = container.children[index];
+      if (occupant !== button) container.insertBefore(button, occupant || null);
+    });
+  }
+  for (const group of navigationGroups) {
+    group.hidden = isStaff === (group.id === 'nav-more');
+    if (group.hidden) group.open = false;
+  }
+  workspaceNav.classList.toggle('staff-navigation', isStaff);
+}
+
+for (const group of navigationGroups) {
+  group.querySelector('summary').addEventListener('click', () => {
+    for (const other of navigationGroups) if (other !== group) other.open = false;
+  });
+}
+
+document.addEventListener('click', event => {
+  if (!workspaceNav.contains(event.target)) navigationGroups.forEach(group => { group.open = false; });
+});
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape') return;
+  const open = navigationGroups.find(group => group.open);
+  if (!open) return;
+  if (open.contains(document.activeElement)) {
+    event.preventDefault();
+    open.querySelector('summary').focus();
+  }
+  open.open = false;
+});
+
 document.getElementById('kb-search').oninput = () => loadKbTab().catch(error => showFeedback(error.message, 'error'));
 
 function resetPrivateViews() {
+  window.aiitAssistant?.reset();
+  window.aiitTerminal?.reset();
+  window.aiitInsights?.reset();
   currentTickets = [];
   selectedTicketId = null;
   ticketPage = 1;
@@ -1921,18 +2327,13 @@ function resetPrivateViews() {
     'connector-health-box',
     'assistant-context',
     'ticket-service-fields',
-    'assistant-service-fields',
     'profile-details-box',
   ]) {
     const el = document.getElementById(id);
     if (el) el.replaceChildren();
   }
-  document.getElementById('assistant-messages').innerHTML =
-    '<div class="bubble"><strong>AIIT Support Assistant</strong><p>Describe your IT problem in everyday words. I will create a support request, suggest simple steps if available, or connect you with IT Support.</p></div>';
-  document.getElementById('assistant-input').value = '';
   document.getElementById('approval-reason').value = '';
   document.getElementById('ticket-title').value = '';
   document.getElementById('ticket-description').value = '';
-  document.getElementById('app-menu').setAttribute('aria-expanded', 'false');
-  syncNavigation();
+  navigationGroups.forEach(group => { group.open = false; });
 }

@@ -10,7 +10,7 @@ export interface DemoIssuer {
 
 export async function startTestIssuer(demo?: DemoIssuer) {
   const demoCallback = demo ? new URL(demo.redirect) : undefined;
-  if (demoCallback && (demoCallback.protocol !== "http:" || demoCallback.hostname !== "127.0.0.1" ||
+  if (demoCallback && (!["http:","https:"].includes(demoCallback.protocol) || demoCallback.hostname !== "127.0.0.1" ||
       !demoCallback.port || demoCallback.username || demoCallback.password ||
       demoCallback.pathname !== "/api/auth/oidc/callback" || demoCallback.search || demoCallback.hash)) {
     throw new Error("Synthetic issuer requires an exact loopback callback");

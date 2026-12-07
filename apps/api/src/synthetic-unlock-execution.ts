@@ -410,8 +410,13 @@ export class SyntheticUnlockExecution {
     } });
     const employee = await tx.user.findUnique({ where: { id: run.requesterId } });
     if (count && employee?.isActive && employee.sbuId === run.sbuId) await tx.notification.create({ data: {
-      ticketId: run.ticketId, recipientId: employee.id, recipientEmail: employee.email, subject: mailbox ? 'Synthetic mailbox provisioning update' : 'Synthetic account unlock update',
-      body: guidance, channel: 'IN_APP_ONLY', job: { create: { id: randomUUID() } },
+      ticketId: run.ticketId, recipientId: employee.id, recipientEmail: employee.email,
+      subject: employee.preferredLanguage === 'bn' ? 'আপনার অনুরোধের নতুন খবর'
+        : mailbox ? 'Synthetic mailbox provisioning update' : 'Synthetic account unlock update',
+      body: employee.preferredLanguage === 'bn'
+        ? (proof ? 'AIIT পরীক্ষামূলক কাজটির ফল যাচাই করেছে। বিস্তারিত দেখতে আপনার অনুরোধটি খুলুন।'
+          : 'AIIT কাজটির ফল নিশ্চিত করতে পারেনি। আইটি সাপোর্ট আপনার অনুরোধটি দেখছে।')
+        : guidance, channel: 'IN_APP_ONLY', job: { create: { id: randomUUID() } },
     } });
     await tx.auditLog.create({ data: {
       action: auditAction(run, 'DISPOSITION'), resource: 'AutomationRun', resourceId: run.id, sbuId: run.sbuId,

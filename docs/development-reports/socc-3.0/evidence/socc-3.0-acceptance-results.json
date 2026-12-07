@@ -1,0 +1,3097 @@
+{
+  "startedAt": "2026-11-30T03:29:57.243Z",
+  "hostBefore": {
+    "dnsSha256": "ae8211e21e9589370a1603ca6f24b2aa6738fd9d6e1526dde4a6a4a0b9f83be9",
+    "defaultRoutes": "default            192.168.69.1       UGScg                 en0"
+  },
+  "phaseF": {
+    "healthyBaseline": {
+      "verdict": "PASS",
+      "messageId": "<phasef-baseline-1796009402695@office.test>",
+      "sentResult": {
+        "ok": true,
+        "from": "employee-003@office.test",
+        "to": "employee-001@office.test",
+        "messageId": "<phasef-baseline-1796009402695@office.test>",
+        "subject": "Healthy Baseline Verification [phasef-baseline-1796009402695]"
+      },
+      "workstationInboxSync": {
+        "ok": true,
+        "account": "employee-001@office.test",
+        "server": "mail.office.test:1993",
+        "resolvedIp": "10.220.22.2",
+        "count": 41,
+        "messages": [
+          {
+            "seq": 41,
+            "messageId": "<phasef-baseline-1796009402695@office.test>",
+            "from": "employee-003@office.test",
+            "to": "employee-001@office.test",
+            "subject": "Healthy Baseline Verification [phasef-baseline-1796009402695]",
+            "date": "",
+            "snippet": "Baseline test email from employee-003@office.test to employee-001@office.test."
+          },
+          {
+            "seq": 40,
+            "messageId": "<945e9c65-e8c1-4fdd-966c-cb5113d064a7@office.test>",
+            "from": "",
+            "to": "",
+            "subject": "AIIT support update",
+            "date": "",
+            "snippet": "Open AIIT to review your support request."
+          },
+          {
+            "seq": 39,
+            "messageId": "<4deada66-8d7f-4744-8fe6-e222ba5c4b3f@office.test>",
+            "from": "",
+            "to": "",
+            "subject": "AIIT support update",
+            "date": "",
+            "snippet": "Open AIIT to review your support request."
+          },
+          {
+            "seq": 38,
+            "messageId": "<e8e2541c-4408-4c08-8175-9323eb2141b5@office.test>",
+            "from": "",
+            "to": "",
+            "subject": "AIIT support update",
+            "date": "",
+            "snippet": "Open AIIT to review your support request."
+          },
+          {
+            "seq": 37,
+            "messageId": "<phasef-post-recovery-1795955416833@office.test>",
+            "from": "employee-003@office.test",
+            "to": "employee-001@office.test",
+            "subject": "Post-Recovery Confirmation [phasef-post-recovery-1795955416833]",
+            "date": "",
+            "snippet": "Fresh email sent after AIIT approval-assisted router recovery."
+          },
+          {
+            "seq": 36,
+            "messageId": "<e00db26e-1989-455f-98e0-4e22f8a572cc@office.test>",
+            "from": "",
+            "to": "",
+            "subject": "AIIT support update",
+            "date": "",
+            "snippet": "Open AIIT to review your support request."
+          },
+          {
+            "seq": 35,
+            "messageId": "<d3d19c6a-ec64-4132-872f-776f618103ef@office.test>",
+            "from": "",
+            "to": "",
+            "subject": "AIIT support update",
+            "date": "",
+            "snippet": "Open AIIT to review your support request."
+          },
+          {
+            "seq": 34,
+            "messageId": "<d19e8033-b2b7-49b3-a1f1-bd68bf579c66@office.test>",
+            "from": "",
+            "to": "",
+            "subject": "AIIT support update",
+            "date": "",
+            "snippet": "Open AIIT to review your support request."
+          },
+          {
+            "seq": 33,
+            "messageId": "<phasef-during-fault-1795955410271@office.test>",
+            "from": "employee-003@office.test",
+            "to": "employee-001@office.test",
+            "subject": "Queued During IMAPS Outage [phasef-during-fault-1795955410271]",
+            "date": "",
+            "snippet": "Delivered via SMTPS to server while Employee 01 IMAPS is blocked by router."
+          },
+          {
+            "seq": 32,
+            "messageId": "<phasef-baseline-1795955404485@office.test>",
+            "from": "employee-003@office.test",
+            "to": "employee-001@office.test",
+            "subject": "Healthy Baseline Verification [phasef-baseline-1795955404485]",
+            "date": "",
+            "snippet": "Baseline test email from employee-003@office.test to employee-001@office.test."
+          },
+          {
+            "seq": 31,
+            "messageId": "<0e97e2d9-84e6-4b28-b180-047048722f39@office.test>",
+            "from": "",
+            "to": "",
+            "subject": "AIIT support update",
+            "date": "",
+            "snippet": "Open AIIT to review your support request."
+          },
+          {
+            "seq": 30,
+            "messageId": "<c653e8c2-22ce-471c-be10-6ee9ccad7112@office.test>",
+            "from": "",
+            "to": "",
+            "subject": "AIIT support update",
+            "date": "",
+            "snippet": "Open AIIT to review your support request."
+          },
+          {
+            "seq": 29,
+            "messageId": "<d07f1567-086b-4ef0-8bfe-6fc4c439b3fd@office.test>",
+            "from": "",
+            "to": "",
+            "subject": "AIIT support update",
+            "date": "",
+            "snippet": "Open AIIT to review your support request."
+          },
+          {
+            "seq": 28,
+            "messageId": "<phasef-post-recovery-1795955140681@office.test>",
+            "from": "employee-003@office.test",
+            "to": "employee-001@office.test",
+            "subject": "Post-Recovery Confirmation [phasef-post-recovery-1795955140681]",
+            "date": "",
+            "snippet": "Fresh email sent after AIIT approval-assisted router recovery."
+          },
+          {
+            "seq": 27,
+            "messageId": "<a0d5beea-bd78-491b-b29f-ea37102d6c13@office.test>",
+            "from": "",
+            "to": "",
+            "subject": "AIIT support update",
+            "date": "",
+            "snippet": "Open AIIT to review your support request."
+          },
+          {
+            "seq": 26,
+            "messageId": "<3e7695cd-afce-43ad-9e73-dc0502a76ce5@office.test>",
+            "from": "",
+            "to": "",
+            "subject": "AIIT support update",
+            "date": "",
+            "snippet": "Open AIIT to review your support request."
+          },
+          {
+            "seq": 25,
+            "messageId": "<9b8a2271-5f76-4e91-891c-2a80eed7df76@office.test>",
+            "from": "",
+            "to": "",
+            "subject": "AIIT support update",
+            "date": "",
+            "snippet": "Open AIIT to review your support request."
+          },
+          {
+            "seq": 24,
+            "messageId": "<phasef-during-fault-1795955134397@office.test>",
+            "from": "employee-003@office.test",
+            "to": "employee-001@office.test",
+            "subject": "Queued During IMAPS Outage [phasef-during-fault-1795955134397]",
+            "date": "",
+            "snippet": "Delivered via SMTPS to server while Employee 01 IMAPS is blocked by router."
+          },
+          {
+            "seq": 23,
+            "messageId": "<phasef-baseline-1795955128319@office.test>",
+            "from": "employee-003@office.test",
+            "to": "employee-001@office.test",
+            "subject": "Healthy Baseline Verification [phasef-baseline-1795955128319]",
+            "date": "",
+            "snippet": "Baseline test email from employee-003@office.test to employee-001@office.test."
+          },
+          {
+            "seq": 22,
+            "messageId": "<4e2e2467-3402-43c4-885f-e4d78920f040@office.test>",
+            "from": "",
+            "to": "",
+            "subject": "AIIT support update",
+            "date": "",
+            "snippet": "Open AIIT to review your support request."
+          },
+          {
+            "seq": 21,
+            "messageId": "<ebe48da6-464c-49a9-97f0-fc4dd2b02f31@office.test>",
+            "from": "",
+            "to": "",
+            "subject": "AIIT support update",
+            "date": "",
+            "snippet": "Open AIIT to review your support request."
+          },
+          {
+            "seq": 20,
+            "messageId": "<phasef-post-recovery-1795954931003@office.test>",
+            "from": "employee-003@office.test",
+            "to": "employee-001@office.test",
+            "subject": "Post-Recovery Confirmation [phasef-post-recovery-1795954931003]",
+            "date": "",
+            "snippet": "Fresh email sent after AIIT approval-assisted router recovery."
+          },
+          {
+            "seq": 19,
+            "messageId": "<91142e61-8bf4-4092-8b8a-ff45280e198e@office.test>",
+            "from": "",
+            "to": "",
+            "subject": "AIIT support update",
+            "date": "",
+            "snippet": "Open AIIT to review your support request."
+          },
+          {
+            "seq": 18,
+            "messageId": "<dc299c43-be66-4d3d-a6ba-86aad019ed82@office.test>",
+            "from": "",
+            "to": "",
+            "subject": "AIIT support update",
+            "date": "",
+            "snippet": "Open AIIT to review your support request."
+          },
+          {
+            "seq": 17,
+            "messageId": "<6acf8c20-8d53-4d0d-b135-3d63fea00e64@office.test>",
+            "from": "",
+            "to": "",
+            "subject": "AIIT support update",
+            "date": "",
+            "snippet": "Open AIIT to review your support request."
+          }
+        ],
+        "elapsedMs": 1304.43
+      },
+      "elapsedMs": 1558
+    },
+    "actualFault": {
+      "verdict": "PASS",
+      "faultInstanceId": "e0bc1feb-b031-453e-a508-36e1ceaf9561",
+      "lifecycleHistory": [
+        {
+          "state": "DRAFT",
+          "at": "2026-11-30T03:30:05.784Z",
+          "detail": "Created by operator"
+        },
+        {
+          "state": "VALIDATED",
+          "at": "2026-11-30T03:30:06.521Z",
+          "detail": "Preconditions and healthy baseline verified"
+        },
+        {
+          "state": "INJECTING",
+          "at": "2026-11-30T03:30:06.530Z",
+          "detail": "Applying mail-incoming-block on router (employee-001)"
+        },
+        {
+          "state": "ACTIVE",
+          "at": "2026-11-30T03:30:07.399Z",
+          "detail": "Independent external verification confirmed active fault behavior"
+        }
+      ],
+      "injectionAndVerificationMs": 2755,
+      "queuedMessageId": "<phasef-during-fault-1796009408801@office.test>",
+      "serverStoredWitness": {
+        "ok": true,
+        "account": "employee-001@office.test",
+        "storedCount": 42,
+        "messageMatched": true,
+        "queriedMessageId": "<phasef-during-fault-1796009408801@office.test>",
+        "recentMessages": [
+          {
+            "seq": 33,
+            "messageId": "<phasef-during-fault-1795955410271@office.test>",
+            "from": "employee-003@office.test",
+            "subject": "Queued During IMAPS Outage [phasef-during-fault-1795955410271]"
+          },
+          {
+            "seq": 34,
+            "messageId": "<d19e8033-b2b7-49b3-a1f1-bd68bf579c66@office.test>",
+            "from": "",
+            "subject": "AIIT support update"
+          },
+          {
+            "seq": 35,
+            "messageId": "<d3d19c6a-ec64-4132-872f-776f618103ef@office.test>",
+            "from": "",
+            "subject": "AIIT support update"
+          },
+          {
+            "seq": 36,
+            "messageId": "<e00db26e-1989-455f-98e0-4e22f8a572cc@office.test>",
+            "from": "",
+            "subject": "AIIT support update"
+          },
+          {
+            "seq": 37,
+            "messageId": "<phasef-post-recovery-1795955416833@office.test>",
+            "from": "employee-003@office.test",
+            "subject": "Post-Recovery Confirmation [phasef-post-recovery-1795955416833]"
+          },
+          {
+            "seq": 38,
+            "messageId": "<e8e2541c-4408-4c08-8175-9323eb2141b5@office.test>",
+            "from": "",
+            "subject": "AIIT support update"
+          },
+          {
+            "seq": 39,
+            "messageId": "<4deada66-8d7f-4744-8fe6-e222ba5c4b3f@office.test>",
+            "from": "",
+            "subject": "AIIT support update"
+          },
+          {
+            "seq": 40,
+            "messageId": "<945e9c65-e8c1-4fdd-966c-cb5113d064a7@office.test>",
+            "from": "",
+            "subject": "AIIT support update"
+          },
+          {
+            "seq": 41,
+            "messageId": "<phasef-baseline-1796009402695@office.test>",
+            "from": "employee-003@office.test",
+            "subject": "Healthy Baseline Verification [phasef-baseline-1796009402695]"
+          },
+          {
+            "seq": 42,
+            "messageId": "<phasef-during-fault-1796009408801@office.test>",
+            "from": "employee-003@office.test",
+            "subject": "Queued During IMAPS Outage [phasef-during-fault-1796009408801]"
+          }
+        ]
+      },
+      "affectedClientSync": {
+        "ok": false,
+        "errorCode": "CONNECTION_REFUSED",
+        "errorDetail": "[Errno 111] Connection refused",
+        "server": "mail.office.test:1993",
+        "elapsedMs": 1.66
+      },
+      "unaffectedPeerEmployee05": {
+        "source": "guest-enterprise-probe",
+        "service": "mail",
+        "employeeId": "employee-005",
+        "segment": "Business unit 3",
+        "departmentId": "dept-3-1",
+        "measuredAt": "2026-11-30T03:30:10.004144+00:00",
+        "data": {
+          "dns": true,
+          "network": true,
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        }
+      }
+    },
+    "recoveryAndAiitWorkflow": {
+      "verdict": "PASS",
+      "ticketId": "ticket-d02805ec-8fab-4508-95f3-01bb34aad443",
+      "ticketNumber": "REQ-2026-1001",
+      "classification": "AIIT_APPROVAL_ASSISTED_REPAIR (IT_ADMIN approved scoped grant; zero emergency rollback shortcut; zero root-cause leakage)",
+      "finalTicketStatus": "CLOSED",
+      "soccFaultFinalState": "RESOLVED",
+      "soccRecoveryAttribution": "AIIT_APPROVAL_ASSISTED_REPAIR",
+      "postRecoveryMessageId": "<phasef-post-recovery-1796009418497@office.test>",
+      "recoveredInboxCount": 46,
+      "workflowElapsedMs": 8623
+    }
+  },
+  "phaseG": [
+    {
+      "scenario": "Outgoing Email Connectivity Failure (SMTPS)",
+      "faultId": "FAULT-MAIL-OUTGOING-002",
+      "target": "employee-001",
+      "verdict": "PASS",
+      "baselineEvidence": {
+        "employeeId": "employee-001",
+        "vmType": "dedicated-linux-vm",
+        "gatewayReachable": true,
+        "ipReachable": true,
+        "avgRttMs": 0.35,
+        "packetLossPercent": 0,
+        "dnsResolvedMail": true,
+        "httpReachable": true,
+        "mail": {
+          "dns": true,
+          "network": true,
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        },
+        "mailSync": null,
+        "files": null,
+        "directory": null,
+        "metrics": {
+          "cpuBusyPercent": 0,
+          "memoryTotalKiB": 734068,
+          "memoryAvailableKiB": 387164,
+          "memoryPinnedBytes": 0,
+          "testDiskTotalBytes": 2097152,
+          "testDiskFreeBytes": 2097152,
+          "companionAppRunning": true
+        }
+      },
+      "activeVerificationEvidence": {
+        "affected": {
+          "employeeId": "employee-001",
+          "vmType": "dedicated-linux-vm",
+          "gatewayReachable": true,
+          "ipReachable": true,
+          "avgRttMs": 0.3,
+          "packetLossPercent": 0,
+          "dnsResolvedMail": true,
+          "httpReachable": true,
+          "mail": {
+            "dns": true,
+            "network": true,
+            "smtp": false,
+            "imap": true,
+            "smtpAuth": null,
+            "imapAuth": true,
+            "received": null
+          },
+          "mailSync": null,
+          "files": null,
+          "directory": null,
+          "metrics": {
+            "cpuBusyPercent": 0,
+            "memoryTotalKiB": 734068,
+            "memoryAvailableKiB": 386916,
+            "memoryPinnedBytes": 0,
+            "testDiskTotalBytes": 2097152,
+            "testDiskFreeBytes": 2097152,
+            "companionAppRunning": true
+          }
+        },
+        "unaffectedControl": {
+          "employeeId": "employee-005",
+          "vmType": "linux-netns-endpoint",
+          "gatewayReachable": true,
+          "ipReachable": true,
+          "avgRttMs": 0.1,
+          "packetLossPercent": 0,
+          "dnsResolvedMail": true,
+          "httpReachable": true,
+          "mail": {
+            "smtp": true,
+            "imap": true,
+            "smtpAuth": true,
+            "imapAuth": true,
+            "received": null
+          },
+          "mailSync": null,
+          "files": null,
+          "directory": null,
+          "metrics": null
+        }
+      },
+      "supportWorkflowOutcome": "Not invoked (operator verification case)",
+      "recoveryVerificationEvidence": {
+        "employeeId": "employee-001",
+        "vmType": "dedicated-linux-vm",
+        "gatewayReachable": true,
+        "ipReachable": true,
+        "avgRttMs": 0.34,
+        "packetLossPercent": 0,
+        "dnsResolvedMail": true,
+        "httpReachable": true,
+        "mail": {
+          "dns": true,
+          "network": true,
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        },
+        "mailSync": null,
+        "files": null,
+        "directory": null,
+        "metrics": {
+          "cpuBusyPercent": 0,
+          "memoryTotalKiB": 734068,
+          "memoryAvailableKiB": 386916,
+          "memoryPinnedBytes": 0,
+          "testDiskTotalBytes": 2097152,
+          "testDiskFreeBytes": 2097152,
+          "companionAppRunning": true
+        }
+      },
+      "recoveryAttribution": "SOCC_OPERATOR_RECOVERY",
+      "elapsedMs": 2362
+    },
+    {
+      "scenario": "Mail Server Unavailable (Office-Wide)",
+      "faultId": "FAULT-MAIL-SERVER-003",
+      "target": "office-mail",
+      "verdict": "PASS",
+      "baselineEvidence": {
+        "employeeId": "employee-003",
+        "vmType": "linux-netns-endpoint",
+        "gatewayReachable": true,
+        "ipReachable": true,
+        "avgRttMs": 0.11,
+        "packetLossPercent": 0,
+        "dnsResolvedMail": true,
+        "httpReachable": true,
+        "mail": {
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        },
+        "mailSync": null,
+        "files": null,
+        "directory": null,
+        "metrics": null
+      },
+      "activeVerificationEvidence": {
+        "primary": {
+          "employeeId": "employee-003",
+          "vmType": "linux-netns-endpoint",
+          "gatewayReachable": true,
+          "ipReachable": true,
+          "avgRttMs": 0.09,
+          "packetLossPercent": 0,
+          "dnsResolvedMail": true,
+          "httpReachable": true,
+          "mail": {
+            "smtp": false,
+            "imap": false,
+            "smtpAuth": null,
+            "imapAuth": null,
+            "received": null
+          },
+          "mailSync": null,
+          "files": null,
+          "directory": null,
+          "metrics": null
+        },
+        "secondary": {
+          "employeeId": "employee-005",
+          "vmType": "linux-netns-endpoint",
+          "gatewayReachable": true,
+          "ipReachable": true,
+          "avgRttMs": 0.07,
+          "packetLossPercent": 0,
+          "dnsResolvedMail": true,
+          "httpReachable": true,
+          "mail": {
+            "smtp": false,
+            "imap": false,
+            "smtpAuth": null,
+            "imapAuth": null,
+            "received": null
+          },
+          "mailSync": null,
+          "files": null,
+          "directory": null,
+          "metrics": null
+        }
+      },
+      "supportWorkflowOutcome": "Escalated IT -> ESCALATED_TO_CTO (REQ-2026-1002); operator recovery required",
+      "recoveryVerificationEvidence": {
+        "employeeId": "employee-003",
+        "vmType": "linux-netns-endpoint",
+        "gatewayReachable": true,
+        "ipReachable": true,
+        "avgRttMs": 0.06,
+        "packetLossPercent": 0,
+        "dnsResolvedMail": true,
+        "httpReachable": true,
+        "mail": {
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        },
+        "mailSync": null,
+        "files": null,
+        "directory": null,
+        "metrics": null
+      },
+      "recoveryAttribution": "SOCC_OPERATOR_RECOVERY",
+      "elapsedMs": 1634
+    },
+    {
+      "scenario": "Mail Authentication Failure (Disposable Account)",
+      "faultId": "FAULT-MAIL-AUTH-004",
+      "target": "employee-001",
+      "verdict": "PASS",
+      "baselineEvidence": {
+        "employeeId": "employee-001",
+        "vmType": "dedicated-linux-vm",
+        "gatewayReachable": true,
+        "ipReachable": true,
+        "avgRttMs": 0.37,
+        "packetLossPercent": 0,
+        "dnsResolvedMail": true,
+        "httpReachable": true,
+        "mail": {
+          "dns": true,
+          "network": true,
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        },
+        "mailSync": null,
+        "files": null,
+        "directory": null,
+        "metrics": {
+          "cpuBusyPercent": 0,
+          "memoryTotalKiB": 734068,
+          "memoryAvailableKiB": 386916,
+          "memoryPinnedBytes": 0,
+          "testDiskTotalBytes": 2097152,
+          "testDiskFreeBytes": 2097152,
+          "companionAppRunning": true
+        }
+      },
+      "activeVerificationEvidence": {
+        "affected": {
+          "employeeId": "employee-001",
+          "vmType": "dedicated-linux-vm",
+          "gatewayReachable": true,
+          "ipReachable": true,
+          "avgRttMs": 0.56,
+          "packetLossPercent": 0,
+          "dnsResolvedMail": true,
+          "httpReachable": true,
+          "mail": {
+            "dns": true,
+            "network": true,
+            "smtp": true,
+            "imap": true,
+            "smtpAuth": false,
+            "imapAuth": false,
+            "received": null
+          },
+          "mailSync": null,
+          "files": null,
+          "directory": null,
+          "metrics": {
+            "cpuBusyPercent": 0,
+            "memoryTotalKiB": 734068,
+            "memoryAvailableKiB": 386916,
+            "memoryPinnedBytes": 0,
+            "testDiskTotalBytes": 2097152,
+            "testDiskFreeBytes": 2097152,
+            "companionAppRunning": true
+          }
+        },
+        "unaffectedControl": {
+          "employeeId": "employee-005",
+          "vmType": "linux-netns-endpoint",
+          "gatewayReachable": true,
+          "ipReachable": true,
+          "avgRttMs": 0.12,
+          "packetLossPercent": 0,
+          "dnsResolvedMail": true,
+          "httpReachable": true,
+          "mail": {
+            "smtp": true,
+            "imap": true,
+            "smtpAuth": true,
+            "imapAuth": true,
+            "received": null
+          },
+          "mailSync": null,
+          "files": null,
+          "directory": null,
+          "metrics": null
+        }
+      },
+      "supportWorkflowOutcome": "Escalated to ASSIGNED_TO_IT (REQ-2026-1003)",
+      "recoveryVerificationEvidence": {
+        "employeeId": "employee-001",
+        "vmType": "dedicated-linux-vm",
+        "gatewayReachable": true,
+        "ipReachable": true,
+        "avgRttMs": 0.24,
+        "packetLossPercent": 0,
+        "dnsResolvedMail": true,
+        "httpReachable": true,
+        "mail": {
+          "dns": true,
+          "network": true,
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        },
+        "mailSync": null,
+        "files": null,
+        "directory": null,
+        "metrics": {
+          "cpuBusyPercent": 0,
+          "memoryTotalKiB": 734068,
+          "memoryAvailableKiB": 386916,
+          "memoryPinnedBytes": 0,
+          "testDiskTotalBytes": 2097152,
+          "testDiskFreeBytes": 2097152,
+          "companionAppRunning": true
+        }
+      },
+      "recoveryAttribution": "SOCC_OPERATOR_RECOVERY",
+      "elapsedMs": 1940
+    },
+    {
+      "scenario": "Incorrect Mail Client Configuration (Port 2993)",
+      "faultId": "FAULT-MAIL-CLIENT-CFG-005",
+      "target": "employee-001",
+      "verdict": "PASS",
+      "baselineEvidence": {
+        "employeeId": "employee-001",
+        "vmType": "dedicated-linux-vm",
+        "gatewayReachable": true,
+        "ipReachable": true,
+        "avgRttMs": 0.28,
+        "packetLossPercent": 0,
+        "dnsResolvedMail": true,
+        "httpReachable": true,
+        "mail": {
+          "dns": true,
+          "network": true,
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        },
+        "mailSync": {
+          "ok": true,
+          "account": "employee-001@office.test",
+          "server": "mail.office.test:1993",
+          "resolvedIp": "10.220.22.2",
+          "count": 48,
+          "messages": [
+            {
+              "seq": 48,
+              "messageId": "<855eda5e-f069-4955-8c9a-b0001fd3d7d1@office.test>",
+              "from": "",
+              "to": "",
+              "subject": "AIIT support update",
+              "date": "",
+              "snippet": "Open AIIT to review your support request."
+            },
+            {
+              "seq": 47,
+              "messageId": "<09f88730-3909-4520-bdc2-5e1775d45687@office.test>",
+              "from": "",
+              "to": "",
+              "subject": "AIIT support update",
+              "date": "",
+              "snippet": "Open AIIT to review your support request."
+            },
+            {
+              "seq": 46,
+              "messageId": "<phasef-post-recovery-1796009418497@office.test>",
+              "from": "employee-003@office.test",
+              "to": "employee-001@office.test",
+              "subject": "Post-Recovery Confirmation [phasef-post-recovery-1796009418497]",
+              "date": "",
+              "snippet": "Fresh email sent after AIIT approval-assisted router recovery."
+            },
+            {
+              "seq": 45,
+              "messageId": "<de3373f3-5202-4667-9035-f0c97604931f@office.test>",
+              "from": "",
+              "to": "",
+              "subject": "AIIT support update",
+              "date": "",
+              "snippet": "Open AIIT to review your support request."
+            },
+            {
+              "seq": 44,
+              "messageId": "<eedb76b8-97cc-4865-a8e1-bfb098d5f7ff@office.test>",
+              "from": "",
+              "to": "",
+              "subject": "AIIT support update",
+              "date": "",
+              "snippet": "Open AIIT to review your support request."
+            },
+            {
+              "seq": 43,
+              "messageId": "<002d2f87-e835-4c33-a527-17f963b55559@office.test>",
+              "from": "",
+              "to": "",
+              "subject": "AIIT support update",
+              "date": "",
+              "snippet": "Open AIIT to review your support request."
+            },
+            {
+              "seq": 42,
+              "messageId": "<phasef-during-fault-1796009408801@office.test>",
+              "from": "employee-003@office.test",
+              "to": "employee-001@office.test",
+              "subject": "Queued During IMAPS Outage [phasef-during-fault-1796009408801]",
+              "date": "",
+              "snippet": "Delivered via SMTPS to server while Employee 01 IMAPS is blocked by router."
+            },
+            {
+              "seq": 41,
+              "messageId": "<phasef-baseline-1796009402695@office.test>",
+              "from": "employee-003@office.test",
+              "to": "employee-001@office.test",
+              "subject": "Healthy Baseline Verification [phasef-baseline-1796009402695]",
+              "date": "",
+              "snippet": "Baseline test email from employee-003@office.test to employee-001@office.test."
+            },
+            {
+              "seq": 40,
+              "messageId": "<945e9c65-e8c1-4fdd-966c-cb5113d064a7@office.test>",
+              "from": "",
+              "to": "",
+              "subject": "AIIT support update",
+              "date": "",
+              "snippet": "Open AIIT to review your support request."
+            },
+            {
+              "seq": 39,
+              "messageId": "<4deada66-8d7f-4744-8fe6-e222ba5c4b3f@office.test>",
+              "from": "",
+              "to": "",
+              "subject": "AIIT support update",
+              "date": "",
+              "snippet": "Open AIIT to review your support request."
+            },
+            {
+              "seq": 38,
+              "messageId": "<e8e2541c-4408-4c08-8175-9323eb2141b5@office.test>",
+              "from": "",
+              "to": "",
+              "subject": "AIIT support update",
+              "date": "",
+              "snippet": "Open AIIT to review your support request."
+            },
+            {
+              "seq": 37,
+              "messageId": "<phasef-post-recovery-1795955416833@office.test>",
+              "from": "employee-003@office.test",
+              "to": "employee-001@office.test",
+              "subject": "Post-Recovery Confirmation [phasef-post-recovery-1795955416833]",
+              "date": "",
+              "snippet": "Fresh email sent after AIIT approval-assisted router recovery."
+            },
+            {
+              "seq": 36,
+              "messageId": "<e00db26e-1989-455f-98e0-4e22f8a572cc@office.test>",
+              "from": "",
+              "to": "",
+              "subject": "AIIT support update",
+              "date": "",
+              "snippet": "Open AIIT to review your support request."
+            },
+            {
+              "seq": 35,
+              "messageId": "<d3d19c6a-ec64-4132-872f-776f618103ef@office.test>",
+              "from": "",
+              "to": "",
+              "subject": "AIIT support update",
+              "date": "",
+              "snippet": "Open AIIT to review your support request."
+            },
+            {
+              "seq": 34,
+              "messageId": "<d19e8033-b2b7-49b3-a1f1-bd68bf579c66@office.test>",
+              "from": "",
+              "to": "",
+              "subject": "AIIT support update",
+              "date": "",
+              "snippet": "Open AIIT to review your support request."
+            },
+            {
+              "seq": 33,
+              "messageId": "<phasef-during-fault-1795955410271@office.test>",
+              "from": "employee-003@office.test",
+              "to": "employee-001@office.test",
+              "subject": "Queued During IMAPS Outage [phasef-during-fault-1795955410271]",
+              "date": "",
+              "snippet": "Delivered via SMTPS to server while Employee 01 IMAPS is blocked by router."
+            },
+            {
+              "seq": 32,
+              "messageId": "<phasef-baseline-1795955404485@office.test>",
+              "from": "employee-003@office.test",
+              "to": "employee-001@office.test",
+              "subject": "Healthy Baseline Verification [phasef-baseline-1795955404485]",
+              "date": "",
+              "snippet": "Baseline test email from employee-003@office.test to employee-001@office.test."
+            },
+            {
+              "seq": 31,
+              "messageId": "<0e97e2d9-84e6-4b28-b180-047048722f39@office.test>",
+              "from": "",
+              "to": "",
+              "subject": "AIIT support update",
+              "date": "",
+              "snippet": "Open AIIT to review your support request."
+            },
+            {
+              "seq": 30,
+              "messageId": "<c653e8c2-22ce-471c-be10-6ee9ccad7112@office.test>",
+              "from": "",
+              "to": "",
+              "subject": "AIIT support update",
+              "date": "",
+              "snippet": "Open AIIT to review your support request."
+            },
+            {
+              "seq": 29,
+              "messageId": "<d07f1567-086b-4ef0-8bfe-6fc4c439b3fd@office.test>",
+              "from": "",
+              "to": "",
+              "subject": "AIIT support update",
+              "date": "",
+              "snippet": "Open AIIT to review your support request."
+            },
+            {
+              "seq": 28,
+              "messageId": "<phasef-post-recovery-1795955140681@office.test>",
+              "from": "employee-003@office.test",
+              "to": "employee-001@office.test",
+              "subject": "Post-Recovery Confirmation [phasef-post-recovery-1795955140681]",
+              "date": "",
+              "snippet": "Fresh email sent after AIIT approval-assisted router recovery."
+            },
+            {
+              "seq": 27,
+              "messageId": "<a0d5beea-bd78-491b-b29f-ea37102d6c13@office.test>",
+              "from": "",
+              "to": "",
+              "subject": "AIIT support update",
+              "date": "",
+              "snippet": "Open AIIT to review your support request."
+            },
+            {
+              "seq": 26,
+              "messageId": "<3e7695cd-afce-43ad-9e73-dc0502a76ce5@office.test>",
+              "from": "",
+              "to": "",
+              "subject": "AIIT support update",
+              "date": "",
+              "snippet": "Open AIIT to review your support request."
+            },
+            {
+              "seq": 25,
+              "messageId": "<9b8a2271-5f76-4e91-891c-2a80eed7df76@office.test>",
+              "from": "",
+              "to": "",
+              "subject": "AIIT support update",
+              "date": "",
+              "snippet": "Open AIIT to review your support request."
+            },
+            {
+              "seq": 24,
+              "messageId": "<phasef-during-fault-1795955134397@office.test>",
+              "from": "employee-003@office.test",
+              "to": "employee-001@office.test",
+              "subject": "Queued During IMAPS Outage [phasef-during-fault-1795955134397]",
+              "date": "",
+              "snippet": "Delivered via SMTPS to server while Employee 01 IMAPS is blocked by router."
+            }
+          ],
+          "elapsedMs": 1358.68
+        },
+        "files": null,
+        "directory": null,
+        "metrics": {
+          "cpuBusyPercent": 0,
+          "memoryTotalKiB": 734068,
+          "memoryAvailableKiB": 386796,
+          "memoryPinnedBytes": 0,
+          "testDiskTotalBytes": 2097152,
+          "testDiskFreeBytes": 2097152,
+          "companionAppRunning": true
+        }
+      },
+      "activeVerificationEvidence": {
+        "workstation": {
+          "employeeId": "employee-001",
+          "vmType": "dedicated-linux-vm",
+          "gatewayReachable": true,
+          "ipReachable": true,
+          "avgRttMs": 0.4,
+          "packetLossPercent": 0,
+          "dnsResolvedMail": true,
+          "httpReachable": true,
+          "mail": {
+            "dns": true,
+            "network": true,
+            "smtp": true,
+            "imap": false,
+            "smtpAuth": true,
+            "imapAuth": null,
+            "received": null
+          },
+          "mailSync": {
+            "ok": false,
+            "errorCode": "NETWORK_TIMEOUT_OR_UNREACHABLE",
+            "errorDetail": "timed out",
+            "server": "mail.office.test:2993",
+            "elapsedMs": 2514.22
+          },
+          "files": null,
+          "directory": null,
+          "metrics": {
+            "cpuBusyPercent": 0,
+            "memoryTotalKiB": 734068,
+            "memoryAvailableKiB": 386796,
+            "memoryPinnedBytes": 0,
+            "testDiskTotalBytes": 2097152,
+            "testDiskFreeBytes": 2097152,
+            "companionAppRunning": true
+          }
+        },
+        "mailServerControl": {
+          "employeeId": "employee-003",
+          "vmType": "linux-netns-endpoint",
+          "gatewayReachable": true,
+          "ipReachable": true,
+          "avgRttMs": 0.06,
+          "packetLossPercent": 0,
+          "dnsResolvedMail": true,
+          "httpReachable": true,
+          "mail": {
+            "smtp": true,
+            "imap": true,
+            "smtpAuth": true,
+            "imapAuth": true,
+            "received": null
+          },
+          "mailSync": null,
+          "files": null,
+          "directory": null,
+          "metrics": null
+        }
+      },
+      "supportWorkflowOutcome": "Escalated to ASSIGNED_TO_IT (REQ-2026-1004)",
+      "recoveryVerificationEvidence": {
+        "employeeId": "employee-001",
+        "vmType": "dedicated-linux-vm",
+        "gatewayReachable": true,
+        "ipReachable": true,
+        "avgRttMs": 0.22,
+        "packetLossPercent": 0,
+        "dnsResolvedMail": true,
+        "httpReachable": true,
+        "mail": {
+          "dns": true,
+          "network": true,
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        },
+        "mailSync": {
+          "ok": true,
+          "account": "employee-001@office.test",
+          "server": "mail.office.test:1993",
+          "resolvedIp": "10.220.22.2",
+          "count": 49,
+          "messages": [
+            {
+              "seq": 49,
+              "messageId": "<4bd9024c-a620-42ea-9c59-582d6ef677b0@office.test>",
+              "from": "",
+              "to": "",
+              "subject": "AIIT support update",
+              "date": "",
+              "snippet": "Open AIIT to review your support request."
+            },
+            {
+              "seq": 48,
+              "messageId": "<855eda5e-f069-4955-8c9a-b0001fd3d7d1@office.test>",
+              "from": "",
+              "to": "",
+              "subject": "AIIT support update",
+              "date": "",
+              "snippet": "Open AIIT to review your support request."
+            },
+            {
+              "seq": 47,
+              "messageId": "<09f88730-3909-4520-bdc2-5e1775d45687@office.test>",
+              "from": "",
+              "to": "",
+              "subject": "AIIT support update",
+              "date": "",
+              "snippet": "Open AIIT to review your support request."
+            },
+            {
+              "seq": 46,
+              "messageId": "<phasef-post-recovery-1796009418497@office.test>",
+              "from": "employee-003@office.test",
+              "to": "employee-001@office.test",
+              "subject": "Post-Recovery Confirmation [phasef-post-recovery-1796009418497]",
+              "date": "",
+              "snippet": "Fresh email sent after AIIT approval-assisted router recovery."
+            },
+            {
+              "seq": 45,
+              "messageId": "<de3373f3-5202-4667-9035-f0c97604931f@office.test>",
+              "from": "",
+              "to": "",
+              "subject": "AIIT support update",
+              "date": "",
+              "snippet": "Open AIIT to review your support request."
+            },
+            {
+              "seq": 44,
+              "messageId": "<eedb76b8-97cc-4865-a8e1-bfb098d5f7ff@office.test>",
+              "from": "",
+              "to": "",
+              "subject": "AIIT support update",
+              "date": "",
+              "snippet": "Open AIIT to review your support request."
+            },
+            {
+              "seq": 43,
+              "messageId": "<002d2f87-e835-4c33-a527-17f963b55559@office.test>",
+              "from": "",
+              "to": "",
+              "subject": "AIIT support update",
+              "date": "",
+              "snippet": "Open AIIT to review your support request."
+            },
+            {
+              "seq": 42,
+              "messageId": "<phasef-during-fault-1796009408801@office.test>",
+              "from": "employee-003@office.test",
+              "to": "employee-001@office.test",
+              "subject": "Queued During IMAPS Outage [phasef-during-fault-1796009408801]",
+              "date": "",
+              "snippet": "Delivered via SMTPS to server while Employee 01 IMAPS is blocked by router."
+            },
+            {
+              "seq": 41,
+              "messageId": "<phasef-baseline-1796009402695@office.test>",
+              "from": "employee-003@office.test",
+              "to": "employee-001@office.test",
+              "subject": "Healthy Baseline Verification [phasef-baseline-1796009402695]",
+              "date": "",
+              "snippet": "Baseline test email from employee-003@office.test to employee-001@office.test."
+            },
+            {
+              "seq": 40,
+              "messageId": "<945e9c65-e8c1-4fdd-966c-cb5113d064a7@office.test>",
+              "from": "",
+              "to": "",
+              "subject": "AIIT support update",
+              "date": "",
+              "snippet": "Open AIIT to review your support request."
+            },
+            {
+              "seq": 39,
+              "messageId": "<4deada66-8d7f-4744-8fe6-e222ba5c4b3f@office.test>",
+              "from": "",
+              "to": "",
+              "subject": "AIIT support update",
+              "date": "",
+              "snippet": "Open AIIT to review your support request."
+            },
+            {
+              "seq": 38,
+              "messageId": "<e8e2541c-4408-4c08-8175-9323eb2141b5@office.test>",
+              "from": "",
+              "to": "",
+              "subject": "AIIT support update",
+              "date": "",
+              "snippet": "Open AIIT to review your support request."
+            },
+            {
+              "seq": 37,
+              "messageId": "<phasef-post-recovery-1795955416833@office.test>",
+              "from": "employee-003@office.test",
+              "to": "employee-001@office.test",
+              "subject": "Post-Recovery Confirmation [phasef-post-recovery-1795955416833]",
+              "date": "",
+              "snippet": "Fresh email sent after AIIT approval-assisted router recovery."
+            },
+            {
+              "seq": 36,
+              "messageId": "<e00db26e-1989-455f-98e0-4e22f8a572cc@office.test>",
+              "from": "",
+              "to": "",
+              "subject": "AIIT support update",
+              "date": "",
+              "snippet": "Open AIIT to review your support request."
+            },
+            {
+              "seq": 35,
+              "messageId": "<d3d19c6a-ec64-4132-872f-776f618103ef@office.test>",
+              "from": "",
+              "to": "",
+              "subject": "AIIT support update",
+              "date": "",
+              "snippet": "Open AIIT to review your support request."
+            },
+            {
+              "seq": 34,
+              "messageId": "<d19e8033-b2b7-49b3-a1f1-bd68bf579c66@office.test>",
+              "from": "",
+              "to": "",
+              "subject": "AIIT support update",
+              "date": "",
+              "snippet": "Open AIIT to review your support request."
+            },
+            {
+              "seq": 33,
+              "messageId": "<phasef-during-fault-1795955410271@office.test>",
+              "from": "employee-003@office.test",
+              "to": "employee-001@office.test",
+              "subject": "Queued During IMAPS Outage [phasef-during-fault-1795955410271]",
+              "date": "",
+              "snippet": "Delivered via SMTPS to server while Employee 01 IMAPS is blocked by router."
+            },
+            {
+              "seq": 32,
+              "messageId": "<phasef-baseline-1795955404485@office.test>",
+              "from": "employee-003@office.test",
+              "to": "employee-001@office.test",
+              "subject": "Healthy Baseline Verification [phasef-baseline-1795955404485]",
+              "date": "",
+              "snippet": "Baseline test email from employee-003@office.test to employee-001@office.test."
+            },
+            {
+              "seq": 31,
+              "messageId": "<0e97e2d9-84e6-4b28-b180-047048722f39@office.test>",
+              "from": "",
+              "to": "",
+              "subject": "AIIT support update",
+              "date": "",
+              "snippet": "Open AIIT to review your support request."
+            },
+            {
+              "seq": 30,
+              "messageId": "<c653e8c2-22ce-471c-be10-6ee9ccad7112@office.test>",
+              "from": "",
+              "to": "",
+              "subject": "AIIT support update",
+              "date": "",
+              "snippet": "Open AIIT to review your support request."
+            },
+            {
+              "seq": 29,
+              "messageId": "<d07f1567-086b-4ef0-8bfe-6fc4c439b3fd@office.test>",
+              "from": "",
+              "to": "",
+              "subject": "AIIT support update",
+              "date": "",
+              "snippet": "Open AIIT to review your support request."
+            },
+            {
+              "seq": 28,
+              "messageId": "<phasef-post-recovery-1795955140681@office.test>",
+              "from": "employee-003@office.test",
+              "to": "employee-001@office.test",
+              "subject": "Post-Recovery Confirmation [phasef-post-recovery-1795955140681]",
+              "date": "",
+              "snippet": "Fresh email sent after AIIT approval-assisted router recovery."
+            },
+            {
+              "seq": 27,
+              "messageId": "<a0d5beea-bd78-491b-b29f-ea37102d6c13@office.test>",
+              "from": "",
+              "to": "",
+              "subject": "AIIT support update",
+              "date": "",
+              "snippet": "Open AIIT to review your support request."
+            },
+            {
+              "seq": 26,
+              "messageId": "<3e7695cd-afce-43ad-9e73-dc0502a76ce5@office.test>",
+              "from": "",
+              "to": "",
+              "subject": "AIIT support update",
+              "date": "",
+              "snippet": "Open AIIT to review your support request."
+            },
+            {
+              "seq": 25,
+              "messageId": "<9b8a2271-5f76-4e91-891c-2a80eed7df76@office.test>",
+              "from": "",
+              "to": "",
+              "subject": "AIIT support update",
+              "date": "",
+              "snippet": "Open AIIT to review your support request."
+            }
+          ],
+          "elapsedMs": 1349.72
+        },
+        "files": null,
+        "directory": null,
+        "metrics": {
+          "cpuBusyPercent": 0,
+          "memoryTotalKiB": 734068,
+          "memoryAvailableKiB": 386796,
+          "memoryPinnedBytes": 0,
+          "testDiskTotalBytes": 2097152,
+          "testDiskFreeBytes": 2097152,
+          "companionAppRunning": true
+        }
+      },
+      "recoveryAttribution": "SOCC_OPERATOR_RECOVERY",
+      "elapsedMs": 9227
+    },
+    {
+      "scenario": "Per-Device DNS Resolution Failure",
+      "faultId": "FAULT-NET-DNS-DEV-001",
+      "target": "employee-001",
+      "verdict": "PASS",
+      "baselineEvidence": {
+        "employeeId": "employee-001",
+        "vmType": "dedicated-linux-vm",
+        "gatewayReachable": true,
+        "ipReachable": true,
+        "avgRttMs": 0.23,
+        "packetLossPercent": 0,
+        "dnsResolvedMail": true,
+        "httpReachable": true,
+        "mail": {
+          "dns": true,
+          "network": true,
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        },
+        "mailSync": null,
+        "files": null,
+        "directory": null,
+        "metrics": {
+          "cpuBusyPercent": 0,
+          "memoryTotalKiB": 734068,
+          "memoryAvailableKiB": 386796,
+          "memoryPinnedBytes": 0,
+          "testDiskTotalBytes": 2097152,
+          "testDiskFreeBytes": 2097152,
+          "companionAppRunning": true
+        }
+      },
+      "activeVerificationEvidence": {
+        "affected": {
+          "employeeId": "employee-001",
+          "vmType": "dedicated-linux-vm",
+          "gatewayReachable": true,
+          "ipReachable": true,
+          "avgRttMs": 0.26,
+          "packetLossPercent": 0,
+          "dnsResolvedMail": false,
+          "httpReachable": false,
+          "mail": {
+            "dns": false,
+            "network": true,
+            "smtp": true,
+            "imap": true,
+            "smtpAuth": true,
+            "imapAuth": true,
+            "received": null
+          },
+          "mailSync": null,
+          "files": null,
+          "directory": null,
+          "metrics": {
+            "cpuBusyPercent": 0,
+            "memoryTotalKiB": 734068,
+            "memoryAvailableKiB": 386796,
+            "memoryPinnedBytes": 0,
+            "testDiskTotalBytes": 2097152,
+            "testDiskFreeBytes": 2097152,
+            "companionAppRunning": true
+          }
+        },
+        "unaffectedControl": {
+          "employeeId": "employee-005",
+          "vmType": "linux-netns-endpoint",
+          "gatewayReachable": true,
+          "ipReachable": true,
+          "avgRttMs": 0.16,
+          "packetLossPercent": 0,
+          "dnsResolvedMail": true,
+          "httpReachable": true,
+          "mail": {
+            "smtp": true,
+            "imap": true,
+            "smtpAuth": true,
+            "imapAuth": true,
+            "received": null
+          },
+          "mailSync": null,
+          "files": null,
+          "directory": null,
+          "metrics": null
+        }
+      },
+      "supportWorkflowOutcome": "Not invoked (operator verification case)",
+      "recoveryVerificationEvidence": {
+        "employeeId": "employee-001",
+        "vmType": "dedicated-linux-vm",
+        "gatewayReachable": true,
+        "ipReachable": true,
+        "avgRttMs": 0.3,
+        "packetLossPercent": 0,
+        "dnsResolvedMail": true,
+        "httpReachable": true,
+        "mail": {
+          "dns": true,
+          "network": true,
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        },
+        "mailSync": null,
+        "files": null,
+        "directory": null,
+        "metrics": {
+          "cpuBusyPercent": 0,
+          "memoryTotalKiB": 734068,
+          "memoryAvailableKiB": 386796,
+          "memoryPinnedBytes": 0,
+          "testDiskTotalBytes": 2097152,
+          "testDiskFreeBytes": 2097152,
+          "companionAppRunning": true
+        }
+      },
+      "recoveryAttribution": "SOCC_OPERATOR_RECOVERY",
+      "elapsedMs": 10075
+    },
+    {
+      "scenario": "Department DNS Resolution Failure (SBU 1)",
+      "faultId": "FAULT-NET-DNS-DEPT-002",
+      "target": "sbu-1",
+      "verdict": "PASS",
+      "baselineEvidence": {
+        "employeeId": "employee-007",
+        "vmType": "linux-netns-endpoint",
+        "gatewayReachable": true,
+        "ipReachable": true,
+        "avgRttMs": 0.04,
+        "packetLossPercent": 0,
+        "dnsResolvedMail": true,
+        "httpReachable": true,
+        "mail": {
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        },
+        "mailSync": null,
+        "files": null,
+        "directory": null,
+        "metrics": null
+      },
+      "activeVerificationEvidence": {
+        "affectedDepartmentSample": {
+          "employeeId": "employee-007",
+          "vmType": "linux-netns-endpoint",
+          "gatewayReachable": true,
+          "ipReachable": true,
+          "avgRttMs": 0.08,
+          "packetLossPercent": 0,
+          "dnsResolvedMail": false,
+          "httpReachable": true,
+          "mail": {
+            "smtp": true,
+            "imap": true,
+            "smtpAuth": true,
+            "imapAuth": true,
+            "received": null
+          },
+          "mailSync": null,
+          "files": null,
+          "directory": null,
+          "metrics": null
+        },
+        "unaffectedDepartmentControl": {
+          "employeeId": "employee-005",
+          "vmType": "linux-netns-endpoint",
+          "gatewayReachable": true,
+          "ipReachable": true,
+          "avgRttMs": 0.09,
+          "packetLossPercent": 0,
+          "dnsResolvedMail": true,
+          "httpReachable": true,
+          "mail": {
+            "smtp": true,
+            "imap": true,
+            "smtpAuth": true,
+            "imapAuth": true,
+            "received": null
+          },
+          "mailSync": null,
+          "files": null,
+          "directory": null,
+          "metrics": null
+        }
+      },
+      "supportWorkflowOutcome": "Not invoked (operator verification case)",
+      "recoveryVerificationEvidence": {
+        "employeeId": "employee-007",
+        "vmType": "linux-netns-endpoint",
+        "gatewayReachable": true,
+        "ipReachable": true,
+        "avgRttMs": 0.1,
+        "packetLossPercent": 0,
+        "dnsResolvedMail": true,
+        "httpReachable": true,
+        "mail": {
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        },
+        "mailSync": null,
+        "files": null,
+        "directory": null,
+        "metrics": null
+      },
+      "recoveryAttribution": "SOCC_OPERATOR_RECOVERY",
+      "elapsedMs": 8237
+    },
+    {
+      "scenario": "Device Network Connectivity Failure",
+      "faultId": "FAULT-NET-DISCONNECT-003",
+      "target": "employee-001",
+      "verdict": "PASS",
+      "baselineEvidence": {
+        "employeeId": "employee-001",
+        "vmType": "dedicated-linux-vm",
+        "gatewayReachable": true,
+        "ipReachable": true,
+        "avgRttMs": 0.24,
+        "packetLossPercent": 0,
+        "dnsResolvedMail": true,
+        "httpReachable": true,
+        "mail": {
+          "dns": true,
+          "network": true,
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        },
+        "mailSync": null,
+        "files": null,
+        "directory": null,
+        "metrics": {
+          "cpuBusyPercent": 0,
+          "memoryTotalKiB": 734068,
+          "memoryAvailableKiB": 386800,
+          "memoryPinnedBytes": 0,
+          "testDiskTotalBytes": 2097152,
+          "testDiskFreeBytes": 2097152,
+          "companionAppRunning": true
+        }
+      },
+      "activeVerificationEvidence": {
+        "affected": {
+          "employeeId": "employee-001",
+          "vmType": "dedicated-linux-vm",
+          "gatewayReachable": false,
+          "ipReachable": false,
+          "avgRttMs": null,
+          "packetLossPercent": 100,
+          "dnsResolvedMail": false,
+          "httpReachable": false,
+          "mail": {
+            "dns": false,
+            "network": false,
+            "smtp": false,
+            "imap": false,
+            "smtpAuth": null,
+            "imapAuth": null,
+            "received": null
+          },
+          "mailSync": null,
+          "files": null,
+          "directory": null,
+          "metrics": {
+            "cpuBusyPercent": 0,
+            "memoryTotalKiB": 734068,
+            "memoryAvailableKiB": 386800,
+            "memoryPinnedBytes": 0,
+            "testDiskTotalBytes": 2097152,
+            "testDiskFreeBytes": 2097152,
+            "companionAppRunning": true
+          }
+        },
+        "unaffectedControl": {
+          "employeeId": "employee-005",
+          "vmType": "linux-netns-endpoint",
+          "gatewayReachable": true,
+          "ipReachable": true,
+          "avgRttMs": 0.08,
+          "packetLossPercent": 0,
+          "dnsResolvedMail": true,
+          "httpReachable": true,
+          "mail": {
+            "smtp": true,
+            "imap": true,
+            "smtpAuth": true,
+            "imapAuth": true,
+            "received": null
+          },
+          "mailSync": null,
+          "files": null,
+          "directory": null,
+          "metrics": null
+        }
+      },
+      "supportWorkflowOutcome": "Not invoked (operator verification case)",
+      "recoveryVerificationEvidence": {
+        "employeeId": "employee-001",
+        "vmType": "dedicated-linux-vm",
+        "gatewayReachable": true,
+        "ipReachable": true,
+        "avgRttMs": 0.24,
+        "packetLossPercent": 0,
+        "dnsResolvedMail": true,
+        "httpReachable": true,
+        "mail": {
+          "dns": true,
+          "network": true,
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        },
+        "mailSync": null,
+        "files": null,
+        "directory": null,
+        "metrics": {
+          "cpuBusyPercent": 0,
+          "memoryTotalKiB": 734068,
+          "memoryAvailableKiB": 386800,
+          "memoryPinnedBytes": 0,
+          "testDiskTotalBytes": 2097152,
+          "testDiskFreeBytes": 2097152,
+          "companionAppRunning": true
+        }
+      },
+      "recoveryAttribution": "SOCC_OPERATOR_RECOVERY",
+      "elapsedMs": 7408
+    },
+    {
+      "scenario": "High Network Latency (180ms)",
+      "faultId": "FAULT-NET-LATENCY-004",
+      "target": "employee-001",
+      "verdict": "PASS",
+      "baselineEvidence": {
+        "employeeId": "employee-001",
+        "vmType": "dedicated-linux-vm",
+        "gatewayReachable": true,
+        "ipReachable": true,
+        "avgRttMs": 0.29,
+        "packetLossPercent": 0,
+        "dnsResolvedMail": true,
+        "httpReachable": true,
+        "mail": {
+          "dns": true,
+          "network": true,
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        },
+        "mailSync": null,
+        "files": null,
+        "directory": null,
+        "metrics": {
+          "cpuBusyPercent": 0,
+          "memoryTotalKiB": 734068,
+          "memoryAvailableKiB": 386800,
+          "memoryPinnedBytes": 0,
+          "testDiskTotalBytes": 2097152,
+          "testDiskFreeBytes": 2097152,
+          "companionAppRunning": true
+        }
+      },
+      "activeVerificationEvidence": {
+        "baselineRttMs": 0.29,
+        "observedRttMs": 184.1,
+        "affected": {
+          "employeeId": "employee-001",
+          "vmType": "dedicated-linux-vm",
+          "gatewayReachable": true,
+          "ipReachable": true,
+          "avgRttMs": 184.1,
+          "packetLossPercent": 0,
+          "dnsResolvedMail": true,
+          "httpReachable": true,
+          "mail": {
+            "dns": true,
+            "network": true,
+            "smtp": true,
+            "imap": true,
+            "smtpAuth": true,
+            "imapAuth": true,
+            "received": null
+          },
+          "mailSync": null,
+          "files": null,
+          "directory": null,
+          "metrics": {
+            "cpuBusyPercent": 0,
+            "memoryTotalKiB": 734068,
+            "memoryAvailableKiB": 386800,
+            "memoryPinnedBytes": 0,
+            "testDiskTotalBytes": 2097152,
+            "testDiskFreeBytes": 2097152,
+            "companionAppRunning": true
+          }
+        }
+      },
+      "supportWorkflowOutcome": "Not invoked (operator verification case)",
+      "recoveryVerificationEvidence": {
+        "employeeId": "employee-001",
+        "vmType": "dedicated-linux-vm",
+        "gatewayReachable": true,
+        "ipReachable": true,
+        "avgRttMs": 0.23,
+        "packetLossPercent": 0,
+        "dnsResolvedMail": true,
+        "httpReachable": true,
+        "mail": {
+          "dns": true,
+          "network": true,
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        },
+        "mailSync": null,
+        "files": null,
+        "directory": null,
+        "metrics": {
+          "cpuBusyPercent": 0,
+          "memoryTotalKiB": 734068,
+          "memoryAvailableKiB": 386800,
+          "memoryPinnedBytes": 0,
+          "testDiskTotalBytes": 2097152,
+          "testDiskFreeBytes": 2097152,
+          "companionAppRunning": true
+        }
+      },
+      "recoveryAttribution": "SOCC_OPERATOR_RECOVERY",
+      "elapsedMs": 7153
+    },
+    {
+      "scenario": "Network Packet Loss (60%)",
+      "faultId": "FAULT-NET-PKTLOSS-005",
+      "target": "employee-001",
+      "verdict": "PASS",
+      "baselineEvidence": {
+        "employeeId": "employee-001",
+        "vmType": "dedicated-linux-vm",
+        "gatewayReachable": true,
+        "ipReachable": true,
+        "avgRttMs": 0.27,
+        "packetLossPercent": 0,
+        "dnsResolvedMail": true,
+        "httpReachable": true,
+        "mail": {
+          "dns": true,
+          "network": true,
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        },
+        "mailSync": null,
+        "files": null,
+        "directory": null,
+        "metrics": {
+          "cpuBusyPercent": 0,
+          "memoryTotalKiB": 734068,
+          "memoryAvailableKiB": 386800,
+          "memoryPinnedBytes": 0,
+          "testDiskTotalBytes": 2097152,
+          "testDiskFreeBytes": 2097152,
+          "companionAppRunning": true
+        }
+      },
+      "activeVerificationEvidence": {
+        "packetLossPercent": 56,
+        "affected": {
+          "employeeId": "employee-001",
+          "vmType": "dedicated-linux-vm",
+          "gatewayReachable": true,
+          "ipReachable": true,
+          "avgRttMs": 0.41,
+          "packetLossPercent": 56,
+          "dnsResolvedMail": false,
+          "httpReachable": false,
+          "mail": {
+            "dns": true,
+            "network": true,
+            "smtp": true,
+            "imap": false,
+            "smtpAuth": null,
+            "imapAuth": null,
+            "received": null
+          },
+          "mailSync": null,
+          "files": null,
+          "directory": null,
+          "metrics": {
+            "cpuBusyPercent": 0,
+            "memoryTotalKiB": 734068,
+            "memoryAvailableKiB": 386800,
+            "memoryPinnedBytes": 0,
+            "testDiskTotalBytes": 2097152,
+            "testDiskFreeBytes": 2097152,
+            "companionAppRunning": true
+          }
+        },
+        "unaffectedControl": {
+          "employeeId": "employee-005",
+          "vmType": "linux-netns-endpoint",
+          "gatewayReachable": true,
+          "ipReachable": true,
+          "avgRttMs": 0.11,
+          "packetLossPercent": 0,
+          "dnsResolvedMail": true,
+          "httpReachable": true,
+          "mail": {
+            "smtp": true,
+            "imap": true,
+            "smtpAuth": true,
+            "imapAuth": true,
+            "received": null
+          },
+          "mailSync": null,
+          "files": null,
+          "directory": null,
+          "metrics": null
+        }
+      },
+      "supportWorkflowOutcome": "Not invoked (operator verification case)",
+      "recoveryVerificationEvidence": {
+        "employeeId": "employee-001",
+        "vmType": "dedicated-linux-vm",
+        "gatewayReachable": true,
+        "ipReachable": true,
+        "avgRttMs": 0.35,
+        "packetLossPercent": 0,
+        "dnsResolvedMail": true,
+        "httpReachable": true,
+        "mail": {
+          "dns": true,
+          "network": true,
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        },
+        "mailSync": null,
+        "files": null,
+        "directory": null,
+        "metrics": {
+          "cpuBusyPercent": 0,
+          "memoryTotalKiB": 734068,
+          "memoryAvailableKiB": 386680,
+          "memoryPinnedBytes": 0,
+          "testDiskTotalBytes": 2097152,
+          "testDiskFreeBytes": 2097152,
+          "companionAppRunning": true
+        }
+      },
+      "recoveryAttribution": "SOCC_OPERATOR_RECOVERY",
+      "elapsedMs": 23194
+    },
+    {
+      "scenario": "Selected Service Unreachable (Intranet HTTP)",
+      "faultId": "FAULT-NET-SVC-UNREACH-006",
+      "target": "employee-001",
+      "verdict": "PASS",
+      "baselineEvidence": {
+        "employeeId": "employee-001",
+        "vmType": "dedicated-linux-vm",
+        "gatewayReachable": true,
+        "ipReachable": true,
+        "avgRttMs": 0.38,
+        "packetLossPercent": 0,
+        "dnsResolvedMail": true,
+        "httpReachable": true,
+        "mail": {
+          "dns": true,
+          "network": true,
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        },
+        "mailSync": null,
+        "files": null,
+        "directory": null,
+        "metrics": {
+          "cpuBusyPercent": 0,
+          "memoryTotalKiB": 734068,
+          "memoryAvailableKiB": 386680,
+          "memoryPinnedBytes": 0,
+          "testDiskTotalBytes": 2097152,
+          "testDiskFreeBytes": 2097152,
+          "companionAppRunning": true
+        }
+      },
+      "activeVerificationEvidence": {
+        "affected": {
+          "employeeId": "employee-001",
+          "vmType": "dedicated-linux-vm",
+          "gatewayReachable": true,
+          "ipReachable": true,
+          "avgRttMs": 0.39,
+          "packetLossPercent": 0,
+          "dnsResolvedMail": true,
+          "httpReachable": false,
+          "mail": {
+            "dns": true,
+            "network": true,
+            "smtp": true,
+            "imap": true,
+            "smtpAuth": true,
+            "imapAuth": true,
+            "received": null
+          },
+          "mailSync": null,
+          "files": null,
+          "directory": null,
+          "metrics": {
+            "cpuBusyPercent": 0,
+            "memoryTotalKiB": 734068,
+            "memoryAvailableKiB": 386680,
+            "memoryPinnedBytes": 0,
+            "testDiskTotalBytes": 2097152,
+            "testDiskFreeBytes": 2097152,
+            "companionAppRunning": true
+          }
+        },
+        "unaffectedControl": {
+          "employeeId": "employee-005",
+          "vmType": "linux-netns-endpoint",
+          "gatewayReachable": true,
+          "ipReachable": true,
+          "avgRttMs": 0.06,
+          "packetLossPercent": 0,
+          "dnsResolvedMail": true,
+          "httpReachable": true,
+          "mail": {
+            "smtp": true,
+            "imap": true,
+            "smtpAuth": true,
+            "imapAuth": true,
+            "received": null
+          },
+          "mailSync": null,
+          "files": null,
+          "directory": null,
+          "metrics": null
+        }
+      },
+      "supportWorkflowOutcome": "Not invoked (operator verification case)",
+      "recoveryVerificationEvidence": {
+        "employeeId": "employee-001",
+        "vmType": "dedicated-linux-vm",
+        "gatewayReachable": true,
+        "ipReachable": true,
+        "avgRttMs": 0.29,
+        "packetLossPercent": 0,
+        "dnsResolvedMail": true,
+        "httpReachable": true,
+        "mail": {
+          "dns": true,
+          "network": true,
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        },
+        "mailSync": null,
+        "files": null,
+        "directory": null,
+        "metrics": {
+          "cpuBusyPercent": 0,
+          "memoryTotalKiB": 734068,
+          "memoryAvailableKiB": 386680,
+          "memoryPinnedBytes": 0,
+          "testDiskTotalBytes": 2097152,
+          "testDiskFreeBytes": 2097152,
+          "companionAppRunning": true
+        }
+      },
+      "recoveryAttribution": "SOCC_OPERATOR_RECOVERY",
+      "elapsedMs": 2013
+    },
+    {
+      "scenario": "Controlled Firewall Restriction (Directory/SMB)",
+      "faultId": "FAULT-NET-FW-RESTRICT-007",
+      "target": "employee-001",
+      "verdict": "PASS",
+      "baselineEvidence": {
+        "employeeId": "employee-001",
+        "vmType": "dedicated-linux-vm",
+        "gatewayReachable": true,
+        "ipReachable": true,
+        "avgRttMs": 0.26,
+        "packetLossPercent": 0,
+        "dnsResolvedMail": true,
+        "httpReachable": true,
+        "mail": {
+          "dns": true,
+          "network": true,
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        },
+        "mailSync": null,
+        "files": {
+          "ownAccess": "readable",
+          "otherAccess": "denied"
+        },
+        "directory": null,
+        "metrics": {
+          "cpuBusyPercent": 0,
+          "memoryTotalKiB": 734068,
+          "memoryAvailableKiB": 386680,
+          "memoryPinnedBytes": 0,
+          "testDiskTotalBytes": 2097152,
+          "testDiskFreeBytes": 2097152,
+          "companionAppRunning": true
+        }
+      },
+      "activeVerificationEvidence": {
+        "affected": {
+          "employeeId": "employee-001",
+          "vmType": "dedicated-linux-vm",
+          "gatewayReachable": true,
+          "ipReachable": true,
+          "avgRttMs": 0.37,
+          "packetLossPercent": 0,
+          "dnsResolvedMail": true,
+          "httpReachable": true,
+          "mail": {
+            "dns": true,
+            "network": true,
+            "smtp": true,
+            "imap": true,
+            "smtpAuth": true,
+            "imapAuth": true,
+            "received": null
+          },
+          "mailSync": null,
+          "files": {
+            "ownAccess": "unavailable",
+            "otherAccess": "unavailable"
+          },
+          "directory": null,
+          "metrics": {
+            "cpuBusyPercent": 0,
+            "memoryTotalKiB": 734068,
+            "memoryAvailableKiB": 386692,
+            "memoryPinnedBytes": 0,
+            "testDiskTotalBytes": 2097152,
+            "testDiskFreeBytes": 2097152,
+            "companionAppRunning": true
+          }
+        },
+        "unaffectedControl": {
+          "employeeId": "employee-005",
+          "vmType": "linux-netns-endpoint",
+          "gatewayReachable": true,
+          "ipReachable": true,
+          "avgRttMs": 0.2,
+          "packetLossPercent": 0,
+          "dnsResolvedMail": true,
+          "httpReachable": true,
+          "mail": {
+            "smtp": true,
+            "imap": true,
+            "smtpAuth": true,
+            "imapAuth": true,
+            "received": null
+          },
+          "mailSync": null,
+          "files": {
+            "ownAccess": "readable",
+            "otherAccess": "denied"
+          },
+          "directory": null,
+          "metrics": null
+        }
+      },
+      "supportWorkflowOutcome": "Not invoked (operator verification case)",
+      "recoveryVerificationEvidence": {
+        "employeeId": "employee-001",
+        "vmType": "dedicated-linux-vm",
+        "gatewayReachable": true,
+        "ipReachable": true,
+        "avgRttMs": 0.68,
+        "packetLossPercent": 0,
+        "dnsResolvedMail": true,
+        "httpReachable": true,
+        "mail": {
+          "dns": true,
+          "network": true,
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        },
+        "mailSync": null,
+        "files": {
+          "ownAccess": "readable",
+          "otherAccess": "denied"
+        },
+        "directory": null,
+        "metrics": {
+          "cpuBusyPercent": 0,
+          "memoryTotalKiB": 734068,
+          "memoryAvailableKiB": 386692,
+          "memoryPinnedBytes": 0,
+          "testDiskTotalBytes": 2097152,
+          "testDiskFreeBytes": 2097152,
+          "companionAppRunning": true
+        }
+      },
+      "recoveryAttribution": "SOCC_OPERATOR_RECOVERY",
+      "elapsedMs": 2695
+    },
+    {
+      "scenario": "File Server Unavailable (SMB 445)",
+      "faultId": "FAULT-SVC-FILESERVER-001",
+      "target": "office-files",
+      "verdict": "PASS",
+      "baselineEvidence": {
+        "employeeId": "employee-003",
+        "vmType": "linux-netns-endpoint",
+        "gatewayReachable": true,
+        "ipReachable": true,
+        "avgRttMs": 0.16,
+        "packetLossPercent": 0,
+        "dnsResolvedMail": true,
+        "httpReachable": true,
+        "mail": {
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        },
+        "mailSync": null,
+        "files": {
+          "ownAccess": "readable",
+          "otherAccess": "denied"
+        },
+        "directory": {
+          "available": true,
+          "identityVerified": true,
+          "locked": false,
+          "disabled": false,
+          "authenticated": true,
+          "departmentMember": true,
+          "container": "Users"
+        },
+        "metrics": null
+      },
+      "activeVerificationEvidence": {
+        "affected": {
+          "employeeId": "employee-003",
+          "vmType": "linux-netns-endpoint",
+          "gatewayReachable": true,
+          "ipReachable": true,
+          "avgRttMs": 0.1,
+          "packetLossPercent": 0,
+          "dnsResolvedMail": true,
+          "httpReachable": true,
+          "mail": {
+            "smtp": true,
+            "imap": true,
+            "smtpAuth": true,
+            "imapAuth": true,
+            "received": null
+          },
+          "mailSync": null,
+          "files": {
+            "ownAccess": "unavailable",
+            "otherAccess": "unavailable"
+          },
+          "directory": {
+            "available": true,
+            "identityVerified": true,
+            "locked": false,
+            "disabled": false,
+            "authenticated": true,
+            "departmentMember": true,
+            "container": "Users"
+          },
+          "metrics": null
+        }
+      },
+      "supportWorkflowOutcome": "Not invoked (operator verification case)",
+      "recoveryVerificationEvidence": {
+        "employeeId": "employee-003",
+        "vmType": "linux-netns-endpoint",
+        "gatewayReachable": true,
+        "ipReachable": true,
+        "avgRttMs": 0.05,
+        "packetLossPercent": 0,
+        "dnsResolvedMail": true,
+        "httpReachable": true,
+        "mail": {
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        },
+        "mailSync": null,
+        "files": {
+          "ownAccess": "readable",
+          "otherAccess": "denied"
+        },
+        "directory": {
+          "available": true,
+          "identityVerified": true,
+          "locked": false,
+          "disabled": false,
+          "authenticated": true,
+          "departmentMember": true,
+          "container": "Users"
+        },
+        "metrics": null
+      },
+      "recoveryAttribution": "SOCC_OPERATOR_RECOVERY",
+      "elapsedMs": 2390
+    },
+    {
+      "scenario": "Shared Folder Permission Failure",
+      "faultId": "FAULT-SVC-SHARE-PERM-002",
+      "target": "employee-001",
+      "verdict": "PASS",
+      "baselineEvidence": {
+        "employeeId": "employee-001",
+        "vmType": "dedicated-linux-vm",
+        "gatewayReachable": true,
+        "ipReachable": true,
+        "avgRttMs": 0.24,
+        "packetLossPercent": 0,
+        "dnsResolvedMail": true,
+        "httpReachable": true,
+        "mail": {
+          "dns": true,
+          "network": true,
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        },
+        "mailSync": null,
+        "files": {
+          "ownAccess": "readable",
+          "otherAccess": "denied"
+        },
+        "directory": null,
+        "metrics": {
+          "cpuBusyPercent": 0,
+          "memoryTotalKiB": 734068,
+          "memoryAvailableKiB": 386680,
+          "memoryPinnedBytes": 0,
+          "testDiskTotalBytes": 2097152,
+          "testDiskFreeBytes": 2097152,
+          "companionAppRunning": true
+        }
+      },
+      "activeVerificationEvidence": {
+        "affected": {
+          "employeeId": "employee-001",
+          "vmType": "dedicated-linux-vm",
+          "gatewayReachable": true,
+          "ipReachable": true,
+          "avgRttMs": 0.19,
+          "packetLossPercent": 0,
+          "dnsResolvedMail": true,
+          "httpReachable": true,
+          "mail": {
+            "dns": true,
+            "network": true,
+            "smtp": true,
+            "imap": true,
+            "smtpAuth": true,
+            "imapAuth": true,
+            "received": null
+          },
+          "mailSync": null,
+          "files": {
+            "ownAccess": "denied",
+            "otherAccess": "denied"
+          },
+          "directory": null,
+          "metrics": {
+            "cpuBusyPercent": 0,
+            "memoryTotalKiB": 734068,
+            "memoryAvailableKiB": 386684,
+            "memoryPinnedBytes": 0,
+            "testDiskTotalBytes": 2097152,
+            "testDiskFreeBytes": 2097152,
+            "companionAppRunning": true
+          }
+        },
+        "unaffectedControl": {
+          "employeeId": "employee-005",
+          "vmType": "linux-netns-endpoint",
+          "gatewayReachable": true,
+          "ipReachable": true,
+          "avgRttMs": 0.06,
+          "packetLossPercent": 0,
+          "dnsResolvedMail": true,
+          "httpReachable": true,
+          "mail": {
+            "smtp": true,
+            "imap": true,
+            "smtpAuth": true,
+            "imapAuth": true,
+            "received": null
+          },
+          "mailSync": null,
+          "files": {
+            "ownAccess": "readable",
+            "otherAccess": "denied"
+          },
+          "directory": null,
+          "metrics": null
+        }
+      },
+      "supportWorkflowOutcome": "Not invoked (operator verification case)",
+      "recoveryVerificationEvidence": {
+        "employeeId": "employee-001",
+        "vmType": "dedicated-linux-vm",
+        "gatewayReachable": true,
+        "ipReachable": true,
+        "avgRttMs": 0.15,
+        "packetLossPercent": 0,
+        "dnsResolvedMail": true,
+        "httpReachable": true,
+        "mail": {
+          "dns": true,
+          "network": true,
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        },
+        "mailSync": null,
+        "files": {
+          "ownAccess": "readable",
+          "otherAccess": "denied"
+        },
+        "directory": null,
+        "metrics": {
+          "cpuBusyPercent": 0,
+          "memoryTotalKiB": 734068,
+          "memoryAvailableKiB": 386684,
+          "memoryPinnedBytes": 0,
+          "testDiskTotalBytes": 2097152,
+          "testDiskFreeBytes": 2097152,
+          "companionAppRunning": true
+        }
+      },
+      "recoveryAttribution": "SOCC_OPERATOR_RECOVERY",
+      "elapsedMs": 3090
+    },
+    {
+      "scenario": "Test Intranet Web Service Unavailable",
+      "faultId": "FAULT-SVC-WEB-003",
+      "target": "office-http",
+      "verdict": "PASS",
+      "baselineEvidence": {
+        "employeeId": "employee-003",
+        "vmType": "linux-netns-endpoint",
+        "gatewayReachable": true,
+        "ipReachable": true,
+        "avgRttMs": 0.09,
+        "packetLossPercent": 0,
+        "dnsResolvedMail": true,
+        "httpReachable": true,
+        "mail": {
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        },
+        "mailSync": null,
+        "files": null,
+        "directory": null,
+        "metrics": null
+      },
+      "activeVerificationEvidence": {
+        "affected": {
+          "employeeId": "employee-003",
+          "vmType": "linux-netns-endpoint",
+          "gatewayReachable": true,
+          "ipReachable": true,
+          "avgRttMs": 0.07,
+          "packetLossPercent": 0,
+          "dnsResolvedMail": true,
+          "httpReachable": false,
+          "mail": {
+            "smtp": true,
+            "imap": true,
+            "smtpAuth": true,
+            "imapAuth": true,
+            "received": null
+          },
+          "mailSync": null,
+          "files": null,
+          "directory": null,
+          "metrics": null
+        }
+      },
+      "supportWorkflowOutcome": "Not invoked (operator verification case)",
+      "recoveryVerificationEvidence": {
+        "employeeId": "employee-003",
+        "vmType": "linux-netns-endpoint",
+        "gatewayReachable": true,
+        "ipReachable": true,
+        "avgRttMs": 0.14,
+        "packetLossPercent": 0,
+        "dnsResolvedMail": true,
+        "httpReachable": true,
+        "mail": {
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        },
+        "mailSync": null,
+        "files": null,
+        "directory": null,
+        "metrics": null
+      },
+      "recoveryAttribution": "SOCC_OPERATOR_RECOVERY",
+      "elapsedMs": 7318
+    },
+    {
+      "scenario": "Synthetic Directory Account Locked (Samba AD)",
+      "faultId": "FAULT-SVC-ACCT-LOCK-004",
+      "target": "employee-003",
+      "verdict": "PASS",
+      "baselineEvidence": {
+        "employeeId": "employee-003",
+        "vmType": "linux-netns-endpoint",
+        "gatewayReachable": true,
+        "ipReachable": true,
+        "avgRttMs": 0.08,
+        "packetLossPercent": 0,
+        "dnsResolvedMail": true,
+        "httpReachable": true,
+        "mail": {
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        },
+        "mailSync": null,
+        "files": null,
+        "directory": {
+          "available": true,
+          "identityVerified": true,
+          "locked": false,
+          "disabled": false,
+          "authenticated": true,
+          "departmentMember": true,
+          "container": "Users"
+        },
+        "metrics": null
+      },
+      "activeVerificationEvidence": {
+        "affected": {
+          "employeeId": "employee-003",
+          "vmType": "linux-netns-endpoint",
+          "gatewayReachable": true,
+          "ipReachable": true,
+          "avgRttMs": 0.07,
+          "packetLossPercent": 0,
+          "dnsResolvedMail": true,
+          "httpReachable": true,
+          "mail": {
+            "smtp": true,
+            "imap": true,
+            "smtpAuth": true,
+            "imapAuth": true,
+            "received": null
+          },
+          "mailSync": null,
+          "files": null,
+          "directory": {
+            "available": true,
+            "identityVerified": true,
+            "locked": true,
+            "disabled": false,
+            "authenticated": false,
+            "departmentMember": true,
+            "container": "Users"
+          },
+          "metrics": null
+        }
+      },
+      "supportWorkflowOutcome": "Not invoked (operator verification case)",
+      "recoveryVerificationEvidence": {
+        "employeeId": "employee-003",
+        "vmType": "linux-netns-endpoint",
+        "gatewayReachable": true,
+        "ipReachable": true,
+        "avgRttMs": 0.06,
+        "packetLossPercent": 0,
+        "dnsResolvedMail": true,
+        "httpReachable": true,
+        "mail": {
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        },
+        "mailSync": null,
+        "files": null,
+        "directory": {
+          "available": true,
+          "identityVerified": true,
+          "locked": false,
+          "disabled": false,
+          "authenticated": true,
+          "departmentMember": true,
+          "container": "Users"
+        },
+        "metrics": null
+      },
+      "recoveryAttribution": "SOCC_OPERATOR_RECOVERY",
+      "elapsedMs": 3059
+    },
+    {
+      "scenario": "High Endpoint CPU Usage (Bounded)",
+      "faultId": "FAULT-ENDP-CPU-001",
+      "target": "employee-001",
+      "verdict": "PASS",
+      "baselineEvidence": {
+        "employeeId": "employee-001",
+        "vmType": "dedicated-linux-vm",
+        "gatewayReachable": true,
+        "ipReachable": true,
+        "avgRttMs": 0.29,
+        "packetLossPercent": 0,
+        "dnsResolvedMail": true,
+        "httpReachable": true,
+        "mail": {
+          "dns": true,
+          "network": true,
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        },
+        "mailSync": null,
+        "files": null,
+        "directory": null,
+        "metrics": {
+          "cpuBusyPercent": 0,
+          "memoryTotalKiB": 734068,
+          "memoryAvailableKiB": 386688,
+          "memoryPinnedBytes": 0,
+          "testDiskTotalBytes": 2097152,
+          "testDiskFreeBytes": 2097152,
+          "companionAppRunning": true
+        }
+      },
+      "activeVerificationEvidence": {
+        "metrics": {
+          "cpuBusyPercent": 100,
+          "memoryTotalKiB": 734068,
+          "memoryAvailableKiB": 386688,
+          "memoryPinnedBytes": 0,
+          "testDiskTotalBytes": 2097152,
+          "testDiskFreeBytes": 2097152,
+          "companionAppRunning": true
+        }
+      },
+      "supportWorkflowOutcome": "Not invoked (operator verification case)",
+      "recoveryVerificationEvidence": {
+        "employeeId": "employee-001",
+        "vmType": "dedicated-linux-vm",
+        "gatewayReachable": true,
+        "ipReachable": true,
+        "avgRttMs": 0.33,
+        "packetLossPercent": 0,
+        "dnsResolvedMail": true,
+        "httpReachable": true,
+        "mail": {
+          "dns": true,
+          "network": true,
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        },
+        "mailSync": null,
+        "files": null,
+        "directory": null,
+        "metrics": {
+          "cpuBusyPercent": 0,
+          "memoryTotalKiB": 734068,
+          "memoryAvailableKiB": 386580,
+          "memoryPinnedBytes": 0,
+          "testDiskTotalBytes": 2097152,
+          "testDiskFreeBytes": 2097152,
+          "companionAppRunning": true
+        }
+      },
+      "recoveryAttribution": "SOCC_OPERATOR_RECOVERY",
+      "elapsedMs": 1965
+    },
+    {
+      "scenario": "High Endpoint Memory Pressure (Bounded 32 MiB)",
+      "faultId": "FAULT-ENDP-MEM-002",
+      "target": "employee-001",
+      "verdict": "PASS",
+      "baselineEvidence": {
+        "employeeId": "employee-001",
+        "vmType": "dedicated-linux-vm",
+        "gatewayReachable": true,
+        "ipReachable": true,
+        "avgRttMs": 0.34,
+        "packetLossPercent": 0,
+        "dnsResolvedMail": true,
+        "httpReachable": true,
+        "mail": {
+          "dns": true,
+          "network": true,
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        },
+        "mailSync": null,
+        "files": null,
+        "directory": null,
+        "metrics": {
+          "cpuBusyPercent": 0,
+          "memoryTotalKiB": 734068,
+          "memoryAvailableKiB": 386580,
+          "memoryPinnedBytes": 0,
+          "testDiskTotalBytes": 2097152,
+          "testDiskFreeBytes": 2097152,
+          "companionAppRunning": true
+        }
+      },
+      "activeVerificationEvidence": {
+        "baselineAvailableKiB": 386580,
+        "observedMetrics": {
+          "cpuBusyPercent": 6.2,
+          "memoryTotalKiB": 734068,
+          "memoryAvailableKiB": 353596,
+          "memoryPinnedBytes": 33554432,
+          "testDiskTotalBytes": 2097152,
+          "testDiskFreeBytes": 2097152,
+          "companionAppRunning": true
+        },
+        "dropKiB": 32984
+      },
+      "supportWorkflowOutcome": "Not invoked (operator verification case)",
+      "recoveryVerificationEvidence": {
+        "employeeId": "employee-001",
+        "vmType": "dedicated-linux-vm",
+        "gatewayReachable": true,
+        "ipReachable": true,
+        "avgRttMs": 0.18,
+        "packetLossPercent": 0,
+        "dnsResolvedMail": true,
+        "httpReachable": true,
+        "mail": {
+          "dns": true,
+          "network": true,
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        },
+        "mailSync": null,
+        "files": null,
+        "directory": null,
+        "metrics": {
+          "cpuBusyPercent": 0,
+          "memoryTotalKiB": 734068,
+          "memoryAvailableKiB": 384192,
+          "memoryPinnedBytes": 0,
+          "testDiskTotalBytes": 2097152,
+          "testDiskFreeBytes": 2097152,
+          "companionAppRunning": true
+        }
+      },
+      "recoveryAttribution": "SOCC_OPERATOR_RECOVERY",
+      "elapsedMs": 1512
+    },
+    {
+      "scenario": "Workstation Companion Application Unavailable",
+      "faultId": "FAULT-ENDP-APP-003",
+      "target": "employee-001",
+      "verdict": "PASS",
+      "baselineEvidence": {
+        "employeeId": "employee-001",
+        "vmType": "dedicated-linux-vm",
+        "gatewayReachable": true,
+        "ipReachable": true,
+        "avgRttMs": 0.2,
+        "packetLossPercent": 0,
+        "dnsResolvedMail": true,
+        "httpReachable": true,
+        "mail": {
+          "dns": true,
+          "network": true,
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        },
+        "mailSync": null,
+        "files": null,
+        "directory": null,
+        "metrics": {
+          "cpuBusyPercent": 0,
+          "memoryTotalKiB": 734068,
+          "memoryAvailableKiB": 384192,
+          "memoryPinnedBytes": 0,
+          "testDiskTotalBytes": 2097152,
+          "testDiskFreeBytes": 2097152,
+          "companionAppRunning": true
+        }
+      },
+      "activeVerificationEvidence": {
+        "metrics": {
+          "cpuBusyPercent": 0,
+          "memoryTotalKiB": 734068,
+          "memoryAvailableKiB": 394704,
+          "memoryPinnedBytes": 0,
+          "testDiskTotalBytes": 2097152,
+          "testDiskFreeBytes": 2097152,
+          "companionAppRunning": false
+        }
+      },
+      "supportWorkflowOutcome": "Not invoked (operator verification case)",
+      "recoveryVerificationEvidence": {
+        "employeeId": "employee-001",
+        "vmType": "dedicated-linux-vm",
+        "gatewayReachable": true,
+        "ipReachable": true,
+        "avgRttMs": 0.36,
+        "packetLossPercent": 0,
+        "dnsResolvedMail": true,
+        "httpReachable": true,
+        "mail": {
+          "dns": true,
+          "network": true,
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        },
+        "mailSync": null,
+        "files": null,
+        "directory": null,
+        "metrics": {
+          "cpuBusyPercent": 0,
+          "memoryTotalKiB": 734068,
+          "memoryAvailableKiB": 394716,
+          "memoryPinnedBytes": 0,
+          "testDiskTotalBytes": 2097152,
+          "testDiskFreeBytes": 2097152,
+          "companionAppRunning": true
+        }
+      },
+      "recoveryAttribution": "SOCC_OPERATOR_RECOVERY",
+      "elapsedMs": 1843
+    },
+    {
+      "scenario": "Disposable 2 MiB Test Volume Disk Exhaustion",
+      "faultId": "FAULT-ENDP-DISK-004",
+      "target": "employee-001",
+      "verdict": "PASS",
+      "baselineEvidence": {
+        "employeeId": "employee-001",
+        "vmType": "dedicated-linux-vm",
+        "gatewayReachable": true,
+        "ipReachable": true,
+        "avgRttMs": 4.08,
+        "packetLossPercent": 0,
+        "dnsResolvedMail": true,
+        "httpReachable": true,
+        "mail": {
+          "dns": true,
+          "network": true,
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        },
+        "mailSync": null,
+        "files": null,
+        "directory": null,
+        "metrics": {
+          "cpuBusyPercent": 0,
+          "memoryTotalKiB": 734068,
+          "memoryAvailableKiB": 394716,
+          "memoryPinnedBytes": 0,
+          "testDiskTotalBytes": 2097152,
+          "testDiskFreeBytes": 2097152,
+          "companionAppRunning": true
+        }
+      },
+      "activeVerificationEvidence": {
+        "metrics": {
+          "cpuBusyPercent": 0,
+          "memoryTotalKiB": 734068,
+          "memoryAvailableKiB": 394632,
+          "memoryPinnedBytes": 0,
+          "testDiskTotalBytes": 2097152,
+          "testDiskFreeBytes": 0,
+          "companionAppRunning": true
+        }
+      },
+      "supportWorkflowOutcome": "Not invoked (operator verification case)",
+      "recoveryVerificationEvidence": {
+        "employeeId": "employee-001",
+        "vmType": "dedicated-linux-vm",
+        "gatewayReachable": true,
+        "ipReachable": true,
+        "avgRttMs": 0.24,
+        "packetLossPercent": 0,
+        "dnsResolvedMail": true,
+        "httpReachable": true,
+        "mail": {
+          "dns": true,
+          "network": true,
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        },
+        "mailSync": null,
+        "files": null,
+        "directory": null,
+        "metrics": {
+          "cpuBusyPercent": 0,
+          "memoryTotalKiB": 734068,
+          "memoryAvailableKiB": 394632,
+          "memoryPinnedBytes": 0,
+          "testDiskTotalBytes": 2097152,
+          "testDiskFreeBytes": 2097152,
+          "companionAppRunning": true
+        }
+      },
+      "recoveryAttribution": "SOCC_OPERATOR_RECOVERY",
+      "elapsedMs": 1546
+    },
+    {
+      "scenario": "Windows Desktop Outlook Profile Scenario",
+      "faultId": "FAULT-WIN-OUTLOOK-001",
+      "target": "windows-workstation-01",
+      "verdict": "UNSUPPORTED",
+      "reason": "Host is Apple Silicon arm64 (8 GiB RAM, ~7.4 GiB free disk) with no licensed Windows 11 ARM VM or Outlook desktop client provisioned.",
+      "elapsedMs": 24
+    },
+    {
+      "scenario": "Infrastructure Adapter Failure Handling (Unreachable VM Adapter -> FAILED, Never ACTIVE)",
+      "verdict": "PASS",
+      "evidence": {
+        "httpStatus": 409,
+        "state": "FAILED",
+        "history": [
+          {
+            "state": "DRAFT",
+            "at": "2026-11-30T03:32:01.920Z",
+            "detail": "Created by operator"
+          },
+          {
+            "state": "FAILED",
+            "at": "2026-11-30T03:32:01.933Z",
+            "detail": "Precondition failed: Target endpoint telemetry is unreachable"
+          }
+        ]
+      }
+    },
+    {
+      "scenario": "Unauthorized Fault Injection Rejection (Anonymous, AIIT Integration Token, Employee Workstation Plane)",
+      "verdict": "PASS",
+      "injectionEvidence": {
+        "anonymousStatus": 403,
+        "integrationTokenStatus": 403,
+        "employeePlaneStatus": 403
+      }
+    },
+    {
+      "scenario": "Duplicate Request Idempotency Handling",
+      "verdict": "PASS",
+      "evidence": {
+        "instanceId": "9e028a01-db95-4098-99fb-cbc8bd45bffb",
+        "idempotentReplay": true
+      }
+    },
+    {
+      "scenario": "Conflicting Fault Rejection",
+      "verdict": "PASS",
+      "evidence": {
+        "httpStatus": 409,
+        "error": "Conflicts with active fault FAULT-MAIL-INCOMING-001 (mail-incoming-block) on employee-001"
+      }
+    },
+    {
+      "scenario": "Multiple-Device Isolation (employee-001 + employee-003 faulted, employee-005 healthy)",
+      "verdict": "PASS",
+      "evidence": {
+        "unaffectedEmployee05Mail": {
+          "dns": true,
+          "network": true,
+          "smtp": true,
+          "imap": true,
+          "smtpAuth": true,
+          "imapAuth": true,
+          "received": null
+        }
+      }
+    },
+    {
+      "scenario": "Emergency Recovery Across Multiple Active Faults",
+      "verdict": "PASS",
+      "evidence": {
+        "ok": true,
+        "restoredFaultIds": [
+          "9e028a01-db95-4098-99fb-cbc8bd45bffb",
+          "144f44ff-e469-4a32-a11f-1ef9bfd2e444"
+        ],
+        "unresolvedFailures": [],
+        "adapterStatus": {
+          "ok": true,
+          "router": {
+            "ok": true,
+            "errors": []
+          },
+          "employeeVm": {
+            "ok": true,
+            "activeEndpointFaults": []
+          }
+        },
+        "verifiedAt": "2026-11-30T03:32:12.128Z"
+      }
+    },
+    {
+      "scenario": "Fault Expiry and Automatic TTL Rollback (15s TTL)",
+      "verdict": "PASS",
+      "evidence": {
+        "instanceId": "6f309203-e257-401e-aa42-0d4a542616df",
+        "finalState": "EXPIRED",
+        "attribution": "AUTOMATIC_TTL_EXPIRY",
+        "recoveryEvidence": {
+          "employeeId": "employee-001",
+          "vmType": "dedicated-linux-vm",
+          "gatewayReachable": true,
+          "ipReachable": true,
+          "avgRttMs": 1.99,
+          "packetLossPercent": 0,
+          "dnsResolvedMail": true,
+          "httpReachable": true,
+          "mail": {
+            "dns": true,
+            "network": true,
+            "smtp": true,
+            "imap": true,
+            "smtpAuth": true,
+            "imapAuth": true,
+            "received": null
+          },
+          "mailSync": null,
+          "files": null,
+          "directory": null,
+          "metrics": {
+            "cpuBusyPercent": 0,
+            "memoryTotalKiB": 734068,
+            "memoryAvailableKiB": 394640,
+            "memoryPinnedBytes": 0,
+            "testDiskTotalBytes": 2097152,
+            "testDiskFreeBytes": 2097152,
+            "companionAppRunning": true
+          }
+        }
+      }
+    },
+    {
+      "scenario": "Bridge Reload / Interruption Recovery (SIGHUP)",
+      "verdict": "PASS",
+      "evidence": {
+        "beforeRunId": "bd262361c5fa8f20",
+        "afterRunId": "f77d8e94eb943436",
+        "state": "connected"
+      }
+    },
+    {
+      "scenario": "PostgreSQL Database Interruption & Recovery",
+      "verdict": "PASS",
+      "evidence": {
+        "dbDownObserved": true,
+        "postRecoveryAuthStatus": 200
+      }
+    },
+    {
+      "scenario": "SOCC & AIIT Worker Restart During an Active Fault",
+      "verdict": "PASS",
+      "evidence": {
+        "instanceId": "6aa73aff-f847-449c-af24-0043098a9c00",
+        "survivedRestartAs": "ACTIVE",
+        "postRestartRollbackState": "RESOLVED"
+      }
+    },
+    {
+      "scenario": "Unaffected Host Mac Network & DNS Integrity",
+      "verdict": "PASS",
+      "evidence": {
+        "before": {
+          "dnsSha256": "ae8211e21e9589370a1603ca6f24b2aa6738fd9d6e1526dde4a6a4a0b9f83be9",
+          "defaultRoutes": "default            192.168.69.1       UGScg                 en0"
+        },
+        "after": {
+          "dnsSha256": "ae8211e21e9589370a1603ca6f24b2aa6738fd9d6e1526dde4a6a4a0b9f83be9",
+          "defaultRoutes": "default            192.168.69.1       UGScg                 en0"
+        }
+      }
+    }
+  ],
+  "hostAfter": {
+    "dnsSha256": "ae8211e21e9589370a1603ca6f24b2aa6738fd9d6e1526dde4a6a4a0b9f83be9",
+    "defaultRoutes": "default            192.168.69.1       UGScg                 en0"
+  },
+  "completedAt": "2026-11-30T03:33:12.054Z"
+}

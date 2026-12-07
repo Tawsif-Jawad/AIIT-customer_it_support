@@ -1,18 +1,21 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { DevelopmentEmailTransport } from '../../../packages/connectors/src/index.ts';
 import { createRehearsalSmtp } from './rehearsal-smtp.ts';
-import { connectPostgres } from '../../api/src/postgres-runtime.ts';
+import { OfficeDiagnosticWorker } from './office-diagnostic-worker.ts';
+import { connectWorkerPostgres } from './postgres-config.ts';
 
 async function run() {
+  const production = process.env.NODE_ENV === 'production';
   const rehearsalSmtp = createRehearsalSmtp();
-  const client = await connectPostgres();
+  const client = await connectWorkerPostgres();
   try {
     const { NotificationWorker } = await import('./notification-worker.ts');
-    const transport = rehearsalSmtp ?? new DevelopmentEmailTransport({
+    const transport = production ? undefined : rehearsalSmtp ?? new DevelopmentEmailTransport({
       mode: 'mock', smtpHost: 'localhost', smtpPort: 1025,
       fromAddress: 'noreply@local.dev.invalid', retainMockMessages: false,
     });
     const worker = new NotificationWorker(client, transport);
+    const officeDiagnostics = new OfficeDiagnosticWorker(client);
     let stopping = false;
     const stop = () => { stopping = true; };
     process.once('SIGINT', stop);
@@ -20,17 +23,18 @@ async function run() {
     let ready: boolean | undefined;
     while (!stopping) {
       try {
+        const diagnosed = await officeDiagnostics.runOnce();
         const worked = await worker.runOnce();
         if (!ready) {
           const states = await client.notificationJob.groupBy({ by: ['state'], _count: { _all: true } });
           const counts = Object.fromEntries(states.map(row => [row.state, row._count._all]));
           console.log(JSON.stringify({
-            event: 'WORKER_READY', storageMode: 'postgres', transport: rehearsalSmtp ? transport.providerName : 'mock', environment: process.env.NODE_ENV,
+            event: 'WORKER_READY', storageMode: 'postgres', transport: transport ? rehearsalSmtp?.providerName ?? 'mock' : 'disabled', environment: process.env.NODE_ENV,
             queued: counts.QUEUED ?? 0, processing: counts.PROCESSING ?? 0, failed: counts.FAILED ?? 0,
           }));
           ready = true;
         }
-        if (!worked) await delay(500);
+        if (!worked && !diagnosed) await delay(500);
       } catch {
         if (ready !== false) console.error(JSON.stringify({ event: 'WORKER_UNAVAILABLE', code: 'OUTBOX_OPERATION_FAILED' }));
         ready = false;

@@ -28,7 +28,7 @@ export const datasetSchema = z.strictObject({
 
 export type EvaluationCase = z.infer<typeof caseschema>;
 const multilingualDatasetSchema = z.strictObject({
-  version: z.enum(['aiit-multilingual-v2', 'aiit-reasoning-r1']),
+  version: z.enum(['aiit-multilingual-v2', 'aiit-reasoning-r1', 'aiit-core-coverage-v1']),
   seed: z.null(),
   provenance: z.enum(['Codex-authored development fixtures', 'reviewer-managed private bundle']),
   cases: z.array(caseschema.extend({

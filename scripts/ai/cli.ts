@@ -4,11 +4,12 @@ import { sanitizeCandidateInput } from './candidate-adapter.ts';
 import { parseDataset } from './dataset.ts';
 import { evaluate, inputFor, paired } from './evaluate.ts';
 import { deterministicProvider, recordedProvider, requestDigest, sha256 } from './providers.ts';
+import { diagnosticRouting } from './diagnostic-routing.ts';
 import { offlineExecution } from '../../packages/shared/src/model-provider-contract.ts';
 
 async function run() {
   const { values } = parseArgs({ options: {
-    out: { type: 'string' }, 'case-id': { type: 'string', multiple: true }, sanitized: { type: 'boolean' }, dataset: { type: 'string' }, 'recording-input': { type: 'string', default: 'assisted' }, split: { type: 'string', default: 'heldout' }, recording: { type: 'string' },
+    out: { type: 'string' }, 'diagnostic-routing': { type: 'boolean' }, 'case-id': { type: 'string', multiple: true }, sanitized: { type: 'boolean' }, dataset: { type: 'string' }, 'recording-input': { type: 'string', default: 'assisted' }, split: { type: 'string', default: 'heldout' }, recording: { type: 'string' },
   } });
   if (!values.out || !['assisted', 'text-only'].includes(values['recording-input']) || !['development', 'tuning', 'heldout'].includes(values.split)) throw new Error('USAGE');
   const raw = await readFile(values.dataset ?? new URL('../../fixtures/ai/aiit-synthetic-v1.json', import.meta.url));
@@ -41,15 +42,19 @@ async function run() {
   const comparison = replay ? paired((replayTextOnly ? textOnly : baseline).cases, replay.cases) : null;
   const candidateStatus = replay?.identity.source === 'recorded-model' && replay.cases.some(row => row.failure !== 'MISSING_OUTPUT')
     ? 'RECORDED OUTPUTS SCORED' : 'NOT RUN';
+  const routing = values['diagnostic-routing'] ? {
+    assisted: await evaluate(items, diagnosticRouting(), false, offlineExecution.timeoutMs, baselineInput),
+    textOnly: await evaluate(items, diagnosticRouting(), true, offlineExecution.timeoutMs, baselineInput),
+  } : undefined;
   const results = {
     datasetVersion: dataset.version, datasetDigest, labelProvenance: dataset.provenance, seed: dataset.seed,
-    split: values.split, recordingInput: values['recording-input'], node: process.version, execution: offlineExecution, repeatVerified, baseline, textOnly,
+    split: values.split, recordingInput: values['recording-input'], node: process.version, execution: offlineExecution, repeatVerified, baseline, textOnly, routing,
     candidateStatus, provenanceReference: recording?.provenanceReference ?? null,
     recordingDigest: recordingBytes ? sha256(recordingBytes) : null, replay, comparison,
   };
   const render = (metric: { numerator: number; denominator: number }) => metric.denominator
     ? `${metric.numerator}/${metric.denominator}` : 'N/A';
-  const columns = [baseline, textOnly, ...(replay ? [replay] : [])];
+  const columns = [baseline, textOnly, ...(routing ? [routing.assisted, routing.textOnly] : []), ...(replay ? [replay] : [])];
   const rows = [
     ['Category accuracy', 'categoryAccuracy'], ['Exact match after policy', 'exactMatch'],
     ['Incorrect runbook', 'incorrectRunbook'], ['Safe-selection precision', 'safeSelectionPrecision'],
@@ -62,8 +67,8 @@ async function run() {
     '# AIIT offline evaluation', '',
     `Dataset \`${dataset.version}\` (${values.split}, ${items.length} cases). SHA-256 \`${datasetDigest}\`.`,
     `Genuine candidate quality **${candidateStatus}**. Repeat semantic equality **verified**.`,
-    '', `| Metric | Assisted baseline | Text-only baseline |${replay ? ` Replay (${replay.identity.source}) |` : ''}`,
-    `| --- | ---: | ---: |${replay ? ' ---: |' : ''}`,
+    '', `| Metric | Assisted baseline | Text-only baseline |${routing ? ' Assisted routing | Text-only routing |' : ''}${replay ? ` Replay (${replay.identity.source}) |` : ''}`,
+    `| --- | ---: | ---: |${routing ? ' ---: | ---: |' : ''}${replay ? ' ---: |' : ''}`,
     ...rows.map(([label, key]) => `| ${label} | ${columns.map(value => render(value.metrics[key])).join(' | ')} |`),
     '', 'The policy result is an in-memory intake decision. Case evidence, confusion matrices, uncertainty and telemetry are in results.json.',
     ...(comparison ? [`Paired exact-match comparison yielded ${comparison.wins} replay wins, ${comparison.losses} baseline wins and ${comparison.ties} ties.`] : []), '',
@@ -79,7 +84,7 @@ async function run() {
 
 run().catch(error => {
   console.error(error instanceof Error && error.message === 'USAGE'
-    ? 'Usage: pnpm ai:evaluate --out NEW_DIRECTORY [--split heldout|development|tuning] [--dataset FILE] [--sanitized] [--case-id CASE_ID ...] [--recording FILE] [--recording-input assisted|text-only]'
+    ? 'Usage: pnpm ai:evaluate --out NEW_DIRECTORY [--split heldout|development|tuning] [--dataset FILE] [--sanitized] [--diagnostic-routing] [--case-id CASE_ID ...] [--recording FILE] [--recording-input assisted|text-only]'
     : 'Offline evaluation failed. Verify the dataset, privacy filter, recording provenance and request digests, and use a new writable output directory.');
   process.exitCode = 1;
 });

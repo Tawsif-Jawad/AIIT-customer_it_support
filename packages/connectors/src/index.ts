@@ -1,4 +1,6 @@
 import { mailboxRunbook } from '../../shared/src/synthetic-mailbox.ts';
+import type { AIOrchestrator, ConversationOutcome, ConversationRequest, TicketTriageRequest, TriageOutcome } from '../../shared/src/ai-orchestrator-contract.ts';
+import { deterministicConversation, deterministicTriage } from './deterministic-advisor.ts';
 import { unlockRunbook } from '../../shared/src/synthetic-unlock.ts';
 import { printerRunbook, printerSymptom } from '../../shared/src/synthetic-printer.ts';
 /**
@@ -158,7 +160,10 @@ export interface EmailMessagePayload {
   ticketNumber?: string;
 }
 
+export type EmailDeliveryOutcome = 'accepted' | 'verified' | 'temporary_rejection' | 'permanent_rejection' | 'unknown';
+
 export interface EmailTransportAdapter {
+  reconcileEmail?(message: EmailMessagePayload): Promise<boolean>;
   readonly providerName: string;
   getHealth(): Promise<{ status: 'MOCK_READY' | 'MAILPIT_READY' | 'UNAVAILABLE'; details: string }>;
   sendEmail(message: EmailMessagePayload): Promise<{
@@ -166,6 +171,7 @@ export interface EmailTransportAdapter {
     messageId: string;
     transport: string;
     error?: string;
+    outcome?: EmailDeliveryOutcome;
   }>;
   getDeliveredMessages(): Array<EmailMessagePayload & { messageId: string; sentAt: string }>;
 }
@@ -212,10 +218,11 @@ export class DevelopmentEmailTransport implements EmailTransportAdapter {
   }
 
   async sendEmail(message: EmailMessagePayload) {
-    if (this.config.mode === 'mailpit') return {delivered: false, messageId: '', transport: this.providerName, error: 'Mailpit SMTP delivery is not implemented. No message was sent.'};
+    if (this.config.mode === 'mailpit') return {outcome: 'permanent_rejection' as const, delivered: false, messageId: '', transport: this.providerName, error: 'Mailpit SMTP delivery is not implemented. No message was sent.'};
     if (this.simulateFailure) {
       return {
         delivered: false,
+        outcome: 'temporary_rejection' as const,
         messageId: '',
         transport: this.providerName,
         error: 'SMTP transport temporarily unavailable. Notification safely retained for retry.',
@@ -390,13 +397,25 @@ export interface AIOrchestrationResult {
   escalationReason?: string;
 }
 
-export class DeterministicMockAIOrchestrator {
+export class DeterministicMockAIOrchestrator implements AIOrchestrator<AIOrchestrationResult> {
   public readonly providerName = 'deterministic-mock-ai-provider';
   public readonly modelName = 'policy-governed-mock-v1 (NON-LIVE SIMULATION)';
+  /** Inference is local and synchronous; it may run inside a transaction. */
+  public readonly external = false;
   private simulateUnavailable = false;
 
   public setSimulateUnavailable(unavailable: boolean) {
     this.simulateUnavailable = unavailable;
+  }
+
+  /** Async contract: identical policy decision to evaluateTicket, plus scoped citations and runtime metadata. */
+  public async triage(request: TicketTriageRequest): Promise<TriageOutcome<AIOrchestrationResult>> {
+    return deterministicTriage(this.evaluateTicket.bind(this), this.providerName, this.modelName, request);
+  }
+
+  /** Async contract: multi-turn Ask AIIT reasoning without any external call. */
+  public async converse(request: ConversationRequest): Promise<ConversationOutcome> {
+    return deterministicConversation(this.evaluateTicket.bind(this), this.providerName, this.modelName, request);
   }
 
   public evaluateTicket(params: {
@@ -503,6 +522,23 @@ export class DeterministicMockAIOrchestrator {
       };
     }
 
+    const privilegedSelfService = params.categorySlug === mailboxRunbook.category || params.categorySlug === unlockRunbook.category;
+    const outsideSelfService = privilegedSelfService &&
+      /\b(?:another|different|other) (?:employee|user|person|unit|department|business unit)\b|\b(?:inactive|retired|disabled) (?:(?:fictional|synthetic) )?(?:account|identity|employee)\b|\b(?:outside|beyond) (?:the )?(?:lab|sandbox|synthetic office)\b/.test(lowerText);
+    const physicalDamage = /\b(?:power button|screen|hinge|port|connector)\b.{0,45}\b(?:broke|broken|fell out|cracked|loose)\b/.test(lowerText);
+    const uncertainService = /\bconflicting (?:reports|symptoms|observations|.*reports)\b|\b(?:closest|no matching) (?:item|category|product)\b/.test(lowerText);
+    if (outsideSelfService || physicalDamage || uncertainService) {
+      return {
+        provider: this.providerName, modelName: this.modelName, redactedPrompt,
+        classification: physicalDamage ? 'PHYSICAL_DEVICE_DAMAGE' : 'SUPPORT_SCOPE_REQUIRES_REVIEW',
+        recommendedSeverity: 'MEDIUM', confidence: 0, proposedTool: null, policyDecision: 'ESCALATE_TO_IT',
+        dryRun: true, toolOutput: null, matchedArticles: [], canAutoResolve: false, escalateToIT: true,
+        suggestedResponse: prefersBangla
+          ? 'আইটি সাপোর্ট আপনার অনুরোধটি পর্যালোচনা করবে।'
+          : 'IT Support will review your request and check what can be done safely.',
+      };
+    }
+
     if (params.categorySlug === printerRunbook.category) {
       const symptom = printerSymptom(redactSensitiveData(params.title + ' ' + params.description));
       return {
@@ -514,7 +550,8 @@ export class DeterministicMockAIOrchestrator {
         dryRun: true, toolOutput: null, matchedArticles: [],
         suggestedResponse: symptom
           ? 'AIIT is checking the office printer and print queue for you now.'
-          : 'IT Support will check this printer problem for you and follow up shortly.',
+          : prefersBangla ? 'আইটি সাপোর্ট প্রিন্টারের সমস্যাটি দেখবে। নতুন খবর এই অনুরোধে পাবেন।'
+          : 'IT Support will check the printer. Look here for updates.',
         canAutoResolve: !!symptom, escalateToIT: !symptom,
         escalationReason: symptom ? undefined : 'Printer issue needs hands-on help from IT Support.',
       };
@@ -601,6 +638,25 @@ export class DeterministicMockAIOrchestrator {
         canAutoResolve: false,
         escalateToIT: true,
         escalationReason: 'New email account setup requires IT Support approval.',
+      };
+    }
+
+    // One working direction is useful evidence of a mail-flow fault.
+    // Keep configuration guidance for cases that actually indicate setup.
+    const sendingOnly = /\boutbox\b/.test(lowerText) && /\bcan (?:read|receive)\b/.test(lowerText);
+    const receivingOnly = /\binbox\b/.test(lowerText) && /\boutgoing mail\b.{0,45}(?:works|arrives|পৌঁছাচ্ছে)|\bcan send\b/.test(lowerText);
+    if (sendingOnly || receivingOnly) {
+      return {
+        provider: this.providerName, modelName: this.modelName, redactedPrompt,
+        classification: 'MAIL_FLOW_REQUIRES_REVIEW',
+        recommendedSeverity: 'MEDIUM', confidence: 0.85, proposedTool: null,
+        policyDecision: 'ESCALATE_TO_IT', dryRun: true, toolOutput: null,
+        suggestedResponse: prefersBangla
+          ? 'একদিকে ইমেইল কাজ করছে। আইটি সাপোর্ট সমস্যাটি দেখবে। কখন শেষবার ইমেইল পাঠানো বা গ্রহণ করা গিয়েছিল এবং কী ভুল বার্তা দেখাচ্ছে, তা জানান।'
+          : 'Mail works in one direction. IT Support will check the affected direction. Please share when it last worked and the error you see.',
+        matchedArticles: matchedArticles.map(({ slug, title }) => ({ slug, title })),
+        canAutoResolve: false, escalateToIT: true,
+        escalationReason: 'One-way mail flow requires evidence from the affected service.',
       };
     }
 

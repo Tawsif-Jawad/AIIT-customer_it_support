@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Copy to ~/Library/LaunchAgents/ and replace __HOME__ / __NODE__ / __AIIT_DIR__ / __PORTAL_URL__.
+     Enrollment credentials stay in the agent's own credential file; this plist holds none. -->
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.upstra.aiit.agent</string>
+  <key>ProgramArguments</key><array>
+    <string>__NODE__</string><string>__AIIT_DIR__/apps/worker/src/agent-cli.ts</string>
+  </array>
+  <key>WorkingDirectory</key><string>__AIIT_DIR__</string>
+  <key>EnvironmentVariables</key><dict>
+    <key>AIIT_AGENT_STATUS_FILE</key><string>__HOME__/Library/Application Support/AIIT/agent-status.json</string>
+    <key>AIIT_PORTAL_URL</key><string>__PORTAL_URL__</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardErrorPath</key><string>__HOME__/Library/Logs/AIIT/agent.log</string>
+</dict></plist>

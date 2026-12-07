@@ -1,0 +1,46 @@
+{
+  "bootId": "7e1074ee58660d58598e3356ede4770e",
+  "freeBytes": 4096,
+  "probe": "ENOSPC",
+  "duplicateDiagnosticReused": true,
+  "boundaryBefore": {
+    "authorizations": 0,
+    "repairs": 0
+  },
+  "boundaryAfter": {
+    "authorizations": 0,
+    "repairs": 0
+  },
+  "priorPlanner": {
+    "selectionMechanism": "CONFIGURED_MOCK_AI_WITH_REGISTRY_MAP",
+    "aiProvider": "deterministic-mock-ai-provider",
+    "aiClassification": "REQUIRES_HUMAN_IT_FULFILLMENT",
+    "recommendedRepair": null,
+    "canAutoExecuteDiagnostic": false
+  },
+  "advisory": {
+    "executionMode": "DETERMINISTIC_EVIDENCE",
+    "ticketId": "ticket-26271afb-ed71-4f9a-a6ba-0f77078c4823",
+    "deviceId": "device-e016bd96-636d-4505-a51b-023bd6a3b0d8",
+    "authorization": "NOT_GRANTED",
+    "dispatchAllowed": false,
+    "assessment": "FILESYSTEM_PRESSURE_CONFIRMED_AFFECTED_PATH_UNCONFIRMED",
+    "followup": "diag.system.approved_cache_capacity",
+    "findings": [
+      {
+        "mount": "/var/lib/aiit-agent/tmp",
+        "usedPercent": 100
+      }
+    ],
+    "evidence": [
+      {
+        "jobId": "exec-41b669cf-679c-406e-87bf-e9f65e4a1c55",
+        "commandId": "diag.system.disk_storage",
+        "finishedAt": "2026-12-02T12:54:44.616+06:00",
+        "trust": "LEGACY"
+      }
+    ],
+    "candidate": null,
+    "escalateToIT": true
+  }
+}

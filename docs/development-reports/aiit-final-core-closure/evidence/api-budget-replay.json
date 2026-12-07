@@ -1,0 +1,45 @@
+{
+  "design": {
+    "incidents": 28,
+    "ticks": 15,
+    "tickSeconds": 4,
+    "foregroundReadsPerTick": 4,
+    "budgetPerAddressPerMinute": 250,
+    "storage": "PostgreSQL",
+    "timing": "simulated minute on real localhost HTTP"
+  },
+  "baseline": {
+    "counts": {
+      "bridge": {
+        "200": 232,
+        "429": 332
+      },
+      "foreground": {
+        "200": 16,
+        "429": 44
+      }
+    },
+    "abuseRejected": false,
+    "p95Ms": {
+      "bridge": 8.085709000000406,
+      "foreground": 6.600666000000274
+    },
+    "linked": 28
+  },
+  "candidate": {
+    "counts": {
+      "bridge": {
+        "200": 112
+      },
+      "foreground": {
+        "200": 60
+      }
+    },
+    "abuseRejected": true,
+    "p95Ms": {
+      "bridge": 7.719042000000627,
+      "foreground": 8.06920799999989
+    },
+    "linked": 28
+  }
+}

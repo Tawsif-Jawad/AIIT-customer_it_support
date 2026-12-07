@@ -1,0 +1,247 @@
+{
+ "manifestPoll": {
+  "heartbeatOk": true,
+  "executedJobId": "exec-5c97a4c1-02f2-4135-8359-4e069e2ea805"
+ },
+ "selfApprovalApi": {
+  "status": 403,
+  "code": "FORBIDDEN"
+ },
+ "employeeBeforeApproval": false,
+ "approverDecision": {
+  "status": 200,
+  "body": {
+   "approval": {
+    "id": "approval-e896b885-a3e4-4540-9023-cc1ba747112a",
+    "ticketId": "ticket-6fb2ea14-4673-427a-abbc-722cb9b25825",
+    "actionType": "TERMINAL_EXEC:repair.system.cleanup_approved_temp",
+    "requiredRole": "CTO",
+    "status": "APPROVED",
+    "requestedById": "fixture-it-requester",
+    "approverId": "fixture-cto-approver",
+    "justification": "Cache exhaustion confirmed by sealed diagnostics; manifest reviewed.",
+    "decisionNotes": "Reviewed device, incident, manifest digest and limits (fixture approver).",
+    "decidedAt": "2026-12-02T08:15:41.876Z",
+    "createdAt": "2026-12-02T08:15:41.104Z",
+    "expiresAt": "2026-12-02T08:45:41.104Z",
+    "actionParams": {
+     "actionType": "TERMINAL_EXEC:repair.system.cleanup_approved_temp",
+     "deviceId": "device-ca91f415-c6f6-45eb-bb76-90aa61fac7c3",
+     "commandId": "repair.system.cleanup_approved_temp",
+     "commandVersion": "1.2.0",
+     "parameters": {
+      "tempScope": "aiit-agent-cache",
+      "manifestDigest": "763ef9b5f766e6f049d6bea2bb54aabb91017cd5140e3e2a1b4788311b718326"
+     },
+     "ticketId": "ticket-6fb2ea14-4673-427a-abbc-722cb9b25825",
+     "incidentId": "incident-2d1-fixture",
+     "manifestJobId": "exec-5c97a4c1-02f2-4135-8359-4e069e2ea805",
+     "repairPolicy": "HIGH_SEVERITY_ELEVATED_APPROVAL"
+    },
+    "actionParamsHash": "dffafb8c243b0eeb520e52ab2200e6c7bfdd7c110c53b3d03a5f9d6af06be5fc",
+    "consumedAt": "2026-12-02T08:15:41.876Z",
+    "expectedVersion": 1
+   }
+  }
+ },
+ "poll0": {
+  "heartbeatOk": true,
+  "executedJobId": "exec-fbaf1aff-f753-4010-a2b1-982e25b63914"
+ },
+ "poll1": {
+  "heartbeatOk": true,
+  "executedJobId": "exec-9d79a79b-372c-4b17-b834-dbfc2a1b5d6a"
+ },
+ "poll2": {
+  "heartbeatOk": true,
+  "executedJobId": "exec-772b1d4c-d843-4a97-8240-662d03501550"
+ },
+ "poll3": {
+  "heartbeatOk": true,
+  "executedJobId": null
+ },
+ "repair": {
+  "state": "IT_REQUIRED",
+  "jobId": "exec-fbaf1aff-f753-4010-a2b1-982e25b63914",
+  "approvalId": "approval-e896b885-a3e4-4540-9023-cc1ba747112a",
+  "commandId": "repair.system.cleanup_approved_temp",
+  "commandVersion": "1.2.0",
+  "manifestDigest": "763ef9b5f766e6f049d6bea2bb54aabb91017cd5140e3e2a1b4788311b718326",
+  "manifestFiles": 2,
+  "manifestBytes": 600000,
+  "requestedById": "fixture-it-requester",
+  "requestedAt": "2026-12-02T08:15:41.104Z",
+  "history": [
+   {
+    "state": "AWAITING_APPROVAL",
+    "at": "2026-12-02T08:15:41.104Z"
+   },
+   {
+    "state": "APPROVED",
+    "at": "2026-12-02T08:15:41.876Z"
+   },
+   {
+    "state": "QUEUED",
+    "at": "2026-12-02T08:15:41.876Z"
+   },
+   {
+    "state": "EXECUTING",
+    "at": "2026-12-02T08:15:41.897Z"
+   },
+   {
+    "state": "AWAITING_VERIFICATION",
+    "at": "2026-12-02T08:15:41.913Z",
+    "reason": "Approved by fixture-cto-approver (approval-e896b885-a3e4-4540-9023-cc1ba747112a); queued for agent dispatch."
+   },
+   {
+    "state": "VERIFICATION_FAILED",
+    "at": "2026-12-02T08:15:41.959Z"
+   },
+   {
+    "state": "IT_REQUIRED",
+    "at": "2026-12-02T08:15:41.959Z"
+   }
+  ],
+  "verificationJobIds": [
+   "exec-9d79a79b-372c-4b17-b834-dbfc2a1b5d6a",
+   "exec-772b1d4c-d843-4a97-8240-662d03501550"
+  ],
+  "before": {
+   "freeBytes": 29571276800,
+   "totalBytes": 494384795648
+  },
+  "execution": {
+   "outcome": "COMPLETED",
+   "removedCount": 2,
+   "freedBytes": 600000,
+   "stopCode": null
+  },
+  "verificationRequestedAt": "2026-12-02T08:15:41.913Z",
+  "after": {
+   "freeBytes": 29587517440,
+   "totalBytes": 494384795648,
+   "mountUsedPercent": null
+  },
+  "recovered": false,
+  "notified": [
+   "IT_REQUIRED"
+  ]
+ },
+ "remainingCacheFiles": [
+  "entry-002.bin"
+ ],
+ "sentinelIntact": true,
+ "repairJobs": [
+  {
+   "status": "SUCCEEDED",
+   "approvalId": "approval-e896b885-a3e4-4540-9023-cc1ba747112a",
+   "stdout": "[Pre-Check diag.system.cleanup_manifest] exit=0\n{\"adapter\":\"bounded-cleanup@1.2.0\",\"mode\":\"execute\",\"outcome\":\"COMPLETED\",\"manifestDigest\":\"763ef9b5f766e6f049d6bea2bb54aabb91017cd5140e3e2a1b4788311b718326\",\"listed\":2,\"removed\":[\"entry-000.bin\",\"entry-001.bin\"],\"removedCount\":2,\"freedBytes\":600000,\"stopReason\":null,\"stopCode\":null,\"before\":{\"freeBytes\":29586927616,\"totalBytes\":494384795648},\"after\":{\"freeBytes\":29586919424,\"totalBytes\":494384795648}}"
+  }
+ ],
+ "audit": [
+  {
+   "action": "REPAIR_MANIFEST_REQUESTED",
+   "actorRole": "IT_ADMIN",
+   "details": {
+    "incidentId": "incident-2d1-fixture",
+    "deviceId": "device-ca91f415-c6f6-45eb-bb76-90aa61fac7c3"
+   }
+  },
+  {
+   "action": "REPAIR_REQUESTED",
+   "actorRole": "IT_ADMIN",
+   "details": {
+    "incidentId": "incident-2d1-fixture",
+    "approvalId": "approval-e896b885-a3e4-4540-9023-cc1ba747112a",
+    "requiredRole": "CTO",
+    "commandVersion": "1.2.0",
+    "manifestDigest": "763ef9b5f766e6f049d6bea2bb54aabb91017cd5140e3e2a1b4788311b718326"
+   }
+  },
+  {
+   "action": "REPAIR_LIFECYCLE_QUEUED",
+   "actorRole": "SYSTEM_SERVICE",
+   "details": {
+    "incidentId": "incident-2d1-fixture",
+    "jobId": "exec-fbaf1aff-f753-4010-a2b1-982e25b63914",
+    "from": "AWAITING_APPROVAL"
+   }
+  },
+  {
+   "action": "APPROVAL_APPROVED",
+   "actorRole": "CTO",
+   "details": {
+    "ticketId": "ticket-6fb2ea14-4673-427a-abbc-722cb9b25825",
+    "actionType": "TERMINAL_EXEC:repair.system.cleanup_approved_temp",
+    "decisionNotes": "Reviewed device, incident, manifest digest and limits (fixture approver)."
+   }
+  },
+  {
+   "action": "REPAIR_LIFECYCLE_EXECUTING",
+   "actorRole": "SYSTEM_SERVICE",
+   "details": {
+    "incidentId": "incident-2d1-fixture",
+    "jobId": "exec-fbaf1aff-f753-4010-a2b1-982e25b63914",
+    "from": "QUEUED"
+   }
+  },
+  {
+   "action": "REPAIR_VERIFICATION_QUEUED",
+   "actorRole": "SYSTEM_SERVICE",
+   "details": {
+    "incidentId": "incident-2d1-fixture",
+    "jobId": "exec-fbaf1aff-f753-4010-a2b1-982e25b63914",
+    "verificationJobId": "exec-9d79a79b-372c-4b17-b834-dbfc2a1b5d6a",
+    "commandId": "diag.system.disk_storage"
+   }
+  },
+  {
+   "action": "REPAIR_LIFECYCLE_AWAITING_VERIFICATION",
+   "actorRole": "SYSTEM_SERVICE",
+   "details": {
+    "incidentId": "incident-2d1-fixture",
+    "jobId": "exec-fbaf1aff-f753-4010-a2b1-982e25b63914",
+    "from": "EXECUTING"
+   }
+  },
+  {
+   "action": "REPAIR_VERIFICATION_QUEUED",
+   "actorRole": "SYSTEM_SERVICE",
+   "details": {
+    "incidentId": "incident-2d1-fixture",
+    "jobId": "exec-fbaf1aff-f753-4010-a2b1-982e25b63914",
+    "verificationJobId": "exec-772b1d4c-d843-4a97-8240-662d03501550",
+    "commandId": "diag.system.approved_cache_capacity"
+   }
+  },
+  {
+   "action": "REPAIR_LIFECYCLE_IT_REQUIRED",
+   "actorRole": "SYSTEM_SERVICE",
+   "details": {
+    "incidentId": "incident-2d1-fixture",
+    "jobId": "exec-fbaf1aff-f753-4010-a2b1-982e25b63914",
+    "from": "AWAITING_VERIFICATION"
+   }
+  }
+ ],
+ "notifications": [
+  {
+   "recipientId": "fixture-it-requester",
+   "subject": "Storage problem needs IT",
+   "body": "The approved cleanup did not produce a verified recovery. IT intervention is required; do not retry without reconciling the endpoint."
+  },
+  {
+   "recipientId": "user-emp-tawsif",
+   "subject": "Storage problem needs IT",
+   "body": "AIIT could not confirm that the storage problem on your computer is fixed. IT will follow up with you."
+  }
+ ],
+ "employeeView": [
+  {
+   "state": "IT_REQUIRED",
+   "updatedAt": "2026-12-02T08:15:41.959Z",
+   "recovered": false
+  }
+ ],
+ "pageErrors": []
+}

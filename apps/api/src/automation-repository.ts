@@ -327,7 +327,12 @@ export class AutomationRepository {
       if (user?.isActive && user.sbuId === run.sbuId) {
         await tx.notification.create({ data: {
           ticketId: run.ticketId, recipientId: user.id, recipientEmail: user.email,
-          channel: 'IN_APP_ONLY', subject: 'Synthetic automation update', body: message,
+          channel: 'IN_APP_ONLY',
+          subject: user.preferredLanguage === 'bn' ? 'আপনার অনুরোধের নতুন খবর' : 'Synthetic automation update',
+          body: user.preferredLanguage === 'bn'
+            ? (awaitingFeedback ? 'AIIT আপনার অনুরোধে নতুন তথ্য দিয়েছে। অনুরোধটি খুলে দেখুন এবং সমস্যা ঠিক হয়েছে কি না জানান।'
+              : 'AIIT আপনার অনুরোধটি আইটি সাপোর্টের কাছে পাঠিয়েছে। পরবর্তী খবর অনুরোধে দেখতে পাবেন।')
+            : message,
           status: 'QUEUED', job: { create: { id: randomUUID() } },
         } });
       }
