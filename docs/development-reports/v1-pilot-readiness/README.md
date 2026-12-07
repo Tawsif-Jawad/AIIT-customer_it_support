@@ -4,7 +4,19 @@ Evidence recorded 7 December 2026. **Release verdict: NO-GO. Corporate pilot ver
 
 The production image and Ubuntu terminal changes were validated at `ef5f9004323c2a2c1df7530448b749edd6b5dabe` in [Draft PR #25](https://github.com/Tawsif-Jawad/AIIT-customer_it_support/pull/25), targeting personal `origin/development`. The owner-approved gate changes were implemented at `6ffbc3c2a225c2ea62d1aeddc9e4c5192a758861`.
 
-The application and production image checks are green. Keep the PR in draft while the lab security findings and required-check policy are unresolved. Production worker startup remains separately blocked by the existing PostgreSQL environment boundary. Corporate pilot approval also depends on independent Gemini evaluation, Windows hardware, signed macOS distribution, and verified backup restoration.
+The earlier application and production image checks were green. Keep the PR in draft while the lab security findings and required-check policy are unresolved. The worker-specific production PostgreSQL guard is now implemented. Corporate pilot approval also depends on independent Gemini evaluation, Windows hardware, signed macOS distribution, and verified backup restoration.
+
+## Final candidate integration
+
+The release branch fast-forwarded through both Ollama commits to `31d0965ffc6952e9547918124a29d03caf1e3b29`. The production worker implementation is `4f1cb3a313d7897f46ed9fef7324ee3b03f9f514`. The documentation-only commit follows this implementation. Check the PR for the final head and hosted run conclusions.
+
+The release owner supplied live verification of `qwen2.5:3b` at **6.7 seconds, $0**. This was reported with the Ollama handoff. The final integration checks use mocked model transports and disposable PostgreSQL, with no live Ollama or Gemini calls during automated tests.
+
+The production worker requires `STORAGE_MODE=postgres`, a dedicated authenticated database role, and `sslmode=require&sslaccept=strict` on `DATABASE_URL`. It accepts literal loopback and private IPv4 endpoints, or a named endpoint matching `AIIT_WORKER_POSTGRES_ALLOWED_HOST`. A private CA can be supplied as an absolute `sslcert` path mounted into the container. Startup still checks the schema, enabled SQL triggers, ticket counter, abuse tables, and login flow table. The API keeps its existing PostgreSQL environment restrictions, and `agent:dev` retains its production block.
+
+Local candidate checks passed typecheck, lint, build, Prisma validation, both dependency audits, 540 Node and PostgreSQL tests, and 49 standard browser tests. A production-mode worker also reached `WORKER_READY` against an authenticated disposable PostgreSQL server with a private CA and certificate verification. PostgreSQL confirmed the worker session used TLS.
+
+Set `MAIL_PROVIDER=disabled` for a production worker, or leave it unset. The worker processes SLA and configured diagnostic work while leaving notification delivery jobs unclaimed. Production SMTP is outside this configuration. [Prisma 6 PostgreSQL TLS settings](https://www.prisma.io/docs/orm/v6/overview/databases/postgresql)
 
 ## Ubuntu terminal and production image verification
 
@@ -68,7 +80,7 @@ Local checks ran in a detached worktree at consolidation SHA `840249dce7615272cf
 
 ## Container security boundary
 
-The three production Dockerfiles use a pinned Debian builder and a pinned Chainguard Node 26 runtime source. They run as UID and GID 65532, and their final images exclude npm, node-gyp, development dependencies, and local environment data. The final filesystem retains vendor package inventory for scanning. The API and web keep their loopback binding and authenticated HTTPS ingress design. A read-only deployment of the JSON API needs a writable mount at `/app/.data`. The worker's existing guard rejects PostgreSQL with `NODE_ENV=production`. The scan pass verifies image contents and does not authorize changing that guard.
+The three production Dockerfiles use a pinned Debian builder and a pinned Chainguard Node 26 runtime source. They run as UID and GID 65532, and their final images exclude npm, node-gyp, development dependencies, and local environment data. The final filesystem retains vendor package inventory for scanning. The API and web keep their loopback binding and authenticated HTTPS ingress design. A read-only deployment of the JSON API needs a writable mount at `/app/.data`. The worker now uses the separate production PostgreSQL policy documented above.
 
 | Stage | Exact base reference for all three images |
 | --- | --- |
@@ -98,4 +110,4 @@ Historical scan counts are from the named jobs. The earlier inventory identifies
 | External backup | PENDING | Owner to provide the external backup location, a verified checksum manifest, and a restore verification record. No migration was performed. |
 | Controlled corporate pilot | BLOCKED | Clear or formally resolve all applicable gates, approve the image and lab boundary, record the exact reviewed release SHA and rollback procedure, and give written authorization for a defined pilot scope and isolation controls. |
 
-**Next owner action.** Confirm how the failing lab-only check applies to the draft PR, resolve the lab findings for any required check, and obtain review before merging into `development`. Before deployment, bind the scanned image digests to the release and review production worker storage configuration within the isolation policy. Promotion to `main` follows the permanent PR, review, and CI process. Corporate pilot authorization remains a separate written decision after the pilot gates close.
+**Next owner action.** Confirm how the failing lab-only check applies to the draft PR, resolve the lab findings for any required check, and obtain review before merging into `development`. Before deployment, bind the scanned image digests to the release and configure and verify the worker's approved TLS database endpoint. Promotion to `main` follows the permanent PR, review, and CI process. Corporate pilot authorization remains a separate written decision after the pilot gates close.
