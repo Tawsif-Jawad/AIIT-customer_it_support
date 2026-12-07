@@ -1,3 +1,4 @@
+import { openWorkspaceTab } from './workspace-navigation.ts';
 import {test as baseTest,expect,type Page} from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -49,8 +50,7 @@ async function signIn(page:Page,email=employee){
  await page.fill('#login-email-input',email);await page.click('#login-submit-btn');await expect(page.locator('#workspace-section')).toBeVisible();
 }
 async function tab(page:Page,name:string){
- if(await page.locator('body').evaluate(el=>innerWidth<768&&!el.classList.contains('nav-open')))await page.click('#app-menu');
- await page.click(`button[data-tab="${name}"]`);await expect(page.locator('#tab-'+name)).toBeVisible();
+ await openWorkspaceTab(page, name);await expect(page.locator('#tab-'+name)).toBeVisible();
 }
 async function shot(page:Page,name:string){if(process.env.AIIT_AUDIT_EVIDENCE_DIR){const dir=path.resolve(process.env.AIIT_AUDIT_EVIDENCE_DIR,'screenshots');fs.mkdirSync(dir,{recursive:true});await page.screenshot({path:path.join(dir,name+'.png'),fullPage:true});}}
 async function create(page:Page,title:string,category='cat-outlook-config'){
@@ -102,7 +102,7 @@ test('ticket details show an error after a failed load and can be retried', asyn
 });
 
 test('browser customer creates and rejects mock resolution without IT privileges',async({page})=>{
- await signIn(page,customer);await tab(page,'assets');await expect(page.locator('#assets-container')).toContainText('No equipment');await create(page,'Customer audit Outlook question');await page.click('#btn-reopen-it');await expect(page.getByTestId('detail-ticket-status')).toHaveText('ASSIGNED_TO_IT');
+ await signIn(page,customer);await tab(page,'assets');await expect(page.locator('#assets-container')).toContainText('This account has no office equipment');await create(page,'Customer audit Outlook question');await page.click('#btn-reopen-it');await expect(page.getByTestId('detail-ticket-status')).toHaveText('ASSIGNED_TO_IT');
  await expect(page.locator('#btn-start-progress')).toHaveCount(0);await expect(page.locator('#tab-btn-approvals')).toBeHidden();await shot(page,'customer-desktop');
 });
 test('browser IT approval/internal note/escalation and CTO review share persisted ticket',async({page})=>{
@@ -123,14 +123,58 @@ test('AU08 logout failure remains signed in and shows retry feedback',async({pag
 });
 test('assistant creates a mock request; catalog start and recoverable panel errors work',async({page})=>{
  await signIn(page);await tab(page,'catalog');await page.locator('[data-service="cat-outlook-config"]').click();await expect(page.locator('#tab-create')).toBeVisible();
- await tab(page,'assistant');await page.selectOption('#assistant-category','cat-outlook-config');await page.selectOption('#assistant-service-osPlatform','macOS');await page.fill('#assistant-input','How do I configure Outlook TLS for this synthetic audit?');await page.locator('#assistant-form button').click();await expect(page.locator('#assistant-messages')).toContainText('MOCK AI RECOMMENDATION');await page.click('#assistant-view-ticket');await expect(page.locator('#ticket-detail-container')).toContainText('Outlook');
+ await tab(page,'assistant');
+ await page.locator('#assistant-input').fill('How do I configure Outlook TLS for this synthetic audit?');
+ await page.locator('#assistant-input').press('Enter');
+ await page.getByRole('button',{name:'Open an IT Support request',exact:true}).click();
+ await page.getByRole('button',{name:'Mac',exact:true}).click();
+ await expect(page.locator('#assistant-view-ticket')).toBeVisible();
+ await page.locator('#assistant-input').fill("I don't understand.");
+ await page.locator('#assistant-input').press('Enter');
+ await expect(page.locator('#assistant-messages')).toContainText('Open this request');
+ await page.reload();
+ await expect(page.locator('#workspace-section')).toBeVisible();
+ await tab(page,'assistant');
+ await expect(page.locator('#assistant-messages')).toContainText("I don't understand.");
+ await page.getByRole('button',{name:'Show the step again',exact:true}).click();
+ await page.getByRole('button',{name:'Done',exact:true}).click();
+ const pending = page.getByRole('button',{name:'Yes, it works now',exact:true});
+ await expect(pending).toBeVisible();
+ const title = 'How do I configure Outlook TLS for this synthetic audit?';
+ const matches = await (await page.request.get('/api/tickets?search='+encodeURIComponent(title))).json();
+ expect(matches.items).toHaveLength(1);
+ const evidence = 'The browser still works, but the configuration screen shows certificate warning 42.';
+ await page.locator('#assistant-input').fill(evidence);
+ await page.locator('#assistant-input').press('Enter');
+ await expect(page.locator('#assistant-messages')).toContainText('Your message was added to this request');
+ const continued = await (await page.request.get('/api/tickets/'+matches.items[0].id)).json();
+ expect(continued.ticket.status).toBe('RESOLVED_PENDING_CONFIRMATION');
+ expect(continued.comments.filter((comment:{body:string})=>comment.body===evidence)).toHaveLength(1);
+ const change = await page.request.post('/api/tickets/'+matches.items[0].id+'/transition',{
+  headers:{origin:new URL(page.url()).origin}, data:{status:'REOPENED'},
+ });
+ expect(change.ok()).toBe(true);
+ const stale = page.waitForResponse(r=>r.url().endsWith('/transition')&&r.request().method()==='POST');
+ await pending.click();
+ expect((await stale).status()).toBe(409);
+ await expect(page.locator('#assistant-context')).toContainText('IT Support Will Help You');
+ await page.click('#assistant-view-ticket');
+ await expect(page.locator('#ticket-detail-container')).toContainText('Outlook');
  await page.route('**/api/assets',route=>route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:{message:'Synthetic panel outage'}})}));await tab(page,'assets');await expect(page.locator('#assets-container')).toContainText('Synthetic panel outage');await page.unroute('**/api/assets');await page.getByRole('button',{name:'Try again',exact:true}).click();await expect(page.locator('#assets-container table')).toBeVisible();
 });
 for(const width of [320,390,768,1440])test(`responsive landing/workspace, menu and keyboard at ${width}px`,async({page})=>{
  await page.setViewportSize({width,height:900});await page.goto('/');await expect(page.locator('h1')).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  for(const href of await page.locator('a[href^="#"]').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('href')))){if(href&&href!=='#')expect(await page.locator(href).count()).toBeGreaterThan(0);}
  await signIn(page);await tab(page,'catalog');expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
- if(width<768){await page.click('#app-menu');await page.keyboard.press('Escape');await expect(page.locator('#app-menu')).toBeFocused();}
+ const more = page.locator('#nav-more-label');
+ await more.focus();
+ await page.keyboard.press('Enter');
+ await expect(page.locator('#tab-btn-kb')).toBeVisible();
+ await page.keyboard.press('Tab');
+ await expect(page.locator('#tab-btn-create')).toBeFocused();
+ await page.keyboard.press('Escape');
+ await expect(more).toBeFocused();
+ await expect(page.locator('#tab-btn-kb')).toBeHidden();
  await shot(page,'workspace-'+width);
 });
 
@@ -160,7 +204,7 @@ test('ticket filters, pagination, keyboard activation and required form fields w
 test('sampled text contrast is measured without assuming whole-app accessibility',async({page})=>{
  await signIn(page);
  const samples=[];
- for(const selector of ['#workspace-greeting','#workspace-context','#quick-create'])samples.push(await page.locator(selector).evaluate(el=>{
+ for(const selector of ['#home-welcome','.home-hero > p','#quick-help-ask'])samples.push(await page.locator(selector).evaluate(el=>{
   const rgb=(value:string)=>value.match(/[\d.]+/g)!.map(Number);let bg=[255,255,255];let parent:Element|null=el;
   while(parent){const c=rgb(getComputedStyle(parent).backgroundColor);if(c.length<4||c[3]>0){bg=c.slice(0,3).map((n,i)=>n*(c[3]??1)+255*(1-(c[3]??1)));break;}parent=parent.parentElement;}
   const style=getComputedStyle(el),fg=rgb(style.color);const lum=(c:number[])=>c.map(n=>{const s=n/255;return s<=0.04045?s/12.92:((s+0.055)/1.055)**2.4;}).reduce((n,v,i)=>n+v*[0.2126,0.7152,0.0722][i],0);
@@ -236,9 +280,26 @@ test('Support retries authentication after a temporary API outage', async ({ pag
   await page.getByRole('link', { name: /^Get support/ }).click();
   await expect(page.locator('#auth-mode-notice')).toContainText('Sign-in is temporarily unavailable');
   await expect(page.locator('#login-submit-btn')).toBeHidden();
-  await page.getByRole('button', { name: 'Retry health' }).click();
+  await page.getByRole('button', { name: 'Try again', exact: true }).click();
   await expect(page.locator('#login-submit-btn')).toBeEnabled();
   await page.locator('#login-email-input').fill(employee);
   await page.locator('#login-submit-btn').click();
   await expect(page.getByTestId('active-user-badge')).toContainText('Synthetic Employee');
+});
+
+test('a stale detail confirmation refreshes the assigned request without closing it', async ({ page }) => {
+  await signIn(page);
+  const ticket = await create(page, 'Outlook TLS setup detail confirmation concurrency');
+  await expect(page.locator('#btn-confirm-close')).toBeVisible();
+  const changed = await page.request.post('/api/tickets/' + ticket.id + '/transition', {
+    headers: { origin: new URL(page.url()).origin }, data: { status: 'REOPENED' },
+  });
+  expect(changed.ok()).toBe(true);
+  const stale = page.waitForResponse(response =>
+    response.url().endsWith('/' + ticket.id + '/transition') && response.request().method() === 'POST');
+  await page.locator('#btn-confirm-close').click();
+  expect((await stale).status()).toBe(409);
+  await expect(page.locator('#global-feedback')).toContainText('The request now shows its latest status.');
+  await expect(page.getByTestId('detail-ticket-status')).toHaveText('ASSIGNED_TO_IT');
+  await expect(page.locator('#btn-confirm-close')).toHaveCount(0);
 });

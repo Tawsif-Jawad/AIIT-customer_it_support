@@ -1,0 +1,801 @@
+{
+  "base": "http://127.0.0.1:13320",
+  "results": [
+    {
+      "text": "My internet is not working.",
+      "questions": 2,
+      "steps": 5,
+      "category": "cat-internet-conn",
+      "description": "My internet is not working.",
+      "required": [
+        {
+          "id": "ticket-service-connectionType",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-floorLocation",
+          "value": ""
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-connectionType",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-floorLocation",
+          "value": ""
+        }
+      ],
+      "http": 201,
+      "status": "AI_HANDLING",
+      "answer": "AIIT is checking the internet connection. Check this request again in a moment.",
+      "complete": true,
+      "screenshot": "after-case-01.png"
+    },
+    {
+      "text": "I cannot connect to Wi-Fi.",
+      "questions": 1,
+      "steps": 4,
+      "category": "cat-internet-conn",
+      "description": "I cannot connect to Wi-Fi.",
+      "required": [
+        {
+          "id": "ticket-service-connectionType",
+          "value": "Corporate Wi-Fi"
+        },
+        {
+          "id": "ticket-service-floorLocation",
+          "value": ""
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-connectionType",
+          "value": "Corporate Wi-Fi"
+        },
+        {
+          "id": "ticket-service-floorLocation",
+          "value": ""
+        }
+      ],
+      "http": 201,
+      "status": "AI_HANDLING",
+      "answer": "AIIT is checking the internet connection. Check this request again in a moment.",
+      "complete": true,
+      "screenshot": "after-case-02.png"
+    },
+    {
+      "text": "I cannot send emails.",
+      "questions": 1,
+      "steps": 4,
+      "category": "cat-outlook-config",
+      "description": "I cannot send emails.",
+      "required": [
+        {
+          "id": "ticket-service-osPlatform",
+          "value": ""
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-osPlatform",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-outlookVersion",
+          "value": ""
+        }
+      ],
+      "http": 201,
+      "status": "ASSIGNED_TO_IT",
+      "answer": "IT Support will check this for you. Look here for updates.",
+      "complete": true,
+      "screenshot": "after-case-03.png"
+    },
+    {
+      "text": "My Outlook is not opening.",
+      "questions": 1,
+      "steps": 4,
+      "category": "cat-outlook-config",
+      "description": "My Outlook is not opening.",
+      "required": [
+        {
+          "id": "ticket-service-osPlatform",
+          "value": ""
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-osPlatform",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-outlookVersion",
+          "value": ""
+        }
+      ],
+      "http": 201,
+      "status": "ASSIGNED_TO_IT",
+      "answer": "IT Support will check this for you. Look here for updates.",
+      "complete": true,
+      "screenshot": "after-case-04.png"
+    },
+    {
+      "text": "My computer is very slow.",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-hardware-incident",
+      "description": "My computer is very slow.",
+      "required": [
+        {
+          "id": "ticket-service-impactedSystems",
+          "value": "My office computer"
+        },
+        {
+          "id": "ticket-service-sbuWideImpact",
+          "value": "false"
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-impactedSystems",
+          "value": "My office computer"
+        },
+        {
+          "id": "ticket-service-sbuWideImpact",
+          "value": "false"
+        }
+      ],
+      "http": 201,
+      "status": "ASSIGNED_TO_IT",
+      "answer": "This request needs hands-on help from a member of our IT Support team. We have sent your request to IT Support, and someone will follow up with you shortly.",
+      "complete": true,
+      "screenshot": "after-case-05.png"
+    },
+    {
+      "text": "I cannot print my document.",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-synthetic-printer-queue",
+      "description": "I cannot print my document.",
+      "required": [],
+      "fields": [],
+      "http": 201,
+      "status": "ASSIGNED_TO_IT",
+      "answer": "IT Support will check the printer. Look here for updates.",
+      "complete": true,
+      "screenshot": "after-case-06.png"
+    },
+    {
+      "text": "I forgot my password.",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-ad-account",
+      "description": "I forgot my password.",
+      "required": [
+        {
+          "id": "ticket-service-targetAdGroup",
+          "value": "Office account / shared resource"
+        },
+        {
+          "id": "ticket-service-businessJustification",
+          "value": "Required for daily office work"
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-targetAdGroup",
+          "value": "Office account / shared resource"
+        },
+        {
+          "id": "ticket-service-businessJustification",
+          "value": "Required for daily office work"
+        }
+      ],
+      "http": 201,
+      "status": "ASSIGNED_TO_IT",
+      "answer": "To keep your account safe, password and access changes are reviewed by a person on the IT Support team. We have sent your request to IT Support for approval. Please never share your password or one-time codes in messages.",
+      "complete": true,
+      "screenshot": "after-case-07.png"
+    },
+    {
+      "text": "I cannot log in to my office account.",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-ad-account",
+      "description": "I cannot log in to my office account.",
+      "required": [
+        {
+          "id": "ticket-service-targetAdGroup",
+          "value": "Office account / shared resource"
+        },
+        {
+          "id": "ticket-service-businessJustification",
+          "value": "Required for daily office work"
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-targetAdGroup",
+          "value": "Office account / shared resource"
+        },
+        {
+          "id": "ticket-service-businessJustification",
+          "value": "Required for daily office work"
+        }
+      ],
+      "http": 201,
+      "status": "ASSIGNED_TO_IT",
+      "answer": "To keep your account safe, password and access changes are reviewed by a person on the IT Support team. We have sent your request to IT Support for approval. Please never share your password or one-time codes in messages.",
+      "complete": true,
+      "screenshot": "after-case-08.png"
+    },
+    {
+      "text": "I need Microsoft Excel.",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-hardware-incident",
+      "description": "I need Microsoft Excel.",
+      "required": [
+        {
+          "id": "ticket-service-impactedSystems",
+          "value": "My office computer"
+        },
+        {
+          "id": "ticket-service-sbuWideImpact",
+          "value": "false"
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-impactedSystems",
+          "value": "My office computer"
+        },
+        {
+          "id": "ticket-service-sbuWideImpact",
+          "value": "false"
+        }
+      ],
+      "http": 201,
+      "status": "ASSIGNED_TO_IT",
+      "answer": "This request needs hands-on help from a member of our IT Support team. We have sent your request to IT Support, and someone will follow up with you shortly.",
+      "complete": true,
+      "screenshot": "after-case-09.png"
+    },
+    {
+      "text": "I need a new keyboard.",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-hardware-incident",
+      "description": "I need a new keyboard.",
+      "required": [
+        {
+          "id": "ticket-service-impactedSystems",
+          "value": "Keyboard"
+        },
+        {
+          "id": "ticket-service-sbuWideImpact",
+          "value": "false"
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-impactedSystems",
+          "value": "Keyboard"
+        },
+        {
+          "id": "ticket-service-sbuWideImpact",
+          "value": "false"
+        }
+      ],
+      "http": 201,
+      "status": "ASSIGNED_TO_IT",
+      "answer": "This request needs hands-on help from a member of our IT Support team. We have sent your request to IT Support, and someone will follow up with you shortly.",
+      "complete": true,
+      "screenshot": "after-case-10.png"
+    },
+    {
+      "text": "I want to return my laptop.",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-equipment-handover",
+      "description": "I want to return my laptop.",
+      "required": [
+        {
+          "id": "ticket-service-handoverType",
+          "value": "Equipment Return / Takeover"
+        },
+        {
+          "id": "ticket-service-equipmentType",
+          "value": "Laptop"
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-handoverType",
+          "value": "Equipment Return / Takeover"
+        },
+        {
+          "id": "ticket-service-equipmentType",
+          "value": "Laptop"
+        }
+      ],
+      "http": 201,
+      "status": "ASSIGNED_TO_IT",
+      "answer": "This request needs hands-on help from a member of our IT Support team. We have sent your request to IT Support, and someone will follow up with you shortly.",
+      "complete": true,
+      "screenshot": "after-case-11.png"
+    },
+    {
+      "text": "Something is wrong with my computer.",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-hardware-incident",
+      "description": "Something is wrong with my computer.",
+      "required": [
+        {
+          "id": "ticket-service-impactedSystems",
+          "value": "My office computer"
+        },
+        {
+          "id": "ticket-service-sbuWideImpact",
+          "value": "false"
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-impactedSystems",
+          "value": "My office computer"
+        },
+        {
+          "id": "ticket-service-sbuWideImpact",
+          "value": "false"
+        }
+      ],
+      "http": 201,
+      "status": "ASSIGNED_TO_IT",
+      "answer": "This request needs hands-on help from a member of our IT Support team. We have sent your request to IT Support, and someone will follow up with you shortly.",
+      "complete": true,
+      "screenshot": "after-case-12.png"
+    },
+    {
+      "text": "My screen suddenly went black.",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-hardware-incident",
+      "description": "My screen suddenly went black.",
+      "required": [
+        {
+          "id": "ticket-service-impactedSystems",
+          "value": "My office computer"
+        },
+        {
+          "id": "ticket-service-sbuWideImpact",
+          "value": "false"
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-impactedSystems",
+          "value": "My office computer"
+        },
+        {
+          "id": "ticket-service-sbuWideImpact",
+          "value": "false"
+        }
+      ],
+      "http": 201,
+      "status": "ASSIGNED_TO_IT",
+      "answer": "This request needs hands-on help from a member of our IT Support team. We have sent your request to IT Support, and someone will follow up with you shortly.",
+      "complete": true,
+      "screenshot": "after-case-13.png"
+    },
+    {
+      "text": "I don’t know what happened.",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-hardware-incident",
+      "description": "I don’t know what happened.",
+      "required": [
+        {
+          "id": "ticket-service-impactedSystems",
+          "value": "My office computer"
+        },
+        {
+          "id": "ticket-service-sbuWideImpact",
+          "value": "false"
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-impactedSystems",
+          "value": "My office computer"
+        },
+        {
+          "id": "ticket-service-sbuWideImpact",
+          "value": "false"
+        }
+      ],
+      "http": 201,
+      "status": "ASSIGNED_TO_IT",
+      "answer": "This request needs hands-on help from a member of our IT Support team. We have sent your request to IT Support, and someone will follow up with you shortly.",
+      "complete": true,
+      "screenshot": "after-case-14.png"
+    },
+    {
+      "text": "Please help me.",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-hardware-incident",
+      "description": "Please help me.",
+      "required": [
+        {
+          "id": "ticket-service-impactedSystems",
+          "value": "My office computer"
+        },
+        {
+          "id": "ticket-service-sbuWideImpact",
+          "value": "false"
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-impactedSystems",
+          "value": "My office computer"
+        },
+        {
+          "id": "ticket-service-sbuWideImpact",
+          "value": "false"
+        }
+      ],
+      "http": 201,
+      "status": "ASSIGNED_TO_IT",
+      "answer": "This request needs hands-on help from a member of our IT Support team. We have sent your request to IT Support, and someone will follow up with you shortly.",
+      "complete": true,
+      "screenshot": "after-case-15.png"
+    },
+    {
+      "text": "আমার ইন্টারনেট কাজ করছে না।",
+      "questions": 2,
+      "steps": 5,
+      "category": "cat-internet-conn",
+      "description": "আমার ইন্টারনেট কাজ করছে না।",
+      "required": [
+        {
+          "id": "ticket-service-connectionType",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-floorLocation",
+          "value": ""
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-connectionType",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-floorLocation",
+          "value": ""
+        }
+      ],
+      "http": 201,
+      "status": "ASSIGNED_TO_IT",
+      "answer": "আইটি সাপোর্ট আপনার অনুরোধটি দেখবে। পরের খবর এই অনুরোধেই পাবেন।",
+      "complete": true,
+      "screenshot": "after-case-16.png"
+    },
+    {
+      "text": "আমার কম্পিউটার অনেক ধীরে চলছে।",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-hardware-incident",
+      "description": "আমার কম্পিউটার অনেক ধীরে চলছে।",
+      "required": [
+        {
+          "id": "ticket-service-impactedSystems",
+          "value": "My office computer"
+        },
+        {
+          "id": "ticket-service-sbuWideImpact",
+          "value": "false"
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-impactedSystems",
+          "value": "My office computer"
+        },
+        {
+          "id": "ticket-service-sbuWideImpact",
+          "value": "false"
+        }
+      ],
+      "http": 201,
+      "status": "ASSIGNED_TO_IT",
+      "answer": "এই অনুরোধটির জন্য আমাদের আইটি সাপোর্ট টিমের সরাসরি সহায়তা প্রয়োজন। আমরা এটি আইটি সাপোর্ট টিমের কাছে পাঠিয়েছি—একজন কর্মী দ্রুত আপনার সাথে যোগাযোগ করবেন।",
+      "complete": true,
+      "screenshot": "after-case-17.png"
+    },
+    {
+      "text": "আমি ইমেইল পাঠাতে পারছি না।",
+      "questions": 1,
+      "steps": 4,
+      "category": "cat-outlook-config",
+      "description": "আমি ইমেইল পাঠাতে পারছি না।",
+      "required": [
+        {
+          "id": "ticket-service-osPlatform",
+          "value": ""
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-osPlatform",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-outlookVersion",
+          "value": ""
+        }
+      ],
+      "http": 201,
+      "status": "ASSIGNED_TO_IT",
+      "answer": "আইটি সাপোর্ট আপনার অনুরোধটি দেখবে। পরের খবর এই অনুরোধেই পাবেন।",
+      "complete": true,
+      "screenshot": "after-case-18.png"
+    },
+    {
+      "text": "আমার প্রিন্টার কাজ করছে না।",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-synthetic-printer-queue",
+      "description": "আমার প্রিন্টার কাজ করছে না।",
+      "required": [],
+      "fields": [],
+      "http": 201,
+      "status": "ASSIGNED_TO_IT",
+      "answer": "আইটি সাপোর্ট প্রিন্টারের সমস্যাটি দেখবে। নতুন খবর এই অনুরোধে পাবেন।",
+      "complete": true,
+      "screenshot": "after-case-19.png"
+    },
+    {
+      "text": "আমি পাসওয়ার্ড ভুলে গেছি।",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-ad-account",
+      "description": "আমি পাসওয়ার্ড ভুলে গেছি।",
+      "required": [
+        {
+          "id": "ticket-service-targetAdGroup",
+          "value": "Office account / shared resource"
+        },
+        {
+          "id": "ticket-service-businessJustification",
+          "value": "Required for daily office work"
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-targetAdGroup",
+          "value": "Office account / shared resource"
+        },
+        {
+          "id": "ticket-service-businessJustification",
+          "value": "Required for daily office work"
+        }
+      ],
+      "http": 201,
+      "status": "ASSIGNED_TO_IT",
+      "answer": "আপনার অ্যাকাউন্ট নিরাপদ রাখতে পাসওয়ার্ড ও অনুমতির পরিবর্তন একজন আইটি কর্মী যাচাই করে সম্পন্ন করেন। আপনার অনুরোধটি আইটি সাপোর্টের অনুমোদনের জন্য পাঠানো হয়েছে। কখনো চ্যাটে পাসওয়ার্ড বা ওটিপি লিখবেন না।",
+      "complete": true,
+      "screenshot": "after-case-20.png"
+    },
+    {
+      "text": "আমার Outlook open হচ্ছে না।",
+      "questions": 1,
+      "steps": 4,
+      "category": "cat-outlook-config",
+      "description": "আমার Outlook open হচ্ছে না।",
+      "required": [
+        {
+          "id": "ticket-service-osPlatform",
+          "value": ""
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-osPlatform",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-outlookVersion",
+          "value": ""
+        }
+      ],
+      "http": 201,
+      "status": "ASSIGNED_TO_IT",
+      "answer": "আইটি সাপোর্ট আপনার অনুরোধটি দেখবে। পরের খবর এই অনুরোধেই পাবেন।",
+      "complete": true,
+      "screenshot": "after-case-21.png"
+    },
+    {
+      "text": "আমার laptop অনেক slow.",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-hardware-incident",
+      "description": "আমার laptop অনেক slow.",
+      "required": [
+        {
+          "id": "ticket-service-impactedSystems",
+          "value": "My office computer"
+        },
+        {
+          "id": "ticket-service-sbuWideImpact",
+          "value": "false"
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-impactedSystems",
+          "value": "My office computer"
+        },
+        {
+          "id": "ticket-service-sbuWideImpact",
+          "value": "false"
+        }
+      ],
+      "http": 201,
+      "status": "ASSIGNED_TO_IT",
+      "answer": "এই অনুরোধটির জন্য আমাদের আইটি সাপোর্ট টিমের সরাসরি সহায়তা প্রয়োজন। আমরা এটি আইটি সাপোর্ট টিমের কাছে পাঠিয়েছি—একজন কর্মী দ্রুত আপনার সাথে যোগাযোগ করবেন।",
+      "complete": true,
+      "screenshot": "after-case-22.png"
+    },
+    {
+      "text": "আমার একটা নতুন keyboard দরকার।",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-hardware-incident",
+      "description": "আমার একটা নতুন keyboard দরকার।",
+      "required": [
+        {
+          "id": "ticket-service-impactedSystems",
+          "value": "Keyboard"
+        },
+        {
+          "id": "ticket-service-sbuWideImpact",
+          "value": "false"
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-impactedSystems",
+          "value": "Keyboard"
+        },
+        {
+          "id": "ticket-service-sbuWideImpact",
+          "value": "false"
+        }
+      ],
+      "http": 201,
+      "status": "ASSIGNED_TO_IT",
+      "answer": "এই অনুরোধটির জন্য আমাদের আইটি সাপোর্ট টিমের সরাসরি সহায়তা প্রয়োজন। আমরা এটি আইটি সাপোর্ট টিমের কাছে পাঠিয়েছি—একজন কর্মী দ্রুত আপনার সাথে যোগাযোগ করবেন।",
+      "complete": true,
+      "screenshot": "after-case-23.png"
+    }
+  ],
+  "responses": [
+    {
+      "text": "I don't understand.",
+      "reply": "Open your existing request. You can tell us the steps did not work or ask IT Support for help there.\nOpen existing request",
+      "newRequests": 0,
+      "existingRequestLink": true
+    },
+    {
+      "text": "Where do I click?",
+      "reply": "Open your existing request. You can tell us the steps did not work or ask IT Support for help there.\nOpen existing request",
+      "newRequests": 0,
+      "existingRequestLink": true
+    },
+    {
+      "text": "I don't know how to do that.",
+      "reply": "Open your existing request. You can tell us the steps did not work or ask IT Support for help there.\nOpen existing request",
+      "newRequests": 0,
+      "existingRequestLink": true
+    },
+    {
+      "text": "It still doesn't work.",
+      "reply": "Open your existing request. You can tell us the steps did not work or ask IT Support for help there.\nOpen existing request",
+      "newRequests": 0,
+      "existingRequestLink": true
+    },
+    {
+      "text": "I already tried that.",
+      "reply": "Open your existing request. You can tell us the steps did not work or ask IT Support for help there.\nOpen existing request",
+      "newRequests": 0,
+      "existingRequestLink": true
+    },
+    {
+      "text": "Please do it for me.",
+      "reply": "Open your existing request. You can tell us the steps did not work or ask IT Support for help there.\nOpen existing request",
+      "newRequests": 0,
+      "existingRequestLink": true
+    },
+    {
+      "text": "I need help from a real person.",
+      "reply": "Open your existing request. You can tell us the steps did not work or ask IT Support for help there.\nOpen existing request",
+      "newRequests": 0,
+      "existingRequestLink": true
+    },
+    {
+      "text": "This is urgent.",
+      "reply": "Open your existing request. You can tell us the steps did not work or ask IT Support for help there.\nOpen existing request",
+      "newRequests": 0,
+      "existingRequestLink": true
+    },
+    {
+      "text": "I cannot do my work.",
+      "reply": "Open your existing request. You can tell us the steps did not work or ask IT Support for help there.\nOpen existing request",
+      "newRequests": 0,
+      "existingRequestLink": true
+    },
+    {
+      "text": "আমি বুঝতে পারছি না।",
+      "reply": "আগের অনুরোধটি খুলুন। সেখানে জানাতে পারবেন যে সমস্যা এখনও হচ্ছে বা আইটি সাপোর্টের সাহায্য দরকার।\nআগের অনুরোধটি খুলুন",
+      "newRequests": 0,
+      "existingRequestLink": true
+    },
+    {
+      "text": "এখনও কাজ করছে না।",
+      "reply": "আগের অনুরোধটি খুলুন। সেখানে জানাতে পারবেন যে সমস্যা এখনও হচ্ছে বা আইটি সাপোর্টের সাহায্য দরকার।\nআগের অনুরোধটি খুলুন",
+      "newRequests": 0,
+      "existingRequestLink": true
+    }
+  ],
+  "viewports": [
+    {
+      "width": 390,
+      "height": 844,
+      "lang": "en",
+      "overflow": false,
+      "visible": true
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "lang": "bn",
+      "overflow": false,
+      "visible": true
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "lang": "en",
+      "overflow": false,
+      "visible": true
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "lang": "bn",
+      "overflow": false,
+      "visible": true
+    },
+    {
+      "width": 1440,
+      "height": 900,
+      "lang": "en",
+      "overflow": false,
+      "visible": true
+    },
+    {
+      "width": 1440,
+      "height": 900,
+      "lang": "bn",
+      "overflow": false,
+      "visible": true
+    }
+  ]
+}

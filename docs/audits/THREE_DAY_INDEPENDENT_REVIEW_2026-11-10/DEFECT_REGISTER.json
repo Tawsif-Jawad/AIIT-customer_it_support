@@ -1,0 +1,225 @@
+{
+  "auditDate": "2026-11-10",
+  "auditedBranch": "codex/day4-enterprise-auth-security",
+  "auditedCommit": "5d42b59",
+  "summary": {
+    "total": 13,
+    "critical": 0,
+    "high": 3,
+    "medium": 7,
+    "low": 3,
+    "day5CutoverBlockers": 4
+  },
+  "defects": [
+    {
+      "id": "DEF-001",
+      "severity": "HIGH",
+      "priority": "P1",
+      "category": "Architecture / Persistence",
+      "title": "PostgreSQL Repository and Outbox are unwired from HTTP API (app.ts) and Worker (worker/main.ts), and lack 8 read/auth operations",
+      "files": [
+        "apps/api/src/app.ts:49-65",
+        "apps/api/src/postgres-repository.ts:36-46",
+        "apps/worker/src/main.ts:1-6"
+      ],
+      "reproduced": true,
+      "blocksDay5": true,
+      "requiresOwnerApproval": false,
+      "effort": "Medium (1-2 days)",
+      "recommendedFix": "Implement listTickets, getCatalogAndSbus, listKnowledgeArticles, listApprovals, listAssets, listNotifications, getAnalyticsSummary, listAuditLogs, and PostgresAuthenticationRepository; wire STORAGE_MODE=postgres in app.ts and PostgresOutbox in apps/worker/src/main.ts."
+    },
+    {
+      "id": "DEF-002",
+      "severity": "HIGH",
+      "priority": "P1",
+      "category": "Backend / DB Parity",
+      "title": "PostgresRepository.createTicket bypasses AI triage, severity floor enforcement, AIActionLog recording, and automatic Approval creation",
+      "files": [
+        "apps/api/src/postgres-repository.ts:134-155",
+        "apps/api/src/postgres-repository.ts:181-219",
+        "apps/api/src/postgres-repository.ts:316-341"
+      ],
+      "reproduced": true,
+      "blocksDay5": true,
+      "requiresOwnerApproval": false,
+      "effort": "Small (0.5 day)",
+      "recommendedFix": "Run AI classification, severity floor (max(requested, recommended)), AIActionLog creation, initial status routing, and Approval creation inside PostgresRepository.createTicket; preserve raw Ticket.description while redacting AI prompts/audit logs; populate AuditLog.ipAddress; assign IT_ADMIN on ticket reopen."
+    },
+    {
+      "id": "DEF-003",
+      "severity": "HIGH",
+      "priority": "P1",
+      "category": "Governance / Notifications",
+      "title": "PostgresRepository.transition sends CTO escalation notifications to the ticket requester (IN_APP_ONLY) instead of the CTO user (EMAIL_AND_IN_APP)",
+      "files": [
+        "apps/api/src/postgres-repository.ts:156-175",
+        "apps/api/src/postgres-repository.ts:377"
+      ],
+      "reproduced": true,
+      "blocksDay5": true,
+      "requiresOwnerApproval": false,
+      "effort": "Small (2 hours)",
+      "recommendedFix": "When transitioning to ESCALATED_TO_CTO in PostgresRepository.transition, look up the active CTO user and enqueue an EMAIL_AND_IN_APP notification with [CTO ESCALATION] subject to the CTO user."
+    },
+    {
+      "id": "DEF-004",
+      "severity": "MEDIUM",
+      "priority": "P2",
+      "category": "Database / OIDC Identity",
+      "title": "Prisma schema enforces global @unique on User.oidcSubject instead of composite @@unique([oidcIssuer, oidcSubject])",
+      "files": [
+        "apps/api/prisma/schema.prisma:91-92",
+        "scripts/json-import.ts:11-12"
+      ],
+      "reproduced": true,
+      "blocksDay5": true,
+      "requiresOwnerApproval": true,
+      "effort": "Small (2 hours)",
+      "recommendedFix": "Add an additive migration dropping User_oidcSubject_key and creating a composite unique constraint on (oidcIssuer, oidcSubject); align scripts/json-import.ts with store.ts."
+    },
+    {
+      "id": "DEF-005",
+      "severity": "LOW",
+      "priority": "P3",
+      "category": "Database / Triggers",
+      "title": "Foreign key ON DELETE CASCADE / SET NULL actions conflict with BEFORE DELETE/UPDATE APPEND_ONLY_HISTORY triggers",
+      "files": [
+        "apps/api/prisma/schema.prisma:163,211,240,255",
+        "apps/api/prisma/migrations/20261110000000_transactional_foundation/migration.sql"
+      ],
+      "reproduced": true,
+      "blocksDay5": false,
+      "requiresOwnerApproval": true,
+      "effort": "Small (1 hour)",
+      "recommendedFix": "Change foreign keys on history/audit tables to ON DELETE RESTRICT via an additive migration and add an append-only trigger to TicketComment."
+    },
+    {
+      "id": "DEF-006",
+      "severity": "MEDIUM",
+      "priority": "P2",
+      "category": "Frontend + API Validation",
+      "title": "Service catalog category formSchema required fields are neither rendered in the Portal UI nor validated by the API",
+      "files": [
+        "packages/shared/src/index.ts:391-398",
+        "apps/api/src/app.ts:615-626",
+        "apps/web/src/server.ts:292-315"
+      ],
+      "reproduced": true,
+      "blocksDay5": false,
+      "requiresOwnerApproval": false,
+      "effort": "Small (0.5 day)",
+      "recommendedFix": "Render dynamic category.formSchema inputs inside #create-ticket-form and validate customFormPayload against category.formSchema in POST /api/tickets."
+    },
+    {
+      "id": "DEF-007",
+      "severity": "MEDIUM",
+      "priority": "P2",
+      "category": "Security / Rate Limiting",
+      "title": "API rate limiter buckets all proxied users under 127.0.0.1 socket IP and never prunes expired map entries",
+      "files": [
+        "apps/api/src/app.ts:81-96,284",
+        "apps/web/src/server.ts:36-78"
+      ],
+      "reproduced": true,
+      "blocksDay5": false,
+      "requiresOwnerApproval": false,
+      "effort": "Small (2 hours)",
+      "recommendedFix": "Forward verified client IP from apps/web proxy (when loopback trusted) or key rate limits per session/user in addition to IP, and prune expired entries from rateLimitMap."
+    },
+    {
+      "id": "DEF-008",
+      "severity": "MEDIUM",
+      "priority": "P2",
+      "category": "Security / OIDC DoS",
+      "title": "Unauthenticated GET /api/auth/oidc/login can exhaust 1,024 pending OIDC state slots and block all logins for 5 minutes (503 OIDC_UNAVAILABLE)",
+      "files": [
+        "apps/api/src/enterprise-auth.ts:210-226"
+      ],
+      "reproduced": true,
+      "blocksDay5": false,
+      "requiresOwnerApproval": false,
+      "effort": "Small (2 hours)",
+      "recommendedFix": "Apply a strict per-IP rate limit on GET /api/auth/oidc/login and evict the oldest pending entry (FIFO) or use an encrypted stateless cookie when pending capacity is reached."
+    },
+    {
+      "id": "DEF-009",
+      "severity": "MEDIUM",
+      "priority": "P2",
+      "category": "Local Operations",
+      "title": "Live running localhost processes (:3000 PID 31631, :4000 PID 31630) are running stale pre-Day-2 code",
+      "files": [
+        "apps/api/src/main.ts",
+        "apps/web/src/server.ts"
+      ],
+      "reproduced": true,
+      "blocksDay5": false,
+      "requiresOwnerApproval": true,
+      "effort": "Trivial (5 mins)",
+      "recommendedFix": "With owner authorization, restart the local API and web server processes from the current 5d42b59 checkout."
+    },
+    {
+      "id": "DEF-010",
+      "severity": "LOW",
+      "priority": "P3",
+      "category": "Security Headers / CSP",
+      "title": "Portal HTML (apps/web/src/server.ts) uses large inline <script> and lacks Content-Security-Policy (CSP) and HSTS headers",
+      "files": [
+        "apps/web/src/server.ts:13-35,368-866",
+        "apps/api/src/app.ts:132-153"
+      ],
+      "reproduced": true,
+      "blocksDay5": false,
+      "requiresOwnerApproval": false,
+      "effort": "Small (0.5 day)",
+      "recommendedFix": "Move inline script from server.ts into apps/web/public/portal.js and add Content-Security-Policy and Strict-Transport-Security headers."
+    },
+    {
+      "id": "DEF-011",
+      "severity": "LOW",
+      "priority": "P3",
+      "category": "Build / Dependencies",
+      "title": "Unused framework dependencies (@nestjs/*, next, react, bullmq, ioredis, tailwindcss) and dead scaffold (apps/web/app/page.tsx)",
+      "files": [
+        "package.json:25-48",
+        "apps/web/app/page.tsx"
+      ],
+      "reproduced": true,
+      "blocksDay5": false,
+      "requiresOwnerApproval": true,
+      "effort": "Small (2 hours)",
+      "recommendedFix": "Remove unused framework packages and apps/web/app/page.tsx with owner approval."
+    },
+    {
+      "id": "DEF-012",
+      "severity": "MEDIUM",
+      "priority": "P2",
+      "category": "OIDC / Keycloak Config",
+      "title": "infra/keycloak/upstra-enterprise-realm.json has directAccessGrantsEnabled: true and lacks PKCE S256 requirement",
+      "files": [
+        "infra/keycloak/upstra-enterprise-realm.json:20-30",
+        "infra/docker-compose.yml:45"
+      ],
+      "reproduced": true,
+      "blocksDay5": false,
+      "requiresOwnerApproval": false,
+      "effort": "Small (1 hour)",
+      "recommendedFix": "Disable directAccessGrantsEnabled, require PKCE S256, and set explicit /api/auth/oidc/callback redirect URI in upstra-enterprise-realm.json."
+    },
+    {
+      "id": "DEF-013",
+      "severity": "MEDIUM",
+      "priority": "P2",
+      "category": "AI / Diagnostic Clarity",
+      "title": "Mock network diagnostic output lacks explicit simulated: true flag and JSON ticket numbering hardcodes year 2026",
+      "files": [
+        "packages/connectors/src/index.ts:315,597",
+        "apps/api/src/app.ts:628-630"
+      ],
+      "reproduced": true,
+      "blocksDay5": false,
+      "requiresOwnerApproval": false,
+      "effort": "Small (1 hour)",
+      "recommendedFix": "Include simulated: true in mock diagnostic tool outputs and use dynamic UTC year and monotonic counter for ticket numbers."
+    }
+  ]
+}

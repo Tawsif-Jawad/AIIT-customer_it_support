@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+/bin/busybox mount -t proc proc /proc
+/bin/busybox mount -t sysfs sys /sys
+/bin/busybox mount -t devtmpfs dev /dev
+/bin/busybox mount -t tmpfs tmpfs /tmp
+/bin/busybox mkdir -p /run/netns /run/samba /var/run /etc/socc-workstation
+/bin/busybox stty -echo -icanon -onlcr </dev/hvc0
+if /bin/busybox grep -q 'socc.role=employee-vm' /proc/cmdline; then
+  exec /usr/bin/python3 /socc_workstation.py </dev/hvc0 >/dev/hvc0 2>/dev/hvc0
+fi
+exec /usr/bin/python3 /socc_agent.py </dev/hvc0 >/dev/hvc0 2>/dev/hvc0

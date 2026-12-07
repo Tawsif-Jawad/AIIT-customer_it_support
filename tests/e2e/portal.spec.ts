@@ -1,3 +1,4 @@
+import { openWorkspaceTab } from './workspace-navigation.ts';
 import { test, expect } from '@playwright/test';
 
 test.describe('Enterprise IT Support Portal Browser Workflows', () => {
@@ -12,14 +13,16 @@ test.describe('Enterprise IT Support Portal Browser Workflows', () => {
     await expect(page.getByTestId('active-user-badge')).toContainText('Synthetic Employee');
 
     // Submit a new Outlook configuration ticket
-    await page.click('button[data-tab="create"]');
+    await openWorkspaceTab(page, 'create');
     await page.selectOption('#ticket-category', 'cat-outlook-config');
     await page.selectOption('#ticket-service-osPlatform', 'macOS');
     await page.fill('#ticket-title', 'Outlook STARTTLS setup prompt on macOS');
     await page.fill('#ticket-description', 'Please provide steps to configure IMAP 993 and SMTP 587 STARTTLS.');
+    const creation = page.waitForResponse(response =>
+      new URL(response.url()).pathname === '/api/tickets' && response.request().method() === 'POST');
     await page.click('#submit-ticket-btn');
+    expect((await creation).status()).toBe(201);
 
-    await page.click('button[data-tab="tickets"]');
     await expect(page.getByTestId('detail-ticket-status')).toContainText('RESOLVED_PENDING_CONFIRMATION');
     await expect(page.getByTestId('ai-decision-box')).toContainText('LOW_RISK_OUTLOOK_CONFIGURATION');
   });
@@ -33,10 +36,10 @@ for(const [email,label,privileged] of [
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('/app');await page.fill('#login-email-input',email);await page.click('#login-submit-btn');
  await expect(page.getByTestId('active-user-badge')).toContainText(label);
- if(privileged){await page.click('#tab-btn-approvals');await expect(page.locator('#approvals-container')).toBeVisible();}
+ if(privileged){await openWorkspaceTab(page, 'approvals');await expect(page.locator('#approvals-container')).toBeVisible();}
  else await expect(page.locator('#tab-btn-approvals')).toBeHidden();
- for(const tab of ['catalog','notifications','assets','kb']) {await page.click(`button[data-tab="${tab}"]`);await expect(page.locator('#tab-'+tab)).toBeVisible();}
- if(email==='cto@example.test') {await page.click('#tab-btn-cto');await expect(page.locator('#tab-cto')).toBeVisible();await page.click('#tab-btn-audit');await expect(page.locator('#tab-audit')).toBeVisible();}
+ for(const tab of ['catalog','notifications','assets','kb']) {await openWorkspaceTab(page, tab);await expect(page.locator('#tab-'+tab)).toBeVisible();}
+ if(email==='cto@example.test') {await openWorkspaceTab(page, 'cto');await expect(page.locator('#tab-cto')).toBeVisible();await openWorkspaceTab(page, 'audit');await expect(page.locator('#tab-audit')).toBeVisible();}
  await page.reload();await expect(page.getByTestId('active-user-badge')).toContainText(label);
  expect(await page.evaluate(()=>localStorage.getItem('itsupport_token'))).toBeNull();
  expect(errors).toEqual([]);
@@ -52,7 +55,7 @@ test('slow initial data cannot reset an early support-form navigation',async({pa
  // remain unavailable until initialization can no longer switch the user's tab.
  await expect(page.locator('#workspace-section')).toBeHidden();
  release();await expect(page.locator('#workspace-section')).toBeVisible();
- await page.click('button[data-tab="create"]');await page.fill('#ticket-title','Form survives initialization');
+ await openWorkspaceTab(page, 'create');await page.fill('#ticket-title','Form survives initialization');
  await expect(page.locator('#tab-create')).toBeVisible();await expect(page.locator('#ticket-title')).toHaveValue('Form survives initialization');
 });
 
@@ -63,7 +66,7 @@ for (const width of [390, 1280]) {
     await page.fill('#login-email-input', 'employee@example.test');
     await page.click('#login-submit-btn');
     await expect(page.getByTestId('active-user-badge')).toBeVisible();
-    await page.click('#quick-create');
+    await openWorkspaceTab(page, 'create');
     const form = page.locator('#create-ticket-form');
     const category = form.locator('#ticket-category');
     await category.selectOption('cat-outlook-config');
@@ -118,4 +121,33 @@ test('development sign-in waits for initialization and keeps the entered identit
   await expect(email).toHaveValue('customer@example.test');
   await button.click();
   await expect(page.getByTestId('active-user-badge')).toContainText('Synthetic Customer');
+});
+
+
+test('the initial identity stays in the selector and can sign in with an empty email field', async ({ page }) => {
+  await page.goto('/app');
+  const button = page.locator('#login-submit-btn');
+  await expect(button).toBeEnabled();
+  await expect(page.locator('#login-email-input')).toHaveValue('');
+  await expect(page.locator('#login-identity-select')).toHaveValue('employee@example.test');
+  await button.click();
+  await expect(page.getByTestId('active-user-badge')).toContainText('Synthetic Employee');
+});
+
+
+test('home review keeps the employee’s draft when the dashboard refreshes in another language', async ({ page }) => {
+  await page.goto('/app');
+  await page.locator('#login-email-input').fill('employee@example.test');
+  await page.locator('#login-submit-btn').click();
+  const draft = page.locator('#quick-help-input');
+  const text = 'I cannot send emails.';
+  await draft.fill(text);
+  const refresh = page.waitForResponse(response => new URL(response.url()).pathname === '/api/analytics/summary');
+  await page.locator('#lang-select').selectOption('bn');
+  expect((await refresh).ok()).toBe(true);
+  await expect(draft).toHaveValue(text);
+  await page.locator('#quick-help-submit').click();
+  await expect(page.locator('#ticket-description')).toHaveValue(text);
+  await expect(page.locator('#ticket-category')).toHaveValue('cat-outlook-config');
+  await expect(page.locator('#ticket-service-osPlatform')).toHaveValue('');
 });

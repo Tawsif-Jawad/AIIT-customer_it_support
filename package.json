@@ -15,9 +15,13 @@
   "scripts": {
     "dev:api": "node --watch apps/api/src/main.ts",
     "dev:worker": "node --watch apps/worker/src/main.ts",
+    "dev:agent": "node --watch apps/worker/src/agent-cli.ts",
     "dev:web": "node --watch apps/web/src/server.ts",
+    "agent:dev": "node scripts/enroll-local-agent.ts",
+    "dev:live": "node scripts/dev-live-server.ts",
     "start:api": "node apps/api/src/main.ts",
     "start:worker": "node apps/worker/src/main.ts",
+    "start:agent": "node apps/worker/src/agent-cli.ts",
     "synthetic:handoff": "env -i LC_ALL=C TMPDIR=/tmp PATH=\"$PATH\" PG_BINDIR=\"${PG_BINDIR:-}\" node scripts/synthetic/cli.ts",
     "synthetic:up": "env -i LC_ALL=C PATH=\"$PATH\" PG_BINDIR=\"${PG_BINDIR:-}\" node scripts/synthetic/cli.ts up",
     "synthetic:demo": "env -i LC_ALL=C PATH=\"$PATH\" PG_BINDIR=\"${PG_BINDIR:-}\" node scripts/synthetic/cli.ts demo",
@@ -39,7 +43,10 @@
     "test:staging": "DB_REQUIRED=true node --test tests/staging-rehearsal.test.ts",
     "test:db": "node --test tests/database.test.ts tests/postgres-runtime.test.ts tests/postgres-abuse.test.ts",
     "db:validate": "prisma validate --schema apps/api/prisma/schema.prisma",
-    "db:generate": "prisma generate --schema apps/api/prisma/schema.prisma"
+    "db:generate": "prisma generate --schema apps/api/prisma/schema.prisma",
+    "desktop:build:macos": "bash apps/desktop/macos/build.sh",
+    "desktop:build:macos:pkg": "bash apps/desktop/macos/build.sh --pkg",
+    "desktop:dev": "bash scripts/desktop-dev.sh"
   },
   "dependencies": {
     "@nestjs/common": "12.4.1",
@@ -47,7 +54,9 @@
     "@nestjs/swagger": "12.1.1",
     "@prisma/client": "6.19.3",
     "bullmq": "5.81.5",
+    "html-to-text": "10.0.1",
     "ioredis": "5.11.1",
+    "mailparser": "3.15.1",
     "next": "15.5.29",
     "nodemailer": "10.4.0",
     "openid-client": "6.8.9",
@@ -57,6 +66,8 @@
   },
   "devDependencies": {
     "@playwright/test": "1.65.0",
+    "@types/html-to-text": "9.0.4",
+    "@types/mailparser": "3.9.0",
     "@types/node": "26.6.6",
     "@types/react": "19.3.0",
     "eslint": "9.39.5",

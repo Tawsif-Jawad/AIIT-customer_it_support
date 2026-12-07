@@ -9,10 +9,11 @@ import type { DatabaseState, RequestScope, RequestStore, TicketPageFilters } fro
 type Tx = Prisma.TransactionClient;
 type Row = { id: string };
 
-export function applicationUser({ role, sbu, oidcIssuer, oidcSubject, adDistinguishedName, createdAt, updatedAt, ...user }: Prisma.UserGetPayload<{ include: { role: true; sbu: true } }>): User {
+export function applicationUser({ role, sbu, oidcIssuer, oidcSubject, adDistinguishedName, preferredLanguage, createdAt, updatedAt, ...user }: Prisma.UserGetPayload<{ include: { role: true; sbu: true } }>): User {
   return {
     ...user, roleName: role.name, sbuCode: sbu.code,
     oidcSubject: oidcSubject ?? '',
+    ...(preferredLanguage === 'en' || preferredLanguage === 'bn' ? { preferredLanguage } : {}),
     ...(oidcIssuer ? { oidcIssuer } : {}),
     ...(adDistinguishedName ? { adDistinguishedName } : {}),
     createdAt: createdAt.toISOString(), updatedAt: updatedAt.toISOString(),
@@ -47,7 +48,7 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
   try { if (ticketDetail) ticketKey = decodeURIComponent(ticketDetail[1]); } catch { /* HTTP validation handles malformed input */ }
   const ticketWhere = ticketKey ? { OR: [{ id: ticketKey }, { ticketNumber: ticketKey }] } : undefined;
   const scopedRead = method === 'GET' && ['/api/tickets', '/api/analytics/summary', '/api/approvals', '/api/assets', '/api/notifications', '/api/kb', '/api/sla/status', '/api/reports/summary'].includes(pathname);
-  const approvalDecision = method === 'POST' && /^\/api\/approvals\/([^/]+)\/decide$/.exec(pathname);
+  const approvalDecision = method === 'POST' && /^\/api\/approvals\/([^/]+)\/(?:decide|revoke)$/.exec(pathname);
   const assetAck = method === 'POST' && /^\/api\/assets\/([^/]+)\/acknowledge$/.exec(pathname);
   const assetLifecycle = method === 'POST' && /^\/api\/assets\/([^/]+)\/lifecycle$/.exec(pathname);
   let approvalId: string | undefined;
@@ -64,7 +65,12 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
   const notificationRead = /^\/api\/notifications\/([^/]+)\/read$/.exec(pathname);
   let notificationId: string | undefined;
   try { if (notificationRead) notificationId = decodeURIComponent(notificationRead[1]); } catch { /* HTTP validation handles malformed input */ }
-  const [users, sbus, roles, categories, tickets, events, comments, attachments, assets, approvals, notifications, aiLogs, audits, articles, sessions, counter] = await Promise.all([
+  // Ask AIIT may cite fresh, verified endpoint evidence of the requester's ticket.
+  const aiAsk = method === 'POST' && pathname === '/api/ai/ask';
+  const aiPreflight = pathname === '/api/ai/preflight';
+  const deviceScope = aiPreflight || aiAsk || pathname.startsWith('/api/device-health');
+  const terminalScope = aiAsk || pathname === '/api/audit-logs' || pathname.startsWith('/api/device-health') || pathname.startsWith('/api/terminal') || pathname.startsWith('/api/approvals') || creating || !!ticketKey;
+  const [users, sbus, roles, categories, tickets, events, comments, attachments, assets, approvals, notifications, aiLogs, audits, articles, sessions, counter, devices, enrollTokens, terminalJobs, terminalPolicyRow, autonomousAuths] = await Promise.all([
     !scopedRead || developmentSessionDigest
       ? tx.user.findMany({
         where: scopedRead ? { sessions: { some: { id: developmentSessionDigest, kind: null } } } : undefined,
@@ -72,25 +78,37 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
       }) : [],
     scopedRead ? [] : tx.sBU.findMany({ orderBy: [...oldest] }),
     pathname === '/api/auth/me' ? tx.role.findMany() : [],
-    creating || detail || ['/api/catalog','/api/sla/policies','/api/sla/status','/api/sla/review'].includes(pathname) ? tx.serviceCategory.findMany({ orderBy: [...oldest] }) : [],
-    ticketWhere || approvalId || ['/api/sla/status', '/api/sla/review', '/api/reports/summary'].includes(pathname) ? tx.ticket.findMany({
+    creating || detail || aiPreflight || ['/api/catalog','/api/sla/policies','/api/sla/status','/api/sla/review'].includes(pathname) ? tx.serviceCategory.findMany({ orderBy: [...oldest] }) : [],
+    ticketWhere || approvalId || aiAsk || pathname.startsWith('/api/terminal') || ['/api/sla/status', '/api/sla/review', '/api/reports/summary'].includes(pathname) ? tx.ticket.findMany({
       where: ticketWhere ?? (approvalId ? { approvals: { some: { id: approvalId } } } : undefined), orderBy: [...newest],
     }) : [],
-    detail || assigning ? tx.ticketEvent.findMany({ where: ticketFilter, orderBy: [...oldest] }) : [],
+    detail || assigning || aiAsk || pathname.startsWith('/api/terminal') || (method === 'POST' && ticketDetail?.[2] === 'socc-recovery') ? tx.ticketEvent.findMany({ where: ticketFilter, orderBy: [...oldest] })
+      : pathname === '/api/reports/summary' ? tx.ticketEvent.findMany({ where: { toStatus: { in: ['RESOLVED_PENDING_CONFIRMATION','REOPENED'] } }, orderBy: [...oldest] }) : [],
     detail ? tx.ticketComment.findMany({ where: ticketFilter, orderBy: [...oldest] }) : [],
     ticketKey ? tx.ticketAttachment.findMany({ where: { ticketId: ticketKey }, orderBy: [...oldest] }) : pathname === '/api/reports/summary' ? tx.ticketAttachment.findMany({ orderBy: [...oldest] }) : [],
-    assetId ? tx.asset.findMany({ where: { id: assetId } }) : ['/api/assets','/api/reports/summary'].includes(pathname) ? tx.asset.findMany({ orderBy: [...oldest] }) : [],
-    detail || approvalId || pathname === '/api/reports/summary' ? tx.approval.findMany({
-      where: pathname === '/api/reports/summary' ? { status: 'PENDING' } : ticketFilter ?? { id: approvalId },
+    assetId ? tx.asset.findMany({ where: { id: assetId } }) : ['/api/assets','/api/reports/summary'].includes(pathname) || pathname.startsWith('/api/terminal') ? tx.asset.findMany({ orderBy: [...oldest] }) : [],
+    detail || approvalId || pathname === '/api/reports/summary' || pathname === '/api/device-health' || pathname.startsWith('/api/terminal') ? tx.approval.findMany({
+      where: pathname === '/api/reports/summary' ? { status: 'PENDING' } : ticketFilter ?? (approvalId ? { id: approvalId } : undefined),
       orderBy: [...newest],
     }) : [],
     notificationId ? tx.notification.findMany({ where: { id: notificationId } }) : [],
     detail ? tx.aIActionLog.findMany({ where: ticketFilter, orderBy: [...newest] }) : [],
-    pathname === '/api/audit-logs' ? tx.auditLog.findMany({ orderBy: [...newest], take: 100 }) : [],
-    creating ? tx.knowledgeArticle.findMany({ where: { isApproved: true }, orderBy: [...oldest] }) : [],
+    pathname === '/api/audit-logs' || pathname.startsWith('/api/terminal') ? tx.auditLog.findMany({ orderBy: [...newest], take: 100 })
+      : pathname === '/api/reports/summary' ? tx.auditLog.findMany({ where: { action:'TICKET_STATUS_TRANSITION',details:{path:['toStatus'],equals:'RESOLVED_PENDING_CONFIRMATION'} } })
+      // All-time AI reliability totals: every AI-bearing audit row, not the latest 100.
+      : pathname === '/api/analytics/ai' ? tx.auditLog.findMany({ where: { action: { in: ['AI_ASSIST_CONVERSATION', 'TICKET_CREATED'] } }, orderBy: [...newest] }) : [],
+    creating ? tx.knowledgeArticle.findMany({ where: { isApproved: true }, orderBy: [...oldest] })
+      // Help-guide authoring reads every row (drafts and archived too); scope is enforced in kb-authoring.ts.
+      : pathname === '/api/kb/manage' || pathname === '/api/kb' && method === 'POST' || /^\/api\/kb\/[\w-]+$/.test(pathname) && method === 'PATCH'
+        ? tx.knowledgeArticle.findMany({ orderBy: [...oldest] }) : [],
     developmentSessionDigest
       ? tx.authSession.findMany({ where: { id: developmentSessionDigest, kind: null } }) : [],
     creating ? tx.ticketCounter.findUniqueOrThrow({ where: { id: 'tickets' } }) : null,
+    terminalScope || deviceScope ? tx.managedDevice.findMany({ orderBy: [...oldest] }) : [],
+    terminalScope ? tx.deviceEnrollmentToken.findMany({ orderBy: [...oldest] }) : [],
+    terminalScope ? tx.terminalExecutionJob.findMany({ orderBy: [...newest] }) : [],
+    terminalScope || deviceScope ? tx.terminalSystemPolicyState.findUnique({ where: { id: 'singleton' } }) : null,
+    terminalScope ? tx.terminalAutonomousAuthorization.findMany({ orderBy: [...newest] }) : [],
   ]);
   return {
     users: users.map(applicationUser), sbus: project(sbus), roles: project(roles),
@@ -100,6 +118,13 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
     auditLogs: project(audits), knowledgeArticles: project(articles),
     authSessions: sessions.map(({ id, userId, expiresAt }) => ({ id, userId, expiresAt: expiresAt.getTime() })),
     ticketNumberHighWatermark: counter?.value,
+    ...(terminalScope || deviceScope ? {
+      managedDevices: project(devices),
+      deviceEnrollmentTokens: project(enrollTokens),
+      terminalExecutionJobs: project(terminalJobs),
+      terminalAutonomousAuthorizations: project(autonomousAuths),
+      ...(terminalPolicyRow ? { terminalPolicy: (() => { const { id: _id, updatedAt: _u, ...rest } = project<Record<string, unknown>>(terminalPolicyRow); return rest as unknown as DatabaseState['terminalPolicy']; })() } : {}),
+    } : {}),
   };
 }
 
@@ -108,11 +133,11 @@ async function commitChanges(tx: Tx, before: DatabaseState, after: DatabaseState
   if (tickets.inserted.length) await tx.ticket.createMany({ data: tickets.inserted.map(ticket => ({
     ...ticket, customFormPayload: json(ticket.customFormPayload),
   })) });
-  for (const { id, status, severity, assigneeId, escalationReason, updatedAt, resolvedAt, closedAt, slaResponseDueAt, slaResolutionDueAt, slaBreached, slaBreachedAt, slaEscalatedAt } of tickets.updated) {
+  for (const { id, status, severity, assigneeId, escalationReason, aiSuggestedFix, updatedAt, resolvedAt, closedAt, slaResponseDueAt, slaResolutionDueAt, slaBreached, slaBreachedAt, slaEscalatedAt } of tickets.updated) {
     await tx.ticket.update({
       where: { id },
       data: {
-        status, severity, assigneeId, escalationReason, updatedAt, resolvedAt, closedAt,
+        status, severity, assigneeId, escalationReason, aiSuggestedFix, updatedAt, resolvedAt, closedAt,
         slaResponseDueAt: slaResponseDueAt ? new Date(slaResponseDueAt) : null,
         slaResolutionDueAt: slaResolutionDueAt ? new Date(slaResolutionDueAt) : null,
         slaBreached: slaBreached ?? false,
@@ -121,6 +146,10 @@ async function commitChanges(tx: Tx, before: DatabaseState, after: DatabaseState
         version: { increment: 1 },
       },
     });
+  }
+
+  for (const { id, preferredLanguage } of splitChanges(before.users, after.users).updated) {
+    await tx.user.update({ where: { id }, data: { preferredLanguage } });
   }
 
   const categories = splitChanges(before.serviceCategories, after.serviceCategories);
@@ -203,6 +232,15 @@ async function commitChanges(tx: Tx, before: DatabaseState, after: DatabaseState
       createdAt: new Date(row.createdAt),
     })) });
   }
+  const articleChanges = splitChanges(before.knowledgeArticles, after.knowledgeArticles);
+  const articleData = (row: typeof after.knowledgeArticles[number]) => {
+    const managed = row as typeof row & { status?: string; authorId?: string | null; sbuScope?: string[] };
+    return { slug: row.slug, title: row.title, category: row.category, tags: row.tags, content: row.content, isApproved: row.isApproved,
+      sbuScope: managed.sbuScope ?? [], status: managed.status ?? (row.isApproved ? 'APPROVED' : 'DRAFT'), authorId: managed.authorId ?? null,
+      updatedAt: new Date(row.updatedAt) };
+  };
+  for (const row of articleChanges.inserted) await tx.knowledgeArticle.create({ data: { id: row.id, ...articleData(row), createdAt: new Date(row.createdAt) } });
+  for (const row of articleChanges.updated) await tx.knowledgeArticle.update({ where: { id: row.id }, data: articleData(row) });
   const aiLogs = splitChanges(before.aiActionLogs, after.aiActionLogs).inserted;
   if (aiLogs.length) await tx.aIActionLog.createMany({ data: aiLogs.map(row => ({ ...row, toolOutput: nullableJson(row.toolOutput) })) });
   const audits = splitChanges(before.auditLogs, after.auditLogs).inserted;
@@ -211,7 +249,8 @@ async function commitChanges(tx: Tx, before: DatabaseState, after: DatabaseState
   const notifications = splitChanges(before.notifications, after.notifications);
   if (notifications.inserted.length) {
     await tx.notification.createMany({ data: notifications.inserted });
-    await tx.notificationJob.createMany({ data: notifications.inserted.map(row => ({ id: row.id, notificationId: row.id })) });
+    const deliveries = notifications.inserted.filter(row => row.status === 'QUEUED');
+    if (deliveries.length) await tx.notificationJob.createMany({ data: deliveries.map(row => ({ id: row.id, notificationId: row.id })) });
   }
 
   for (const { id, readAt } of notifications.updated) {
@@ -228,6 +267,149 @@ async function commitChanges(tx: Tx, before: DatabaseState, after: DatabaseState
     await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${row.userId} FOR UPDATE`;
     await tx.authSession.create({ data: { ...row, expiresAt: new Date(row.expiresAt) } });
   }
+
+  const devicesDiff = splitChanges(before.managedDevices || [], after.managedDevices || []);
+  for (const dev of devicesDiff.inserted) {
+    await tx.managedDevice.create({ data: {
+      ...dev,
+      capabilities: json(dev.capabilities),
+      credentialExpiresAt: dev.credentialExpiresAt ? new Date(dev.credentialExpiresAt) : null,
+      lastHeartbeatAt: dev.lastHeartbeatAt ? new Date(dev.lastHeartbeatAt) : null,
+      enrolledAt: new Date(dev.enrolledAt),
+      revokedAt: dev.revokedAt ? new Date(dev.revokedAt) : null,
+      createdAt: new Date(dev.createdAt),
+      updatedAt: new Date(dev.updatedAt),
+    } });
+  }
+  for (const dev of devicesDiff.updated) {
+    await tx.managedDevice.update({ where: { id: dev.id }, data: {
+      hostname: dev.hostname,
+      displayName: dev.displayName,
+      osVersion: dev.osVersion,
+      arch: dev.arch,
+      assignedUserId: dev.assignedUserId,
+      assetId: dev.assetId,
+      status: dev.status,
+      capabilities: json(dev.capabilities),
+      agentVersion: dev.agentVersion,
+      credentialId: dev.credentialId,
+      credentialHash: dev.credentialHash,
+      credentialExpiresAt: dev.credentialExpiresAt ? new Date(dev.credentialExpiresAt) : null,
+      signingKeyId: dev.signingKeyId,
+      lastHeartbeatAt: dev.lastHeartbeatAt ? new Date(dev.lastHeartbeatAt) : null,
+      lastIpAddress: dev.lastIpAddress,
+      revokedAt: dev.revokedAt ? new Date(dev.revokedAt) : null,
+      revokedReason: dev.revokedReason,
+      emergencyStopped: dev.emergencyStopped,
+      updatedAt: new Date(dev.updatedAt),
+    } });
+  }
+
+  const tokenDiff = splitChanges(before.deviceEnrollmentTokens || [], after.deviceEnrollmentTokens || []);
+  for (const tok of tokenDiff.inserted) {
+    await tx.deviceEnrollmentToken.create({ data: {
+      ...tok,
+      expiresAt: new Date(tok.expiresAt),
+      consumedAt: tok.consumedAt ? new Date(tok.consumedAt) : null,
+      createdAt: new Date(tok.createdAt),
+    } });
+  }
+  for (const tok of tokenDiff.updated) {
+    await tx.deviceEnrollmentToken.update({ where: { id: tok.id }, data: {
+      consumedAt: tok.consumedAt ? new Date(tok.consumedAt) : null,
+      consumedByDeviceId: tok.consumedByDeviceId,
+    } });
+  }
+
+  const jobDiff = splitChanges(before.terminalExecutionJobs || [], after.terminalExecutionJobs || []);
+  for (const job of jobDiff.inserted) {
+    await tx.terminalExecutionJob.create({ data: {
+      ...job,
+      parameters: json(job.parameters),
+      attempts: json(job.attempts),
+      verification: nullableJson(job.verification),
+      dispatchedEnvelope: nullableJson(job.dispatchedEnvelope),
+      cancelRequestedAt: job.cancelRequestedAt ? new Date(job.cancelRequestedAt) : null,
+      startedAt: job.startedAt ? new Date(job.startedAt) : null,
+      finishedAt: job.finishedAt ? new Date(job.finishedAt) : null,
+      createdAt: new Date(job.createdAt),
+      updatedAt: new Date(job.updatedAt),
+    } });
+  }
+  for (const job of jobDiff.updated) {
+    await tx.terminalExecutionJob.update({ where: { id: job.id }, data: {
+      status: job.status,
+      approvalId: job.approvalId,
+      policyDecision: job.policyDecision,
+      policyReason: job.policyReason,
+      attempts: json(job.attempts),
+      verification: nullableJson(job.verification),
+      rollbackStatus: job.rollbackStatus,
+      rollbackNotes: job.rollbackNotes,
+      exitCode: job.exitCode,
+      stdoutPreview: job.stdoutPreview,
+      stderrPreview: job.stderrPreview,
+      durationMs: job.durationMs,
+      dispatchedEnvelope: nullableJson(job.dispatchedEnvelope),
+      cancelRequestedAt: job.cancelRequestedAt ? new Date(job.cancelRequestedAt) : null,
+      cancelRequestedById: job.cancelRequestedById,
+      startedAt: job.startedAt ? new Date(job.startedAt) : null,
+      finishedAt: job.finishedAt ? new Date(job.finishedAt) : null,
+      updatedAt: new Date(job.updatedAt),
+    } });
+  }
+
+  const authDiff = splitChanges(before.terminalAutonomousAuthorizations || [], after.terminalAutonomousAuthorizations || []);
+  for (const auth of authDiff.inserted) {
+    await tx.terminalAutonomousAuthorization.create({ data: {
+      ...auth,
+      terms: json(auth.terms),
+      reservations: json(auth.reservations),
+      decidedAt: auth.decidedAt ? new Date(auth.decidedAt) : null,
+      revokedAt: auth.revokedAt ? new Date(auth.revokedAt) : null,
+      createdAt: new Date(auth.createdAt),
+      updatedAt: new Date(auth.updatedAt),
+    } });
+  }
+  for (const auth of authDiff.updated) {
+    // Fence: the row must still carry the generation this (serializable) request read.
+    const prior = (before.terminalAutonomousAuthorizations || []).find(a => a.id === auth.id);
+    const updated = await tx.terminalAutonomousAuthorization.updateMany({
+      where: { id: auth.id, generation: prior?.generation ?? auth.generation },
+      data: {
+        status: auth.status,
+        generation: auth.generation,
+        usedExecutions: auth.usedExecutions,
+        usedDryRuns: auth.usedDryRuns,
+        reservedFiles: auth.reservedFiles,
+        reservedBytes: auth.reservedBytes,
+        reservations: json(auth.reservations),
+        decidedById: auth.decidedById,
+        decidedAt: auth.decidedAt ? new Date(auth.decidedAt) : null,
+        revokedAt: auth.revokedAt ? new Date(auth.revokedAt) : null,
+        revokedById: auth.revokedById,
+        revokedReason: auth.revokedReason,
+        updatedAt: new Date(auth.updatedAt),
+      },
+    });
+    if (updated.count !== 1) throw new Error('AUTONOMOUS_AUTHORIZATION_CONFLICT');
+  }
+
+  if (after.terminalPolicy && !isDeepStrictEqual(before.terminalPolicy, after.terminalPolicy)) {
+    const p = after.terminalPolicy;
+    await tx.terminalSystemPolicyState.upsert({
+      where: { id: 'singleton' },
+      create: {
+        id: 'singleton',
+        ...p,
+        emergencyStopActivatedAt: p.emergencyStopActivatedAt ? new Date(p.emergencyStopActivatedAt) : null,
+      },
+      update: {
+        ...p,
+        emergencyStopActivatedAt: p.emergencyStopActivatedAt ? new Date(p.emergencyStopActivatedAt) : null,
+      },
+    });
+  }
 }
 
 function visibleTicketSql(user: User) {
@@ -239,10 +421,15 @@ function visibleTicketSql(user: User) {
 
 class RollbackResponse extends Error {}
 
+/** PostgreSQL SQLSTATE 40001 (serialization_failure) or 40P01 (deadlock_detected), as surfaced by Prisma. */
+export function isSerializationFailure(error: Prisma.PrismaClientKnownRequestError) {
+  return error.code === 'P2034' || (error.code === 'P2010' && ['40001', '40P01'].includes(String(error.meta?.code)));
+}
+
 /** Request-scoped relational projection. Writes use targeted DML in the same
  * serializable transaction as the route, including its audit and outbox intent. */
 export class PostgresRequestStore implements RequestStore {
-  private readonly context = new AsyncLocalStorage<{ tx: Tx; state: DatabaseState; automationAdmissions: AutomationAdmission[] }>();
+  private readonly context = new AsyncLocalStorage<{ tx: Tx; state: DatabaseState; automationAdmissions: AutomationAdmission[]; afterCommit: (() => void)[] }>();
   private ticketCreationTail: Promise<void> = Promise.resolve();
 
   private readonly client: PrismaClient;
@@ -252,6 +439,20 @@ export class PostgresRequestStore implements RequestStore {
   constructor(client: PrismaClient, automation?: AutomationRepository) {
     this.client = client;
     this.automation = automation;
+  }
+
+  async hasOtherActiveAsset(assetId: string, assigneeId: string) {
+    const row=await this.transactionClient.asset.findFirst({where:{id:{not:assetId},assignedUserId:assigneeId,
+      status:{in:['ASSIGNED','HANDOVER_PENDING_ACK','TAKEOVER_PENDING_ACK']}},select:{id:true}});
+    return !!row;
+  }
+
+  /** Defers an in-memory side effect (for example live terminal output) until this request's
+   * transaction commits, so a rolled-back or retried attempt leaves no trace outside PostgreSQL. */
+  afterCommit(effect: () => void) {
+    const request = this.context.getStore();
+    if (request) request.afterCommit.push(effect);
+    else effect();
   }
 
   queueAutomationAdmission(admission: AutomationAdmission) {
@@ -337,7 +538,8 @@ export class PostgresRequestStore implements RequestStore {
 
   async notificationFeed(user: User) {
     const global = user.roleName === 'IT_ADMIN' || user.roleName === 'CTO';
-    const where = global ? {} : { recipientId: user.id };
+    const where = global ? { OR: [{ NOT: { channel: 'IN_APP_ONLY', ticketId: null } }, { recipientId: user.id }] }
+      : { recipientId: user.id };
     const tx = this.transactionClient;
     const [rows, deliveredTransportCount] = await Promise.all([
       tx.notification.findMany({ where, orderBy: [...newest], take: global ? 50 : undefined }),
@@ -391,27 +593,33 @@ export class PostgresRequestStore implements RequestStore {
       this.ticketCreationTail = new Promise<void>(resolve => { release = resolve; });
       await previous;
     }
+    const afterCommit: (() => void)[] = [];
+    let committed = false;
     try {
       await this.client.$transaction(async tx => {
+        afterCommit.length = 0;
         const before = await readState(tx, scope);
         const state = structuredClone(before);
         const automationAdmissions: AutomationAdmission[] = [];
-        await this.context.run({ tx, state, automationAdmissions }, async () => {
+        await this.context.run({ tx, state, automationAdmissions, afterCommit }, async () => {
           if (!await operation()) throw new RollbackResponse();
           await commitChanges(tx, before, state);
           if (this.automation) for (const admission of automationAdmissions) await this.automation.admit(tx, admission);
         });
       }, { isolationLevel: 'Serializable', timeout: 15000 });
+      committed = true;
     } catch (error) {
       if (error instanceof RollbackResponse) return;
       if (error instanceof Prisma.PrismaClientKnownRequestError) {
-        if (['P2034', 'P2002', 'P2025'].includes(error.code) ||
-          (error.code === 'P2010' && ['40001', '40P01'].includes(String(error.meta?.code)))) {
-          throw new Error('PERSISTENCE_CONFLICT');
-        }
+        // Only serialization failures and deadlocks are safe to replay: PostgreSQL aborted the
+        // whole transaction, so nothing was written. Unique violations (P2002) and missing rows
+        // (P2025) can be genuine duplicates or races and are never retried.
+        if (isSerializationFailure(error)) throw new Error('PERSISTENCE_CONFLICT_RETRYABLE');
+        if (['P2002', 'P2025'].includes(error.code)) throw new Error('PERSISTENCE_CONFLICT');
       }
       throw new Error('POSTGRES_TRANSACTION_FAILED');
     } finally {
+      if (committed) for (const effect of afterCommit) effect();
       release?.();
     }
   }

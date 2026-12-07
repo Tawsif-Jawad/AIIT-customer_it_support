@@ -1,0 +1,29 @@
+{
+  "faultState": "RESOLVED",
+  "recoveryAttribution": "AIIT_APPROVAL_ASSISTED_REPAIR",
+  "executionStatus": "succeeded",
+  "executionTransitions": [
+    {
+      "status": "requested",
+      "at": "2026-11-30T07:45:10.102Z"
+    },
+    {
+      "status": "authorized",
+      "at": "2026-11-30T07:45:10.102Z"
+    },
+    {
+      "status": "running",
+      "at": "2026-11-30T07:45:10.535Z"
+    },
+    {
+      "status": "verification-pending",
+      "at": "2026-11-30T07:45:10.560Z"
+    },
+    {
+      "status": "succeeded",
+      "at": "2026-11-30T07:45:11.212Z"
+    }
+  ],
+  "runnerAccepted": true,
+  "independentVerification": true
+}

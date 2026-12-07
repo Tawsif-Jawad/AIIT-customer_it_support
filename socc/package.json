@@ -1,0 +1,29 @@
+{
+  "name": "synthetic-office-control-center",
+  "version": "1.0.0-rc.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test",
+    "ctl:start": "sh bridge/socc-aiit-ctl.sh start",
+    "ctl:start-clean": "sh bridge/socc-aiit-ctl.sh start-clean",
+    "ctl:prepare-manual": "sh bridge/socc-aiit-ctl.sh prepare-manual",
+    "ctl:stop": "sh bridge/socc-aiit-ctl.sh stop",
+    "ctl:status": "sh bridge/socc-aiit-ctl.sh status",
+    "ctl:logs": "sh bridge/socc-aiit-ctl.sh logs",
+    "ctl:reset": "sh bridge/socc-aiit-ctl.sh reset",
+    "v3:validate": "sh scripts/socc-v3-ctl.sh validate-env",
+    "v3:setup": "sh scripts/socc-v3-ctl.sh setup",
+    "v3:start": "sh scripts/socc-v3-ctl.sh start",
+    "v3:stop": "sh scripts/socc-v3-ctl.sh stop",
+    "v3:status": "sh scripts/socc-v3-ctl.sh status",
+    "v3:devices": "sh scripts/socc-v3-ctl.sh devices",
+    "v3:faults": "sh scripts/socc-v3-ctl.sh faults",
+    "v3:recover": "sh scripts/socc-v3-ctl.sh emergency-recover",
+    "v3:logs": "sh scripts/socc-v3-ctl.sh logs"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

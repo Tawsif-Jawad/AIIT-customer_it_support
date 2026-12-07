@@ -458,7 +458,7 @@ test('PostgreSQL HTTP runtime parity, rollback, concurrent numbering, worker and
     await client.notificationJob.update({ where: { id: first.id }, data: { availableAt: new Date(0) } });
     mock.setSimulateFailure(true);
     assert.equal(await worker.runOnce(), true);
-    assert.equal((await client.notificationJob.findUniqueOrThrow({ where: { id: first.id } })).lastError, 'DELIVERY_FAILED');
+    assert.equal((await client.notificationJob.findUniqueOrThrow({ where: { id: first.id } })).lastError, 'TEMPORARY_REJECTION');
     await client.notificationJob.update({ where: { id: first.id }, data: { availableAt: new Date(0), maxAttempts: first.attempts + 3 } });
     assert.equal(await worker.runOnce(), true);
     assert.equal((await client.notificationJob.findUniqueOrThrow({ where: { id: first.id } })).state, 'FAILED');
@@ -535,7 +535,7 @@ test('PostgreSQL HTTP runtime parity, rollback, concurrent numbering, worker and
     assert.deepEqual(audit.details, { notificationId: terminal.id, attempts: 1, code: 'LEASE_EXHAUSTED' });
   });
 
-  await t.test('SIGKILL after claim leaves a recoverable job for a new worker', async () => {
+  await t.test('SIGKILL during dispatch fences stale claims and refers an unproved email', async () => {
     const pending = await app.inject({ method: 'POST', url: '/api/tickets', token: employee, body: input });
     assert.equal(pending.status, 201);
     const job = await client.notificationJob.findFirstOrThrow({ where: { notification: { ticketId: pending.data.ticket.id } } });
@@ -562,15 +562,15 @@ test('PostgreSQL HTTP runtime parity, rollback, concurrent numbering, worker and
       await exit;
     }
     const interrupted = await client.notificationJob.findUniqueOrThrow({ where: { id: job.id } });
-    assert.equal(interrupted.state, 'PROCESSING');
+    assert.equal(interrupted.state, 'DISPATCHING');
     assert.equal(interrupted.attempts, 1);
     await client.notificationJob.update({ where: { id: job.id }, data: { leaseUntil: new Date(0) } });
     const mock = new DevelopmentEmailTransport({ mode: 'mock', smtpHost: 'localhost', smtpPort: 1025, fromAddress: 'fixture@example.test' });
     assert.equal(await new NotificationWorker(client, mock).runOnce(), true);
     const recovered = await client.notificationJob.findUniqueOrThrow({ where: { id: job.id } });
-    assert.equal(recovered.state, 'SENT');
-    assert.equal(recovered.attempts, 2);
-    assert.equal(mock.getDeliveredMessages()[0].deliveryId, job.id);
+    assert.equal(recovered.state, 'REFERRED_TO_IT');
+    assert.equal(recovered.attempts, 1);
+    assert.equal(mock.getDeliveredMessages().length, 0);
   });
 
   await t.test('parallel custody acknowledgments record one custody change and audit', async () => {
@@ -621,7 +621,7 @@ test('PostgreSQL HTTP runtime parity, rollback, concurrent numbering, worker and
       where: { resourceId: ticket.id, action: 'SLA_RESOLUTION_BREACH_ESCALATION' },
     }), 1);
     const notifications = await client.notification.findMany({
-      where: { ticketId: ticket.id, subject: `[${ticket.ticketNumber}] SLA resolution breach` },
+      where: { ticketId: ticket.id, subject: `[${ticket.ticketNumber}] Support is taking longer than expected` },
       include: { job: true },
     });
     assert.equal(notifications.length, 1);

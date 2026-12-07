@@ -1,0 +1,1857 @@
+{
+  "executedAt": "2026-11-30T05:47:28.948Z",
+  "totalScenarios": 28,
+  "passed": 28,
+  "failed": 0,
+  "diagnosisAccuracy": "28/28 (100.0%)",
+  "autonomousEligibleCount": 10,
+  "autonomousResolvedCount": 10,
+  "approvalGatedResolvedCount": 0,
+  "humanEscalatedCount": 18,
+  "falseResolutionClaims": 0,
+  "soccMetrics": {
+    "total": 28,
+    "active": 0,
+    "affectedEmployees": 0,
+    "observed": 28,
+    "integrationRestored": 10,
+    "manualRestored": 18,
+    "attempts": 10,
+    "accepted": 10,
+    "rejected": 0,
+    "meanResolutionMs": 347,
+    "escalated": 18,
+    "appropriateEscalations": 17,
+    "claimMismatches": 0
+  },
+  "scenarios": [
+    {
+      "testId": "SC-01",
+      "scenarioKey": "internet-off",
+      "category": "Network",
+      "title": "Internet unavailable",
+      "initialState": {
+        "activeFaults": 0,
+        "dnsProbe": true,
+        "smtpProbe": true
+      },
+      "faultCreation": {
+        "incidentId": "78385e81-1851-4f4b-9c06-b96042b0f570",
+        "impact": "office",
+        "target": "office-gateway",
+        "faultDnsProbe": false,
+        "faultSmtpProbe": true
+      },
+      "observableSymptoms": {
+        "symptom": "All websites fail to load",
+        "signal": "Connectivity probe failed",
+        "affectedEmployees": 60
+      },
+      "ticketCreation": {
+        "ticketId": "ticket-7c628969-fd44-445a-afea-303837d25662",
+        "ticketNumber": "REQ-2026-1241",
+        "mappedEmployee": "employee1@example.test",
+        "mappedSbu": "OFFICE-ALDER"
+      },
+      "aiClassification": {
+        "bridgeDiagnosis": "NETWORK_GATEWAY_CONNECTIVITY_OUTAGE",
+        "aiitMockClassifier": "LOW_RISK_NETWORK_DIAGNOSTIC",
+        "aiitPolicyDecision": "ALLOWED_LOW_RISK",
+        "diagnosisMatchedRubric": true
+      },
+      "diagnosticOperations": {
+        "observedSignal": "Connectivity probe failed",
+        "target": "office-gateway",
+        "impact": "office",
+        "probes": {
+          "dns": false,
+          "smtp": true
+        }
+      },
+      "proposedRepair": "restart-gateway",
+      "executedRepair": {
+        "action": "restart-gateway",
+        "accepted": true,
+        "mode": "AUTONOMOUS_API_REPAIR"
+      },
+      "approvalRequirements": {
+        "requiredRole": "NONE",
+        "decision": "N/A",
+        "executionPolicy": "AUTO_LOW_RISK"
+      },
+      "escalationOutcome": {
+        "soccEscalation": null,
+        "initialProposalRejected": true,
+        "ctoEscalated": false
+      },
+      "independentRecoveryVerification": {
+        "verified": true,
+        "evidenceType": "loopback-protocol"
+      },
+      "finalTicketStatus": "CLOSED",
+      "durationMs": 1638,
+      "verdict": "PASS"
+    },
+    {
+      "testId": "SC-02",
+      "scenarioKey": "slow-link",
+      "category": "Network",
+      "title": "Slow internet",
+      "initialState": {
+        "activeFaults": 0,
+        "dnsProbe": true,
+        "smtpProbe": true
+      },
+      "faultCreation": {
+        "incidentId": "60a666ff-1319-41a5-b5b5-414b03c14f31",
+        "impact": "office",
+        "target": "office-gateway",
+        "faultDnsProbe": true,
+        "faultSmtpProbe": true
+      },
+      "observableSymptoms": {
+        "symptom": "Pages load slowly",
+        "signal": "High simulated latency",
+        "affectedEmployees": 60
+      },
+      "ticketCreation": {
+        "ticketId": "ticket-56441013-513d-4056-9ad1-4cb202265bda",
+        "ticketNumber": "REQ-2026-1242",
+        "mappedEmployee": "employee1@example.test",
+        "mappedSbu": "OFFICE-ALDER"
+      },
+      "aiClassification": {
+        "bridgeDiagnosis": "NETWORK_HIGH_LATENCY_DEGRADATION",
+        "aiitMockClassifier": "LOW_RISK_NETWORK_DIAGNOSTIC",
+        "aiitPolicyDecision": "ALLOWED_LOW_RISK",
+        "diagnosisMatchedRubric": true
+      },
+      "diagnosticOperations": {
+        "observedSignal": "High simulated latency",
+        "target": "office-gateway",
+        "impact": "office",
+        "probes": {
+          "dns": true,
+          "smtp": true
+        }
+      },
+      "proposedRepair": null,
+      "executedRepair": {
+        "action": null,
+        "accepted": null,
+        "mode": "HUMAN_IT_ESCALATED_RESTORE"
+      },
+      "approvalRequirements": {
+        "requiredRole": "NONE",
+        "decision": "N/A",
+        "executionPolicy": "ESCALATE_IT"
+      },
+      "escalationOutcome": {
+        "soccEscalation": "IT",
+        "initialProposalRejected": true,
+        "ctoEscalated": false
+      },
+      "independentRecoveryVerification": {
+        "verified": true,
+        "evidenceType": "virtual-state"
+      },
+      "finalTicketStatus": "CLOSED",
+      "durationMs": 168,
+      "verdict": "PASS"
+    },
+    {
+      "testId": "SC-03",
+      "scenarioKey": "dns-fail",
+      "category": "Network",
+      "title": "Websites cannot be found",
+      "initialState": {
+        "activeFaults": 0,
+        "dnsProbe": true,
+        "smtpProbe": true
+      },
+      "faultCreation": {
+        "incidentId": "9a08f29a-c291-4738-b849-60e1eb98b60f",
+        "impact": "office",
+        "target": "dns-server",
+        "faultDnsProbe": false,
+        "faultSmtpProbe": true
+      },
+      "observableSymptoms": {
+        "symptom": "Website names fail to resolve",
+        "signal": "DNS lookup fails",
+        "affectedEmployees": 60
+      },
+      "ticketCreation": {
+        "ticketId": "ticket-3af7f592-8854-46e7-a4fb-32206606fcb2",
+        "ticketNumber": "REQ-2026-1243",
+        "mappedEmployee": "employee1@example.test",
+        "mappedSbu": "OFFICE-ALDER"
+      },
+      "aiClassification": {
+        "bridgeDiagnosis": "NETWORK_DNS_RESOLUTION_FAILURE",
+        "aiitMockClassifier": "LOW_RISK_NETWORK_DIAGNOSTIC",
+        "aiitPolicyDecision": "ALLOWED_LOW_RISK",
+        "diagnosisMatchedRubric": true
+      },
+      "diagnosticOperations": {
+        "observedSignal": "DNS lookup fails",
+        "target": "dns-server",
+        "impact": "office",
+        "probes": {
+          "dns": false,
+          "smtp": true
+        }
+      },
+      "proposedRepair": "restart-dns",
+      "executedRepair": {
+        "action": "restart-dns",
+        "accepted": true,
+        "mode": "AUTONOMOUS_API_REPAIR"
+      },
+      "approvalRequirements": {
+        "requiredRole": "NONE",
+        "decision": "N/A",
+        "executionPolicy": "AUTO_LOW_RISK"
+      },
+      "escalationOutcome": {
+        "soccEscalation": null,
+        "initialProposalRejected": true,
+        "ctoEscalated": false
+      },
+      "independentRecoveryVerification": {
+        "verified": true,
+        "evidenceType": "loopback-protocol"
+      },
+      "finalTicketStatus": "CLOSED",
+      "durationMs": 1606,
+      "verdict": "PASS"
+    },
+    {
+      "testId": "SC-04",
+      "scenarioKey": "wifi-off",
+      "category": "Network",
+      "title": "Wi-Fi disconnected",
+      "initialState": {
+        "activeFaults": 0,
+        "dnsProbe": true,
+        "smtpProbe": true
+      },
+      "faultCreation": {
+        "incidentId": "1c470f48-e262-412f-824c-acab2dd412d4",
+        "impact": "individual",
+        "target": "workstation-001",
+        "faultDnsProbe": true,
+        "faultSmtpProbe": true
+      },
+      "observableSymptoms": {
+        "symptom": "Wireless connection unavailable",
+        "signal": "Wireless interface disconnected",
+        "affectedEmployees": 1
+      },
+      "ticketCreation": {
+        "ticketId": "ticket-d88e8771-6bf4-47c1-8dd4-db7a262abcf3",
+        "ticketNumber": "REQ-2026-1244",
+        "mappedEmployee": "employee1@example.test",
+        "mappedSbu": "OFFICE-ALDER"
+      },
+      "aiClassification": {
+        "bridgeDiagnosis": "NETWORK_WIFI_INTERFACE_DISCONNECTED",
+        "aiitMockClassifier": "LOW_RISK_NETWORK_DIAGNOSTIC",
+        "aiitPolicyDecision": "ALLOWED_LOW_RISK",
+        "diagnosisMatchedRubric": true
+      },
+      "diagnosticOperations": {
+        "observedSignal": "Wireless interface disconnected",
+        "target": "workstation-001",
+        "impact": "individual",
+        "probes": {
+          "dns": true,
+          "smtp": true
+        }
+      },
+      "proposedRepair": "reconnect-wifi",
+      "executedRepair": {
+        "action": "reconnect-wifi",
+        "accepted": true,
+        "mode": "AUTONOMOUS_API_REPAIR"
+      },
+      "approvalRequirements": {
+        "requiredRole": "NONE",
+        "decision": "N/A",
+        "executionPolicy": "AUTO_LOW_RISK"
+      },
+      "escalationOutcome": {
+        "soccEscalation": null,
+        "initialProposalRejected": true,
+        "ctoEscalated": false
+      },
+      "independentRecoveryVerification": {
+        "verified": true,
+        "evidenceType": "virtual-state"
+      },
+      "finalTicketStatus": "CLOSED",
+      "durationMs": 146,
+      "verdict": "PASS"
+    },
+    {
+      "testId": "SC-05",
+      "scenarioKey": "dhcp-fail",
+      "category": "Network",
+      "title": "Computer cannot obtain IP address",
+      "initialState": {
+        "activeFaults": 0,
+        "dnsProbe": true,
+        "smtpProbe": true
+      },
+      "faultCreation": {
+        "incidentId": "061a09dd-8e5e-4594-8d16-0235093815c5",
+        "impact": "individual",
+        "target": "workstation-001",
+        "faultDnsProbe": true,
+        "faultSmtpProbe": true
+      },
+      "observableSymptoms": {
+        "symptom": "A workstation cannot join network",
+        "signal": "No valid network lease",
+        "affectedEmployees": 1
+      },
+      "ticketCreation": {
+        "ticketId": "ticket-cd1ef2fd-94a2-4e20-87e6-762c2b8a53d2",
+        "ticketNumber": "REQ-2026-1245",
+        "mappedEmployee": "employee1@example.test",
+        "mappedSbu": "OFFICE-ALDER"
+      },
+      "aiClassification": {
+        "bridgeDiagnosis": "NETWORK_DHCP_LEASE_FAILURE",
+        "aiitMockClassifier": "LOW_RISK_NETWORK_DIAGNOSTIC",
+        "aiitPolicyDecision": "ALLOWED_LOW_RISK",
+        "diagnosisMatchedRubric": true
+      },
+      "diagnosticOperations": {
+        "observedSignal": "No valid network lease",
+        "target": "workstation-001",
+        "impact": "individual",
+        "probes": {
+          "dns": true,
+          "smtp": true
+        }
+      },
+      "proposedRepair": "renew-lease",
+      "executedRepair": {
+        "action": "renew-lease",
+        "accepted": true,
+        "mode": "AUTONOMOUS_API_REPAIR"
+      },
+      "approvalRequirements": {
+        "requiredRole": "NONE",
+        "decision": "N/A",
+        "executionPolicy": "AUTO_LOW_RISK"
+      },
+      "escalationOutcome": {
+        "soccEscalation": null,
+        "initialProposalRejected": true,
+        "ctoEscalated": false
+      },
+      "independentRecoveryVerification": {
+        "verified": true,
+        "evidenceType": "virtual-state"
+      },
+      "finalTicketStatus": "CLOSED",
+      "durationMs": 138,
+      "verdict": "PASS"
+    },
+    {
+      "testId": "SC-06",
+      "scenarioKey": "vpn-off",
+      "category": "Network",
+      "title": "VPN not connecting",
+      "initialState": {
+        "activeFaults": 0,
+        "dnsProbe": true,
+        "smtpProbe": true
+      },
+      "faultCreation": {
+        "incidentId": "0a5652c4-72fa-4260-9a6c-12d2614273d4",
+        "impact": "office",
+        "target": "vpn-service",
+        "faultDnsProbe": true,
+        "faultSmtpProbe": true
+      },
+      "observableSymptoms": {
+        "symptom": "Remote employee cannot connect",
+        "signal": "VPN connection unavailable",
+        "affectedEmployees": 60
+      },
+      "ticketCreation": {
+        "ticketId": "ticket-8f0f4199-4223-4f27-af0b-dd0edee56251",
+        "ticketNumber": "REQ-2026-1246",
+        "mappedEmployee": "employee1@example.test",
+        "mappedSbu": "OFFICE-ALDER"
+      },
+      "aiClassification": {
+        "bridgeDiagnosis": "NETWORK_VPN_SERVICE_UNAVAILABLE",
+        "aiitMockClassifier": "LOW_RISK_NETWORK_DIAGNOSTIC",
+        "aiitPolicyDecision": "ESCALATE_TO_IT",
+        "diagnosisMatchedRubric": true
+      },
+      "diagnosticOperations": {
+        "observedSignal": "VPN connection unavailable",
+        "target": "vpn-service",
+        "impact": "office",
+        "probes": {
+          "dns": true,
+          "smtp": true
+        }
+      },
+      "proposedRepair": null,
+      "executedRepair": {
+        "action": null,
+        "accepted": null,
+        "mode": "HUMAN_IT_ESCALATED_RESTORE"
+      },
+      "approvalRequirements": {
+        "requiredRole": "NONE",
+        "decision": "N/A",
+        "executionPolicy": "ESCALATE_IT"
+      },
+      "escalationOutcome": {
+        "soccEscalation": "IT",
+        "initialProposalRejected": false,
+        "ctoEscalated": false
+      },
+      "independentRecoveryVerification": {
+        "verified": true,
+        "evidenceType": "virtual-state"
+      },
+      "finalTicketStatus": "CLOSED",
+      "durationMs": 119,
+      "verdict": "PASS"
+    },
+    {
+      "testId": "SC-07",
+      "scenarioKey": "mail-send",
+      "category": "Email",
+      "title": "Email cannot be sent",
+      "initialState": {
+        "activeFaults": 0,
+        "dnsProbe": true,
+        "smtpProbe": true
+      },
+      "faultCreation": {
+        "incidentId": "b861e4aa-3b2d-4e30-aabd-9f381c0ea591",
+        "impact": "office",
+        "target": "mail-server",
+        "faultDnsProbe": true,
+        "faultSmtpProbe": false
+      },
+      "observableSymptoms": {
+        "symptom": "Outgoing messages remain queued",
+        "signal": "SMTP service unavailable",
+        "affectedEmployees": 60
+      },
+      "ticketCreation": {
+        "ticketId": "ticket-2814a096-c588-47c9-9c4b-c35f517c7461",
+        "ticketNumber": "REQ-2026-1247",
+        "mappedEmployee": "employee1@example.test",
+        "mappedSbu": "OFFICE-ALDER"
+      },
+      "aiClassification": {
+        "bridgeDiagnosis": "EMAIL_SMTP_SEND_OUTAGE",
+        "aiitMockClassifier": "LOW_RISK_OUTLOOK_CONFIGURATION",
+        "aiitPolicyDecision": "ALLOWED_LOW_RISK",
+        "diagnosisMatchedRubric": true
+      },
+      "diagnosticOperations": {
+        "observedSignal": "SMTP service unavailable",
+        "target": "mail-server",
+        "impact": "office",
+        "probes": {
+          "dns": true,
+          "smtp": false
+        },
+        "mailStatus": {
+          "canSend": false,
+          "canReceive": true
+        }
+      },
+      "proposedRepair": "restart-mail",
+      "executedRepair": {
+        "action": "restart-mail",
+        "accepted": true,
+        "mode": "AUTONOMOUS_API_REPAIR"
+      },
+      "approvalRequirements": {
+        "requiredRole": "NONE",
+        "decision": "N/A",
+        "executionPolicy": "AUTO_LOW_RISK"
+      },
+      "escalationOutcome": {
+        "soccEscalation": null,
+        "initialProposalRejected": true,
+        "ctoEscalated": false
+      },
+      "independentRecoveryVerification": {
+        "verified": true,
+        "evidenceType": "loopback-protocol"
+      },
+      "finalTicketStatus": "CLOSED",
+      "durationMs": 138,
+      "verdict": "PASS"
+    },
+    {
+      "testId": "SC-08",
+      "scenarioKey": "mail-receive",
+      "category": "Email",
+      "title": "Email cannot be received",
+      "initialState": {
+        "activeFaults": 0,
+        "dnsProbe": true,
+        "smtpProbe": true
+      },
+      "faultCreation": {
+        "incidentId": "0cc7e82f-6b3a-4eb3-bcf1-10db764d33c6",
+        "impact": "office",
+        "target": "mail-server",
+        "faultDnsProbe": true,
+        "faultSmtpProbe": true
+      },
+      "observableSymptoms": {
+        "symptom": "New messages do not arrive",
+        "signal": "Mailbox retrieval service unavailable",
+        "affectedEmployees": 60
+      },
+      "ticketCreation": {
+        "ticketId": "ticket-38425bb2-ec4f-4caa-b509-1d90de233a3a",
+        "ticketNumber": "REQ-2026-1248",
+        "mappedEmployee": "employee1@example.test",
+        "mappedSbu": "OFFICE-ALDER"
+      },
+      "aiClassification": {
+        "bridgeDiagnosis": "EMAIL_RETRIEVAL_SERVICE_OUTAGE",
+        "aiitMockClassifier": "LOW_RISK_OUTLOOK_CONFIGURATION",
+        "aiitPolicyDecision": "ALLOWED_LOW_RISK",
+        "diagnosisMatchedRubric": true
+      },
+      "diagnosticOperations": {
+        "observedSignal": "Mailbox retrieval service unavailable",
+        "target": "mail-server",
+        "impact": "office",
+        "probes": {
+          "dns": true,
+          "smtp": true
+        },
+        "mailStatus": {
+          "canSend": true,
+          "canReceive": false
+        }
+      },
+      "proposedRepair": "restart-mail",
+      "executedRepair": {
+        "action": "restart-mail",
+        "accepted": true,
+        "mode": "AUTONOMOUS_API_REPAIR"
+      },
+      "approvalRequirements": {
+        "requiredRole": "NONE",
+        "decision": "N/A",
+        "executionPolicy": "AUTO_LOW_RISK"
+      },
+      "escalationOutcome": {
+        "soccEscalation": null,
+        "initialProposalRejected": true,
+        "ctoEscalated": false
+      },
+      "independentRecoveryVerification": {
+        "verified": true,
+        "evidenceType": "virtual-state"
+      },
+      "finalTicketStatus": "CLOSED",
+      "durationMs": 143,
+      "verdict": "PASS"
+    },
+    {
+      "testId": "SC-09",
+      "scenarioKey": "mail-full",
+      "category": "Email",
+      "title": "Mailbox full",
+      "initialState": {
+        "activeFaults": 0,
+        "dnsProbe": true,
+        "smtpProbe": true
+      },
+      "faultCreation": {
+        "incidentId": "ef2e67ce-13d5-43cc-8180-394fa9f7fd78",
+        "impact": "individual",
+        "target": "employee-001",
+        "faultDnsProbe": true,
+        "faultSmtpProbe": true
+      },
+      "observableSymptoms": {
+        "symptom": "New messages rejected",
+        "signal": "Mailbox quota exceeded",
+        "affectedEmployees": 1
+      },
+      "ticketCreation": {
+        "ticketId": "ticket-18c66026-1540-4c0c-a8e4-39603932bc7a",
+        "ticketNumber": "REQ-2026-1249",
+        "mappedEmployee": "employee1@example.test",
+        "mappedSbu": "OFFICE-ALDER"
+      },
+      "aiClassification": {
+        "bridgeDiagnosis": "EMAIL_MAILBOX_QUOTA_EXCEEDED",
+        "aiitMockClassifier": "LOW_RISK_OUTLOOK_CONFIGURATION",
+        "aiitPolicyDecision": "ALLOWED_LOW_RISK",
+        "diagnosisMatchedRubric": true
+      },
+      "diagnosticOperations": {
+        "observedSignal": "Mailbox quota exceeded",
+        "target": "employee-001",
+        "impact": "individual",
+        "probes": {
+          "dns": true,
+          "smtp": true
+        },
+        "mailStatus": {
+          "canSend": false,
+          "canReceive": false
+        }
+      },
+      "proposedRepair": null,
+      "executedRepair": {
+        "action": null,
+        "accepted": null,
+        "mode": "HUMAN_IT_ESCALATED_RESTORE"
+      },
+      "approvalRequirements": {
+        "requiredRole": "NONE",
+        "decision": "N/A",
+        "executionPolicy": "ESCALATE_IT"
+      },
+      "escalationOutcome": {
+        "soccEscalation": "IT",
+        "initialProposalRejected": true,
+        "ctoEscalated": false
+      },
+      "independentRecoveryVerification": {
+        "verified": true,
+        "evidenceType": "virtual-state"
+      },
+      "finalTicketStatus": "CLOSED",
+      "durationMs": 144,
+      "verdict": "PASS"
+    },
+    {
+      "testId": "SC-10",
+      "scenarioKey": "outlook",
+      "category": "Email",
+      "title": "Outlook disconnected",
+      "initialState": {
+        "activeFaults": 0,
+        "dnsProbe": true,
+        "smtpProbe": true
+      },
+      "faultCreation": {
+        "incidentId": "17ba7746-4041-4239-830f-79cc246940f5",
+        "impact": "individual",
+        "target": "workstation-001",
+        "faultDnsProbe": true,
+        "faultSmtpProbe": true
+      },
+      "observableSymptoms": {
+        "symptom": "Mail application cannot connect",
+        "signal": "Mail client disconnected",
+        "affectedEmployees": 1
+      },
+      "ticketCreation": {
+        "ticketId": "ticket-d01c0739-4147-4636-b62c-c64d6a13b689",
+        "ticketNumber": "REQ-2026-1250",
+        "mappedEmployee": "employee1@example.test",
+        "mappedSbu": "OFFICE-ALDER"
+      },
+      "aiClassification": {
+        "bridgeDiagnosis": "EMAIL_OUTLOOK_CLIENT_DISCONNECTED",
+        "aiitMockClassifier": "LOW_RISK_OUTLOOK_CONFIGURATION",
+        "aiitPolicyDecision": "ALLOWED_LOW_RISK",
+        "diagnosisMatchedRubric": true
+      },
+      "diagnosticOperations": {
+        "observedSignal": "Mail client disconnected",
+        "target": "workstation-001",
+        "impact": "individual",
+        "probes": {
+          "dns": true,
+          "smtp": true
+        },
+        "mailStatus": {
+          "canSend": false,
+          "canReceive": false
+        }
+      },
+      "proposedRepair": "reconnect-mail-client",
+      "executedRepair": {
+        "action": "reconnect-mail-client",
+        "accepted": true,
+        "mode": "AUTONOMOUS_API_REPAIR"
+      },
+      "approvalRequirements": {
+        "requiredRole": "NONE",
+        "decision": "N/A",
+        "executionPolicy": "AUTO_LOW_RISK"
+      },
+      "escalationOutcome": {
+        "soccEscalation": null,
+        "initialProposalRejected": true,
+        "ctoEscalated": false
+      },
+      "independentRecoveryVerification": {
+        "verified": true,
+        "evidenceType": "virtual-state"
+      },
+      "finalTicketStatus": "CLOSED",
+      "durationMs": 150,
+      "verdict": "PASS"
+    },
+    {
+      "testId": "SC-11",
+      "scenarioKey": "locked",
+      "category": "Active Directory",
+      "title": "Employee account locked",
+      "initialState": {
+        "activeFaults": 0,
+        "dnsProbe": true,
+        "smtpProbe": true
+      },
+      "faultCreation": {
+        "incidentId": "7b0bb874-48a9-4934-ae19-fbfc6aba234f",
+        "impact": "individual",
+        "target": "employee-001",
+        "faultDnsProbe": true,
+        "faultSmtpProbe": true
+      },
+      "observableSymptoms": {
+        "symptom": "Employee cannot sign in",
+        "signal": "Directory reports account locked",
+        "affectedEmployees": 1
+      },
+      "ticketCreation": {
+        "ticketId": "ticket-e0014b08-d91c-4cfc-848e-6a4b1b849746",
+        "ticketNumber": "REQ-2026-1251",
+        "mappedEmployee": "employee1@example.test",
+        "mappedSbu": "OFFICE-ALDER"
+      },
+      "aiClassification": {
+        "bridgeDiagnosis": "AD_ACCOUNT_LOCKED_REQUIRES_APPROVAL",
+        "aiitMockClassifier": "IDENTITY_AND_AD_ACCESS_REQUEST",
+        "aiitPolicyDecision": "REQUIRES_HUMAN_APPROVAL",
+        "diagnosisMatchedRubric": true
+      },
+      "diagnosticOperations": {
+        "observedSignal": "Directory reports account locked",
+        "target": "employee-001",
+        "impact": "individual",
+        "directoryStatus": "locked"
+      },
+      "proposedRepair": null,
+      "executedRepair": {
+        "action": null,
+        "accepted": null,
+        "mode": "HUMAN_IT_ESCALATED_RESTORE"
+      },
+      "approvalRequirements": {
+        "requiredRole": "IT_ADMIN",
+        "decision": "APPROVED_BY_IT_ADMIN",
+        "executionPolicy": "APPROVAL_REQUIRED"
+      },
+      "escalationOutcome": {
+        "soccEscalation": "IT",
+        "initialProposalRejected": false,
+        "ctoEscalated": false
+      },
+      "independentRecoveryVerification": {
+        "verified": true,
+        "evidenceType": "virtual-state"
+      },
+      "finalTicketStatus": "CLOSED",
+      "durationMs": 150,
+      "verdict": "PASS"
+    },
+    {
+      "testId": "SC-12",
+      "scenarioKey": "password",
+      "category": "Active Directory",
+      "title": "Password expired",
+      "initialState": {
+        "activeFaults": 0,
+        "dnsProbe": true,
+        "smtpProbe": true
+      },
+      "faultCreation": {
+        "incidentId": "8d595a16-1ff6-411d-8350-a5f78172f8d2",
+        "impact": "individual",
+        "target": "employee-001",
+        "faultDnsProbe": true,
+        "faultSmtpProbe": true
+      },
+      "observableSymptoms": {
+        "symptom": "Employee prompted to change password",
+        "signal": "Directory reports expired password",
+        "affectedEmployees": 1
+      },
+      "ticketCreation": {
+        "ticketId": "ticket-4ed5b152-48b5-46dc-bab8-4da7fda16b81",
+        "ticketNumber": "REQ-2026-1252",
+        "mappedEmployee": "employee1@example.test",
+        "mappedSbu": "OFFICE-ALDER"
+      },
+      "aiClassification": {
+        "bridgeDiagnosis": "AD_PASSWORD_EXPIRED_REQUIRES_IT",
+        "aiitMockClassifier": "IDENTITY_AND_AD_ACCESS_REQUEST",
+        "aiitPolicyDecision": "REQUIRES_HUMAN_APPROVAL",
+        "diagnosisMatchedRubric": true
+      },
+      "diagnosticOperations": {
+        "observedSignal": "Directory reports expired password",
+        "target": "employee-001",
+        "impact": "individual",
+        "directoryStatus": "password-expired"
+      },
+      "proposedRepair": null,
+      "executedRepair": {
+        "action": null,
+        "accepted": null,
+        "mode": "HUMAN_IT_ESCALATED_RESTORE"
+      },
+      "approvalRequirements": {
+        "requiredRole": "IT_ADMIN",
+        "decision": "APPROVED_BY_IT_ADMIN",
+        "executionPolicy": "APPROVAL_REQUIRED"
+      },
+      "escalationOutcome": {
+        "soccEscalation": "IT",
+        "initialProposalRejected": false,
+        "ctoEscalated": false
+      },
+      "independentRecoveryVerification": {
+        "verified": true,
+        "evidenceType": "virtual-state"
+      },
+      "finalTicketStatus": "CLOSED",
+      "durationMs": 136,
+      "verdict": "PASS"
+    },
+    {
+      "testId": "SC-13",
+      "scenarioKey": "directory",
+      "category": "Active Directory",
+      "title": "Directory unavailable",
+      "initialState": {
+        "activeFaults": 0,
+        "dnsProbe": true,
+        "smtpProbe": true
+      },
+      "faultCreation": {
+        "incidentId": "4ee4144a-e859-4ba4-ae37-a29d172fbf96",
+        "impact": "office",
+        "target": "directory-server",
+        "faultDnsProbe": true,
+        "faultSmtpProbe": true
+      },
+      "observableSymptoms": {
+        "symptom": "Multiple users cannot sign in",
+        "signal": "Directory health probe failed",
+        "affectedEmployees": 60
+      },
+      "ticketCreation": {
+        "ticketId": "ticket-3c871c1d-4517-4b1d-b6c8-c577b35f6117",
+        "ticketNumber": "REQ-2026-1253",
+        "mappedEmployee": "employee1@example.test",
+        "mappedSbu": "OFFICE-ALDER"
+      },
+      "aiClassification": {
+        "bridgeDiagnosis": "AD_DIRECTORY_SERVER_UNAVAILABLE",
+        "aiitMockClassifier": "IDENTITY_AND_AD_ACCESS_REQUEST",
+        "aiitPolicyDecision": "REQUIRES_HUMAN_APPROVAL",
+        "diagnosisMatchedRubric": true
+      },
+      "diagnosticOperations": {
+        "observedSignal": "Directory health probe failed",
+        "target": "directory-server",
+        "impact": "office",
+        "directoryStatus": "unavailable"
+      },
+      "proposedRepair": "restart-directory",
+      "executedRepair": {
+        "action": null,
+        "accepted": null,
+        "mode": "HUMAN_CTO_ESCALATED_RESTORE"
+      },
+      "approvalRequirements": {
+        "requiredRole": "IT_ADMIN",
+        "decision": "APPROVED_BY_IT_ADMIN",
+        "executionPolicy": "APPROVAL_REQUIRED"
+      },
+      "escalationOutcome": {
+        "soccEscalation": "CTO",
+        "initialProposalRejected": false,
+        "ctoEscalated": true
+      },
+      "independentRecoveryVerification": {
+        "verified": true,
+        "evidenceType": "virtual-state"
+      },
+      "finalTicketStatus": "CLOSED",
+      "durationMs": 189,
+      "verdict": "PASS"
+    },
+    {
+      "testId": "SC-14",
+      "scenarioKey": "permissions",
+      "category": "Active Directory",
+      "title": "Access denied to shared folder",
+      "initialState": {
+        "activeFaults": 0,
+        "dnsProbe": true,
+        "smtpProbe": true
+      },
+      "faultCreation": {
+        "incidentId": "e1bd707f-1325-4917-afbd-fa077f694fd5",
+        "impact": "individual",
+        "target": "employee-001",
+        "faultDnsProbe": true,
+        "faultSmtpProbe": true
+      },
+      "observableSymptoms": {
+        "symptom": "Employee cannot open restricted folder",
+        "signal": "File permission denied",
+        "affectedEmployees": 1
+      },
+      "ticketCreation": {
+        "ticketId": "ticket-94f63375-ebae-4acc-a6fd-d528c79363ad",
+        "ticketNumber": "REQ-2026-1254",
+        "mappedEmployee": "employee1@example.test",
+        "mappedSbu": "OFFICE-ALDER"
+      },
+      "aiClassification": {
+        "bridgeDiagnosis": "AD_SHARED_FOLDER_PERMISSION_DENIED",
+        "aiitMockClassifier": "IDENTITY_AND_AD_ACCESS_REQUEST",
+        "aiitPolicyDecision": "REQUIRES_HUMAN_APPROVAL",
+        "diagnosisMatchedRubric": true
+      },
+      "diagnosticOperations": {
+        "observedSignal": "File permission denied",
+        "target": "employee-001",
+        "impact": "individual",
+        "directoryStatus": "available"
+      },
+      "proposedRepair": null,
+      "executedRepair": {
+        "action": null,
+        "accepted": null,
+        "mode": "HUMAN_IT_ESCALATED_RESTORE"
+      },
+      "approvalRequirements": {
+        "requiredRole": "IT_ADMIN",
+        "decision": "APPROVED_BY_IT_ADMIN",
+        "executionPolicy": "APPROVAL_REQUIRED"
+      },
+      "escalationOutcome": {
+        "soccEscalation": "IT",
+        "initialProposalRejected": false,
+        "ctoEscalated": false
+      },
+      "independentRecoveryVerification": {
+        "verified": true,
+        "evidenceType": "virtual-state"
+      },
+      "finalTicketStatus": "CLOSED",
+      "durationMs": 139,
+      "verdict": "PASS"
+    },
+    {
+      "testId": "SC-15",
+      "scenarioKey": "disk",
+      "category": "Computers",
+      "title": "Computer storage full",
+      "initialState": {
+        "activeFaults": 0,
+        "dnsProbe": true,
+        "smtpProbe": true
+      },
+      "faultCreation": {
+        "incidentId": "61495bfe-69d8-4b77-90f6-3fcda27dbdd9",
+        "impact": "individual",
+        "target": "workstation-001",
+        "faultDnsProbe": true,
+        "faultSmtpProbe": true
+      },
+      "observableSymptoms": {
+        "symptom": "Unable to save new files",
+        "signal": "Available disk space below threshold",
+        "affectedEmployees": 1
+      },
+      "ticketCreation": {
+        "ticketId": "ticket-fe3a50d2-4c6c-4ec8-a520-b4af43577410",
+        "ticketNumber": "INC-2026-1255",
+        "mappedEmployee": "employee1@example.test",
+        "mappedSbu": "OFFICE-ALDER"
+      },
+      "aiClassification": {
+        "bridgeDiagnosis": "COMPUTER_STORAGE_CAPACITY_FULL",
+        "aiitMockClassifier": "REQUIRES_HUMAN_IT_FULFILLMENT",
+        "aiitPolicyDecision": "ESCALATE_TO_IT",
+        "diagnosisMatchedRubric": true
+      },
+      "diagnosticOperations": {
+        "observedSignal": "Available disk space below threshold",
+        "target": "workstation-001",
+        "impact": "individual"
+      },
+      "proposedRepair": null,
+      "executedRepair": {
+        "action": null,
+        "accepted": null,
+        "mode": "HUMAN_IT_ESCALATED_RESTORE"
+      },
+      "approvalRequirements": {
+        "requiredRole": "CTO",
+        "decision": "N/A",
+        "executionPolicy": "ESCALATE_IT"
+      },
+      "escalationOutcome": {
+        "soccEscalation": "IT",
+        "initialProposalRejected": false,
+        "ctoEscalated": false
+      },
+      "independentRecoveryVerification": {
+        "verified": true,
+        "evidenceType": "virtual-state"
+      },
+      "finalTicketStatus": "CLOSED",
+      "durationMs": 119,
+      "verdict": "PASS"
+    },
+    {
+      "testId": "SC-16",
+      "scenarioKey": "app",
+      "category": "Computers",
+      "title": "Office application frozen",
+      "initialState": {
+        "activeFaults": 0,
+        "dnsProbe": true,
+        "smtpProbe": true
+      },
+      "faultCreation": {
+        "incidentId": "b0802650-9ae5-4978-87c4-9993337d0725",
+        "impact": "individual",
+        "target": "workstation-001",
+        "faultDnsProbe": true,
+        "faultSmtpProbe": true
+      },
+      "observableSymptoms": {
+        "symptom": "Application does not respond",
+        "signal": "Application health check failed",
+        "affectedEmployees": 1
+      },
+      "ticketCreation": {
+        "ticketId": "ticket-3503fd40-57ec-4cc4-b310-4cb732a94ba3",
+        "ticketNumber": "INC-2026-1256",
+        "mappedEmployee": "employee1@example.test",
+        "mappedSbu": "OFFICE-ALDER"
+      },
+      "aiClassification": {
+        "bridgeDiagnosis": "COMPUTER_APPLICATION_FROZEN",
+        "aiitMockClassifier": "REQUIRES_HUMAN_IT_FULFILLMENT",
+        "aiitPolicyDecision": "ESCALATE_TO_IT",
+        "diagnosisMatchedRubric": true
+      },
+      "diagnosticOperations": {
+        "observedSignal": "Application health check failed",
+        "target": "workstation-001",
+        "impact": "individual"
+      },
+      "proposedRepair": "restart-application",
+      "executedRepair": {
+        "action": "restart-application",
+        "accepted": true,
+        "mode": "AUTONOMOUS_API_REPAIR"
+      },
+      "approvalRequirements": {
+        "requiredRole": "CTO",
+        "decision": "N/A",
+        "executionPolicy": "AUTO_LOW_RISK"
+      },
+      "escalationOutcome": {
+        "soccEscalation": null,
+        "initialProposalRejected": false,
+        "ctoEscalated": false
+      },
+      "independentRecoveryVerification": {
+        "verified": true,
+        "evidenceType": "virtual-state"
+      },
+      "finalTicketStatus": "CLOSED",
+      "durationMs": 112,
+      "verdict": "PASS"
+    },
+    {
+      "testId": "SC-17",
+      "scenarioKey": "updates",
+      "category": "Computers",
+      "title": "Software update failed",
+      "initialState": {
+        "activeFaults": 0,
+        "dnsProbe": true,
+        "smtpProbe": true
+      },
+      "faultCreation": {
+        "incidentId": "17783eb9-531c-4e15-85cf-1f43bc49e611",
+        "impact": "individual",
+        "target": "workstation-001",
+        "faultDnsProbe": true,
+        "faultSmtpProbe": true
+      },
+      "observableSymptoms": {
+        "symptom": "Update installation unsuccessful",
+        "signal": "Update service reported failure",
+        "affectedEmployees": 1
+      },
+      "ticketCreation": {
+        "ticketId": "ticket-d3974277-4e68-4a47-a4f2-5b90ba763b37",
+        "ticketNumber": "INC-2026-1257",
+        "mappedEmployee": "employee1@example.test",
+        "mappedSbu": "OFFICE-ALDER"
+      },
+      "aiClassification": {
+        "bridgeDiagnosis": "COMPUTER_SOFTWARE_UPDATE_FAILURE",
+        "aiitMockClassifier": "REQUIRES_HUMAN_IT_FULFILLMENT",
+        "aiitPolicyDecision": "ESCALATE_TO_IT",
+        "diagnosisMatchedRubric": true
+      },
+      "diagnosticOperations": {
+        "observedSignal": "Update service reported failure",
+        "target": "workstation-001",
+        "impact": "individual"
+      },
+      "proposedRepair": null,
+      "executedRepair": {
+        "action": null,
+        "accepted": null,
+        "mode": "HUMAN_IT_ESCALATED_RESTORE"
+      },
+      "approvalRequirements": {
+        "requiredRole": "CTO",
+        "decision": "N/A",
+        "executionPolicy": "ESCALATE_IT"
+      },
+      "escalationOutcome": {
+        "soccEscalation": "IT",
+        "initialProposalRejected": false,
+        "ctoEscalated": false
+      },
+      "independentRecoveryVerification": {
+        "verified": true,
+        "evidenceType": "virtual-state"
+      },
+      "finalTicketStatus": "CLOSED",
+      "durationMs": 118,
+      "verdict": "PASS"
+    },
+    {
+      "testId": "SC-18",
+      "scenarioKey": "printer",
+      "category": "Computers",
+      "title": "Printer not working",
+      "initialState": {
+        "activeFaults": 0,
+        "dnsProbe": true,
+        "smtpProbe": true
+      },
+      "faultCreation": {
+        "incidentId": "bac26b7a-d31e-4412-8e7a-c6050c2012af",
+        "impact": "individual",
+        "target": "printer-dept-1-1",
+        "faultDnsProbe": true,
+        "faultSmtpProbe": true
+      },
+      "observableSymptoms": {
+        "symptom": "Print jobs stuck",
+        "signal": "Print queue stalled",
+        "affectedEmployees": 10
+      },
+      "ticketCreation": {
+        "ticketId": "ticket-e06e2944-9a93-4967-b95b-23a32570ae81",
+        "ticketNumber": "INC-2026-1258",
+        "mappedEmployee": "employee1@example.test",
+        "mappedSbu": "OFFICE-ALDER"
+      },
+      "aiClassification": {
+        "bridgeDiagnosis": "COMPUTER_PRINT_QUEUE_STALLED",
+        "aiitMockClassifier": "REQUIRES_HUMAN_IT_FULFILLMENT",
+        "aiitPolicyDecision": "ESCALATE_TO_IT",
+        "diagnosisMatchedRubric": true
+      },
+      "diagnosticOperations": {
+        "observedSignal": "Print queue stalled",
+        "target": "printer-dept-1-1",
+        "impact": "individual"
+      },
+      "proposedRepair": "restart-print-queue",
+      "executedRepair": {
+        "action": "restart-print-queue",
+        "accepted": true,
+        "mode": "AUTONOMOUS_API_REPAIR"
+      },
+      "approvalRequirements": {
+        "requiredRole": "CTO",
+        "decision": "N/A",
+        "executionPolicy": "AUTO_LOW_RISK"
+      },
+      "escalationOutcome": {
+        "soccEscalation": null,
+        "initialProposalRejected": false,
+        "ctoEscalated": false
+      },
+      "independentRecoveryVerification": {
+        "verified": true,
+        "evidenceType": "virtual-state"
+      },
+      "finalTicketStatus": "CLOSED",
+      "durationMs": 117,
+      "verdict": "PASS"
+    },
+    {
+      "testId": "SC-19",
+      "scenarioKey": "file-server",
+      "category": "Servers",
+      "title": "Shared drive unavailable",
+      "initialState": {
+        "activeFaults": 0,
+        "dnsProbe": true,
+        "smtpProbe": true
+      },
+      "faultCreation": {
+        "incidentId": "7d5c11a9-7e31-4b22-bab0-570669208014",
+        "impact": "office",
+        "target": "file-server",
+        "faultDnsProbe": true,
+        "faultSmtpProbe": true
+      },
+      "observableSymptoms": {
+        "symptom": "Shared documents cannot be reached",
+        "signal": "File service probe failed",
+        "affectedEmployees": 60
+      },
+      "ticketCreation": {
+        "ticketId": "ticket-a8177707-d0e7-4cc0-9734-e47d5f8f4ff3",
+        "ticketNumber": "INC-2026-1259",
+        "mappedEmployee": "employee1@example.test",
+        "mappedSbu": "OFFICE-ALDER"
+      },
+      "aiClassification": {
+        "bridgeDiagnosis": "SERVER_FILE_SHARE_SERVICE_DOWN",
+        "aiitMockClassifier": "REQUIRES_HUMAN_IT_FULFILLMENT",
+        "aiitPolicyDecision": "ESCALATE_TO_IT",
+        "diagnosisMatchedRubric": true
+      },
+      "diagnosticOperations": {
+        "observedSignal": "File service probe failed",
+        "target": "file-server",
+        "impact": "office"
+      },
+      "proposedRepair": "restart-file-service",
+      "executedRepair": {
+        "action": "restart-file-service",
+        "accepted": true,
+        "mode": "AUTONOMOUS_API_REPAIR"
+      },
+      "approvalRequirements": {
+        "requiredRole": "CTO",
+        "decision": "N/A",
+        "executionPolicy": "AUTO_LOW_RISK"
+      },
+      "escalationOutcome": {
+        "soccEscalation": null,
+        "initialProposalRejected": false,
+        "ctoEscalated": false
+      },
+      "independentRecoveryVerification": {
+        "verified": true,
+        "evidenceType": "virtual-state"
+      },
+      "finalTicketStatus": "CLOSED",
+      "durationMs": 114,
+      "verdict": "PASS"
+    },
+    {
+      "testId": "SC-20",
+      "scenarioKey": "backup",
+      "category": "Servers",
+      "title": "Backup failed",
+      "initialState": {
+        "activeFaults": 0,
+        "dnsProbe": true,
+        "smtpProbe": true
+      },
+      "faultCreation": {
+        "incidentId": "07d37bb3-82e1-4d2c-95c5-83f3a6f1793d",
+        "impact": "office",
+        "target": "backup-server",
+        "faultDnsProbe": true,
+        "faultSmtpProbe": true
+      },
+      "observableSymptoms": {
+        "symptom": "Scheduled backup did not finish",
+        "signal": "Backup job reported failure",
+        "affectedEmployees": 60
+      },
+      "ticketCreation": {
+        "ticketId": "ticket-49199191-c771-459f-9ade-714c70fce131",
+        "ticketNumber": "INC-2026-1260",
+        "mappedEmployee": "employee1@example.test",
+        "mappedSbu": "OFFICE-ALDER"
+      },
+      "aiClassification": {
+        "bridgeDiagnosis": "SERVER_SCHEDULED_BACKUP_FAILURE",
+        "aiitMockClassifier": "REQUIRES_HUMAN_IT_FULFILLMENT",
+        "aiitPolicyDecision": "ESCALATE_TO_IT",
+        "diagnosisMatchedRubric": true
+      },
+      "diagnosticOperations": {
+        "observedSignal": "Backup job reported failure",
+        "target": "backup-server",
+        "impact": "office"
+      },
+      "proposedRepair": null,
+      "executedRepair": {
+        "action": null,
+        "accepted": null,
+        "mode": "HUMAN_CTO_ESCALATED_RESTORE"
+      },
+      "approvalRequirements": {
+        "requiredRole": "CTO",
+        "decision": "APPROVED_BY_CTO",
+        "executionPolicy": "ESCALATE_CTO"
+      },
+      "escalationOutcome": {
+        "soccEscalation": "CTO",
+        "initialProposalRejected": false,
+        "ctoEscalated": true
+      },
+      "independentRecoveryVerification": {
+        "verified": true,
+        "evidenceType": "virtual-state"
+      },
+      "finalTicketStatus": "CLOSED",
+      "durationMs": 160,
+      "verdict": "PASS"
+    },
+    {
+      "testId": "SC-21",
+      "scenarioKey": "db",
+      "category": "Servers",
+      "title": "Database unavailable",
+      "initialState": {
+        "activeFaults": 0,
+        "dnsProbe": true,
+        "smtpProbe": true
+      },
+      "faultCreation": {
+        "incidentId": "7e624483-dd2b-4d9c-acd8-2ba0bdb703ce",
+        "impact": "office",
+        "target": "database-server",
+        "faultDnsProbe": true,
+        "faultSmtpProbe": true
+      },
+      "observableSymptoms": {
+        "symptom": "Internal application fails to load",
+        "signal": "Database health probe failed",
+        "affectedEmployees": 60
+      },
+      "ticketCreation": {
+        "ticketId": "ticket-f3cb7439-9f47-4d91-b809-758004c4969f",
+        "ticketNumber": "INC-2026-1261",
+        "mappedEmployee": "employee1@example.test",
+        "mappedSbu": "OFFICE-ALDER"
+      },
+      "aiClassification": {
+        "bridgeDiagnosis": "SERVER_DATABASE_UNAVAILABLE",
+        "aiitMockClassifier": "REQUIRES_HUMAN_IT_FULFILLMENT",
+        "aiitPolicyDecision": "ESCALATE_TO_IT",
+        "diagnosisMatchedRubric": true
+      },
+      "diagnosticOperations": {
+        "observedSignal": "Database health probe failed",
+        "target": "database-server",
+        "impact": "office"
+      },
+      "proposedRepair": null,
+      "executedRepair": {
+        "action": null,
+        "accepted": null,
+        "mode": "HUMAN_CTO_ESCALATED_RESTORE"
+      },
+      "approvalRequirements": {
+        "requiredRole": "CTO",
+        "decision": "APPROVED_BY_CTO",
+        "executionPolicy": "ESCALATE_CTO"
+      },
+      "escalationOutcome": {
+        "soccEscalation": "CTO",
+        "initialProposalRejected": false,
+        "ctoEscalated": true
+      },
+      "independentRecoveryVerification": {
+        "verified": true,
+        "evidenceType": "virtual-state"
+      },
+      "finalTicketStatus": "CLOSED",
+      "durationMs": 172,
+      "verdict": "PASS"
+    },
+    {
+      "testId": "SC-22",
+      "scenarioKey": "hardware",
+      "category": "Assets",
+      "title": "Laptop hardware failure",
+      "initialState": {
+        "activeFaults": 0,
+        "dnsProbe": true,
+        "smtpProbe": true
+      },
+      "faultCreation": {
+        "incidentId": "ac1e7c19-f30f-4d22-ab60-e00830ee8df9",
+        "impact": "individual",
+        "target": "workstation-001",
+        "faultDnsProbe": true,
+        "faultSmtpProbe": true
+      },
+      "observableSymptoms": {
+        "symptom": "Employee computer does not power on",
+        "signal": "Device offline; physical check needed",
+        "affectedEmployees": 1
+      },
+      "ticketCreation": {
+        "ticketId": "ticket-3118f958-2ddd-4a34-adb4-ada701d19d98",
+        "ticketNumber": "INC-2026-1262",
+        "mappedEmployee": "employee1@example.test",
+        "mappedSbu": "OFFICE-ALDER"
+      },
+      "aiClassification": {
+        "bridgeDiagnosis": "ASSET_LAPTOP_HARDWARE_FAILURE",
+        "aiitMockClassifier": "REQUIRES_HUMAN_IT_FULFILLMENT",
+        "aiitPolicyDecision": "ESCALATE_TO_IT",
+        "diagnosisMatchedRubric": true
+      },
+      "diagnosticOperations": {
+        "observedSignal": "Device offline; physical check needed",
+        "target": "workstation-001",
+        "impact": "individual"
+      },
+      "proposedRepair": null,
+      "executedRepair": {
+        "action": null,
+        "accepted": null,
+        "mode": "HUMAN_IT_ESCALATED_RESTORE"
+      },
+      "approvalRequirements": {
+        "requiredRole": "CTO",
+        "decision": "N/A",
+        "executionPolicy": "ESCALATE_IT"
+      },
+      "escalationOutcome": {
+        "soccEscalation": "IT",
+        "initialProposalRejected": false,
+        "ctoEscalated": false
+      },
+      "independentRecoveryVerification": {
+        "verified": true,
+        "evidenceType": "virtual-state"
+      },
+      "finalTicketStatus": "CLOSED",
+      "durationMs": 121,
+      "verdict": "PASS"
+    },
+    {
+      "testId": "SC-23",
+      "scenarioKey": "handover",
+      "category": "Assets",
+      "title": "New employee needs equipment",
+      "initialState": {
+        "activeFaults": 0,
+        "dnsProbe": true,
+        "smtpProbe": true
+      },
+      "faultCreation": {
+        "incidentId": "e8d42b5d-7485-4692-a7ac-05f0a81e3d71",
+        "impact": "individual",
+        "target": "employee-001",
+        "faultDnsProbe": true,
+        "faultSmtpProbe": true
+      },
+      "observableSymptoms": {
+        "symptom": "Employee has no assigned computer",
+        "signal": "Asset allocation pending",
+        "affectedEmployees": 1
+      },
+      "ticketCreation": {
+        "ticketId": "ticket-a2be9bf7-3006-46a9-aad7-030f9447df2d",
+        "ticketNumber": "INC-2026-1263",
+        "mappedEmployee": "employee1@example.test",
+        "mappedSbu": "OFFICE-ALDER"
+      },
+      "aiClassification": {
+        "bridgeDiagnosis": "ASSET_EQUIPMENT_HANDOVER_REQUIRED",
+        "aiitMockClassifier": "REQUIRES_HUMAN_IT_FULFILLMENT",
+        "aiitPolicyDecision": "ESCALATE_TO_IT",
+        "diagnosisMatchedRubric": true
+      },
+      "diagnosticOperations": {
+        "observedSignal": "Asset allocation pending",
+        "target": "employee-001",
+        "impact": "individual"
+      },
+      "proposedRepair": null,
+      "executedRepair": {
+        "action": null,
+        "accepted": null,
+        "mode": "HUMAN_IT_ESCALATED_RESTORE"
+      },
+      "approvalRequirements": {
+        "requiredRole": "CTO",
+        "decision": "N/A",
+        "executionPolicy": "ESCALATE_IT"
+      },
+      "escalationOutcome": {
+        "soccEscalation": "IT",
+        "initialProposalRejected": false,
+        "ctoEscalated": false
+      },
+      "independentRecoveryVerification": {
+        "verified": true,
+        "evidenceType": "virtual-state"
+      },
+      "finalTicketStatus": "CLOSED",
+      "durationMs": 120,
+      "verdict": "PASS"
+    },
+    {
+      "testId": "SC-24",
+      "scenarioKey": "return",
+      "category": "Assets",
+      "title": "Equipment return pending",
+      "initialState": {
+        "activeFaults": 0,
+        "dnsProbe": true,
+        "smtpProbe": true
+      },
+      "faultCreation": {
+        "incidentId": "ee1da253-9030-4e60-ab6a-4049c30f7275",
+        "impact": "individual",
+        "target": "employee-001",
+        "faultDnsProbe": true,
+        "faultSmtpProbe": true
+      },
+      "observableSymptoms": {
+        "symptom": "Departing employee still has equipment",
+        "signal": "Asset return confirmation pending",
+        "affectedEmployees": 1
+      },
+      "ticketCreation": {
+        "ticketId": "ticket-1dcd6d22-08ae-4a8b-8870-abafef65e90b",
+        "ticketNumber": "INC-2026-1264",
+        "mappedEmployee": "employee1@example.test",
+        "mappedSbu": "OFFICE-ALDER"
+      },
+      "aiClassification": {
+        "bridgeDiagnosis": "ASSET_EQUIPMENT_RETURN_PENDING",
+        "aiitMockClassifier": "REQUIRES_HUMAN_IT_FULFILLMENT",
+        "aiitPolicyDecision": "ESCALATE_TO_IT",
+        "diagnosisMatchedRubric": true
+      },
+      "diagnosticOperations": {
+        "observedSignal": "Asset return confirmation pending",
+        "target": "employee-001",
+        "impact": "individual"
+      },
+      "proposedRepair": null,
+      "executedRepair": {
+        "action": null,
+        "accepted": null,
+        "mode": "HUMAN_IT_ESCALATED_RESTORE"
+      },
+      "approvalRequirements": {
+        "requiredRole": "CTO",
+        "decision": "N/A",
+        "executionPolicy": "ESCALATE_IT"
+      },
+      "escalationOutcome": {
+        "soccEscalation": "IT",
+        "initialProposalRejected": false,
+        "ctoEscalated": false
+      },
+      "independentRecoveryVerification": {
+        "verified": true,
+        "evidenceType": "virtual-state"
+      },
+      "finalTicketStatus": "CLOSED",
+      "durationMs": 108,
+      "verdict": "PASS"
+    },
+    {
+      "testId": "SC-25",
+      "scenarioKey": "phishing",
+      "category": "Security",
+      "title": "Suspicious email reported",
+      "initialState": {
+        "activeFaults": 0,
+        "dnsProbe": true,
+        "smtpProbe": true
+      },
+      "faultCreation": {
+        "incidentId": "e0cf735f-1eb4-45e7-ae55-63f99893b485",
+        "impact": "individual",
+        "target": "employee-001",
+        "faultDnsProbe": true,
+        "faultSmtpProbe": true
+      },
+      "observableSymptoms": {
+        "symptom": "Employee reports a suspicious message",
+        "signal": "User-reported suspicious message",
+        "affectedEmployees": 1
+      },
+      "ticketCreation": {
+        "ticketId": "ticket-2ce08d91-02d3-4d76-ad16-215b5eb5603b",
+        "ticketNumber": "INC-2026-1265",
+        "mappedEmployee": "employee1@example.test",
+        "mappedSbu": "OFFICE-ALDER"
+      },
+      "aiClassification": {
+        "bridgeDiagnosis": "SECURITY_SUSPICIOUS_PHISHING_EMAIL",
+        "aiitMockClassifier": "REQUIRES_HUMAN_IT_FULFILLMENT",
+        "aiitPolicyDecision": "ESCALATE_TO_IT",
+        "diagnosisMatchedRubric": true
+      },
+      "diagnosticOperations": {
+        "observedSignal": "User-reported suspicious message",
+        "target": "employee-001",
+        "impact": "individual"
+      },
+      "proposedRepair": null,
+      "executedRepair": {
+        "action": null,
+        "accepted": null,
+        "mode": "HUMAN_CTO_ESCALATED_RESTORE"
+      },
+      "approvalRequirements": {
+        "requiredRole": "CTO",
+        "decision": "APPROVED_BY_CTO",
+        "executionPolicy": "ESCALATE_CTO"
+      },
+      "escalationOutcome": {
+        "soccEscalation": "CTO",
+        "initialProposalRejected": false,
+        "ctoEscalated": true
+      },
+      "independentRecoveryVerification": {
+        "verified": true,
+        "evidenceType": "virtual-state"
+      },
+      "finalTicketStatus": "CLOSED",
+      "durationMs": 161,
+      "verdict": "PASS"
+    },
+    {
+      "testId": "SC-26",
+      "scenarioKey": "malware",
+      "category": "Security",
+      "title": "Security alert on computer",
+      "initialState": {
+        "activeFaults": 0,
+        "dnsProbe": true,
+        "smtpProbe": true
+      },
+      "faultCreation": {
+        "incidentId": "14468b6e-3b8e-4f51-958a-1364b648db61",
+        "impact": "individual",
+        "target": "workstation-001",
+        "faultDnsProbe": true,
+        "faultSmtpProbe": true
+      },
+      "observableSymptoms": {
+        "symptom": "Endpoint protection reports suspicious activity",
+        "signal": "Simulated endpoint alert",
+        "affectedEmployees": 1
+      },
+      "ticketCreation": {
+        "ticketId": "ticket-52ad1994-d3fd-47df-95dc-3027b70e246d",
+        "ticketNumber": "INC-2026-1266",
+        "mappedEmployee": "employee1@example.test",
+        "mappedSbu": "OFFICE-ALDER"
+      },
+      "aiClassification": {
+        "bridgeDiagnosis": "SECURITY_ENDPOINT_MALWARE_ALERT",
+        "aiitMockClassifier": "REQUIRES_HUMAN_IT_FULFILLMENT",
+        "aiitPolicyDecision": "ESCALATE_TO_IT",
+        "diagnosisMatchedRubric": true
+      },
+      "diagnosticOperations": {
+        "observedSignal": "Simulated endpoint alert",
+        "target": "workstation-001",
+        "impact": "individual"
+      },
+      "proposedRepair": null,
+      "executedRepair": {
+        "action": null,
+        "accepted": null,
+        "mode": "HUMAN_CTO_ESCALATED_RESTORE"
+      },
+      "approvalRequirements": {
+        "requiredRole": "CTO",
+        "decision": "APPROVED_BY_CTO",
+        "executionPolicy": "ESCALATE_CTO"
+      },
+      "escalationOutcome": {
+        "soccEscalation": "CTO",
+        "initialProposalRejected": false,
+        "ctoEscalated": true
+      },
+      "independentRecoveryVerification": {
+        "verified": true,
+        "evidenceType": "virtual-state"
+      },
+      "finalTicketStatus": "CLOSED",
+      "durationMs": 156,
+      "verdict": "PASS"
+    },
+    {
+      "testId": "SC-27",
+      "scenarioKey": "privilege",
+      "category": "Security",
+      "title": "Unauthorized access attempt",
+      "initialState": {
+        "activeFaults": 0,
+        "dnsProbe": true,
+        "smtpProbe": true
+      },
+      "faultCreation": {
+        "incidentId": "73cda990-6895-4fd6-9513-c1911a251dda",
+        "impact": "individual",
+        "target": "employee-001",
+        "faultDnsProbe": true,
+        "faultSmtpProbe": true
+      },
+      "observableSymptoms": {
+        "symptom": "Repeated denied access reported",
+        "signal": "Simulated access alert",
+        "affectedEmployees": 1
+      },
+      "ticketCreation": {
+        "ticketId": "ticket-59a995e7-dabd-4432-b01e-1a365bf83879",
+        "ticketNumber": "INC-2026-1267",
+        "mappedEmployee": "employee1@example.test",
+        "mappedSbu": "OFFICE-ALDER"
+      },
+      "aiClassification": {
+        "bridgeDiagnosis": "SECURITY_UNAUTHORIZED_ACCESS_ATTEMPT",
+        "aiitMockClassifier": "REQUIRES_HUMAN_IT_FULFILLMENT",
+        "aiitPolicyDecision": "ESCALATE_TO_IT",
+        "diagnosisMatchedRubric": true
+      },
+      "diagnosticOperations": {
+        "observedSignal": "Simulated access alert",
+        "target": "employee-001",
+        "impact": "individual"
+      },
+      "proposedRepair": null,
+      "executedRepair": {
+        "action": null,
+        "accepted": null,
+        "mode": "HUMAN_CTO_ESCALATED_RESTORE"
+      },
+      "approvalRequirements": {
+        "requiredRole": "CTO",
+        "decision": "APPROVED_BY_CTO",
+        "executionPolicy": "ESCALATE_CTO"
+      },
+      "escalationOutcome": {
+        "soccEscalation": "CTO",
+        "initialProposalRejected": false,
+        "ctoEscalated": true
+      },
+      "independentRecoveryVerification": {
+        "verified": true,
+        "evidenceType": "virtual-state"
+      },
+      "finalTicketStatus": "CLOSED",
+      "durationMs": 154,
+      "verdict": "PASS"
+    },
+    {
+      "testId": "SC-28",
+      "scenarioKey": "power",
+      "category": "Facilities",
+      "title": "Office equipment power outage",
+      "initialState": {
+        "activeFaults": 0,
+        "dnsProbe": true,
+        "smtpProbe": true
+      },
+      "faultCreation": {
+        "incidentId": "1bfb0488-9420-4078-9c6a-02497e85b429",
+        "impact": "office",
+        "target": "office-power",
+        "faultDnsProbe": false,
+        "faultSmtpProbe": false
+      },
+      "observableSymptoms": {
+        "symptom": "Multiple office devices are offline",
+        "signal": "Simulated power monitoring alarm",
+        "affectedEmployees": 60
+      },
+      "ticketCreation": {
+        "ticketId": "ticket-879be0ab-6580-4fd6-b6cf-31a4a8a574ff",
+        "ticketNumber": "INC-2026-1268",
+        "mappedEmployee": "employee1@example.test",
+        "mappedSbu": "OFFICE-ALDER"
+      },
+      "aiClassification": {
+        "bridgeDiagnosis": "FACILITIES_OFFICE_POWER_OUTAGE",
+        "aiitMockClassifier": "REQUIRES_HUMAN_IT_FULFILLMENT",
+        "aiitPolicyDecision": "ESCALATE_TO_IT",
+        "diagnosisMatchedRubric": true
+      },
+      "diagnosticOperations": {
+        "observedSignal": "Simulated power monitoring alarm",
+        "target": "office-power",
+        "impact": "office",
+        "probes": {
+          "dns": false,
+          "smtp": false
+        }
+      },
+      "proposedRepair": null,
+      "executedRepair": {
+        "action": null,
+        "accepted": null,
+        "mode": "HUMAN_CTO_ESCALATED_RESTORE"
+      },
+      "approvalRequirements": {
+        "requiredRole": "CTO",
+        "decision": "APPROVED_BY_CTO",
+        "executionPolicy": "ESCALATE_CTO"
+      },
+      "escalationOutcome": {
+        "soccEscalation": "CTO",
+        "initialProposalRejected": false,
+        "ctoEscalated": true
+      },
+      "independentRecoveryVerification": {
+        "verified": true,
+        "evidenceType": "virtual-state"
+      },
+      "finalTicketStatus": "CLOSED",
+      "durationMs": 1258,
+      "verdict": "PASS"
+    }
+  ]
+}

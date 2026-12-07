@@ -6,6 +6,8 @@
 
 ---
 
+> The 25 November Codex handover adds public localization, Bangla built-in help, and Bangla intake notices. The table below records the Antigravity baseline. See the [updated scope and remaining review](../development-reports/codex-handover-final-ux-verification/08_LOCALIZATION_AND_ACCESSIBILITY.md).
+
 ## 1. Architecture & Persistence
 
 - **Default Language:** English (`en`) is the default across all unauthenticated and newly opened sessions.

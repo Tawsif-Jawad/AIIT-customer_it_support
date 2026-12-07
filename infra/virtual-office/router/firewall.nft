@@ -1,0 +1,11 @@
+table inet office_router {
+  chain forward {
+    type filter hook forward priority 0; policy drop;
+    ct state established,related accept
+    ip saddr 10.220.17.0/24 ip daddr 10.220.20.2 udp dport 53 accept
+    ip saddr 10.220.17.0/24 ip daddr 10.220.20.2 tcp dport { 53, 8080 } accept
+    ip saddr 10.220.17.0/24 ip daddr 10.220.20.10 tcp dport 80 accept
+    ip saddr 10.220.17.0/24 ip daddr 10.220.21.2 tcp dport { 389, 445 } accept
+    ip saddr 10.220.17.0/24 ip daddr 10.220.22.2 tcp dport { 465, 587, 993, 1465, 1993 } accept
+  }
+}

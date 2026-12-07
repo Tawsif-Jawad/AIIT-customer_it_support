@@ -1,0 +1,8 @@
+{
+  "enterpriseSyntheticSignIn": true,
+  "actualPreviewDns": true,
+  "requesterNoticeVisible": true,
+  "canReject": true,
+  "requesterConfirmedViaUI": true,
+  "finalStatus": "CLOSED"
+}

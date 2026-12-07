@@ -12,6 +12,12 @@ export function approvalParamsForAction(actionType: string, ticket: Ticket): Rec
     ticketId: ticket.id,
     ticketNumber: ticket.ticketNumber,
     severity: ticket.severity,
+    ...(actionType==='SOCC_LIVE_SOFTWARE_REQUEST'?{
+      item:ticket.customFormPayload?.software,
+      operation:ticket.customFormPayload?.problemType,
+      targetId:ticket.requesterId,
+      ...(ticket.customFormPayload?.software==='SOCC Office Diagnostic'?{version:'1.0.0'}:{}),
+    }:{}),
   };
 }
 
@@ -35,7 +41,7 @@ export function calculateSlaDeadlines(categoryResponseMinutes: number, categoryR
 
 export function validateAssetTransition(status: AssetStatus, action: 'assign' | 'handover' | 'takeover' | 'return' | 'maintenance' | 'reassign' | 'retire'): boolean {
   const allowed: Record<typeof action, AssetStatus[]> = {
-    assign: ['AVAILABLE', 'RETIRED'],
+    assign: ['AVAILABLE'],
     handover: ['ASSIGNED'],
     takeover: ['ASSIGNED'],
     return: ['ASSIGNED', 'HANDOVER_PENDING_ACK', 'TAKEOVER_PENDING_ACK'],

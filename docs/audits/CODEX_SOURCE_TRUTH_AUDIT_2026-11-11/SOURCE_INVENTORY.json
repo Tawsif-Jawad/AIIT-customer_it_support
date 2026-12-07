@@ -1,0 +1,1611 @@
+{
+  "repository": "Tawsif-Jawad/AIIT-customer_it_support",
+  "branch": "codex/day4-enterprise-auth-security",
+  "sha": "5d42b59ce0484512c851ee78c0ee24f0b77c3ad8",
+  "tracked": [
+    {
+      "path": ".circleci/config.yml",
+      "object": "4f2d2eae0b01760c8edfae1c00c70bb45de10dc9"
+    },
+    {
+      "path": ".env.example",
+      "object": "d3679e241ec919e0b37a9e84b8b9b60450fcb43a"
+    },
+    {
+      "path": ".github/actions/setup/action.yml",
+      "object": "081ce9defe800fc47233ec820686263f2728d1bb"
+    },
+    {
+      "path": ".github/workflows/verify.yml",
+      "object": "e9b1048619b396e7a46b1f62a30471f85894546f"
+    },
+    {
+      "path": ".gitignore",
+      "object": "db733bb0de9674657f1462c186c892c3ba205260"
+    },
+    {
+      "path": ".node-version",
+      "object": "60bb1e60ffce91112be39ca33723155dbb407112"
+    },
+    {
+      "path": "README.md",
+      "object": "cc05d637fdebde6b15f30a9d7366ae4f920caf0d"
+    },
+    {
+      "path": "apps/api/package.json",
+      "object": "52b331cff467e3bb8dba402c43b85528e5c5a69d"
+    },
+    {
+      "path": "apps/api/prisma/migrations/20261108000000_init/migration.sql",
+      "object": "325ef79d9f06009736fa75f0007fe7f57c5d9ce9"
+    },
+    {
+      "path": "apps/api/prisma/migrations/20261109000000_preserve_text_identifiers/migration.sql",
+      "object": "9fdf4d9bfcf502cc5398ecf2838c157425a8195d"
+    },
+    {
+      "path": "apps/api/prisma/migrations/20261110000000_transactional_foundation/migration.sql",
+      "object": "43ed9cfd54ca22512febbb7973d86d844c67012c"
+    },
+    {
+      "path": "apps/api/prisma/migrations/20261111000000_enterprise_identity_sessions/migration.sql",
+      "object": "bb14cb36081ad7cd5dee7e4360f5820442e2f538"
+    },
+    {
+      "path": "apps/api/prisma/migrations/migration_lock.toml",
+      "object": "2fe25d87cc30b78fc25be5e171a4876951691252"
+    },
+    {
+      "path": "apps/api/prisma/schema.prisma",
+      "object": "b5dc25f4ada22021bb9d1630480448343bd8190d"
+    },
+    {
+      "path": "apps/api/src/app.ts",
+      "object": "96dfb33acabe21d9dbb7f9ea708122ca2d539084"
+    },
+    {
+      "path": "apps/api/src/auth.ts",
+      "object": "48eb23e05e351ada6da4bd49363caab569330cee"
+    },
+    {
+      "path": "apps/api/src/enterprise-auth.ts",
+      "object": "26857ce0a0a5094219b7aaf2e0c32288275e1ae7"
+    },
+    {
+      "path": "apps/api/src/main.ts",
+      "object": "64d4d06e436d2abb3e96ec18a9aa896ae41efc2d"
+    },
+    {
+      "path": "apps/api/src/persistence-schema.ts",
+      "object": "028c58829fc71835b19e34229afd402afa0fdb84"
+    },
+    {
+      "path": "apps/api/src/postgres-outbox.ts",
+      "object": "91b460c80489960c34e67fb3d908d65a239a53c5"
+    },
+    {
+      "path": "apps/api/src/postgres-repository.ts",
+      "object": "1ecc30a7dc0da798ec3518c9797e59d18a232101"
+    },
+    {
+      "path": "apps/api/src/prisma/seed.ts",
+      "object": "079f57bed074c9af6494d72bb6ef18ed6deab687"
+    },
+    {
+      "path": "apps/api/src/queue.ts",
+      "object": "09669711c6005badc8c58a620af022baad484e6d"
+    },
+    {
+      "path": "apps/api/src/store.ts",
+      "object": "515958e0be1c7e08aa629e37111ae6216aca7b68"
+    },
+    {
+      "path": "apps/web/app/page.tsx",
+      "object": "2541c776931188642d73212d3f51493b0e8b6409"
+    },
+    {
+      "path": "apps/web/package.json",
+      "object": "5f6374a81db4bf6579d3d51916ce4966832b1af9"
+    },
+    {
+      "path": "apps/web/public/atmosphere.svg",
+      "object": "7dea45ac4b011f9593a3c571470c0966d551163e"
+    },
+    {
+      "path": "apps/web/public/design.css",
+      "object": "65b032eb0fdb949f104aa7926851b56387fafa46"
+    },
+    {
+      "path": "apps/web/public/grain.svg",
+      "object": "d4692dfb7292bc2f49a182022da87be9b1579ce8"
+    },
+    {
+      "path": "apps/web/public/portal.js",
+      "object": "2bd1ad301fe8e4fc24c57c7a141dfb1bf0e5bec5"
+    },
+    {
+      "path": "apps/web/public/public.js",
+      "object": "a564fdfe5c3777c0c13656d84680ca7c9720ef67"
+    },
+    {
+      "path": "apps/web/src/landing.ts",
+      "object": "a7feb9253145ba5caf6390bb137021d2e474ff07"
+    },
+    {
+      "path": "apps/web/src/server.ts",
+      "object": "0ce015e0881ef9ce09448db1546f8e97bbb582dd"
+    },
+    {
+      "path": "apps/worker/package.json",
+      "object": "76ba46bfb880b58b46accdfed5e976d59d2b55b7"
+    },
+    {
+      "path": "apps/worker/src/main.ts",
+      "object": "e0c3a29f643cf7240273cedafa9a3921a6361204"
+    },
+    {
+      "path": "docs/AD_INTEGRATION.md",
+      "object": "549a625df849e1a32da521c07b1d4fa3d19ede54"
+    },
+    {
+      "path": "docs/ARCHITECTURE.md",
+      "object": "f0eec4d8f4c89b809c30ecd497bfa36878d8215e"
+    },
+    {
+      "path": "docs/DECISIONS.md",
+      "object": "f39f02b7529494754a391a5418cb505176631f07"
+    },
+    {
+      "path": "docs/DEPLOYMENT.md",
+      "object": "9bb8193e54dab37461d05b97e82ab3ec244763b9"
+    },
+    {
+      "path": "docs/EMAIL_INTEGRATION.md",
+      "object": "3dc90df191794ad0a8f8c0ae1c9bfaca3012af5a"
+    },
+    {
+      "path": "docs/IMPLEMENTATION_STATUS.md",
+      "object": "aced6e61b26e69ce9d39b4d7ff9282e4acfb4de9"
+    },
+    {
+      "path": "docs/LOCAL_DEVELOPMENT_POLICY.md",
+      "object": "f135bad86c597b19d83759db91444daebac586f6"
+    },
+    {
+      "path": "docs/MIGRATION_PLAN.md",
+      "object": "af5a4daef89015e1248c6fb5741bae7c0f8becae"
+    },
+    {
+      "path": "docs/REQUIREMENTS_TRACEABILITY.md",
+      "object": "5bee0388b757e4291c9875d87e16e2d1894486a6"
+    },
+    {
+      "path": "docs/ROADMAP.md",
+      "object": "d1463cb6c0ee06586fd406a73a80cf7c0522de25"
+    },
+    {
+      "path": "docs/SECURITY.md",
+      "object": "046c04f53e6693e555c2b1c4a9e8362baa94194d"
+    },
+    {
+      "path": "docs/SRS.md",
+      "object": "645f36ff710570056022978b6d5e24aa9e497c22"
+    },
+    {
+      "path": "docs/TECHNICAL_DEBT.md",
+      "object": "6f73ea20570a61c2cc5207df2ca818492d524b01"
+    },
+    {
+      "path": "docs/TEST_REPORT.md",
+      "object": "0e34e92fa345d495357e2dc4885d7fc0ef62c375"
+    },
+    {
+      "path": "docs/UI_REDESIGN.md",
+      "object": "d6220def737586de04c3e739abdb230c3ca045c6"
+    },
+    {
+      "path": "docs/architecture/AUTHENTICATION_AUTHORIZATION.md",
+      "object": "ddfaff8efeded6cd6f664131d7b826e2d71c0790"
+    },
+    {
+      "path": "docs/architecture/DATABASE_DESIGN.md",
+      "object": "bb8b11062b0c8d6935361b4602eff2860e5e8f93"
+    },
+    {
+      "path": "docs/architecture/PERSISTENCE_RECOVERY.md",
+      "object": "0d9c29129e4a813d24d5a24b8ba739bd64abc43b"
+    },
+    {
+      "path": "docs/architecture/POSTGRES_REPOSITORY.md",
+      "object": "34ea51280dd3e5a3f70ed88d8b3449c9c08fcc88"
+    },
+    {
+      "path": "docs/audits/DAY1_DAY2_CLOSURE_CODE_REVIEW.md",
+      "object": "45b8693e3895cc183bb1e721a1cfbb9903bf8f97"
+    },
+    {
+      "path": "docs/audits/DAY1_DAY2_FEATURE_INVENTORY.md",
+      "object": "5dc90fef2b77eed51f4ce265e92f360f35e2f5db"
+    },
+    {
+      "path": "docs/audits/DAY1_DAY2_FULL_FUNCTIONAL_AUDIT.md",
+      "object": "2ed789376c49383c6028161eaf3ece201e3ae2ce"
+    },
+    {
+      "path": "docs/audits/DAY1_DAY2_TUNING_REPORT.md",
+      "object": "45c0f193864db81d83cd4eb12277dc133468cf05"
+    },
+    {
+      "path": "docs/audits/WEEK1_BASELINE.md",
+      "object": "aebc61ef8e7dd9f3259aba42695f4717535ff805"
+    },
+    {
+      "path": "docs/audits/evidence/all-tests.log",
+      "object": "3af347bac30a312f0f35d430306f7aeba042e8cb"
+    },
+    {
+      "path": "docs/audits/evidence/browser-smoke-server.mjs",
+      "object": "2ec5d04b4b70d65b3f1d2351d4b8171cba46a765"
+    },
+    {
+      "path": "docs/audits/evidence/browser-smoke.json",
+      "object": "2f83a8fe66447b12aecab773330adff71083308e"
+    },
+    {
+      "path": "docs/audits/evidence/build.log",
+      "object": "1a05e98c6ddd57873def748838c11d49368649b4"
+    },
+    {
+      "path": "docs/audits/evidence/changed-files.json",
+      "object": "4aa2652fa2771040393cf1823324f18eaf93a776"
+    },
+    {
+      "path": "docs/audits/evidence/commands.json",
+      "object": "191df1757f410aa7e57a8be64ee88bd17827f03e"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/api-audit.log",
+      "object": "e87647493292aa4acca6cae01e86173285661a11"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/baseline.json",
+      "object": "859ba938852ae288b68296ac1d7330027eef2409"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/browser-audit.log",
+      "object": "49dac328e5d63bb663cd52861a2ba63982bca517"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/browser-baseline-harness-initial.log",
+      "object": "0abf4e41ae2b84b41c842d1dc33d57484c6fc341"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/browser-defects-before.log",
+      "object": "231bb9447b27f5f055d1795bf631e41e25949af7"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/browser-harness-fixture.log",
+      "object": "7302c49490818bf549c129d9988f70e4381d5a85"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/browser-harness-initial.log",
+      "object": "eb682049fc5c5cfcbecde8dcf13712dd0b61d544"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/browser-observation-AU08-logout-failure-remains-signed-in-and-shows-retry-feedback.json",
+      "object": "a30acfb99420c0a43f6f1cd038394e608b5e9787"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/browser-observation-AU09-a-delayed-older-detail-response-cannot-replace-the-selected-ticket.json",
+      "object": "fd5fa1be7b9e6b22da738dfb13a95526b7032e2c"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/browser-observation-assistant-creates-a-mock-request-catalog-start-and-recoverable-panel-errors-work.json",
+      "object": "92b8da8382799faa4d8598cdd83a20938ff65158"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/browser-observation-browser-IT-approval-internal-note-escalation-and-CTO-review-share-persisted-ticket.json",
+      "object": "8dee4dfd12fed8e990b0f1fab0e0cecca734ed21"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/browser-observation-browser-customer-creates-and-rejects-mock-resolution-without-IT-privileges.json",
+      "object": "d8e74da8609135a09b529a1a27c469b0ed601941"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/browser-observation-browser-employee-full-lifecycle-comments-assets-KB-notifications-and-signout.json",
+      "object": "3e19d1d43af75f30e768d1cda98ba4456219c4d9"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/browser-observation-responsive-landing-workspace-menu-and-keyboard-at-1440px.json",
+      "object": "b8d9d726c300f354a631adbeef4d1d2088c0ea21"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/browser-observation-responsive-landing-workspace-menu-and-keyboard-at-320px.json",
+      "object": "8cd6908bf07006042ef12a7ed052a14d8ac0bf93"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/browser-observation-responsive-landing-workspace-menu-and-keyboard-at-390px.json",
+      "object": "779e7ad72aa7abf13716e71e4393e0663e46c8e3"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/browser-observation-responsive-landing-workspace-menu-and-keyboard-at-768px.json",
+      "object": "212a15e99ea7e81312af55eec9728948ceeab225"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/browser-observation-sampled-text-contrast-is-measured-without-assuming-whole-app-accessibility.json",
+      "object": "d6ab3bfc4deb224f5493df47d8b5f7866a50022c"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/browser-observation-ticket-filters-pagination-keyboard-activation-and-required-form-fields-work.json",
+      "object": "f0fe3cc254f1951d93adb09cec38a1363716dcb2"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/clean-startup.json",
+      "object": "da1ca0c8596e5ec1efed6fd7613a75ce3d92cf5e"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/clean-startup.mjs",
+      "object": "e256768eb2defe5921f0618801b8d4a74c2052f2"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/contrast-samples.json",
+      "object": "28cf56fb2d7ef55abf5496ad1fa905dce312d9ee"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/cookie-before.log",
+      "object": "54e992691e4ef5dee6a7f97becc588165f0ca1bb"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/defects-after.log",
+      "object": "22c334fd1ce6aeab5f11ece4adda7f71629c4307"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/defects-before.log",
+      "object": "9f4e7120d8be03a0eef7a43d847923d8402c56f7"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/feature-inventory.json",
+      "object": "1eeedde45cd34b781e18a7baccc71f3a9467901d"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/hosted-audit-run.json",
+      "object": "21bd6a319a827756590688456f9776b98ace5331"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/notification-scope-before.log",
+      "object": "78bc3fc3c8e7e8287ca02de2636080afa79b60d4"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/performance-after.json",
+      "object": "4bd3da8d964d1d92020bed78fd250e5183d14ea4"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/performance-before.json",
+      "object": "7f3d3d5ea0af83a889ebb4e8b356e07c716afdb0"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/public-history-scan.json",
+      "object": "920628eca02df7a16435645474023c30921a68ea"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/screenshots/before-logout.png",
+      "object": "159354fe36cc672b157813044458179d5e4b0845"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/screenshots/before-stale-detail.png",
+      "object": "fb957b750e1abd15d37ca8b5dceba79cf67719e6"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/screenshots/cto-audit.png",
+      "object": "9371f18ee08bc9ee4378a422b7d635cd6a238d4b"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/screenshots/customer-desktop.png",
+      "object": "59a46d5bfa6e3c8148d86c2a3c6a5a883da1315f"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/screenshots/employee-desktop.png",
+      "object": "887aef30563fbd31061fdb25fbcb62977c286bda"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/screenshots/it-escalation.png",
+      "object": "86b863cec10d20a88baed945e7775a62d19f6cae"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/screenshots/logout-failure.png",
+      "object": "512b7140240eb4acfd02c8fc4ca0d978969d7285"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/screenshots/workspace-1440.png",
+      "object": "41c7f251723e91cfe5f90c79a1ac77bf0ef85204"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/screenshots/workspace-320.png",
+      "object": "f2b6533c2fd74e5851f71fa9f26a5b42c770b6bb"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/screenshots/workspace-390.png",
+      "object": "814d7b4ae89c242bfed145fd11f9df1d084f5e91"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/screenshots/workspace-768.png",
+      "object": "7ea4b20421417580592fca9861bbf9ddd347ca17"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/verification/01-install.log",
+      "object": "e723748ea9fd22ca6df840c0c39418f6b4984ac6"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/verification/02-db-generate.log",
+      "object": "0ffdb28ebbb67085d80c4f99dcbddcb1fafd486a"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/verification/03-typecheck.log",
+      "object": "0006ce08a8d08639cf6a6f09be4adff577fe2858"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/verification/04-lint.log",
+      "object": "333d21f95673b6a62028fe39fc6d6073e848c30e"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/verification/05-build.log",
+      "object": "eadf97d2f52b55bc5e8f0c0b46f8bb3815cc368d"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/verification/06-test.log",
+      "object": "9fd44c5383609f30e1cf0880a6bc4eb974c40efc"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/verification/07-test-security.log",
+      "object": "9f810f88cf81956e435e0f1d24e14e82684cbc28"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/verification/08-test-db.log",
+      "object": "50be615cd8ca774ab5f3deb200e8269c1381079d"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/verification/09-test-e2e.log",
+      "object": "aabc72ae5643eb99b1b4946f5d964d5d0f81aa7d"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/verification/10-audit.log",
+      "object": "5c418afc9a53c075fb2b41bfa8ed0b56fcfef5dd"
+    },
+    {
+      "path": "docs/audits/evidence/day1-day2/verification/summary.json",
+      "object": "808886d5eb63cd85bdffbb286e88980d3d1cfd36"
+    },
+    {
+      "path": "docs/audits/evidence/day1-probes.mjs",
+      "object": "f8d395367da7a2e0aa62ce3d09eec66f62c7d7f3"
+    },
+    {
+      "path": "docs/audits/evidence/dependencies.log",
+      "object": "0e27d8f70460dd71e023bf25cce9c11642da7b0d"
+    },
+    {
+      "path": "docs/audits/evidence/dependency-audit.log",
+      "object": "5828f6c572fa25699a1aba04bd727fe7a34c53e3"
+    },
+    {
+      "path": "docs/audits/evidence/e2e.log",
+      "object": "8f0319ef03b79be58d1186075294618c55b3ee61"
+    },
+    {
+      "path": "docs/audits/evidence/findings.json",
+      "object": "9d27933bfcb64c8522146274a9682d346d8a53a6"
+    },
+    {
+      "path": "docs/audits/evidence/initial-baseline.json",
+      "object": "b6fc594be506a1be864e7d00393904c000abbaa6"
+    },
+    {
+      "path": "docs/audits/evidence/integration.log",
+      "object": "dc89bdb7ad5fae414bcb6983b7ed2ad617aad216"
+    },
+    {
+      "path": "docs/audits/evidence/lint.log",
+      "object": "d2562025edfd6593bfb98eb6dc3719387adc13cb"
+    },
+    {
+      "path": "docs/audits/evidence/preservation.json",
+      "object": "088dcc415468559cbae147c31cb2a00842a7a870"
+    },
+    {
+      "path": "docs/audits/evidence/probe-results.json",
+      "object": "36bb0309acf3dcafb5756ca621e221a3493b5dc5"
+    },
+    {
+      "path": "docs/audits/evidence/responsive.json",
+      "object": "468c1815bbde90225b292ecac1c985620472043f"
+    },
+    {
+      "path": "docs/audits/evidence/runtime-smoke.json",
+      "object": "2db2f45a69bfc6f5329b9d968fa6ff6e9a1e07d9"
+    },
+    {
+      "path": "docs/audits/evidence/screenshots/cto.jpg",
+      "object": "5edc6a5ccd73878659721a7ba608451d8251e585"
+    },
+    {
+      "path": "docs/audits/evidence/screenshots/employee.jpg",
+      "object": "48a7bf5827bc7e965567587a63592750db572864"
+    },
+    {
+      "path": "docs/audits/evidence/screenshots/it.jpg",
+      "object": "d6886b9b2470acf7de89d53f0594b046ee14feac"
+    },
+    {
+      "path": "docs/audits/evidence/screenshots/landing.jpg",
+      "object": "35751af6d921cbb32b989b3c776f41a4e2e3ba9d"
+    },
+    {
+      "path": "docs/audits/evidence/screenshots/mobile.jpg",
+      "object": "aa3e5b7602e2383221275c1f869773996d6d582f"
+    },
+    {
+      "path": "docs/audits/evidence/screenshots/ticket.jpg",
+      "object": "c60a651c87cd031108e3ed1a1f7aabd32c2336b6"
+    },
+    {
+      "path": "docs/audits/evidence/status-matrix.json",
+      "object": "f9928e782311274e452cca4241072d039c4a1533"
+    },
+    {
+      "path": "docs/audits/evidence/typecheck.log",
+      "object": "9f3ce261525eba7048182c87e285ef8ce5bb48e9"
+    },
+    {
+      "path": "docs/audits/evidence/unit.log",
+      "object": "7b3244c5e866185ef0e2791edb4b53a0aa2e0f91"
+    },
+    {
+      "path": "docs/ci/GITHUB_SUPPORT_REQUEST.md",
+      "object": "cb3cead9c87e93ec2db64a41f03a8b30f9af3347"
+    },
+    {
+      "path": "docs/ci/NO_COST_VERIFICATION.md",
+      "object": "1deea80d9f4c8b0301b2520181962b115d433982"
+    },
+    {
+      "path": "docs/development-reports/DAY1_FINAL_CLOSURE_2026-11-09.md",
+      "object": "18446dff73901fe42d228e9cf7e0689a89b4b6c4"
+    },
+    {
+      "path": "docs/development-reports/DAY2_FINAL_ACCEPTANCE_2026-11-09.md",
+      "object": "2a27449bd486188183b1a0950dfbf9c52613f354"
+    },
+    {
+      "path": "docs/development-reports/DAY2_REMEDIATION_FOLLOWUP_2026-11-09.md",
+      "object": "029c6870e1aab19944becb73316a3ec28492b69a"
+    },
+    {
+      "path": "docs/development-reports/DAY2_REPORT_2026-11-09.md",
+      "object": "e56166407de4e042b6723735ff85397bf9bb2bcf"
+    },
+    {
+      "path": "docs/development-reports/DAY3_ACCEPTANCE_2026-11-10.md",
+      "object": "fa25cd9aeaf59348d4ab485e36e1d00c6b49c4c1"
+    },
+    {
+      "path": "docs/development-reports/DAY3_DEVELOPMENT_REPORT_2026-11-10.md",
+      "object": "a7c102b99fd8cbeecc5aa48f4f31d09c0c366763"
+    },
+    {
+      "path": "docs/development-reports/DAY3_TEST_REPORT_2026-11-10.md",
+      "object": "a7b36962aa4e72aa8f97e57a2c54e91afdbbba3a"
+    },
+    {
+      "path": "docs/development-reports/DAY4_ACCEPTANCE_2026-11-11.md",
+      "object": "d880f81efdef85f865736335dea0be9a41d350a9"
+    },
+    {
+      "path": "docs/development-reports/DAY4_DEVELOPMENT_REPORT_2026-11-11.md",
+      "object": "d03deabe9fe91144962b7cdf6b2d618001e9165a"
+    },
+    {
+      "path": "docs/development-reports/DAY4_TEST_REPORT_2026-11-11.md",
+      "object": "210f83cb0fa682763160ac529c1931ce663d3f54"
+    },
+    {
+      "path": "docs/development-reports/evidence/day1-day2-closure/01-install.log",
+      "object": "769ed799202c7201571172fb8032aca662168f92"
+    },
+    {
+      "path": "docs/development-reports/evidence/day1-day2-closure/02-db-generate.log",
+      "object": "928ae1a3957e6180e41fef04e43097e78a8d0a3f"
+    },
+    {
+      "path": "docs/development-reports/evidence/day1-day2-closure/03-typecheck.log",
+      "object": "0006ce08a8d08639cf6a6f09be4adff577fe2858"
+    },
+    {
+      "path": "docs/development-reports/evidence/day1-day2-closure/04-lint.log",
+      "object": "333d21f95673b6a62028fe39fc6d6073e848c30e"
+    },
+    {
+      "path": "docs/development-reports/evidence/day1-day2-closure/05-build.log",
+      "object": "adac1130d39992b192e036a643f2a92efd2e3419"
+    },
+    {
+      "path": "docs/development-reports/evidence/day1-day2-closure/06-test.log",
+      "object": "574f2c70954f14617d31e2c14c6b8ad67db74e62"
+    },
+    {
+      "path": "docs/development-reports/evidence/day1-day2-closure/07-test-security.log",
+      "object": "70bc280b0f6a4a0e878eaafbe3a849aaec7af685"
+    },
+    {
+      "path": "docs/development-reports/evidence/day1-day2-closure/08-test-db.log",
+      "object": "eee7b3af3f6fb0f66f1b4e13c4dfe840f5ed3a8f"
+    },
+    {
+      "path": "docs/development-reports/evidence/day1-day2-closure/09-test-e2e.log",
+      "object": "4ee2cc05354940db8c5bd7af84da4940128a6fbd"
+    },
+    {
+      "path": "docs/development-reports/evidence/day1-day2-closure/10-audit.log",
+      "object": "5c418afc9a53c075fb2b41bfa8ed0b56fcfef5dd"
+    },
+    {
+      "path": "docs/development-reports/evidence/day1-day2-closure/hosted.json",
+      "object": "98f4c9cb61a77fd11a4bb2174c5eca32eaf3ee58"
+    },
+    {
+      "path": "docs/development-reports/evidence/day1-day2-closure/reviews.json",
+      "object": "76b7a2c0805df5db7f26ac5d664144bd2e7d1f50"
+    },
+    {
+      "path": "docs/development-reports/evidence/day1-day2-closure/summary.json",
+      "object": "808886d5eb63cd85bdffbb286e88980d3d1cfd36"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-baseline.log",
+      "object": "9cbe36d3624a9ccd244034a3dfcfc31939f6a2a7"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-before.log",
+      "object": "d6ae3108e74cc5a2e0104898599337330d7e65a0"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-build.log",
+      "object": "9dae33736e79eaebcd38db8529e29d56bafa516b"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-ci-recheck/audit.log",
+      "object": "5c418afc9a53c075fb2b41bfa8ed0b56fcfef5dd"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-ci-recheck/build.log",
+      "object": "e2ee41c8da086134abaac46db2f28c9a65eb3bac"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-ci-recheck/commands.json",
+      "object": "0894ed764e426870349dbf617bf314dd6ff1caf3"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-ci-recheck/db-generate.log",
+      "object": "a4e3e60d7e75a668c9a87db6eb73c21d39a9200e"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-ci-recheck/hosted-run.json",
+      "object": "16fad3675271f3338124bb49a805b43a67880dfc"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-ci-recheck/install.log",
+      "object": "418ef0cb144f292df7bfccc84abcbf1e007c00a8"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-ci-recheck/lint.log",
+      "object": "333d21f95673b6a62028fe39fc6d6073e848c30e"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-ci-recheck/preservation.json",
+      "object": "501c3f37a95b5987424a0fd795139a433532223f"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-ci-recheck/test-db.log",
+      "object": "fee3cfb89a4a3fd0673e1010a9d6acfe08adb9f2"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-ci-recheck/test-e2e.log",
+      "object": "39304713a7f4a0742196266955764c4f3a610abf"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-ci-recheck/test-security.log",
+      "object": "bddf0d08b8cfab54edd1f2c22018d5de37341c4c"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-ci-recheck/test.log",
+      "object": "71a972776f3ad61ec1f21e115bc9049317a122a1"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-ci-recheck/typecheck.log",
+      "object": "0006ce08a8d08639cf6a6f09be4adff577fe2858"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-ci-recheck/versions.json",
+      "object": "6f47e968b0981fa1f6ab9235d802853b3acc10be"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-commands.json",
+      "object": "9b0bf1960a81fcdfa05524cd97fef831783ab997"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-diff-check.log",
+      "object": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-disabled-seed.log",
+      "object": "944305ee89737c85117e97a5e0a5e876f6728dc0"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-disabled-worker.log",
+      "object": "0025dafb54e0072519bff98bd735e581781e22af"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-files.json",
+      "object": "680952aeaf0eb8c9380f783e7ba5389e160dbfa7"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-final/browser-tests.log",
+      "object": "3479fc209055f8212ebcabb16e636850b30e6851"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-final/build.log",
+      "object": "50ac883ab50304d62e40c736f8b5eb75cc532f1e"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-final/clean-frozen-install.log",
+      "object": "7a99af69374d494b200ae6a8bb38c902f0173901"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-final/commands.json",
+      "object": "ec1cf97c4f6d50a103ae39a2ed63006711996335"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-final/database-tests.log",
+      "object": "878ac13a7afdd68ff4816d560fa557044036a10e"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-final/dependency-audit.json",
+      "object": "fa56087a1dd39aa0fb4da496b1ff1248c08bd108"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-final/eslint.log",
+      "object": "c50da78cecd7af78061d54753c0dde08d56a40ee"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-final/files.json",
+      "object": "3a4ca0f9f6e90440c19252e82ef4fa3f6f445a64"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-final/github-actions.json",
+      "object": "087d5487fe0bcbe380e3e29ea7b37b6e34d2e3af"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-final/integration-tests.log",
+      "object": "34b3f33776f7da28fb05ec41619fbf6dd32da777"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-final/native-tests.log",
+      "object": "0376d15e5ed4ad5ead8fc90034abd9fe1f845480"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-final/preservation.json",
+      "object": "b24aa82ac619f0f970e30bd2481e184a207a02ee"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-final/priority-decision-before.log",
+      "object": "a64282234790f936976a6f26e0589b16e8d9e306"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-final/prisma-generate.log",
+      "object": "8d17b79bb822376d7699d3af5974cab89ed94608"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-final/security-tests.log",
+      "object": "303d64cd910fb9b8f37a545b57350e6c27aacd6c"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-final/source-validation.json",
+      "object": "15df06f0ab2376373ce2bbd80971d89f9f3f68dd"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-final/typecheck.log",
+      "object": "d7c9e0236c23105797a989cae80173e8e7d3fdfa"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-final/unit-tests.log",
+      "object": "df8a1c9aaed2447f7bd3c2ba5ccb612066a7c587"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-http-smoke.json",
+      "object": "adb99df8f6a16b09642c8aed3c2f4afc33b2c155"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-http-smoke.mjs",
+      "object": "24f12340b4d39cb9b322b09723ba172186e85706"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-lint.log",
+      "object": "ddffafcb22e582d2924fc2baad52dc7b3a58a14a"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-no-cost/01-install.log",
+      "object": "a416c0792ea3eabb3256943cbbf5f8b25d9a4c53"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-no-cost/02-db-generate.log",
+      "object": "d0616b503c5676ad065cd1882664eaa1395fceea"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-no-cost/03-typecheck.log",
+      "object": "0006ce08a8d08639cf6a6f09be4adff577fe2858"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-no-cost/04-lint.log",
+      "object": "333d21f95673b6a62028fe39fc6d6073e848c30e"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-no-cost/05-build.log",
+      "object": "a78bda7d70bb1c68492b868c9f000a8dabc9e74a"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-no-cost/06-test.log",
+      "object": "b5abdc0f1e8ca002b65c5a48262dbf3cdc2a3c32"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-no-cost/07-test-security.log",
+      "object": "db04e0786ecfb8434cf6b718bba4bcc0f82ef0dd"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-no-cost/08-test-db.log",
+      "object": "0025316ae9b233e03e43c13cfb448ac250d984a6"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-no-cost/09-test-e2e.log",
+      "object": "d719f019c671e173dd562d6aa3b31b927372d81e"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-no-cost/10-audit.log",
+      "object": "5c418afc9a53c075fb2b41bfa8ed0b56fcfef5dd"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-no-cost/hosted-lock.json",
+      "object": "32bda7fa031971965639a1aecddcd39b6f28e493"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-no-cost/image-metadata.json",
+      "object": "a2de59eeaa5f02bd3555600d2b15eb0db4e652bb"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-no-cost/initial-browser-failure.log",
+      "object": "d2e3cb818323faabf579803300696a87be8a5cec"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-no-cost/initial-summary.json",
+      "object": "5eb2442c9b43c96d2cad5f8f6a95aabb8d27abf6"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-no-cost/setup-status.json",
+      "object": "82258caae0d1056ba26cb8906ec064c833c5d9f7"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-no-cost/summary.json",
+      "object": "8561d325d5e641d822605970a1d45e92351a0888"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-preservation.json",
+      "object": "930a991a378bf7995b96aea349fc9d452a8308ec"
+    },
+    {
+      "path": "docs/development-reports/evidence/day2-tests.log",
+      "object": "9821589f14eb932397cb48ac0053839f094dc005"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/01-install.log",
+      "object": "06b119fd8c9a4791121ac1a37a5291de64a7c524"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/02-db-generate.log",
+      "object": "7a163454c39a312e2eb83adbe858252a97016534"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/03-typecheck.log",
+      "object": "6723bcd0fa271bed2b57351d514c51c2d34db59c"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/04-lint.log",
+      "object": "d8d963678e5d0466e39a63d5548370864fa2364e"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/05-build.log",
+      "object": "6232e0c0609f0469e80c8c300bd2367134448fb6"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/06-test.log",
+      "object": "863b8ce654e02388d9f7e0c8e89ce95ed00441cb"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/07-test-security.log",
+      "object": "9f2668e0cac61236be8c6a547aaadc576a1b2f32"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/08-test-db.log",
+      "object": "7878bbb331fc0b5567c80f9fa7635dc74fb64c9d"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/09-test-e2e.log",
+      "object": "9f080fd5e174a9d5e9b91b69da40e3a8327a1888"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/10-audit.log",
+      "object": "5c418afc9a53c075fb2b41bfa8ed0b56fcfef5dd"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/baseline/01-install.log",
+      "object": "bb6a2a565c0c5303d35f9f62f406ea0f02642e93"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/baseline/02-db-generate.log",
+      "object": "c7818f420e34d165a98fe2fce8d6041f03d53f61"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/baseline/03-typecheck.log",
+      "object": "8c1a8ad1f0250065c71fb6cda127526adad54a7b"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/baseline/04-lint.log",
+      "object": "80162e3a3842e8bf6662743374876555d16eaa9f"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/baseline/05-build.log",
+      "object": "395142ddb61fffd111296fadd315dfb018675573"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/baseline/06-test.log",
+      "object": "f04d3a0956a946001840956ac4ee551ff7fca723"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/baseline/07-test-security.log",
+      "object": "52ccafa7ab839c83582254282bcabca44d549e62"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/baseline/08-test-db.log",
+      "object": "e013d2de349fac17cdcc848bf580dfb90c6fbf3c"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/baseline/09-test-e2e.log",
+      "object": "14d0bf9cbce01236785a3b7fea15ff25a4fa812b"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/baseline/10-audit.log",
+      "object": "5c418afc9a53c075fb2b41bfa8ed0b56fcfef5dd"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/baseline/summary.json",
+      "object": "bb0ad357b6a2ba74d3289a60204e3c0b13d34615"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/database-evidence.json",
+      "object": "c08d2c73df5e1f8f3c500642889a5b03fe646031"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/hosted-ci.json",
+      "object": "705deed74b1ede653357428896b4b77851e9f497"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/initial-failures/lint.log",
+      "object": "bd08dd3705d1522a35f929d526b10a132c5b7f08"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/initial-failures/native.log",
+      "object": "bfb8eee14ce9b280b14dcabc3923676fcf2c5aba"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/initial-failures/security.log",
+      "object": "07c84e3c8c46d7e36df9920a0672fbc3bb2e142f"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/policy-closure/01-install.log",
+      "object": "89be053e217cf62f158cc7b1f2b47c581aca9fa3"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/policy-closure/02-db-generate.log",
+      "object": "4adcffdc40891d295f82bad31cd879d2315b3e2f"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/policy-closure/03-typecheck.log",
+      "object": "6723bcd0fa271bed2b57351d514c51c2d34db59c"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/policy-closure/04-lint.log",
+      "object": "d8d963678e5d0466e39a63d5548370864fa2364e"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/policy-closure/05-build.log",
+      "object": "0adbd0f1938d13e8b715221ba1b3a6babb7e9f27"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/policy-closure/06-test.log",
+      "object": "4be3f9d23c1e724317fa22c1e50a3ff2e425414a"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/policy-closure/07-test-security.log",
+      "object": "7e5b0501134e3fe3adfcc773491324399e3bf5e0"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/policy-closure/08-test-db.log",
+      "object": "831c87966e8f9f475e4b441861c6d395fce66ade"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/policy-closure/09-test-e2e.log",
+      "object": "22af351761c1d44fc1f48d40bc04ae6ff156d2ea"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/policy-closure/10-audit.log",
+      "object": "5c418afc9a53c075fb2b41bfa8ed0b56fcfef5dd"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/policy-closure/summary.json",
+      "object": "68ccca8ac13fe99bd102e74b7e72230bd593c550"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/remediation/01-install.log",
+      "object": "f37862d2875731e6790177d844b86e07d387af95"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/remediation/02-db-generate.log",
+      "object": "d38adebdd0339f42bdbbf73a5c3d3ef8a2be19c9"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/remediation/03-typecheck.log",
+      "object": "6723bcd0fa271bed2b57351d514c51c2d34db59c"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/remediation/04-lint.log",
+      "object": "d8d963678e5d0466e39a63d5548370864fa2364e"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/remediation/05-build.log",
+      "object": "4612e77627e0019cd0a3f38b99ece6e4338d87aa"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/remediation/06-test.log",
+      "object": "6f5e8ebea5f40ced523e25e41573d185f669d986"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/remediation/07-test-security.log",
+      "object": "ef082a5b153dc2f57319548f329e874ef02e6342"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/remediation/08-test-db.log",
+      "object": "3ef159a86ab5dc73cfc60ff008cc48e461a67963"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/remediation/09-test-e2e.log",
+      "object": "41e678497a2e94c62ea72f4e44bda7920ed5d579"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/remediation/10-audit.log",
+      "object": "5c418afc9a53c075fb2b41bfa8ed0b56fcfef5dd"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/remediation/database-evidence.json",
+      "object": "861ab65f8c33e76df0afafe8356e971855b0337f"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/remediation/hosted-ci.json",
+      "object": "ee0ec2d3fd99e7bf3dac78a681065f24ea03fbb4"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/remediation/initial-json-fixture-failure.log",
+      "object": "98f6fa22b57463f989c56628572cefcd61570a10"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/remediation/intermediate-clock-edit-failure.log",
+      "object": "ce80f4934d6f333a5138727b67dce2f0d9dd08cd"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/remediation/json-policy-conflict.json",
+      "object": "23ee50d0d5c50792e806235fa77b1d7bcb6659f4"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/remediation/live-observation.json",
+      "object": "6762cfaa3ec0581f9cb8227a77de79fc8cf63ee6"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/remediation/regressions-before-fix.log",
+      "object": "4368ce1047dacefab3eb14e7be0c32859d36c560"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/remediation/source-and-review.json",
+      "object": "1906f4bb1126d4d6d86d6c211299089d9088d6ec"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/remediation/summary.json",
+      "object": "d2a314b264c916a32f1db938e1f4bc2b15d3e043"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/remediation/task-preservation.json",
+      "object": "fb5d2ee15740238d6cc9ddf32c4cc487ecaa1efe"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/source.json",
+      "object": "ff6209a84be54158898da346fb0633c522c0ec76"
+    },
+    {
+      "path": "docs/development-reports/evidence/day3/summary.json",
+      "object": "8a4441a2d09962febea94fad5ffe9ea4a90d85bd"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/01-install.log",
+      "object": "742a55008119b069ba77143f71738a0d4cec240e"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/02-db-generate.log",
+      "object": "727f6ff2e76c5434db35a0bfdf832fff19d2fc75"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/03-typecheck.log",
+      "object": "6723bcd0fa271bed2b57351d514c51c2d34db59c"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/04-lint.log",
+      "object": "d8d963678e5d0466e39a63d5548370864fa2364e"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/05-build.log",
+      "object": "5831d7402735a6e71b9c627d06e0b6edc24aafc2"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/06-test.log",
+      "object": "e0bccebef51a2d4aaea38061936f0b505fd63dfe"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/07-test-security.log",
+      "object": "13d97c8d17f49bf67d6d6ef69b854fb498cb097c"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/08-test-db.log",
+      "object": "aa1b8cf8830f34bb6c33105ea857309ec541e122"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/09-test-e2e.log",
+      "object": "677cc5013a368147070b110f1cff641e8b14a9c6"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/10-audit.log",
+      "object": "5c418afc9a53c075fb2b41bfa8ed0b56fcfef5dd"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/authentication-evidence.json",
+      "object": "215280eff8c3f2de130e50d7430a12154ffa043d"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/baseline/01-install.log",
+      "object": "f87dc5cb64b4733174bb3bea821c9bf376eee37d"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/baseline/02-db-generate.log",
+      "object": "a3a2978544be471aa84b3224f15cc4cdddf0613c"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/baseline/03-typecheck.log",
+      "object": "6723bcd0fa271bed2b57351d514c51c2d34db59c"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/baseline/04-lint.log",
+      "object": "d8d963678e5d0466e39a63d5548370864fa2364e"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/baseline/05-build.log",
+      "object": "16aadad2cc1f24e7621577e1e44cfca162adee48"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/baseline/06-test.log",
+      "object": "ad8c504269ad31bc2cc747a70b320ade6571990b"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/baseline/07-test-security.log",
+      "object": "ab6a23448a9a93a5ad8c78a7ac2aed4eb83a142f"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/baseline/08-test-db.log",
+      "object": "940d6d317397ec2dd9b1b662eb519157ccc81f0c"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/baseline/09-test-e2e.log",
+      "object": "e1ccc94b75f7c9fe09ef6112fe1d8b520368475e"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/baseline/10-audit.log",
+      "object": "5c418afc9a53c075fb2b41bfa8ed0b56fcfef5dd"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/baseline/summary.json",
+      "object": "d2a314b264c916a32f1db938e1f4bc2b15d3e043"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/database-evidence.json",
+      "object": "9c35b386fcfdfaeeabe60cbd0dfcc5c547246c7a"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/hosted-ci.json",
+      "object": "4d815d0e0a7525534ea52063e6d449f5536f280a"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/initial-browser-failure.log",
+      "object": "82aa547cca63e1b27d830a4793ee0e1d04f45ce2"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/integration.log",
+      "object": "773ae2412ede61c1d405f21f5eedca08f89251c4"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/null-constraint-after-fix.log",
+      "object": "2716de788639198bdc3be91cdd183c6ed5189b6f"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/null-constraint-before-fix.log",
+      "object": "b07521675636803d8410b4a34f91fe14a9e12538"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/oidc-targeted.log",
+      "object": "1025bb76e7696080d501ce1d9d68920e78b7f0c4"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/pre-hardening/01-install.log",
+      "object": "e674439651d8f4c6a3c61f92c5be1d3696d70042"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/pre-hardening/02-db-generate.log",
+      "object": "7e784177ac6715f39fd31ba31150a48f9e1c0627"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/pre-hardening/03-typecheck.log",
+      "object": "6723bcd0fa271bed2b57351d514c51c2d34db59c"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/pre-hardening/04-lint.log",
+      "object": "d8d963678e5d0466e39a63d5548370864fa2364e"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/pre-hardening/05-build.log",
+      "object": "e5cec0a77f17a77ea43195a40ac1e796baf01d72"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/pre-hardening/06-test.log",
+      "object": "255ccd358f156c028f213e2f80537bab5e4cfc90"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/pre-hardening/07-test-security.log",
+      "object": "6832246cbfdfd5b30fa08a986efb81d51d52e155"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/pre-hardening/08-test-db.log",
+      "object": "b911fac90f58b1251be8cc22971ff8836112f9e4"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/pre-hardening/09-test-e2e.log",
+      "object": "4ad7ea80b941053fe3299b02c68606b379b11d82"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/pre-hardening/10-audit.log",
+      "object": "5c418afc9a53c075fb2b41bfa8ed0b56fcfef5dd"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/pre-hardening/database-evidence.json",
+      "object": "93a223e840d2a7fc3b4c8938dee284268fe6c34f"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/pre-hardening/summary.json",
+      "object": "c5a555e8d11dd5e7503c89c785b500f889c43225"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/source-and-preservation.json",
+      "object": "d1e3dc8e0533a5a056a27eaabec8e979f4851c9b"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/summary.json",
+      "object": "d1dd2ceca532c7a619c438b4382a8ad7fa5f791c"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/supplemental-tests.json",
+      "object": "db535aaf0be9f17c29573b70c061ad760b001f84"
+    },
+    {
+      "path": "docs/development-reports/evidence/day4/unit.log",
+      "object": "b68e7a133dbe0964647f10923e8192f3f8458db4"
+    },
+    {
+      "path": "docs/screenshots/app-mobile.jpg",
+      "object": "e2a4908ceebfe5b99633df0ce21de4cd779ae64c"
+    },
+    {
+      "path": "docs/screenshots/assistant.jpg",
+      "object": "3444adbeb44cf3a68d06db627737622445500ec9"
+    },
+    {
+      "path": "docs/screenshots/cto-dashboard.jpg",
+      "object": "b20d6cca2fee70f3130adca59376a45aedf8b319"
+    },
+    {
+      "path": "docs/screenshots/customer-dashboard.jpg",
+      "object": "e957e44660a9a434c4aaf5e57393789c3d53a946"
+    },
+    {
+      "path": "docs/screenshots/employee-dashboard.jpg",
+      "object": "65bdfacd0887fa6bb83e6937e5d69034e3d52062"
+    },
+    {
+      "path": "docs/screenshots/footer-desktop.jpg",
+      "object": "65a4ea08b685f2b93b8348a12d4d5f1efc247041"
+    },
+    {
+      "path": "docs/screenshots/footer-interaction.jpg",
+      "object": "65362312e13b4b624988f42a902bce9052ec850c"
+    },
+    {
+      "path": "docs/screenshots/footer-mobile.jpg",
+      "object": "a308be38345555c2652a17bac62a5d72aab3bd43"
+    },
+    {
+      "path": "docs/screenshots/it-dashboard.jpg",
+      "object": "2cee4b558336e7fd601888267494d9980376c675"
+    },
+    {
+      "path": "docs/screenshots/landing-desktop.jpg",
+      "object": "6f1ea3f3131b36bd22c5af911d61f45069bf7a30"
+    },
+    {
+      "path": "docs/screenshots/landing-mobile.jpg",
+      "object": "515dfb9b6754cf4a276711b854eeb0dc8d9aa3c8"
+    },
+    {
+      "path": "docs/screenshots/login.jpg",
+      "object": "1c09ab74b88c21b443665760fe5ab901fbd4dfe9"
+    },
+    {
+      "path": "docs/screenshots/responsive-app.json",
+      "object": "bf6d54814dfacb1c58c90c6e3b5d35845cc2ffc8"
+    },
+    {
+      "path": "docs/screenshots/responsive-landing.json",
+      "object": "8ec1d945490e2d4e931ba292bffad33a2277039c"
+    },
+    {
+      "path": "docs/security/DAY1_DAY2_PUBLIC_PRIVACY_REVIEW_2026-11-09.json",
+      "object": "9457ff38d5a11d15d8eee907a21cd9fbb7661855"
+    },
+    {
+      "path": "docs/security/DAY1_DAY2_PUBLIC_PRIVACY_REVIEW_2026-11-09.md",
+      "object": "b8d3ae4d25b0090fe44fa51cfec7a8e46ab10ece"
+    },
+    {
+      "path": "docs/security/ENTERPRISE_AUTHENTICATION.md",
+      "object": "f76cd68fe8d43518d52365e384f58e5b96d57dea"
+    },
+    {
+      "path": "docs/security/KEYCLOAK_LOCAL_SETUP.md",
+      "object": "6749cd022bda8680a2f7a731e64fc58e94f39260"
+    },
+    {
+      "path": "docs/security/ROLE_PERMISSION_MATRIX.md",
+      "object": "3cd4cf29c2d02d8feecb1e6a2c70e9f181d599b8"
+    },
+    {
+      "path": "docs/testing/DAY1_DAY2_FINAL_TEST_REPORT.md",
+      "object": "e547d5613e711c3fa85dd7708d605cad101e9252"
+    },
+    {
+      "path": "docs/testing/DAY2_TEST_PLAN.md",
+      "object": "af9920959873606961bcb27cc9fa934c8ee6559a"
+    },
+    {
+      "path": "eslint.config.mjs",
+      "object": "3d34b3c8efe9ece6b24b4b88673380ac0c9c6120"
+    },
+    {
+      "path": "infra/docker-compose.yml",
+      "object": "fce1543703dd8c3cadebb0c8baea49457c0fe222"
+    },
+    {
+      "path": "infra/keycloak/aiit-local-realm.json",
+      "object": "0bedf6059d574b59da1a85cf43c428183fe9ab4e"
+    },
+    {
+      "path": "infra/keycloak/upstra-enterprise-realm.json",
+      "object": "cc9eb8b8b8810bebd1bb9b301162c7cb276dbb90"
+    },
+    {
+      "path": "package.json",
+      "object": "9249aebd0592592fa0923eb3102f9676b4693753"
+    },
+    {
+      "path": "packages/connectors/package.json",
+      "object": "4ba3d3b4e246a87e417ae0f7ca5dea8ca67d24f8"
+    },
+    {
+      "path": "packages/connectors/src/index.ts",
+      "object": "0cafa2a72c46655e0d4e10596d6741a0dbfe8d31"
+    },
+    {
+      "path": "packages/shared/package.json",
+      "object": "9867834452dddf6eba2d4d292b77ce29cc19f0bf"
+    },
+    {
+      "path": "packages/shared/src/index.ts",
+      "object": "c9bfeb3ae2d80eec936de7c9c53fa751d31ecf91"
+    },
+    {
+      "path": "playwright.config.ts",
+      "object": "45eab5c70ed2a41ad8bb43ec6834c85ad89080b0"
+    },
+    {
+      "path": "pnpm-lock.yaml",
+      "object": "8bb727ae30b0e8eccc02565b18323de15effcc09"
+    },
+    {
+      "path": "pnpm-workspace.yaml",
+      "object": "3ff5faaaf5f139c707e338e7e89e51606e9e0ace"
+    },
+    {
+      "path": "scripts/audit-performance.ts",
+      "object": "08bafe270711757aeb3994cf95de626d861b1eb5"
+    },
+    {
+      "path": "scripts/e2e-server.ts",
+      "object": "15d94ebd8010961277abd38400943cc421143444"
+    },
+    {
+      "path": "scripts/json-import.ts",
+      "object": "b41957b5d59f2e243f4877dd0f256d506f8145c0"
+    },
+    {
+      "path": "scripts/validate-json-migration.ts",
+      "object": "e6ce6dae4885c984f8d43a1a2dcc9243b7b09884"
+    },
+    {
+      "path": "scripts/verify-local.ts",
+      "object": "a5970e8ab3c49970b0d7920e4f86ba5885f62941"
+    },
+    {
+      "path": "scripts/verify-types.ts",
+      "object": "cd428048999d3ed3a5faf65004f55ccd7f68ca85"
+    },
+    {
+      "path": "tests/audit.test.ts",
+      "object": "505c3b0b105aff6336f04f7b5e310653db2b0e4c"
+    },
+    {
+      "path": "tests/database.test.ts",
+      "object": "675910059580c5663e4af17986ded997c3fc5de8"
+    },
+    {
+      "path": "tests/day2.test.ts",
+      "object": "78bc69d269198a17072c02b6e905d211b3cabcfa"
+    },
+    {
+      "path": "tests/day3-remediation.test.ts",
+      "object": "d70acfddc366d274ce9d17949185edf9650b06c5"
+    },
+    {
+      "path": "tests/e2e/audit.spec.ts",
+      "object": "4fd8e8ed3e36eabd1402eff308ae3c6e453e90ce"
+    },
+    {
+      "path": "tests/e2e/oidc.spec.ts",
+      "object": "e4620f5df1cba8eaf0fae51ac2a6eedd856bce1b"
+    },
+    {
+      "path": "tests/e2e/portal.spec.ts",
+      "object": "88fd0765bb1436d1a8dd548acf00e94d256f814f"
+    },
+    {
+      "path": "tests/escalation-parity.test.ts",
+      "object": "e4ece7518be24a4d1f4c455114b90b620dd00c79"
+    },
+    {
+      "path": "tests/integration.test.ts",
+      "object": "1c77fc07cc51d744919b415e9ba7aabe3a71f25e"
+    },
+    {
+      "path": "tests/integrity.test.ts",
+      "object": "f38cd30d9a6e97c787d561fe909d135bd079882b"
+    },
+    {
+      "path": "tests/oidc-security.test.ts",
+      "object": "ea9b196da56b44bb68b1fc6091a4c49785dbc9c7"
+    },
+    {
+      "path": "tests/recovery.test.ts",
+      "object": "361f4422644038c6ca65fef60290665307097260"
+    },
+    {
+      "path": "tests/security.test.ts",
+      "object": "56b1f0302df04078c0cc85de411bfd94b7124bd3"
+    },
+    {
+      "path": "tests/support/day3-postgres.ts",
+      "object": "6f74931460b039696607987deeaee28a84ddaabc"
+    },
+    {
+      "path": "tests/support/day3-remediation.ts",
+      "object": "8ba95d142864599e6ad9aee6c946cec42c28c05c"
+    },
+    {
+      "path": "tests/support/oidc-application.ts",
+      "object": "f7e5fbd37a73e3e38e2bc4a72d8deacfc9d75eed"
+    },
+    {
+      "path": "tests/support/oidc-issuer.ts",
+      "object": "bcf4c2b0301afa5d09b4e50e2184b8b881c46f3e"
+    },
+    {
+      "path": "tests/ui.test.ts",
+      "object": "9fa26d2c8b2002dd421a62d1935292e76c525f04"
+    },
+    {
+      "path": "tests/unit.test.ts",
+      "object": "48f321bddbcb711da17b4c6119f9c7e9990956c2"
+    },
+    {
+      "path": "tsconfig.json",
+      "object": "8c253d220231efe063a826367b786e9bbd8ee377"
+    }
+  ],
+  "auditInputDirectories": [
+    "docs/audits/THREE_DAY_INDEPENDENT_REVIEW_2026-11-10",
+    "docs/audits/AUDIT_REMEDIATION_RECHECK_2026-11-11"
+  ],
+  "validatedSourceAnchors": [
+    "apps/api/prisma/migrations/20261110000000_transactional_foundation/migration.sql:12-23",
+    "apps/api/prisma/schema.prisma:155-197",
+    "apps/api/prisma/schema.prisma:234-293",
+    "apps/api/prisma/schema.prisma:92-93",
+    "apps/api/src/app.ts:210-274",
+    "apps/api/src/app.ts:277-282",
+    "apps/api/src/app.ts:311-324",
+    "apps/api/src/app.ts:402-410",
+    "apps/api/src/app.ts:59-81",
+    "apps/api/src/app.ts:613-847",
+    "apps/api/src/app.ts:626-630",
+    "apps/api/src/enterprise-auth.ts:209-247",
+    "apps/api/src/main.ts:4-9",
+    "apps/api/src/postgres-repository.ts:134-219",
+    "apps/api/src/postgres-repository.ts:156-175",
+    "apps/api/src/postgres-repository.ts:176-220",
+    "apps/api/src/postgres-repository.ts:281-378",
+    "apps/api/src/queue.ts:48-61",
+    "apps/api/src/store.ts:156-159",
+    "apps/api/src/store.ts:415-422",
+    "apps/web/app/page.tsx",
+    "apps/web/public/portal.js:41-44",
+    "apps/web/src/server.ts:292-311",
+    "apps/web/src/server.ts:368-409",
+    "apps/web/src/server.ts:711-727",
+    "apps/web/src/server.ts:864-869",
+    "apps/web/src/server.ts:872-875",
+    "apps/web/src/server.ts:904-923",
+    "apps/web/src/server.ts:926-932",
+    "apps/web/src/server.ts:934-948",
+    "apps/worker/src/main.ts:1-4",
+    "docs/security/ENTERPRISE_AUTHENTICATION.md:27-33",
+    "infra/docker-compose.yml:37-52",
+    "infra/keycloak/aiit-local-realm.json:15-29",
+    "infra/keycloak/upstra-enterprise-realm.json:20-30",
+    "package.json:15-55",
+    "packages/connectors/src/index.ts:291-303",
+    "packages/connectors/src/index.ts:565-582",
+    "packages/shared/src/index.ts:361-408",
+    "packages/shared/src/index.ts:391-404"
+  ],
+  "entrypoints": [
+    "apps/api/src/main.ts",
+    "apps/web/src/server.ts",
+    "apps/worker/src/main.ts"
+  ],
+  "runtime": "Native Node HTTP, TypeScript, HTML, vanilla JS, CSS, JSON; isolated Prisma/PostgreSQL"
+}

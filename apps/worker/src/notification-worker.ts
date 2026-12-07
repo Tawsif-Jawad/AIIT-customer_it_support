@@ -1,16 +1,16 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
-import type { EmailTransportAdapter } from '../../../packages/connectors/src/index.ts';
+import type { EmailDeliveryOutcome, EmailTransportAdapter } from '../../../packages/connectors/src/index.ts';
 import { PostgresOutbox } from '../../api/src/postgres-outbox.ts';
 import crypto from 'node:crypto';
 
 export class NotificationWorker {
   private readonly outbox: PostgresOutbox;
   private readonly client: PrismaClient;
-  private readonly transport: Pick<EmailTransportAdapter, 'sendEmail'>;
+  private readonly transport: Pick<EmailTransportAdapter, 'sendEmail' | 'reconcileEmail'>;
 
   constructor(
     client: PrismaClient,
-    transport: Pick<EmailTransportAdapter, 'sendEmail'>,
+    transport: Pick<EmailTransportAdapter, 'sendEmail' | 'reconcileEmail'>,
   ) {
     this.client = client;
     this.transport = transport;
@@ -20,28 +20,45 @@ export class NotificationWorker {
   async runOnce(): Promise<boolean> {
     if (await this.processSlaOnce()) return true;
     const job = await this.outbox.claim();
-    if (!job?.leaseToken) return false;
-
-    const notification = await this.client.notification.findUniqueOrThrow({ where: { id: job.notificationId } });
-    let delivered = notification.channel === 'IN_APP_ONLY';
-    if (notification.channel === 'EMAIL_AND_IN_APP') {
+    if (!job?.leaseToken) {
+      const pending = await this.outbox.claimReconciliation();
+      if (!pending?.leaseToken) return false;
+      const message = await this.messageFor(pending);
+      let verified = false;
       try {
-        const result = await this.transport.sendEmail({
-          deliveryId: job.id,
-          to: notification.recipientEmail,
-          subject: notification.subject,
-          textBody: notification.body,
-          ticketNumber: notification.ticketId ?? undefined,
-        });
-        delivered = result.delivered;
+        verified = await this.transport.reconcileEmail?.(message) === true;
       } catch {
-        // The outbox records a bounded, sanitized failure code.
+        // An unavailable receipt witness proves neither acceptance nor rejection.
       }
+      await this.outbox.settleEmail(pending.id, pending.leaseToken, verified ? 'verified' : 'referred_to_it');
+      return true;
     }
 
-    if (delivered) await this.outbox.complete(job.id, job.leaseToken);
-    else await this.outbox.retry(job.id, job.leaseToken);
+    const notice = await this.client.notification.findUniqueOrThrow({ where: { id: job.notificationId } });
+    if (notice.channel !== 'EMAIL_AND_IN_APP') {
+      await this.outbox.complete(job.id, job.leaseToken);
+      return true;
+    }
+    const message = this.emailMessage(job.id, notice);
+    await this.outbox.beginDispatch(job.id, job.leaseToken);
+    let outcome: EmailDeliveryOutcome = 'unknown';
+    try {
+      const result = await this.transport.sendEmail(message);
+      outcome = result.outcome ?? (result.delivered ? 'accepted' : 'unknown');
+    } catch {
+      // Unclassified transport failure after dispatch cannot be retried safely.
+    }
+    await this.outbox.settleEmail(job.id, job.leaseToken, outcome);
     return true;
+  }
+
+  private async messageFor(job: { id: string; notificationId: string }) {
+    const notice = await this.client.notification.findUniqueOrThrow({ where: { id: job.notificationId } });
+    return this.emailMessage(job.id, notice);
+  }
+
+  private emailMessage(id: string, notice: {recipientEmail:string;subject:string;body:string;ticketId:string|null}) {
+    return {deliveryId:id,to:notice.recipientEmail,subject:notice.subject,textBody:notice.body,ticketNumber:notice.ticketId??undefined};
   }
 
   async processSlaOnce(): Promise<boolean> {
@@ -110,8 +127,10 @@ export class NotificationWorker {
             recipientId: recipient.id,
             recipientEmail: recipient.email,
             channel: 'EMAIL_AND_IN_APP',
-            subject: `[${ticket.ticketNumber}] SLA resolution breach`,
-            body: `Support request ${ticket.ticketNumber} is taking longer than its support time target and has been sent to the CTO for review.`,
+            subject: `[${ticket.ticketNumber}] ${recipient.preferredLanguage === 'bn' ? 'সহায়তায় দেরি হচ্ছে' : 'Support is taking longer than expected'}`,
+            body: recipient.preferredLanguage === 'bn'
+              ? `সহায়তার অনুরোধ ${ticket.ticketNumber} সমাধানে দেরি হচ্ছে। অনুরোধটি সিটিওর পর্যালোচনার জন্য পাঠানো হয়েছে।`
+              : `Support request ${ticket.ticketNumber} is taking longer than its support time target and has been sent to the CTO for review.`,
             status: 'QUEUED',
             createdAt: now,
             job: { create: { id: crypto.randomUUID() } },

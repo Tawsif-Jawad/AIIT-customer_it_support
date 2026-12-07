@@ -12,6 +12,24 @@ export function postgresBinaries() {
   } catch { return undefined; }
 }
 
+const ownershipFile = '.aiit-fixture-owner';
+function fixtureIdentity(dir: string) {
+  const status=fs.lstatSync(dir);
+  if (!status.isDirectory() || status.isSymbolicLink() || (status.mode & 0o077)!==0 ||
+      !/^aiit-day5-[0-9a-z]+$/i.test(path.basename(dir))) throw Error('UNOWNED_POSTGRES_FIXTURE');
+  return `${status.dev}:${status.ino}`;
+}
+function assertFixture(dir: string) {
+  const marker=path.join(dir,ownershipFile);
+  if (!fs.existsSync(marker) || !fs.lstatSync(marker).isFile() || fs.readFileSync(marker,'utf8')!==fixtureIdentity(dir)) {
+    throw Error('UNOWNED_POSTGRES_FIXTURE');
+  }
+}
+function removeFixture(dir: string) {
+  assertFixture(dir);
+  fs.rmSync(dir,{recursive:true,force:true});
+}
+
 export function localPostgres(dir: string, port: number, database = 'aiit_test') {
   const bindir = postgresBinaries();
   if (!bindir || !/^\/[-_a-z0-9/.]+$/i.test(dir) || !Number.isInteger(port) || port < 1024 || port > 65535 ||
@@ -26,8 +44,16 @@ export function localPostgres(dir: string, port: number, database = 'aiit_test')
     if (!value) throw new Error('UNKNOWN_DISPOSABLE_POSTGRES_SYSTEM');
     return value;
   };
-  const start = () => pg('pg_ctl', ['-D', data, '-l', path.join(dir, 'postgres.log'), '-o',
-    `-h 127.0.0.1 -p ${port} -k ${dir} -c unix_socket_permissions=0700`, '-w', 'start']);
+  const start = () => {
+    const logPath = path.join(dir, 'postgres.log');
+    try {
+      return pg('pg_ctl', ['-D', data, '-l', logPath, '-o',
+        `-h 127.0.0.1 -p ${port} -k ${dir} -c unix_socket_permissions=0700`, '-w', 'start']);
+    } catch (error) {
+      const lines = fs.existsSync(logPath) ? fs.readFileSync(logPath, 'utf8').trim().split('\n').slice(-12) : [];
+      throw new Error('Disposable PostgreSQL failed to start.' + (lines.length ? '\n' + lines.join('\n') : ''), { cause: error });
+    }
+  };
   const isRunning = () => {
     try { pg('pg_ctl', ['-D', data, 'status']); return true; }
     catch (error) {
@@ -36,7 +62,11 @@ export function localPostgres(dir: string, port: number, database = 'aiit_test')
     }
   };
   const stop = () => { if (isRunning()) pg('pg_ctl', ['-D', data, '-m', 'immediate', '-w', 'stop']); };
-  const close = () => { stop(); fs.rmSync(dir, { recursive: true, force: true }); };
+  const close = () => {
+    assertFixture(dir);
+    stop();
+    removeFixture(dir);
+  };
   const url = `postgresql://aiit_test@127.0.0.1:${port}/${database}?connect_timeout=2`;
   const sql = (statement: string, db = database) => pg('psql', [...connection, '-X', '-Aqt', '-v', 'ON_ERROR_STOP=1', '-d', db, '-c', statement]).trim();
   const assertOwnedServer = () => {
@@ -68,6 +98,7 @@ export function localPostgres(dir: string, port: number, database = 'aiit_test')
 
 export async function disposablePostgres(parent = os.tmpdir()) {
   const dir = fs.mkdtempSync(path.join(parent, 'aiit-day5-'));
+  fs.writeFileSync(path.join(dir,ownershipFile),fixtureIdentity(dir),{mode:0o600,flag:'wx'});
   const listener = net.createServer();
   await new Promise<void>(resolve => listener.listen(0, '127.0.0.1', resolve));
   const port = (listener.address() as net.AddressInfo).port;
@@ -83,7 +114,7 @@ export async function disposablePostgres(parent = os.tmpdir()) {
     return cluster;
   } catch (error) {
     if (fs.existsSync(path.join(dir, 'pg', 'PG_VERSION'))) cluster.close();
-    else fs.rmSync(dir, { recursive: true, force: true });
+    else removeFixture(dir);
     throw error;
   }
 }

@@ -58,7 +58,7 @@ export type ProviderResponse =
 
 export interface OfflineModelProvider {
   identity: ProviderIdentity;
-  evaluate(input: ModelInput, signal: AbortSignal): Promise<ProviderResponse>;
+  evaluate(input: ModelInput, signal: AbortSignal, trusted?: {severityFloor: z.infer<typeof severitySchema>}): Promise<ProviderResponse>;
 }
 
 export const offlineExecution = { timeoutMs: 2000, retries: 0 } as const;

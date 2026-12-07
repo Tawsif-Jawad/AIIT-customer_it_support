@@ -229,7 +229,7 @@ test('controlled staging rehearsal crosses authenticated TLS ingress, OIDC, Post
   assert.equal(smtp.rejectedCount(), 1);
   assert.equal(failed.state, 'QUEUED');
   assert.equal(failed.notification.sentAt, null);
-  assert.equal(failed.lastError, 'DELIVERY_FAILED');
+  assert.equal(failed.lastError, 'TEMPORARY_REJECTION');
   assert.ok(failed.availableAt.getTime() > job.availableAt.getTime());
 
   await client.notificationJob.update({ where: { id: job.id }, data: { availableAt: new Date(0) } });
@@ -308,12 +308,10 @@ test('controlled staging rehearsal crosses authenticated TLS ingress, OIDC, Post
   assert.equal(exhausted.notification.status, 'FAILED');
   assert.equal(exhausted.notification.sentAt, null);
   const deliveryAudit = await client.auditLog.findMany({
-    where: { action: 'NOTIFICATION_DELIVERY_EXHAUSTED', resourceId: exhausted.id },
+    where: { action: 'NOTIFICATION_EMAIL_TEMPORARY_REJECTION', resourceId: exhausted.id },
   });
-  assert.equal(deliveryAudit.length, 1);
-  assert.deepEqual(deliveryAudit[0].details, {
-    notificationId: bounded.id, attempts: 2, code: 'DELIVERY_FAILED',
-  });
+  assert.equal(deliveryAudit.length, 2);
+  assert.ok(deliveryAudit.some(record => (record.details as {attempt:number}).attempt === 2));
   assert.equal(await worker.runOnce(), false);
   assert.equal(smtp.rejectedCount(), 3);
   assert.equal(smtp.received.length, 1);
@@ -349,18 +347,188 @@ test('controlled staging rehearsal crosses authenticated TLS ingress, OIDC, Post
     await exited;
   }
   const uncertain = await client.notificationJob.findUniqueOrThrow({ where: { id: 'day9-smtp-after-acceptance' } });
-  assert.equal(uncertain.state, 'PROCESSING');
+  assert.equal(uncertain.state, 'DISPATCHING');
   assert.equal(uncertain.attempts, 1);
   assert.equal(smtp.received.length, 2);
   await client.notificationJob.update({ where: { id: uncertain.id }, data: { leaseUntil: new Date(0) } });
   assert.equal(await worker.runOnce(), true);
   const recovered = await client.notificationJob.findUniqueOrThrow({ where: { id: uncertain.id } });
-  assert.equal(recovered.state, 'SENT');
-  assert.equal(recovered.attempts, 2);
-  assert.equal(smtp.received.length, 3);
-  for (const message of smtp.received.slice(1)) {
-    assert.match(message.data, /Message-ID: <day9-smtp-after-acceptance@example[.]test>/);
+  assert.equal(recovered.state, 'REFERRED_TO_IT');
+  assert.equal(recovered.attempts, 1);
+  assert.equal(smtp.received.length, 2);
+  assert.match(smtp.received[1].data, /Message-ID: <day9-smtp-after-acceptance@example[.]test>/);
+  assert.equal(await worker.runOnce(), false);
+  t.diagnostic('SMTP worker SIGKILL after acceptance: one stored message, one attempt, durable referral.');
+
+  for (const mode of ['store', 'discard', 'permanent'] as const) {
+    const id = 'm8b-' + mode;
+    const priorCount = smtp.received.length;
+    const notice = await client.notification.create({data:{
+      recipientId:employee.id,recipientEmail:employee.email,subject:'Isolated SMTP scenario',body:'Synthetic',
+      job:{create:{id}},
+    }});
+    if (mode === 'permanent') smtp.rejectNextMessage(550);
+    else smtp.loseNextAcknowledgment(mode);
+    assert.equal(await worker.runOnce(), true);
+    const initial=await client.notificationJob.findUniqueOrThrow({where:{id}});
+    assert.equal(initial.state,mode==='permanent'?'FAILED':'DELIVERY_UNKNOWN');
+    if (mode !== 'permanent') assert.equal(await worker.runOnce(), true);
+    assert.equal(await worker.runOnce(), false);
+    const final=await client.notificationJob.findUniqueOrThrow({where:{id},include:{notification:true}});
+    const stored: number = smtp.received.length-priorCount;
+    assert.equal(stored,mode==='store'?1:0);
+    assert.equal(final.state,mode==='permanent'?'FAILED':'REFERRED_TO_IT');
+    assert.equal(final.attempts,1);
+    assert.equal(final.notification.id,notice.id);
+    assert.equal(final.notification.sentAt,null);
+    if (stored) assert.match(smtp.received.at(-1)!.data,/Message-ID: <m8b-store@example[.]test>/);
+    t.diagnostic(JSON.stringify({scenario:mode,stored,dispatches:final.attempts,state:final.state,noticeRetained:true}));
   }
-  t.diagnostic('SMTP crash boundary reproduced: one durable job, two sink acceptances, stable Message-ID.');
-    t.diagnostic('Verified hostname, CA, encryption, authentication-required failure, recovery and bounded SMTP retries.');
+  const seedJob = async (id: string, recipient = employee) => client.notification.create({data:{
+    recipientId:recipient.id,recipientEmail:recipient.email,subject:'Isolated recovery scenario',body:'Synthetic',
+    job:{create:{id}},
+  }});
+  const reviewer = fixture.users.find(user => user.roleName === 'IT_ADMIN')!;
+  await seedJob('m8b-recipient-unknown');
+  await seedJob('m8b-recipient-ok',reviewer);
+  smtp.loseNextAcknowledgment('store');
+  const beforeConcurrent = smtp.received.length;
+  const concurrentClaims = await Promise.all([worker.runOnce(),new NotificationWorker(client,transport).runOnce()]);
+  assert.deepEqual(concurrentClaims,[true,true]);
+  const outcomes = await client.notificationJob.findMany({where:{id:{startsWith:'m8b-recipient-'}},include:{notification:true}});
+  assert.deepEqual(outcomes.map(row=>row.state).sort(),['DELIVERY_UNKNOWN','SENT']);
+  assert.ok(outcomes.every(row=>row.attempts===1));
+  assert.equal(smtp.received.length-beforeConcurrent,2);
+  assert.deepEqual(smtp.received.slice(beforeConcurrent).map(row=>row.recipient).sort(),[employee.email,reviewer.email].sort());
+  assert.equal(await worker.runOnce(),true);
+  t.diagnostic('Concurrent workers: one dispatch per recipient, one accepted and one retained uncertain.');
+
+  await seedJob('m8b-database-cut');
+  const beforeCut = smtp.received.length;
+  const interrupting = new NotificationWorker(client,{
+    async sendEmail(message) {
+      const outcome = await transport.sendEmail(message);
+      assert.equal(outcome.outcome,'accepted');
+      cluster.stop();
+      return outcome;
+    },
+  });
+  try {
+    await assert.rejects(interrupting.runOnce());
+    assert.equal(cluster.isRunning(),false);
+  } finally {
+    if (!cluster.isRunning()) cluster.start();
+    await client.$disconnect();
+  }
+  const afterDatabaseCut = await client.notificationJob.update({where:{id:'m8b-database-cut'},data:{leaseUntil:new Date(0)}});
+  assert.equal(afterDatabaseCut.state,'DISPATCHING');
+  assert.equal(await worker.runOnce(),true);
+  const databaseRecovery = await client.notificationJob.findUniqueOrThrow({where:{id:'m8b-database-cut'}});
+  assert.equal(databaseRecovery.state,'REFERRED_TO_IT');
+  assert.equal(databaseRecovery.attempts,1);
+  assert.equal(smtp.received.length-beforeCut,1);
+  t.diagnostic('PostgreSQL stop after SMTP acceptance: exact sink count one, stale dispatch referred once after restart.');
+
+
+  async function killAt(line: string, script: string) {
+    const proc = spawn(process.execPath,['--input-type=module','-e',script],{env:{...process.env,...env},stdio:['ignore','pipe','pipe']});
+    const done = once(proc,'exit');
+    let output = '';
+    proc.stdout.on('data',(chunk: Buffer)=>{ output+=chunk.toString(); });
+    proc.stderr.resume();
+    try {
+      for(let retry=0;retry<200&&!output.includes(line)&&proc.exitCode===null;retry++) await delay(20);
+      assert.ok(output.includes(line));
+    } finally {
+      proc.kill('SIGKILL');
+      await done;
+    }
+  }
+  await seedJob('m8b-before-dispatch');
+  const beforeDispatch = smtp.received.length;
+  await killAt('PRE_DISPATCH',`
+    import { connectPostgres } from './apps/api/src/postgres-runtime.ts';
+    import { PostgresOutbox } from './apps/api/src/postgres-outbox.ts';
+    await new PostgresOutbox(await connectPostgres()).claim();
+    console.log('PRE_DISPATCH');
+    await new Promise(() => setInterval(() => {}, 1000));
+  `);
+  const staleClaim = await client.notificationJob.update({where:{id:'m8b-before-dispatch'},data:{leaseUntil:new Date(0)}});
+  assert.equal(staleClaim.state,'PROCESSING');
+  assert.equal(smtp.received.length,beforeDispatch);
+  assert.equal(await worker.runOnce(),true);
+  assert.equal(smtp.received.length-beforeDispatch,1);
+  assert.equal((await client.notificationJob.findUniqueOrThrow({where:{id:staleClaim.id}})).state,'SENT');
+
+  await seedJob('m8b-reconciliation-crash');
+  smtp.loseNextAcknowledgment('store');
+  assert.equal(await worker.runOnce(),true);
+  const beforeReconcile = smtp.received.length;
+  await killAt('RECONCILING_ONLY',`
+    import { connectPostgres } from './apps/api/src/postgres-runtime.ts';
+    import { NotificationWorker } from './apps/worker/src/notification-worker.ts';
+    await new NotificationWorker(await connectPostgres(),{
+      async sendEmail() { throw new Error('Unexpected resubmission'); },
+      async reconcileEmail() {
+        console.log('RECONCILING_ONLY');
+        await new Promise(() => setInterval(() => {}, 1000));
+      },
+    }).runOnce();
+  `);
+  const staleReceipt = await client.notificationJob.update({where:{id:'m8b-reconciliation-crash'},data:{leaseUntil:new Date(0)}});
+  assert.equal(staleReceipt.state,'RECONCILING');
+  assert.equal(await worker.runOnce(),false);
+  assert.equal((await client.notificationJob.findUniqueOrThrow({where:{id:staleReceipt.id}})).state,'REFERRED_TO_IT');
+  assert.equal(smtp.received.length,beforeReconcile);
+  t.diagnostic('Pre-dispatch SIGKILL recovered one dispatch. Reconciliation SIGKILL retained referral with no resubmission.');
+
+  assert.ok(restoredSession.cookie);
+  let profile=await request('/api/auth/me',{cookie:restoredSession.cookie});
+  for(let attempt=0;attempt<10&&profile.status===503;attempt++) {
+    await request('/api/ready');
+    await delay(100);
+    profile=await request('/api/auth/me',{cookie:restoredSession.cookie});
+  }
+  assert.equal(profile.status,200);
+  const headers = {cookie:restoredSession.cookie,origin,'x-csrf-token':JSON.parse(profile.body).csrfToken,
+    [proxyTokenHeader]:apiToken,'content-type':'application/json'};
+  const payload = {title:'M8B ticket across API restart',description:'Synthetic request held at the ticket counter during API restart.',
+    serviceCategoryId:'cat-outlook-config',customFormPayload:{osPlatform:'macOS'}};
+  const submit = (url: string) => fetch(url+'/api/tickets',{method:'POST',headers,body:JSON.stringify(payload),signal:AbortSignal.timeout(8000)});
+  const committedBefore = await client.ticket.count();
+  let releaseLock!: () => void;
+  let announceLock!: () => void;
+  const held = new Promise<void>(resolve => { announceLock=resolve; });
+  const release = new Promise<void>(resolve => { releaseLock=resolve; });
+  const locker = client.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "TicketCounter" WHERE id='tickets' FOR UPDATE`;
+    announceLock();
+    await release;
+  },{timeout:10000});
+  await held;
+  const duringRequest = submit(api.url).then(response=>response.status,()=>0);
+  let blocked = false;
+  try {
+    for (let attempt=0;attempt<100&&!blocked;attempt++) {
+      const [result]=await client.$queryRaw<{ blocked: boolean }[]>`SELECT EXISTS (
+        SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+        AND wait_event_type='Lock' AND pid<>pg_backend_pid()) AS blocked`;
+      blocked=result.blocked;
+      if (!blocked) await delay(30);
+    }
+    assert.equal(blocked,true);
+    process.kill(api.pid,'SIGKILL');
+    assert.equal(await duringRequest,0);
+  } finally {
+    releaseLock();
+    await locker;
+  }
+  assert.equal(await client.ticket.count(),committedBefore);
+  const restarted=await startApiProcess(env);
+  t.after(()=>restarted.close());
+  assert.equal((await submit(restarted.url)).status,201);
+  assert.equal(await client.ticket.count({where:{title:payload.title}}),1);
+  assert.equal(await client.ticket.count(),committedBefore+1);
+  t.diagnostic('API-only SIGKILL while real ticket POST was blocked on the counter: no uncommitted row, committed rows preserved, a single new request on resubmission.');
+
 });

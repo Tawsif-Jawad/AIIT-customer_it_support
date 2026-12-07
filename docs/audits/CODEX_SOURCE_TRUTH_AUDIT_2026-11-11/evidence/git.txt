@@ -1,0 +1,44 @@
+  audit/day1-day2-full-functional-review                4dfe635 [origin/audit/day1-day2-full-functional-review] docs: complete Day 1 and Day 2 closure and fresh acceptance evidence
+  codex/day3-transactional-postgres                     e8145e2 [origin/codex/day3-transactional-postgres] docs: close verified Day 3 escalation policy finding
+* codex/day4-enterprise-auth-security                   5d42b59 [origin/codex/day4-enterprise-auth-security] docs: record dependent Day 4 draft PR and hosted CI billing block
+  feature/day2-data-integrity-security                  2d6c4db [origin/feature/day2-data-integrity-security] Fix Day 2 data integrity and authorization defects
+  fix/day2-closure-severity-ci                          755ca60 [origin/fix/day2-closure-severity-ci] docs: normalize preserved browser failure log formatting
+  main                                                  b322477 [origin/main: behind 2] Initial AIIT application, premium UI, and Week 1 audit baseline
+  remotes/origin/HEAD                                   -> origin/main
+  remotes/origin/audit/day1-day2-full-functional-review 4dfe635 docs: complete Day 1 and Day 2 closure and fresh acceptance evidence
+  remotes/origin/codex/day3-transactional-postgres      e8145e2 docs: close verified Day 3 escalation policy finding
+  remotes/origin/codex/day4-enterprise-auth-security    5d42b59 docs: record dependent Day 4 draft PR and hosted CI billing block
+  remotes/origin/feature/day2-data-integrity-security   2d6c4db Fix Day 2 data integrity and authorization defects
+  remotes/origin/fix/day2-closure-severity-ci           755ca60 docs: normalize preserved browser failure log formatting
+  remotes/origin/main                                   b6fae62 Merge pull request #1 from Tawsif-Jawad/feature/day2-data-integrity-security
+5d42b59 (HEAD -> codex/day4-enterprise-auth-security, origin/codex/day4-enterprise-auth-security) docs: record dependent Day 4 draft PR and hosted CI billing block
+e8baf81 docs: record Day 4 authentication security verification and local acceptance
+b17bf01 fix: reject partially null enterprise session bindings in PostgreSQL
+71427ff feat: add enterprise OIDC PKCE authentication and secure server sessions
+e8145e2 (origin/codex/day3-transactional-postgres, codex/day3-transactional-postgres) docs: close verified Day 3 escalation policy finding
+b3c4412 fix: unify CTO escalation policy across both JSON routes and repository
+41f267e docs: record Day 3 remediation tests review findings and acceptance limits
+9908a66 fix: enforce escalation parity approval audit attribution and lease expiry
+57ece2b docs: record Day 3 draft PR and confirmed hosted billing blocker
+11478bb docs: retain safe raw Day 3 command logs and initial failure evidence
+d5d760d docs: record Day 3 local acceptance and executed verification evidence
+0d41cd1 test: verify historical attachments decisions and notifications survive import
+origin	https://github.com/Tawsif-Jawad/AIIT-customer_it_support.git (fetch)
+origin	https://github.com/Tawsif-Jawad/AIIT-customer_it_support.git (push)
+?? colab-batch-preview.png
+?? colab-drive-download.png
+?? colab-drive-progress-fix.png
+?? colab-folder-upload.png
+?? colab-upload-fix.png
+?? colab-upload-prompt.png
+?? docs/audits/AUDIT_REMEDIATION_RECHECK_2026-11-11/
+?? docs/audits/CODEX_SOURCE_TRUTH_AUDIT_2026-11-11/
+?? docs/audits/THREE_DAY_INDEPENDENT_REVIEW_2026-11-10/
+/Users/tawsifjawad/Documents/Work/Cutomer_IT_Support_System  5d42b59 [codex/day4-enterprise-auth-security]
+4dfe6358d1eba120edaa50283e2fab2ea62d12f5	refs/heads/audit/day1-day2-full-functional-review
+e8145e258e848e5c98e8a6e9b769259040a27f70	refs/heads/codex/day3-transactional-postgres
+5d42b59ce0484512c851ee78c0ee24f0b77c3ad8	refs/heads/codex/day4-enterprise-auth-security
+2d6c4dbc169bd946bad99731e4590b322c228a80	refs/heads/feature/day2-data-integrity-security
+755ca6067ae038e44914d8642404eae32d6e32f8	refs/heads/fix/day2-closure-severity-ci
+b6fae621ad52d3fc6b633ad923db6df1a8de1fb8	refs/heads/main
+0	0

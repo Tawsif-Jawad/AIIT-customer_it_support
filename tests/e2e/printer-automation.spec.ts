@@ -1,3 +1,4 @@
+import { openWorkspaceTab } from './workspace-navigation.ts';
 import { test, expect } from '@playwright/test';
 import { startOffice } from '../../scripts/synthetic/office.ts';
 import { officeLogin } from '../../scripts/synthetic/scenarios.ts';
@@ -11,7 +12,7 @@ test('printer queue evidence shows recovery and allows the requester to ask for 
     await context.addCookies([{ name: 'itsupport_session', value: cookie.slice('itsupport_session='.length), url: office.publicUrl, httpOnly: true }]);
     await page.goto(office.publicUrl + '/app');
     await expect(page.locator('#workspace-section')).toBeVisible();
-    await page.click('button[data-tab="create"]');
+    await openWorkspaceTab(page, 'create');
     await page.selectOption('#ticket-category', 'cat-synthetic-printer-queue');
     await page.fill('#ticket-title', 'Print queue unavailable');
     await page.fill('#ticket-description', 'The fictional employee reports a print queue failure.');

@@ -1,0 +1,30 @@
+{
+ "attestation": {
+  "schema": "socc.endpoint-boot-attestation/v1",
+  "bootId": "522bc181d08475eca2b6479ff9719ef3",
+  "hostname": "workstation-001",
+  "kernelSha256": "4eb5c87867473f20f5ce5084c23f3dff587c84327f3fbba0cfe3157133c20c29",
+  "initramfsSha256": "875b1d3b6d3a16999c04e9a3a38649a955bb9ce61eefc0c60a4ee53ace2891f2",
+  "remeasuredAfterStart": true,
+  "sealedImmutable": true,
+  "approvedManifestSha256": "cb0f07d4c10c03b249cb6bf72910de28dca12cacf7384c682263f2378008831c",
+  "agentBundleTreeSha256": "e259eb293055dc485a4dfbc8b1da78f83d9fcfa48ca2861487a63ea13fe87863",
+  "aiitCommit": "6dc3fa9a56eec6e4d339aedfc259cc25f4502c21",
+  "kernelCommandLine": "console=hvc0 quiet panic=-1 rdinit=/init socc.role=managed-endpoint socc.bootid=522bc181d08475eca2b6479ff9719ef3",
+  "devices": {
+   "network": "none",
+   "vsock": {
+    "port": 9443,
+    "direction": "guest-to-host only",
+    "upstream": "scoped mTLS gateway"
+   },
+   "console": "fixed-operation supervisor"
+  },
+  "memoryMiB": 512,
+  "launcherPid": 13745,
+  "vmPid": 13804,
+  "startedAt": "2026-12-02T07:33:09.415Z",
+  "launcherPublicKeySha256": "785985802e2b143edf6310aa3249e4ee930225e0a9bb7be54dfd8a2e4cf1e511"
+ },
+ "signature": "kzWkWzRQLup3/zRpzzS1CMKGqEYz+u/fGWy3Qtl5gXj0RQE8f5SUasjk1OfB0eyhM2yZdAY+0KUZwUonfRJLAQ=="
+}

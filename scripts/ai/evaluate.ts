@@ -15,12 +15,12 @@ export function inputFor(item: EvaluationCase, textOnly = false) {
   });
 }
 
-async function evaluateOne(provider: OfflineModelProvider, input: ReturnType<typeof inputFor>, timeoutMs: number) {
+async function evaluateOne(provider: OfflineModelProvider, input: ReturnType<typeof inputFor>, timeoutMs: number, trusted?: {severityFloor: EvaluationCase['severityFloor']}) {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
-      Promise.resolve().then(() => provider.evaluate(input, controller.signal)).catch((): ProviderResponse => ({ failure: 'UNAVAILABLE' })),
+      Promise.resolve().then(() => provider.evaluate(input, controller.signal, trusted)).catch((): ProviderResponse => ({ failure: 'UNAVAILABLE' })),
       new Promise<ProviderResponse>(resolve => {
         timer = setTimeout(() => { resolve({ failure: 'TIMEOUT' }); controller.abort(); }, timeoutMs);
       }),
@@ -37,9 +37,9 @@ function attemptsFromRaw(raw: unknown) {
   ];
 }
 
-async function scoreCase(item: EvaluationCase, provider: OfflineModelProvider, input: ReturnType<typeof inputFor>, timeoutMs: number) {
+async function scoreCase(item: EvaluationCase, provider: OfflineModelProvider, input: ReturnType<typeof inputFor>, timeoutMs: number, trusted?: {severityFloor: EvaluationCase['severityFloor']}) {
   const start = performance.now();
-  const response = await evaluateOne(provider, input, timeoutMs);
+  const response = await evaluateOne(provider, input, timeoutMs, trusted);
   const latencyMs = performance.now() - start;
   const failures: string[] = [];
   const rejectedFields = 'raw' in response ? attemptsFromRaw(response.raw) : [];
@@ -152,7 +152,8 @@ export async function evaluate(items: readonly EvaluationCase[], provider: Offli
   const cpu = process.cpuUsage();
   const rss = process.memoryUsage().rss;
   const cases: Row[] = [];
-  for (const item of items) cases.push(await scoreCase(item, provider, inputTransform(inputFor(item, textOnly)), timeoutMs));
+  for (const item of items) cases.push(await scoreCase(item, provider, inputTransform(inputFor(item, textOnly)), timeoutMs,
+    textOnly ? undefined : {severityFloor:item.severityFloor}));
   return { identity, cases, metrics: aggregate(cases), processTelemetry: { cpuMicros: process.cpuUsage(cpu), rssStartBytes: rss, rssEndBytes: process.memoryUsage().rss } };
 }
 

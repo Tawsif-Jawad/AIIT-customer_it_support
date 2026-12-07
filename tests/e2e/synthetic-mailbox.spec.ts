@@ -1,3 +1,4 @@
+import { openWorkspaceTab } from './workspace-navigation.ts';
 import { test, expect, type BrowserContext } from '@playwright/test';
 import { startOffice } from '../../scripts/synthetic/office.ts';
 import { officeLogin } from '../../scripts/synthetic/scenarios.ts';
@@ -19,7 +20,7 @@ test('employee requests fictional mailbox, IT approves the bound address and rea
       return page;
     }
     const employee = await signIn('employee1@example.test');
-    await employee.click('button[data-tab="create"]');
+    await openWorkspaceTab(employee, 'create');
     await employee.selectOption('#ticket-category', 'cat-synthetic-mailbox');
     await employee.fill('#ticket-title', 'Provision a fictional mailbox');
     await employee.fill('#ticket-description', 'I need a mailbox in this fictional office.');
@@ -28,7 +29,7 @@ test('employee requests fictional mailbox, IT approves the bound address and rea
     await expect(employee.getByText('AWAITING APPROVAL', { exact: true })).toBeVisible();
 
     const reviewer = await signIn('it1@example.test');
-    await reviewer.locator('#tab-btn-approvals').click();
+    await openWorkspaceTab(reviewer, 'approvals');
     const row = reviewer.getByRole('row').filter({ hasText: 'SYNTHETIC_MAILBOX_PROVISION' });
     await expect(row).toContainText('Fictional target FIC-001');
     await expect(row).toContainText('fic-001@example.test');

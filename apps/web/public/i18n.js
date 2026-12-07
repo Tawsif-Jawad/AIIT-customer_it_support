@@ -17,6 +17,34 @@
 
   const UI = {
     en: {
+      navGroup_more: 'More',
+      navGroup_support: 'Support tools',
+      navGroup_devices: 'Devices & approvals',
+      navGroup_reports: 'Admin & reports',
+      navUpdates: 'Updates',
+      healthChecking: 'Checking the support connection…',
+      tryConnectionAgain: 'Try again',
+      homeWelcome: 'Hi! How can we help?',
+      homeWelcomeHint: 'Describe what’s happening in your own words, or pick a topic below.',
+      homePrivacy: 'Keep passwords and one-time codes private.',
+      compactChecking: 'AIIT is checking',
+      compactWithIt: 'With IT Support',
+      compactInProgress: 'IT is working on it',
+      homeOneActive: '{count} active request',
+      homeActive: '{count} active requests',
+      homeReady: '{count} ready for you to check',
+      homeAllClear: 'All clear. You have no open requests.',
+      homeTopic_wifi: 'Wi-Fi & Internet',
+      homePrompt_wifi: 'My Wi-Fi or internet is not working.',
+      homeTopic_email: 'Email & Outlook',
+      homePrompt_email: 'I’m having trouble with email or Outlook.',
+      homeTopic_computer: 'Slow or full computer',
+      homePrompt_computer: 'My computer is slow or running out of storage.',
+      homeTopic_printer: 'Printer',
+      homePrompt_printer: 'My printer isn’t working.',
+      homeTopic_password: 'Can’t sign in',
+      homePrompt_password: 'I can’t sign in to my work account.',
+      homeTopic_equipment: 'Office equipment',
       appTitle: 'AIIT — Office IT Help & Support',
       appSubtitle: 'Simple IT help when something stops working.',
       skipToMain: 'Skip to main content',
@@ -31,12 +59,12 @@
       devSignIn: 'Sign in (Test Mode) ↗',
       enterpriseNoticeReady: 'Enterprise sign-in is active. Sign in with your office email and password.',
       devNoticeReady: 'Test mode is active. Choose a test account or enter an email address to sign in.',
-      signInUnavailable: 'Sign-in is temporarily unavailable. Please wait a moment and click "Retry health" to try again.',
+      signInUnavailable: 'Sign-in is temporarily unavailable.',
       safeSupportBanner: 'Office IT Support Assistant — Clear step-by-step help, with our IT Support team ready whenever you need a person.',
       syntheticBanner: 'SYNTHETIC ENVIRONMENT — FICTIONAL DATA (Safe Practice Office)',
-      healthReady: 'Support System Online',
-      healthDegraded: 'Support Partially Available',
-      healthDown: 'Support Connection Issue — Try Again',
+      healthReady: 'Connected',
+      healthDegraded: 'Some support features are temporarily unavailable.',
+      healthDown: 'We’re having trouble connecting. Try again in a moment.',
       retryHealth: 'Retry health',
       quickGetHelp: 'Get IT Help',
 
@@ -55,6 +83,7 @@
       navAskAiit: 'Ask AIIT',
       navCommonServices: 'Common Services',
       navApprovals: 'Waiting for Approval',
+      navTerminal: 'Terminal & Automation',
       navReports: 'Reports & Support Targets',
       navCtoReview: 'CTO Review & Critical Issues',
       navActivityHistory: 'Activity History & System Status',
@@ -80,8 +109,8 @@
       // Quick Help Box on Employee/Customer Home
       quickBoxTitle: 'Describe your problem in your own words',
       quickBoxHint: 'Example: "My Wi-Fi keeps disconnecting", "I cannot print on the 2nd floor", or "I need a laptop charger". Never include your password.',
-      quickBoxPlaceholder: 'Type what is happening here…',
-      quickBoxBtn: 'Get Help',
+      quickBoxPlaceholder: 'Tell me what’s not working…',
+      quickBoxBtn: 'Review request',
       shortcutsTitle: 'Or choose a common topic',
       needAttentionTitle: 'Needs Your Reply',
       needAttentionEmpty: 'Nothing is waiting on you right now.',
@@ -240,6 +269,34 @@
     },
 
     bn: {
+      navGroup_more: 'আরও',
+      navGroup_support: 'সাপোর্ট টুলস',
+      navGroup_devices: 'ডিভাইস ও অনুমোদন',
+      navGroup_reports: 'প্রশাসন ও প্রতিবেদন',
+      navUpdates: 'আপডেট',
+      healthChecking: 'সাপোর্ট সংযোগ পরীক্ষা করা হচ্ছে…',
+      tryConnectionAgain: 'আবার চেষ্টা করুন',
+      homeWelcome: 'হ্যালো! কীভাবে সাহায্য করতে পারি?',
+      homeWelcomeHint: 'কী হচ্ছে নিজের ভাষায় বলুন, অথবা নিচে একটি বিষয় বেছে নিন।',
+      homePrivacy: 'পাসওয়ার্ড বা একবার ব্যবহার করার কোড লিখবেন না।',
+      compactChecking: 'AIIT যাচাই করছে',
+      compactWithIt: 'আইটি সাপোর্টের কাছে',
+      compactInProgress: 'আইটি কাজ করছে',
+      homeOneActive: '{count}টি সক্রিয় অনুরোধ',
+      homeActive: '{count}টি সক্রিয় অনুরোধ',
+      homeReady: '{count}টি আপনার যাচাইয়ের জন্য প্রস্তুত',
+      homeAllClear: 'সব ঠিক আছে। আপনার কোনো খোলা অনুরোধ নেই।',
+      homeTopic_wifi: 'ওয়াই-ফাই ও ইন্টারনেট',
+      homePrompt_wifi: 'আমার ওয়াই-ফাই বা ইন্টারনেট কাজ করছে না।',
+      homeTopic_email: 'ইমেইল ও Outlook',
+      homePrompt_email: 'ইমেইল বা Outlook ব্যবহার করতে সমস্যা হচ্ছে।',
+      homeTopic_computer: 'কম্পিউটার ধীর বা জায়গা নেই',
+      homePrompt_computer: 'আমার কম্পিউটার ধীর বা স্টোরেজ ভরে যাচ্ছে।',
+      homeTopic_printer: 'প্রিন্টার',
+      homePrompt_printer: 'আমার প্রিন্টার কাজ করছে না।',
+      homeTopic_password: 'সাইন ইন করতে পারছি না',
+      homePrompt_password: 'আমি আমার অফিস অ্যাকাউন্টে সাইন ইন করতে পারছি না।',
+      homeTopic_equipment: 'অফিসের সরঞ্জাম',
       appTitle: 'AIIT — অফিস আইটি সহায়তা ও সেবা',
       appSubtitle: 'যেকোনো আইটি সমস্যায় সহজ ও দ্রুত সমাধান।',
       skipToMain: 'মূল অংশে যান',
@@ -257,7 +314,7 @@
       signInUnavailable: 'এই মুহূর্তে সাইন-ইন সাময়িকভাবে বন্ধ আছে। কিছুক্ষণ পর আবার চেষ্টা করুন।',
       safeSupportBanner: 'অফিস আইটি সহায়তা সহকারী — সহজ ধাপে সমাধান, এবং প্রয়োজনে আমাদের আইটি সাপোর্ট টিম সবসময় প্রস্তুত।',
       syntheticBanner: 'SYNTHETIC ENVIRONMENT — FICTIONAL DATA (পরীক্ষামূলক অফিস পরিবেশ)',
-      healthReady: 'সাপোর্ট সিস্টেম সচল',
+      healthReady: 'সংযোগ আছে',
       healthDegraded: 'সাপোর্ট আংশিক সচল',
       healthDown: 'সংযোগে সমস্যা হচ্ছে — আবার চেষ্টা করুন',
       retryHealth: 'পুনরায় যাচাই করুন',
@@ -277,6 +334,7 @@
       navAskAiit: 'AIIT-কে বলুন',
       navCommonServices: 'সাধারণ সেবাসমূহ',
       navApprovals: 'অনুমোদনের অপেক্ষায়',
+      navTerminal: 'টার্মিনাল ও অটোমেশন (Terminal & Automation)',
       navReports: 'প্রতিবেদন ও সময় লক্ষ্যমাত্রা',
       navCtoReview: 'সিটিও পর্যালোচনা ও জরুরি সমস্যা',
       navActivityHistory: 'কার্যক্রম ইতিহাস ও সিস্টেম অবস্থা',
@@ -299,8 +357,8 @@
 
       quickBoxTitle: 'আপনার সমস্যাটি নিজের ভাষায় লিখুন',
       quickBoxHint: 'উদাহরণ: "আমার ওয়াই-ফাই বারবার বন্ধ হয়ে যাচ্ছে", "প্রিন্টার কাজ করছে না", অথবা "আমার একটি ল্যাপটপ চার্জার দরকার"। কখনো পাসওয়ার্ড লিখবেন না।',
-      quickBoxPlaceholder: 'কী সমস্যা হচ্ছে এখানে লিখুন…',
-      quickBoxBtn: 'সহায়তা নিন',
+      quickBoxPlaceholder: 'কী কাজ করছে না, আমাকে বলুন…',
+      quickBoxBtn: 'অনুরোধটি দেখে নিন',
       shortcutsTitle: 'অথবা নিচের সাধারণ সমস্যা থেকে বেছে নিন',
       needAttentionTitle: 'আপনার মতামত প্রয়োজন',
       needAttentionEmpty: 'এই মুহূর্তে আপনার নিশ্চিতকরণের জন্য কিছু অপেক্ষমাণ নেই।',
@@ -608,14 +666,14 @@
       icon: '✓',
       badge: 'badge-resolved',
       en: {
-        label: 'Problem Solved — Please Confirm',
+        label: 'Ready for you to check',
         happening: 'A solution or set of steps is ready. We want to make sure everything is truly working for you.',
         who: 'Waiting for Your Confirmation',
         action: 'Please check if your problem is fixed and click "Yes, it works now" or "No, I still need help".',
         next: 'If it works, we will close the request. If not, IT Support will help you right away.',
       },
       bn: {
-        label: 'সমাধান প্রস্তুত — অনুগ্রহ করে নিশ্চিত করুন',
+        label: 'এখন কাজ করছে কি না দেখুন',
         happening: 'একটি সমাধান দেওয়া হয়েছে। আপনার কাজ ঠিকমতো হচ্ছে কি না তা আমরা নিশ্চিত হতে চাই।',
         who: 'আপনার নিশ্চিতকরণের অপেক্ষায়',
         action: 'সমস্যা ঠিক হলে "হ্যাঁ, সমস্যার সমাধান হয়েছে" চাপুন, না হলে "না, আমার আরও সাহায্য দরকার" চাপুন।',
@@ -772,6 +830,10 @@
   };
 
   const EVENT_LABELS = {
+    SOCC_LATENCY_ADMITTED: { en: 'AIIT is checking connection speed', bn: 'AIIT সংযোগের গতি যাচাই করছে' },
+    SOCC_LATENCY_RECONCILED: { en: 'AIIT checked the repair result', bn: 'AIIT সমাধানের ফল যাচাই করেছে' },
+    SOCC_DNS_ADMITTED: { en: 'AIIT is checking the internet connection', bn: 'AIIT ইন্টারনেট সংযোগ যাচাই করছে' },
+    SOCC_DNS_RECONCILED: { en: 'AIIT checked the repair result', bn: 'AIIT সমাধানের ফল যাচাই করেছে' },
     TICKET_CREATED: { en: 'Support request submitted', bn: 'সাপোর্ট অনুরোধ জমা দেওয়া হয়েছে' },
     TICKET_TRIAGED: { en: 'Request matched to the right support area', bn: 'সঠিক সহায়তা বিভাগে যুক্ত করা হয়েছে' },
     AI_HANDLING_STARTED: { en: 'AIIT started checking your problem', bn: 'AIIT আপনার সমস্যা পরীক্ষা শুরু করেছে' },
@@ -836,8 +898,20 @@
   }
 
   function eventLabel(eventType) {
+    const lifecycle = {
+      SOCC_LIFECYCLE_REQUESTED:['Account support requested','অ্যাকাউন্ট সহায়তার অনুরোধ করা হয়েছে'],
+      SOCC_LIFECYCLE_APPROVED:['IT approved the account change','আইটি অ্যাকাউন্ট পরিবর্তন অনুমোদন করেছে'],
+      SOCC_LIFECYCLE_FINISHED:['IT checked the account result','আইটি অ্যাকাউন্টের ফল যাচাই করেছে'],
+    }[eventType];
+    if (lifecycle) return lifecycle[currentLang==='bn'?1:0];
     const entry = EVENT_LABELS[eventType];
     if (entry) return entry[currentLang] || entry.en;
+    if (/^SOCC_LIVE_[A-Z]+_ADMITTED$/.test(eventType)) {
+      return currentLang === 'bn' ? 'AIIT সংযোগ পরীক্ষা করছে' : 'AIIT started checking the connection';
+    }
+    if (/^SOCC_LIVE_[A-Z]+_RECONCILED$/.test(eventType)) {
+      return currentLang === 'bn' ? 'AIIT সংযোগ পরীক্ষার ফল নথিভুক্ত করেছে' : 'AIIT recorded the connection check';
+    }
     return String(eventType || '').replaceAll('_', ' ');
   }
 
@@ -903,19 +977,19 @@
         categoryId: 'cat-internet-conn',
         titleEn: 'Internet is not working on my computer',
         titleBn: 'আমার কম্পিউটারে ইন্টারনেট কাজ করছে না',
-        fields: { connectionType: 'Wired Ethernet', floorLocation: 'Office desk' },
+        fields: {},
       },
       wifi: {
         categoryId: 'cat-internet-conn',
         titleEn: 'Cannot connect to office Wi-Fi',
         titleBn: 'অফিস ওয়াই-ফাইতে সংযুক্ত হতে পারছি না',
-        fields: { connectionType: 'Corporate Wi-Fi', floorLocation: 'Office floor' },
+        fields: { connectionType: 'Corporate Wi-Fi' },
       },
       email: {
         categoryId: 'cat-outlook-config',
         titleEn: 'Outlook email is not sending or receiving',
         titleBn: 'আউটলুক ইমেইল কাজ করছে না',
-        fields: { osPlatform: 'Windows 11' },
+        fields: {},
       },
       computer: {
         categoryId: 'cat-hardware-incident',
@@ -947,13 +1021,13 @@
         categoryId: 'cat-equipment-handover',
         titleEn: 'Request office equipment',
         titleBn: 'নতুন অফিস সরঞ্জামের অনুরোধ',
-        fields: { handoverType: 'New Handover', equipmentType: 'Laptop' },
+        fields: { handoverType: 'New Handover' },
       },
       'return-equipment': {
         categoryId: 'cat-equipment-handover',
         titleEn: 'Return office equipment',
         titleBn: 'অফিস সরঞ্জাম ফেরত দেওয়ার অনুরোধ',
-        fields: { handoverType: 'Equipment Return / Takeover', equipmentType: 'Laptop' },
+        fields: { handoverType: 'Equipment Return / Takeover' },
       },
       other: {
         categoryId: 'cat-internet-conn',
@@ -970,7 +1044,25 @@
   function inferCategoryFromFreeText(text, categories) {
     const s = String(text || '').toLowerCase();
     const has = id => categories.some(c => c.id === id);
-    if (/প্রিন্ট|printer|print queue|toner|paper jam/.test(s)) {
+    if (has('cat-socc-lifecycle') && /forgot.*password|password.*expired|পাসওয়ার্ড.*ভুলে/.test(s)) {
+      return {categoryId:'cat-socc-lifecycle',title:s.slice(0,80),fields:{lifecycleAction:'password-reset'}};
+    }
+    const officeReview = [
+      ['cat-socc-security-report', /phish|suspicious (email|message)|unrecognized sign.in|unauthorized access|possible malware|stolen (laptop|device)|credential disclosure/],
+      ['cat-socc-windows-support', /\bwindows\b|\boutlook\b/],
+      ['cat-socc-remote-access', /\bvpn\b|remote access/],
+      ['cat-socc-software-request', /install (a |an )?(software|app|application)|remove (software|app)|software (installation|removal|version|configuration)/],
+      ['cat-socc-printer-peripheral', /scanner|peripheral|usb device|external monitor|display black|keyboard|mouse|print (job )?(stalled|queue stuck)|paper jam/],
+      ['cat-socc-endpoint-health', /\bcpu\b|কম্পিউটার.*স্লো|ডিস্ক|মেমোরি|disk (space|full)|out of (disk|storage)|system memory|\b(?:application|app) (?:is )?(not responding|stopped)|background service/],
+    ].find(([id,pattern])=>has(id)&&pattern.test(s));
+    if(officeReview)return {categoryId:officeReview[0],title:s.slice(0,80),fields:{}};
+    const enterprise = [
+      ['cat-socc-files', /shared folder|department folder|folder access|শেয়ার|ফোল্ডার/],
+      ['cat-socc-mail', /\b(?:emails?|inbox)\b|send (an? )?mail|receiv(e|ing) mail|ইমেইল|মেইল|ইনবক্স/],
+      ['cat-socc-directory', /password|locked|unlock|log ?in|sign ?in|পাসওয়ার্ড|লক/],
+    ].find(([id,pattern])=>has(id)&&pattern.test(s));
+    if(enterprise) return {categoryId:enterprise[0],title:s.slice(0,80),fields:{}};
+    if (/প্রিন্ট|printer|\bprint\b|toner|paper jam/.test(s)) {
       return inferShortcutPreset('printer', categories);
     }
     if (/ওয়াই-ফাই|ওয়াইফাই|wifi|wi-fi|wireless/.test(s)) {
@@ -982,13 +1074,25 @@
     if (/ইমেইল|মেইল|আউটলুক|email|outlook|mail|inbox/.test(s)) {
       return inferShortcutPreset('email', categories);
     }
-    if (/ফেরত|জমা|return|hand back|give back/.test(s) && /ল্যাপটপ|মনিটর|সরঞ্জাম|laptop|monitor|dock|equipment|charger/.test(s)) {
-      return inferShortcutPreset('return-equipment', categories);
+    const equipment = [
+      [/ল্যাপটপ|\blaptop\b/, 'Laptop'],
+      [/মনিটর|\bmonitor\b/, 'Monitor'],
+      [/ডকিং|\bdock(?:ing)?\b/, 'Docking Station'],
+      [/নিরাপত্তা চাবি|security key/, 'Security Key'],
+    ].find(([pattern]) => pattern.test(s))?.[1];
+    if (equipment && /ফেরত|জমা|\breturn\b|hand back|give back/.test(s)) {
+      const preset = inferShortcutPreset('return-equipment', categories);
+      return { ...preset, fields: { ...preset.fields, equipmentType: equipment } };
     }
-    if (/নতুন ল্যাপটপ|সরঞ্জাম চাই|চার্জার দরকার|need a laptop|request.*laptop|request.*monitor|new monitor|docking|equipment/.test(s)) {
-      return inferShortcutPreset('request-equipment', categories);
+    if (equipment && /নতুন|দরকার|চাই|\bneed\b|\bnew\b|\brequest\b/.test(s)) {
+      const preset = inferShortcutPreset('request-equipment', categories);
+      return { ...preset, fields: { ...preset.fields, equipmentType: equipment } };
     }
-    if (/পাসওয়ার্ড|লক|অ্যাক্সেস|password|locked|unlock|sign in|login|folder access|permission/.test(s)) {
+    if (/কিবোর্ড|কীবোর্ড|\bkeyboard\b/.test(s)) {
+      const preset = inferShortcutPreset('computer', categories);
+      return { ...preset, fields: { ...preset.fields, impactedSystems: 'Keyboard' } };
+    }
+    if (/পাসওয়ার্ড|লক|অ্যাক্সেস|password|locked|unlock|sign in|log in|login|folder access|permission/.test(s)) {
       if (has('cat-synthetic-self-unlock') && /unlock|locked|লক/.test(s)) {
         return inferShortcutPreset('password', categories);
       }

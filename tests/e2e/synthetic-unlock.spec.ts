@@ -1,3 +1,4 @@
+import { openWorkspaceTab } from './workspace-navigation.ts';
 import { test, expect, type BrowserContext } from '@playwright/test';
 import { startOffice } from '../../scripts/synthetic/office.ts';
 import { officeLogin } from '../../scripts/synthetic/scenarios.ts';
@@ -19,7 +20,7 @@ test('employee submits fictional unlock, scoped IT reviews exact action and veri
       return page;
     }
     const employee = await signIn('employee1@example.test');
-    await employee.click('button[data-tab="create"]');
+    await openWorkspaceTab(employee, 'create');
     await employee.selectOption('#ticket-category', 'cat-synthetic-self-unlock');
     await employee.fill('#ticket-title', 'Unlock my fictional account');
     await employee.fill('#ticket-description', 'My synthetic fixture account is locked.');
@@ -28,7 +29,7 @@ test('employee submits fictional unlock, scoped IT reviews exact action and veri
     await expect(employee.getByText('AWAITING APPROVAL', { exact: true })).toBeVisible();
 
     const reviewer = await signIn('it1@example.test');
-    await reviewer.locator('#tab-btn-approvals').click();
+    await openWorkspaceTab(reviewer, 'approvals');
     const row = reviewer.getByRole('row').filter({ hasText: 'SYNTHETIC_ACCOUNT_UNLOCK' });
     await expect(row).toContainText('Fictional target FIC-001');
     await expect(row).toContainText('expectedRevision');

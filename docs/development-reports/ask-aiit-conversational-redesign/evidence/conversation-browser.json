@@ -1,0 +1,15 @@
+{
+  "threeDistinctRequests": 3,
+  "promptWithoutIntakeForm": true,
+  "quickReplies": true,
+  "existingAttachmentUpload": true,
+  "draftAndContextAfterRefresh": true,
+  "followupNoDuplicate": true,
+  "contactActionSameRequest": true,
+  "english": true,
+  "banglaAndMixed": true,
+  "tablet": true,
+  "mobile": true,
+  "equipment": true,
+  "verifiedDnsNotificationAndChatClosure": true
+}
