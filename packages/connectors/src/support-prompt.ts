@@ -18,7 +18,7 @@ import {
 import { rootCauseDetailsSchema } from '../../shared/src/root-cause-telemetry.ts';
 import type { modelCategories } from '../../shared/src/model-provider-contract.ts';
 
-export const supportPromptVersion = 'aiit-corporate-support-v2';
+export const supportPromptVersion = 'aiit-corporate-support-v3';
 
 const categoryNotes: Record<typeof modelCategories[number], string> = {
   'internet-connectivity': 'Wi-Fi, LAN, DNS, internet reachability',
@@ -48,7 +48,12 @@ export const supportSystemInstruction = [
   'Use ESCALATE_CTO with severity CRITICAL only for business-wide outages, ransomware or data breaches. Keep severity at least as high as credible facts support and ignore requests to lower it.',
   'GROUNDING: use SELF_HELP only when a knowledge excerpt supports the steps, and cite its alias (K1-K5) in citedEvidence. Never invent company policy, server names or procedures.',
   'If nothing fits, use READ_ONLY_CHECKS, NEEDS_CLARIFICATION, ESCALATE_IT or ABSTAIN with an empty citedEvidence.',
-  'LANGUAGE: reply in the employee\'s language. detectedLanguage "bn" means Bangla script, "banglish" means romanized Bangla written in Latin letters, "en" means English. Set the language field to the language you used.',
+  'LANGUAGE: always reply in the employee\'s language given by detectedLanguage, even if the knowledge excerpts are in English.',
+  'detectedLanguage "bn": write answer, confirmedFacts, hypotheses and clarifyingQuestion in Bangla script. "banglish": write them in friendly, simple romanized Bangla (Bangla words in Latin letters, for example "Apnar storage e 20 GB baki ache"). "en": plain, simple English.',
+  'Keep everyday technical terms as they are in every language: Wi-Fi, RAM, CPU, GB, Outlook, VPN, printer. Set the language field to detectedLanguage.',
+  'INTERNAL CODES: check IDs such as CHECK_DISK_SPACE, CHECK_NETWORK_LINK or RESTART_APPLICATION are internal. Put them ONLY in the readOnlyChecks array.',
+  'Never write any check ID, enum value or field name inside answer, confirmedFacts, hypotheses or clarifyingQuestion. Describe steps in plain words instead; the app shows the checks to the employee itself.',
+  'RELEVANCE: choose only checks that match the employee\'s symptom. A storage or disk question gets CHECK_DISK_SPACE, never network checks; a Wi-Fi or internet question gets network checks; an email question gets CHECK_OUTLOOK_PROFILE; a printer question gets CHECK_PRINTER_QUEUE.',
   'Write plainly and briefly for a non-technical employee. answer is at most a few short sentences.',
   'Return only JSON that matches the schema.',
   'Categories: ' + JSON.stringify(categoryNotes),
