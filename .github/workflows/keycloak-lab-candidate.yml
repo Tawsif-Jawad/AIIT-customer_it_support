@@ -1,0 +1,27 @@
+name: Qualify a pinned Keycloak lab image
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: Official Quay Keycloak tag and sha256 digest
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  keycloak-candidate-security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash infra/synthetic-enterprise/scan-images.sh keycloak-candidate
+        env:
+          AIIT_KEYCLOAK_CANDIDATE_IMAGE: ${{ inputs.image }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: keycloak-candidate-security-evidence
+          path: image-security-evidence/
+          if-no-files-found: error

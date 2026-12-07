@@ -42,7 +42,15 @@ scan() {
   return "$status"
 }
 
-if [[ "${1:-}" == bookworm ]]; then
+if [[ "${1:-}" == keycloak-candidate ]]; then
+  candidate="${AIIT_KEYCLOAK_CANDIDATE_IMAGE:-}"
+  if [[ ! "$candidate" =~ ^quay\.io/keycloak/keycloak:[A-Za-z0-9][A-Za-z0-9_.-]*@sha256:[0-9a-f]{64}$ ]]; then
+    echo "An official Quay Keycloak image pinned by digest is required." >&2
+    exit 1
+  fi
+  docker pull --platform linux/amd64 "$candidate"
+  scan keycloak-candidate "$candidate" >"$evidence/keycloak-candidate-summary.json"
+elif [[ "${1:-}" == bookworm ]]; then
   docker build -f Samba.Bookworm.Dockerfile -t aiit-day13-samba-bookworm-candidate .
   scan samba-bookworm aiit-day13-samba-bookworm-candidate
 else
