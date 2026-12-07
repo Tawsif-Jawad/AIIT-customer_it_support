@@ -829,6 +829,7 @@ export class DeviceAgentClient {
   private latestCollectorErrors: string[] = [];
   private timer: NodeJS.Timeout | null = null;
   private runningLoop = false;
+  private readonly executeCommand = executeStructuredRegistryCommand;
 
   constructor(
     credentials: AgentCredentials,
@@ -1216,7 +1217,7 @@ export class DeviceAgentClient {
     if (entry.kind === 'REPAIR' && entry.preCheckCommandId) {
       const preEntry = getRegistryCommand(entry.preCheckCommandId, entry.preCheckCommandVersion);
       if (preEntry && preEntry.supportedPlatforms.includes(this.credentials.platform)) {
-        const preRes = await executeStructuredRegistryCommand(
+        const preRes = await this.executeCommand(
           preEntry.id,
           preEntry.version,
           this.credentials.platform,
@@ -1228,7 +1229,7 @@ export class DeviceAgentClient {
     }
 
     const pendingChunks: Promise<unknown>[] = [];
-    const mainResult = await executeStructuredRegistryCommand(
+    const mainResult = await this.executeCommand(
       envelope.commandId,
       envelope.commandVersion,
       this.credentials.platform,
@@ -1267,7 +1268,7 @@ export class DeviceAgentClient {
       const corporate = isCorporateRepair(entry.id, entry.version);
       const verEntry = getRegistryCommand(entry.verificationCommandId);
       if (verEntry && verEntry.supportedPlatforms.includes(this.credentials.platform)) {
-        const verRes = await executeStructuredRegistryCommand(
+        const verRes = await this.executeCommand(
           verEntry.id,
           verEntry.version,
           this.credentials.platform,

@@ -55,6 +55,13 @@ for component in "${components[@]}"; do
   docker image inspect "$image" | jq '.[0] | {Id, RepoDigests, Os, Architecture}' >"$evidence/$component-image.json"
   "$temp/syft" "docker:$image" -o cyclonedx-json >"$evidence/$component-sbom.cdx.json"
   GRYPE_DB_AUTO_UPDATE=false "$temp/grype" "docker:$image" -o json --fail-on high >"$evidence/$component-grype.json" || result=1
-  jq -e '.matches | type == "array"' "$evidence/$component-grype.json" >/dev/null
+  jq -e --arg component "$component" '
+    if (.matches | type) != "array" then error("Invalid Grype report")
+    else {
+      component: $component,
+      critical: ([.matches[] | select(.vulnerability.severity == "Critical")] | length),
+      high: ([.matches[] | select(.vulnerability.severity == "High")] | length)
+    } end
+  ' "$evidence/$component-grype.json" | tee "$evidence/$component-summary.json"
 done
 exit "$result"

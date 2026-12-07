@@ -433,7 +433,7 @@ test('Scenario 5 & Live SSE Streaming: IT Admin executes genuine local OS diagno
   }
 });
 
-test('Scenario 1, 2, 3 & 6: Autonomous AI intake diagnostics, Approval-gated repairs (with replay/expiry protection), IT/CTO Escalation, and Offline Device non-fallback', async () => {
+test('Scenario 1, 2, 3 & 6: Autonomous AI intake diagnostics, Approval-gated repairs (with replay/expiry protection), IT/CTO Escalation, and Offline Device non-fallback', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aiit-term-e2e-'));
   const tempCacheRoot = path.join(dir, 'agent-temp-root');
   fs.mkdirSync(path.join(tempCacheRoot, 'aiit-agent-cache'), { recursive: true });
@@ -510,6 +510,33 @@ test('Scenario 1, 2, 3 & 6: Autonomous AI intake diagnostics, Approval-gated rep
     // until valid approval is granted; runs pre-check + repair + verification;
     // approval cannot be reused for a second execution.
     // -------------------------------------------------------------------------
+    // The synthetic service has no host daemon. Keep the real agent protocol and
+    // DNS execution, but use a local service fixture for restart and readback.
+    let serviceRunning = false;
+    const serviceCalls: string[] = [];
+    const service = t.mock.method(
+      agent as unknown as { executeCommand: typeof executeStructuredRegistryCommand },
+      'executeCommand',
+      async (...[id, version, platform, params, options]: Parameters<typeof executeStructuredRegistryCommand>) => {
+        if (id !== 'repair.services.restart_approved' && id !== 'diag.services.status') {
+          return executeStructuredRegistryCommand(id, version, platform, params, options);
+        }
+        serviceCalls.push(id);
+        const command = getRegistryCommand(id, version);
+        assert.ok(command);
+        resolvePlatformExecutionArgs(command, platform, validateCommandParameters(command, platform, params));
+        if (id === 'repair.services.restart_approved') {
+          assert.equal(params.serviceName, 'aiit.local.test-worker');
+          serviceRunning = true;
+        }
+        return {
+          exitCode: serviceRunning ? 0 : 1, signal: null, durationMs: 0,
+          stdout: serviceRunning ? 'Fixture service is running.\n' : '',
+          stderr: serviceRunning ? '' : 'Fixture service is stopped.\n',
+          timedOut: false, cancelled: false,
+        };
+      },
+    );
     const repairReq = await app.inject({
       method: 'POST',
       url: '/api/terminal/executions',
@@ -521,7 +548,7 @@ test('Scenario 1, 2, 3 & 6: Autonomous AI intake diagnostics, Approval-gated rep
         parameters: { serviceName: 'aiit.local.test-worker' },
         executionMode: 'MODE_B_IT_CONTROLLED',
         ticketId,
-        justification: 'Clear stale AIIT diagnostic cache files',
+        justification: 'Restart the scoped fixture service',
       },
     });
     assert.equal(repairReq.status, 201);
@@ -532,7 +559,7 @@ test('Scenario 1, 2, 3 & 6: Autonomous AI intake diagnostics, Approval-gated rep
     // Agent polls while job is AWAITING_APPROVAL -> must NOT dispatch or execute!
     const blockedPoll = await agent.pollOnce();
     assert.equal(blockedPoll.executedJobId, null);
-    // (cleanup 1.0.0 is unavailable since Phase 2D.2B; the approval gate is exercised with the scoped service restart)
+    assert.deepEqual(serviceCalls, []);
 
     // Approve the bound request as IT_ADMIN
     const decideRes = await app.inject({
@@ -541,14 +568,14 @@ test('Scenario 1, 2, 3 & 6: Autonomous AI intake diagnostics, Approval-gated rep
       token: approverToken,
       body: {
         decision: 'APPROVED',
-        decisionNotes: 'Verified safe temp cleanup on employee workstation.',
+        decisionNotes: 'Approved the scoped fixture service restart.',
         actionParams: repairReq.data.approval.actionParams,
         expectedVersion: repairReq.data.approval.expectedVersion,
       },
     });
     assert.equal(decideRes.status, 200);
 
-    // Agent polls now that approval is granted -> runs pre-check (df), cleans cache file, runs verification (df)
+    // Approval permits one execution with pre-check and independent readback.
     const repairPoll = await agent.pollOnce();
     assert.equal(repairPoll.executedJobId, repairReq.data.job.id);
 
@@ -577,6 +604,8 @@ test('Scenario 1, 2, 3 & 6: Autonomous AI intake diagnostics, Approval-gated rep
     });
     assert.equal(repairDetail.data.job.status, 'SUCCEEDED');
     assert.equal(repairDetail.data.job.verification.verified, true);
+    assert.deepEqual(serviceCalls, ['diag.services.status', 'repair.services.restart_approved', 'diag.services.status']);
+    service.mock.restore();
 
     // -------------------------------------------------------------------------
     // SCENARIO 6: Offline device receives NO unauthorized fallback execution on backend host

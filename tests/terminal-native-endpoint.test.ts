@@ -298,9 +298,13 @@ test('Autonomous failures stay safe: a stalled writer refuses eviction and escal
       let auth = await authNow();
       assert.deepEqual(auth.reservations.map((r: { mode: string; state: string }) => [r.mode, r.state]), [['dry_run', 'CONSUMED'], ['execute', 'RELEASED']]);
       assert.equal(auth.reservedBytes, 0, 'refused-before-mutation budget returned');
-      const failed = await ticketStatus(t1);
-      assert.equal(failed.status, 'ASSIGNED_TO_IT');
-      assert.match(failed.escalationReason, /FAILED/);
+      assert.match(auth.reservations[1].note, /Refused before mutation: A cache writer holds the lease/);
+      const failed = await app.inject({ method: 'GET', url: `/api/tickets/${t1}`, token: it });
+      assert.equal(failed.data.ticket.status, 'ASSIGNED_TO_IT');
+      // The intake diagnostic may already have assigned the ticket to IT. Its
+      // handoff reason is retained, while the repair failure has its own event.
+      assert.ok(failed.data.events.some((event: { eventType: string; metadata?: { jobId?: string } }) =>
+        event.eventType === 'TERMINAL_EXECUTION_FAILED' && event.metadata?.jobId === auth.reservations[1].jobId));
       assert.equal(fs.readdirSync(f.dir).length, 2, 'nothing removed');
 
       // 2. Emergency stop after the dry run cancels the queued eviction, releases its reservation, escalates.
