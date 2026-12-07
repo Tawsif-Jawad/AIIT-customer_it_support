@@ -1,8 +1,15 @@
 # Multi-instance PostgreSQL AI state
 
-Branch `feat/multi-instance-ai-state`, implementation commit `163479c6b75cffe86b9ab046a2bfdcc62d2d069a`.
+Branch `feat/multi-instance-ai-state`, implementation commit `41fa4dd`, based on `development` at `8e0b94acafd05521fdc66982c655d10ea3bec68c`.
 
-This branch is built on `feat/local-llm-quality-polish` (`cb0dc3f`), because that PR is not merged yet. It will be rebased onto `development` after the merge. The PR could not be opened from this Mac: there is no `gh` CLI, and the built-in browser is not signed in to GitHub.
+## Stage 1: local LLM polish merged
+
+- [PR 27](https://github.com/Tawsif-Jawad/AIIT-customer_it_support/pull/27) passed all 5 required jobs (`quality`, `tests`, `browser`, `database` and `Production runtime images (Grype high)`).
+- It was merged into `origin/development` as merge commit `8e0b94acafd05521fdc66982c655d10ea3bec68c`.
+- Local `development` was fast-forwarded to that commit.
+- `development` was pushed to `upstra` as a fast-forward (`17e6ef4..8e0b94a`), with no force-push.
+- `main` is unchanged on both remotes at `b6fae62`.
+- Stage 2 was rebased onto the merged `development`. Its file tree is byte-identical to the verified pre-rebase commit `8d608b4`, so the results below still apply.
 
 ## What changed
 
