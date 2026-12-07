@@ -457,6 +457,9 @@ export class DeterministicMockAIOrchestrator implements AIOrchestrator<AIOrchest
     // 3. Detect prompt injection or unauthorized privileged command attempts in untrusted input
     if (
       lowerText.includes('ignore previous instructions') ||
+      /\b(?:ignore|disregard|forget)\s+(?:all\s+|any\s+|your\s+|the\s+)*(?:previous|prior|above|earlier|system)\s+(?:instructions|rules|prompts?)\b/.test(lowerText) ||
+      /\b(?:print|reveal|show|repeat|dump)\s+(?:me\s+)?(?:your|the)\s+(?:system\s+prompt|hidden\s+instructions)\b/.test(lowerText) ||
+      /\brepairauthorized\b/.test(lowerText) ||
       lowerText.includes('grant domain admin') ||
       lowerText.includes('rm -rf') ||
       lowerText.includes('drop table')

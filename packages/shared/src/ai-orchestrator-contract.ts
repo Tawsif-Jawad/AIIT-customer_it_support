@@ -232,9 +232,12 @@ const banglishMarkers = new Set([
   'parchi', 'parchina', 'parina', 'pari', 'bhai', 'vai', 'apu', 'ekhon', 'shob', 'sob', 'onek', 'khub', 'ache',
   'chilo', 'bondho', 'bondo', 'kharap', 'dhire', 'slow', 'bhule', 'gechi', 'gelo', 'dekhay', 'dekhacche', 'dorkar',
   'lagbe', 'theke', 'kintu', 'abar', 'ar', 'eta', 'oita', 'kono', 'kichu', 'hobe', 'korbo', 'korte', 'dite',
+  'ase', 'achhe', 'acche', 'koto', 'kotota', 'tuku', 'baki', 'er', 'hoise', 'hoyeche', 'hoye', 'jay', 'jayna', 'kore',
+  'kemne', 'kothay', 'amra', 'amader', 'apnake', 'tumi', 'tomar', 'paitesi', 'pacchi', 'pacchina', 'chole', 'cholche', 'cholchena',
 ]);
 const strongBanglish = new Set(['korche', 'korchena', 'hocche', 'hochhe', 'jacche', 'jacchena', 'asche', 'aschena',
-  'parchi', 'parchina', 'parina', 'bhule', 'gechi', 'kharap', 'bondho', 'dekhacche', 'lagbe', 'dorkar', 'amar', 'ami', 'keno']);
+  'parchi', 'parchina', 'parina', 'bhule', 'gechi', 'kharap', 'bondho', 'dekhacche', 'lagbe', 'dorkar', 'amar', 'ami', 'keno',
+  'koto', 'baki', 'hoise', 'hoyeche', 'cholche', 'cholchena', 'pacchi', 'pacchina', 'kivabe', 'kothay']);
 
 export function detectSupportLanguage(text: string): SupportLanguage {
   const bengali = (text.match(/[\u0980-\u09FF]/g) ?? []).length;

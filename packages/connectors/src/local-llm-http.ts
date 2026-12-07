@@ -4,9 +4,10 @@ import { isIP } from 'node:net';
 import { Readable } from 'node:stream';
 import { z } from 'zod';
 import { isLoopbackDestination } from '../../shared/src/isolation.ts';
-import { supportAdvisorySchema, type AIFailureCode, type SupportAdvisory } from '../../shared/src/ai-orchestrator-contract.ts';
+import { supportAdvisorySchema, supportLanguages, type AIFailureCode, type SupportAdvisory, type SupportLanguage } from '../../shared/src/ai-orchestrator-contract.ts';
 import { zodIssueFields } from './gemini-http.ts';
 import { supportSystemInstruction } from './support-prompt.ts';
+import { replyLanguageDirective } from './advisory-polish.ts';
 
 const responseLimit = 64 * 1024;
 const localInstruction = supportSystemInstruction + '\n' + [
@@ -21,7 +22,7 @@ const localInstruction = supportSystemInstruction + '\n' + [
   '  "severity": "LOW"|"MEDIUM"|"HIGH"|"CRITICAL",',
   '  "disposition": "SELF_HELP"|"READ_ONLY_CHECKS"|"NEEDS_CLARIFICATION"|"ESCALATE_IT"|"ESCALATE_CTO"|"ABSTAIN",',
   '  "language": "en"|"bn"|"banglish",',
-  '  "answer": "short plain reply",',
+  '  "answer": "short plain reply in the employee language, with no check IDs",',
   '  "confirmedFacts": ["fact from user or scan"],',
   '  "hypotheses": [{"statement": "possible cause", "likelihood": "LOW"|"MEDIUM"|"HIGH"}],',
   '  "clarifyingQuestion": "one short question?"|null,',
@@ -29,8 +30,22 @@ const localInstruction = supportSystemInstruction + '\n' + [
   '  "citedEvidence": ["K1"],',
   '  "confidence": 0.7',
   '}',
-  'Allowed readOnlyChecks (pick at most 3): CHECK_NETWORK_LINK, CHECK_DNS_RESOLUTION, CHECK_VPN_STATUS, RESTART_APPLICATION, CHECK_OUTLOOK_PROFILE, CHECK_PRINTER_QUEUE, CHECK_DISK_SPACE, CAPTURE_ERROR_MESSAGE.',
+  'Allowed readOnlyChecks (pick at most 3, only ones that match the symptom): CHECK_NETWORK_LINK, CHECK_DNS_RESOLUTION, CHECK_VPN_STATUS, RESTART_APPLICATION, CHECK_OUTLOOK_PROFILE, CHECK_PRINTER_QUEUE, CHECK_DISK_SPACE, CAPTURE_ERROR_MESSAGE.',
+  'These IDs go ONLY in readOnlyChecks. Never write them in answer, confirmedFacts, hypotheses or clarifyingQuestion.',
 ].join('\n');
+
+/** The language this server detected (our own field, never employee-controlled), read back from the data block. */
+function detectedLanguageOf(data: string): SupportLanguage {
+  try {
+    const parsed = JSON.parse(data.slice(data.indexOf('{'))) as { detectedLanguage?: unknown };
+    return supportLanguages.includes(parsed.detectedLanguage as SupportLanguage) ? parsed.detectedLanguage as SupportLanguage : 'en';
+  } catch { return 'en'; }
+}
+
+/** Short final reminder: small local models follow the last instruction most reliably. */
+export function localReminder(language: SupportLanguage): string {
+  return `${replyLanguageDirective(language)} Do not write any CHECK_ or RESTART_ or CAPTURE_ ID in the answer text. Return only the JSON object.`;
+}
 export const localContextTokens = 2048;
 export const localOutputTokens = 512;
 export const localMaxConcurrent = 1;
@@ -234,6 +249,7 @@ export function localLlmTransport(config: LocalLlmConfig, mockedFetch?: typeof f
           messages: [
             { role: 'system', content: localInstruction },
             { role: 'user', content: data },
+            { role: 'system', content: localReminder(detectedLanguageOf(data)) },
           ],
           format: 'json',
           stream: false, keep_alive: '2m',

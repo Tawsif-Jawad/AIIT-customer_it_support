@@ -26,6 +26,7 @@ import { createGeminiHttpTransport, zodIssueFields, type GeminiFailure, type Gem
 import { citationsFor, deterministicConversation, deviceScanReadout, deterministicTriage, renderChecks } from './deterministic-advisor.ts';
 import { defaultLocalModel, isLocalModel, localContextTokens, localLlmOrigin, localLlmTransport, localMaxConcurrent, localOutputTokens, type LocalLlmConfig } from './local-llm-http.ts';
 import { conversationPayload, supportPromptVersion, triagePayload } from './support-prompt.ts';
+import { askWhenVague, polishAdvisory, symptomOf } from './advisory-polish.ts';
 import { DeterministicMockAIOrchestrator, type AIOrchestrationResult } from './index.ts';
 
 export type RuntimeAIOrchestrator = AIOrchestrator<AIOrchestrationResult> & {
@@ -344,7 +345,8 @@ abstract class AdvisoryRuntime implements RuntimeAIOrchestrator {
       }
       return { ...baseline, runtime: this.fallbackMeta(baseline.runtime, result.reason, result.meta) };
     }
-    const advisory = groundAdvisory(result.advisory, request.evidence);
+    const advisory = polishAdvisory(groundAdvisory(result.advisory, request.evidence),
+      { employeeText: request.title + ' ' + request.description, language });
     const citations = citationsFor(request.evidence, advisory.citedEvidence);
     const merged = mergeAdvisoryIntoDecision(baseline.decision, advisory, citations, request.categorySlug);
     merged.decision.provider = this.providerName;
@@ -390,7 +392,10 @@ abstract class AdvisoryRuntime implements RuntimeAIOrchestrator {
       }
       return { ...baseline, runtime: this.fallbackMeta(baseline.runtime, result.reason, result.meta) };
     }
-    const advisory = groundAdvisory(result.advisory, request.evidence);
+    // Checks follow the symptom in the latest message, or in the earlier turns when it names none ("still not working").
+    const polished = polishAdvisory(groundAdvisory(result.advisory, request.evidence),
+      { employeeText: symptomOf(request.message) ? request.message : transcript, language });
+    const advisory = request.categoryHint || request.deviceScans?.length ? polished : askWhenVague(polished, transcript, language);
     const citations = citationsFor(request.evidence, advisory.citedEvidence);
     // Policy floor from the deterministic engine: advice can add caution, never remove it.
     const severity = severityRank[advisory.severity] >= severityRank[baseline.severity] ? advisory.severity : baseline.severity;
