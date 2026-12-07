@@ -19,6 +19,8 @@
     "dev:web": "node --watch apps/web/src/server.ts",
     "agent:dev": "node scripts/enroll-local-agent.ts",
     "dev:live": "node scripts/dev-live-server.ts",
+    "ai:build-local-model": "node scripts/ai/build-local-model.ts",
+    "ai:verify-local-quality": "node scripts/ai/verify-local-quality.ts",
     "start:api": "node apps/api/src/main.ts",
     "start:worker": "node apps/worker/src/main.ts",
     "start:agent": "node apps/worker/src/agent-cli.ts",

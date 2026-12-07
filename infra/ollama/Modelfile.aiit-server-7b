@@ -1,0 +1,11 @@
+# AIIT support model for corporate servers with 16 GB+ RAM.
+# Build: npm run ai:build-local-model -- --server   (creates aiit-support:7b)
+# Use:   AIIT_LOCAL_LLM_MODEL=aiit-support:7b  (optionally AIIT_LOCAL_LLM_CTX=4096 on 16 GB+)
+# The app always sends its own system instruction and validates every reply, so no SYSTEM prompt is set here.
+FROM qwen2.5:7b
+
+PARAMETER temperature 0.1
+PARAMETER top_p 0.85
+PARAMETER repeat_penalty 1.1
+PARAMETER num_ctx 4096
+PARAMETER num_predict 320

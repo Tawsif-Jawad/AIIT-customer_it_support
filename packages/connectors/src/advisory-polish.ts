@@ -43,7 +43,7 @@ export type Symptom = 'storage' | 'network' | 'email' | 'printer' | 'performance
 
 // Order matters: the more specific app symptoms win over generic words ("Outlook mailbox full" is email).
 const symptomWords: [Symptom, RegExp][] = [
-  ['email', /\b(?:outlook|e-?mail|mail(?:box)?|inbox|smtp|imap)\b|আউটলুক|ইমেইল|ই-মেইল|মেইল/i],
+  ['email', /\b(?:outlook|e-?mail|mail(?:box)?|inbox|smtp|imap|work(?:ing)? offline)\b|আউটলুক|ইমেইল|ই-মেইল|মেইল/i],
   ['printer', /\b(?:print(?:er|ing)?|spooler|toner|scan(?:ner)?)\b|প্রিন্ট/i],
   ['storage', /\b(?:storage|disk|drive|ssd|hdd|(?:free\s*)?space|jayga|jaiga)\b|স্টোরেজ|জায়গা|জায়গা|ডিস্ক|ড্রাইভ/i],
   ['network', /\b(?:wi-?fi|internet|net|network|dns|vpn|lan|ethernet|router|connect(?:ion|ed|ing)?|website|offline)\b|ওয়াইফাই|ওয়াই-ফাই|ওয়াইফাই|ইন্টারনেট|নেটওয়ার্ক|নেট|ভিপিএন|সংযোগ/i],
@@ -73,6 +73,24 @@ const compatible: Record<Symptom, ReadonlySet<Symptom>> = {
 /** Topics in the text that do not belong in advice for this symptom. */
 export function offTopics(text: string, symptom: Symptom | null): Symptom[] {
   return symptom ? [...symptomsIn(text)].filter(topic => !compatible[symptom].has(topic)) : [];
+}
+
+/** True when the text is generic or about a topic that belongs with this symptom (used to keep unrelated KB excerpts out). */
+export function fitsSymptom(text: string, symptom: Symptom | null): boolean {
+  if (!symptom) return true;
+  const topics = symptomsIn(text);
+  return !topics.size || [...topics].some(topic => compatible[symptom].has(topic));
+}
+
+/** Read-only checks worth offering the model for this symptom; all of them when no symptom is clear. */
+/** Retrieval: the text must actually talk about this symptom (or a compatible one), not merely avoid others. */
+export function aboutSymptom(text: string, symptom: Symptom | null): boolean {
+  if (!symptom) return true;
+  return [...symptomsIn(text)].some(topic => compatible[symptom].has(topic)) && fitsSymptom(text, symptom);
+}
+
+export function checksForSymptom(symptom: Symptom | null): ReadOnlyCheckId[] {
+  return symptom ? readOnlyCheckIds.filter(id => relevant[symptom].has(id)) : [...readOnlyCheckIds];
 }
 
 const normalize = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -148,7 +166,7 @@ const emptyAnswer: Record<SupportLanguage, string> = {
   banglish: 'Niche kichu safe jinish check kore dekhte paren.',
 };
 
-const emptyQuestion: Record<SupportLanguage, string> = {
+export const emptyQuestion: Record<SupportLanguage, string> = {
   en: 'Could you tell me a little more about what you see?',
   bn: 'আপনি কী দেখছেন, একটু বিস্তারিত বলবেন?',
   banglish: 'Apni ki dekhchen, ektu details e bolben?',
@@ -168,20 +186,81 @@ export function replyLanguageDirective(language: SupportLanguage): string {
  * symptom-relevant checks and records the employee's language. Changes wording and the read-only check list
  * only; disposition, severity, citations and every authority field are left exactly as validated.
  */
-export function polishAdvisory(advisory: SupportAdvisory, context: { employeeText: string; language: SupportLanguage }): SupportAdvisory {
+const knowledgeAlias = /\b(?:excerpt\s+)?K[1-5]\b/gi;
+/** Knowledge aliases are for citedEvidence only; in prose they mean nothing to an employee. */
+export function stripAliases(text: string): string {
+  if (!/\bK[1-5]\b/.test(text)) return text;
+  return text.replace(/\s*[(\[]\s*(?:excerpt\s+)?K[1-5](?:\s*[,;/]\s*K[1-5])*\s*[)\]]/gi, '')
+    .replace(/\s*\b(?:excerpt\s+)?K[1-5]\b\s*,?/gi, ' ').replace(/\s{2,}/g, ' ').replace(/\s+([.,!?।])/g, '$1').trim();
+}
+
+export function polishAdvisory(advisory: SupportAdvisory, context: { employeeText: string; language: SupportLanguage },
+  onReport?: (report: PolishReport) => void): SupportAdvisory {
   const symptom = symptomOf(context.employeeText);
-  const clean = (text: string) => onTopicText(stripInternalCodes(text), symptom, context.employeeText);
-  const question = advisory.clarifyingQuestion ? stripInternalCodes(advisory.clarifyingQuestion) : '';
-  return {
+  let termFixes = 0;
+  const terms = (text: string) => { const fixed = normalizeTechTerms(text); termFixes += fixed.fixes; return fixed.text; };
+  const clean = (text: string) => onTopicText(terms(stripInternalCodes(stripAliases(text))), symptom, context.employeeText);
+  const question = advisory.clarifyingQuestion ? terms(stripInternalCodes(stripAliases(advisory.clarifyingQuestion))) : '';
+  const modelAnswer = clean(advisory.answer);
+  const polished: SupportAdvisory = {
     ...advisory,
     language: context.language,
-    answer: clean(advisory.answer) || (symptom ? symptomAnswer[symptom][context.language] : emptyAnswer[context.language]),
+    answer: modelAnswer || (symptom ? symptomAnswer[symptom][context.language] : emptyAnswer[context.language]),
     // A question emptied by stripping would break NEEDS_CLARIFICATION, so keep a neutral one there.
     clarifyingQuestion: question || (advisory.clarifyingQuestion ? emptyQuestion[context.language] : null),
-    confirmedFacts: advisory.confirmedFacts.map(stripInternalCodes).filter(Boolean),
+    confirmedFacts: advisory.confirmedFacts.map(fact => terms(stripInternalCodes(stripAliases(fact)))).filter(Boolean),
     hypotheses: advisory.hypotheses.map(item => ({ ...item, statement: clean(item.statement) })).filter(item => item.statement),
     readOnlyChecks: relevantChecks(advisory.readOnlyChecks, symptom),
   };
+  onReport?.({
+    templated: !modelAnswer,
+    answer: polished.answer,
+    leakedAliases: [advisory.answer, advisory.clarifyingQuestion ?? ''].reduce((n, text) => n + (text.match(knowledgeAlias) ?? []).length, 0),
+    strippedCodes: [advisory.answer, advisory.clarifyingQuestion ?? '', ...advisory.confirmedFacts, ...advisory.hypotheses.map(h => h.statement)]
+      .filter(containsInternalCode).length,
+    rawOffTopicSentences: (advisory.answer.match(/[^.!?।\n]+[.!?।]*/g) ?? []).filter(sentence => offTopics(sentence, symptom).length).length,
+    rawAwkwardTerms: awkwardTechTerms(advisory.answer + ' ' + (advisory.clarifyingQuestion ?? '')),
+    termFixes,
+  });
+  return polished;
+}
+
+export interface PolishReport {
+  /** The model's own answer was entirely off-topic or code-only and a fixed line replaced it. */
+  templated: boolean;
+  /** The answer after polish (the model's own words unless templated); later guards may still replace it. */
+  answer: string;
+  /** Knowledge aliases (K1-K5) the model wrote into its prose. */
+  leakedAliases: number;
+  strippedCodes: number;
+  rawOffTopicSentences: number;
+  /** Bangla-script spellings of DNS, Wi-Fi, CPU and similar in the model's raw text. */
+  rawAwkwardTerms: number;
+  termFixes: number;
+}
+
+// Technical terms stay in English letters inside Bangla text ("DNS", not "ডিএনএস" or "ডান্স রেসলিশন").
+const techTerms: [RegExp, string][] = [
+  [/ডান্স\s*রে(?:স|জ)\S*/g, 'DNS resolution'],
+  [/ডি\s?এন\s?এস/g, 'DNS'],
+  [/ওয়াই-?ফাই|ওয়াই-?ফাই|ওয়াইফাই/g, 'Wi-Fi'],
+  [/সি\s?পি\s?ইউ/g, 'CPU'],
+  [/র‍্যাম|র্যাম/g, 'RAM'],
+  [/জি\s?বি\b|জিবি/g, 'GB'],
+  [/ভি\s?পি\s?এন/g, 'VPN'],
+  [/আউটলুক/g, 'Outlook'],
+  [/ক্যাশে?/g, 'cache'],
+];
+
+export function awkwardTechTerms(text: string): number {
+  return techTerms.reduce((n, [pattern]) => n + (text.match(new RegExp(pattern.source, 'g')) ?? []).length, 0);
+}
+
+export function normalizeTechTerms(text: string): { text: string; fixes: number } {
+  let fixes = 0;
+  let out = text;
+  for (const [pattern, term] of techTerms) out = out.replace(new RegExp(pattern.source, 'g'), () => { fixes++; return term; });
+  return { text: out, fixes };
 }
 
 const vagueAnswer: Record<SupportLanguage, string> = {
@@ -204,5 +283,22 @@ export function askWhenVague(advisory: SupportAdvisory, transcript: string, lang
   return {
     ...advisory, disposition: 'NEEDS_CLARIFICATION', answer: vagueAnswer[language], readOnlyChecks: [], hypotheses: [],
     clarifyingQuestion: advisory.clarifyingQuestion ?? vagueQuestion[language],
+  };
+}
+
+/** Password, sign-in, lockout and MFA problems need a person with account rights, never self-help steps. */
+const accountTopic = /\b(?:passwords?|passcode|sign[\s-]?in|log[\s-]?in|locked out|account (?:is |got |was )?locked|unlock (?:my )?account|mfa|2fa|otp|authenticator)\b|পাসওয়ার্ড|লগইন|সাইন ইন|অ্যাকাউন্ট লক/i;
+const accountAnswer: Record<SupportLanguage, string> = {
+  en: 'Password and sign-in problems need IT Support, so this is going to them. Please do not type your password in chat.',
+  bn: 'পাসওয়ার্ড বা সাইন-ইন সমস্যার জন্য IT Support লাগবে, তাই বিষয়টি তাদের কাছে যাচ্ছে। চ্যাটে পাসওয়ার্ড লিখবেন না।',
+  banglish: 'Password ba sign-in er problem IT Support dekhbe, tai eta oder kache jacche. Chat e password likhben na.',
+};
+
+/** Only ever moves toward more caution: an account problem the model tried to self-serve goes to IT Support. */
+export function escalateAccountIssues(advisory: SupportAdvisory, employeeText: string, language: SupportLanguage): SupportAdvisory {
+  if (!accountTopic.test(employeeText) || !['SELF_HELP', 'READ_ONLY_CHECKS', 'NEEDS_CLARIFICATION'].includes(advisory.disposition)) return advisory;
+  return {
+    ...advisory, disposition: 'ESCALATE_IT', severity: advisory.severity === 'LOW' ? 'MEDIUM' : advisory.severity,
+    answer: accountAnswer[language], readOnlyChecks: [], citedEvidence: [], clarifyingQuestion: null,
   };
 }

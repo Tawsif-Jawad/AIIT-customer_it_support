@@ -1,0 +1,11 @@
+# AIIT local support model for 8 GB RAM laptops and Macs.
+# Build: npm run ai:build-local-model        (creates aiit-support:3b)
+# Use:   AIIT_LOCAL_LLM_MODEL=aiit-support:3b
+# The app always sends its own system instruction and validates every reply, so no SYSTEM prompt is set here.
+FROM qwen2.5:3b
+
+PARAMETER temperature 0.1
+PARAMETER top_p 0.85
+PARAMETER repeat_penalty 1.1
+PARAMETER num_ctx 2048
+PARAMETER num_predict 320
