@@ -1,7 +1,7 @@
 /**
  * Modular Memory & Swap Pressure Collector
  * - Linux: parses `/proc/meminfo` (`MemTotal`, `MemAvailable`, `SwapTotal`, `SwapFree`)
- * - macOS: parses `/usr/bin/vm_stat` reclaimable pages + `/usr/sbin/sysctl vm.swapusage`
+ * - macOS: parses `/usr/bin/vm_stat` as Activity Monitor's Memory Used (App + Wired + Compressed) + `/usr/sbin/sysctl vm.swapusage`
  * - Windows: OS memory totals and CIM page-file usage
  */
 
@@ -73,14 +73,23 @@ export function parseMacOsMemory(
   }
   if (pages.size === 0) return null;
 
-  const reclaimablePages =
-    (pages.get('pages free') ?? 0) +
-    (pages.get('pages inactive') ?? 0) +
-    (pages.get('pages speculative') ?? 0) +
-    (pages.get('pages purgeable') ?? 0);
-
-  const availableBytes = Math.max(0, Math.min(totalBytes, reclaimablePages * pageSize));
-  const usedBytes = Math.max(0, totalBytes - availableBytes);
+  let usedBytes: number;
+  let availableBytes: number;
+  if (pages.has('anonymous pages') && pages.has('pages wired down') && pages.has('pages occupied by compressor')) {
+    // Activity Monitor's "Memory Used" = App Memory + Wired + Compressed. App memory is anonymous pages that
+    // cannot be purged; file-backed cache (inactive/speculative) is reusable and does not count as used.
+    const appPages = Math.max(0, (pages.get('anonymous pages') ?? 0) - (pages.get('pages purgeable') ?? 0));
+    const wiredPages = pages.get('pages wired down') ?? 0;
+    const compressedPages = pages.get('pages occupied by compressor') ?? 0;
+    usedBytes = Math.min(totalBytes, (appPages + wiredPages + compressedPages) * pageSize);
+    availableBytes = Math.max(0, totalBytes - usedBytes);
+  } else {
+    // Minimal vm_stat output: free, speculative and inactive pages are reusable. Purgeable pages are already
+    // counted inside active/inactive, so they are not added a second time.
+    const reusablePages = (pages.get('pages free') ?? 0) + (pages.get('pages speculative') ?? 0) + (pages.get('pages inactive') ?? 0);
+    availableBytes = Math.max(0, Math.min(totalBytes, reusablePages * pageSize));
+    usedBytes = Math.max(0, totalBytes - availableBytes);
+  }
 
   let swapTotalBytes = 0;
   let swapUsedBytes = 0;

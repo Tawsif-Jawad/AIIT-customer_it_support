@@ -7,6 +7,27 @@ import type { TelemetryCollectorDeps } from './types.ts';
 type ProcessReading = { name: string; cpuPercent: number; memoryMb: number; memoryPercent: number };
 const round = (value: number) => Math.round(value * 10) / 10;
 const percent = (value: number) => round(Math.max(0, Math.min(100, value)));
+/** Per-core % CPU as Activity Monitor, top and ps show it (a process on two full cores reads 200). */
+const coreShare = (value: number) => round(Math.max(0, Math.min(10_000, value)));
+const units: Record<string, number> = { B: 1, K: 2 ** 10, M: 2 ** 20, G: 2 ** 30, T: 2 ** 40 };
+
+/**
+ * Rows of `top -stats command,cpu,mem` from its last sample. Each row ends with "%CPU MEM", where MEM is the
+ * physical footprint (resident + compressed + GPU-wired) such as 996M, 2.2G or 337M+ (+/- marks a change).
+ * top truncates COMMAND to 16 characters; a cut-off "(Renderer)" suffix is dropped rather than shown half.
+ */
+export function parseMacTop(stdout: string): { name: string; cpu: number; bytes: number }[] {
+  const samples = stdout.split(/^COMMAND\s+%CPU\s+MEM\s*$/m);
+  if (samples.length < 2) return [];
+  const rows: { name: string; cpu: number; bytes: number }[] = [];
+  for (const line of samples.at(-1)!.split('\n')) {
+    const match = /^(\S.*?)\s+(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)([BKMGT])[+-]?\s*$/.exec(line);
+    if (!match) continue;
+    const name = match[1]!.replace(/\s*\([^)]*$/, '').trim();
+    rows.push({ name, cpu: Number(match[2]), bytes: Math.round(Number(match[3]) * units[match[4]!]!) });
+  }
+  return rows;
+}
 
 export async function collectTopProcesses(deps: TelemetryCollectorDeps): Promise<
   Pick<RootCauseDetails, 'topCpuProcesses' | 'topMemoryProcesses'>
@@ -16,11 +37,39 @@ export async function collectTopProcesses(deps: TelemetryCollectorDeps): Promise
   const memory = deps.totalmem();
   if (!Number.isFinite(memory) || memory <= 0) return unavailable;
   const readings: ProcessReading[] = [];
-  const add = (raw: string, cpu: number, bytes: number) => {
+  const reading = (raw: string, cpu: number, bytes: number): ProcessReading | null => {
     const name = rootCauseProcessBasename(raw);
-    if (!name || !Number.isFinite(cpu) || cpu < 0 || !Number.isSafeInteger(bytes) || bytes < 0) return;
-    readings.push({ name, cpuPercent: percent(cpu / cores), memoryMb: round(bytes / 2 ** 20), memoryPercent: percent(bytes / memory * 100) });
+    if (!name || !Number.isFinite(cpu) || cpu < 0 || !Number.isSafeInteger(bytes) || bytes < 0) return null;
+    // Windows reports CPU summed over cores, so it is normalised to Task Manager's 0-100 view.
+    return { name, cpuPercent: deps.platform === 'windows' ? percent(cpu / cores) : coreShare(cpu),
+      memoryMb: round(bytes / 2 ** 20), memoryPercent: percent(bytes / memory * 100) };
   };
+  const add = (raw: string, cpu: number, bytes: number) => { const item = reading(raw, cpu, bytes); if (item) readings.push(item); };
+  const rank = (cpuRows: ProcessReading[], memoryRows: ProcessReading[]) => ({
+    topCpuProcesses: [...cpuRows].sort((a, b) => b.cpuPercent - a.cpuPercent || b.memoryMb - a.memoryMb).slice(0, 5)
+      .map(({ name, cpuPercent, memoryMb }) => ({ name, cpuPercent, memoryMb })),
+    topMemoryProcesses: [...memoryRows].sort((a, b) => b.memoryMb - a.memoryMb).slice(0, 5)
+      .map(({ name, memoryMb, memoryPercent }) => ({ name, memoryMb, memoryPercent })),
+  });
+
+  if (deps.platform === 'macos') {
+    // ps rss misses compressed and GPU memory (llama-server, browser helpers), so memory comes from top's physical
+    // footprint and CPU from top's second (delta) sample. Only command, %CPU and MEM are requested: no PIDs,
+    // users or arguments. ps runs alongside as the fallback and to complete names top cut at 16 characters.
+    // All three run in parallel, so the whole read is bounded by 2.5 s.
+    const [byMemory, byCpu, fallback] = await Promise.all([
+      deps.execCommand('/usr/bin/top', ['-l', '1', '-n', '15', '-stats', 'command,cpu,mem', '-o', 'mem'], 2500).catch(() => null),
+      deps.execCommand('/usr/bin/top', ['-l', '2', '-n', '15', '-s', '1', '-stats', 'command,cpu,mem', '-o', 'cpu'], 2500).catch(() => null),
+      psReadings(deps, reading, 2500),
+    ]);
+    const known = [...new Set((fallback ?? []).map(item => item.name))];
+    const parse = (result: typeof byMemory) => result?.exitCode === 0
+      ? parseMacTop(result.stdout).flatMap(row => reading(completeName(row.name, known), row.cpu, row.bytes) ?? []) : [];
+    const memoryRows = parse(byMemory);
+    const cpuRows = parse(byCpu);
+    if (!memoryRows.length && !cpuRows.length && !fallback) return unavailable;
+    return rank(cpuRows.length ? cpuRows : fallback ?? [], memoryRows.length ? memoryRows : fallback ?? []);
+  }
 
   if (deps.platform === 'windows') {
     // Keep command lines out of the request: this class supplies counter names plus numbers only.
@@ -33,21 +82,37 @@ export async function collectTopProcesses(deps: TelemetryCollectorDeps): Promise
       if (typeof row.Name === 'string' && cpu !== null && bytes !== null) add(row.Name.replace(/#\d+$/, ''), cpu, bytes);
     }
   } else {
-    // `comm` is the executable field. `args`/command lines, owners and PIDs are never requested.
-    const result = await deps.execCommand('/bin/ps', ['-ww', '-A', '-o', 'pcpu=', '-o', 'rss=', '-o', 'comm='], 3000);
-    if (result.exitCode !== 0) return unavailable;
-    for (const row of result.stdout.split('\n')) {
-      const match = /^\s*(\d+(?:\.\d+)?)\s+(\d+)\s+(\S[^\r\n]*)$/.exec(row);
-      if (match) add(match[3], Number(match[1]), Number(match[2]) * 1024);
-    }
+    const rows = await psReadings(deps, reading);
+    if (!rows) return unavailable;
+    readings.push(...rows);
   }
 
-  return {
-    topCpuProcesses: [...readings].sort((a, b) => b.cpuPercent - a.cpuPercent || b.memoryMb - a.memoryMb).slice(0, 5)
-      .map(({ name, cpuPercent, memoryMb }) => ({ name, cpuPercent, memoryMb })),
-    topMemoryProcesses: [...readings].sort((a, b) => b.memoryMb - a.memoryMb).slice(0, 5)
-      .map(({ name, memoryMb, memoryPercent }) => ({ name, memoryMb, memoryPercent })),
-  };
+  return rank(readings, readings);
+}
+
+/**
+ * top cuts COMMAND at 16 characters ("Google Chrome He"). When executable names from ps start with that text,
+ * their shared prefix (without a cut-off "(Renderer)" part) is the full name, e.g. "Google Chrome Helper".
+ */
+export function completeName(name: string, known: string[]): string {
+  if (name.length < 15) return name;
+  const matches = known.filter(candidate => candidate.startsWith(name));
+  if (!matches.length) return name;
+  let prefix = matches[0]!;
+  for (const candidate of matches) while (!candidate.startsWith(prefix)) prefix = prefix.slice(0, -1);
+  prefix = prefix.replace(/\s*\([^)]*$/, '').trim();
+  return prefix.length >= name.length ? prefix : name;
+}
+
+/** `comm` is the executable field. `args`/command lines, owners and PIDs are never requested. */
+async function psReadings(deps: TelemetryCollectorDeps,
+  reading: (raw: string, cpu: number, bytes: number) => ProcessReading | null, timeoutMs = 3000): Promise<ProcessReading[] | null> {
+  const result = await deps.execCommand('/bin/ps', ['-ww', '-A', '-o', 'pcpu=', '-o', 'rss=', '-o', 'comm='], timeoutMs).catch(() => null);
+  if (!result || result.exitCode !== 0) return null;
+  return result.stdout.split('\n').flatMap(row => {
+    const match = /^\s*(\d+(?:\.\d+)?)\s+(\d+)\s+(\S[^\r\n]*)$/.exec(row);
+    return match ? reading(match[3]!, Number(match[1]), Number(match[2]) * 1024) ?? [] : [];
+  });
 }
 
 export async function collectRootCauseSummary(

@@ -24,7 +24,8 @@ const processName = z.string().refine(isSafeProcessName);
 const serviceName = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._@-]{0,62}$/);
 
 export const rootCauseDetailsSchema = z.strictObject({
-  topCpuProcesses: z.array(z.strictObject({ name: processName, cpuPercent: percent, memoryMb: size })).max(5).nullable(),
+  // Per-process CPU is per-core % (Activity Monitor, top, ps): a process busy on 4 cores reads 400.
+  topCpuProcesses: z.array(z.strictObject({ name: processName, cpuPercent: z.number().min(0).max(10_000), memoryMb: size })).max(5).nullable(),
   topMemoryProcesses: z.array(z.strictObject({ name: processName, memoryMb: size, memoryPercent: percent })).max(5).nullable(),
   storageSummary: z.strictObject({ usedPercent: percent, freeGb: size, approvedCacheMb: size.nullable() }).nullable(),
   networkSummary: z.strictObject({

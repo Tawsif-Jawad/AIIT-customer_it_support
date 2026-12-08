@@ -198,8 +198,9 @@ test('Memory collector parses Linux /proc/meminfo, macOS vm_stat + swapusage, an
     'vm.swapusage: total = 2048.00M  used = 1843.20M  free = 204.80M  (encrypted)'
   );
   assert.ok(macMem);
-  // 65,536 reclaimable 16KiB pages = 1 GiB available out of 16 GiB = 93.8% used; swap 90% used
-  assert.equal(macMem.usedPercent, 93.8);
+  // Minimal vm_stat (no anonymous pages): free + inactive + speculative = 57,344 16KiB pages = 0.875 GiB reusable
+  // of 16 GiB = 94.5% used. Purgeable pages are not counted twice. Swap 90% used.
+  assert.equal(macMem.usedPercent, 94.5);
   assert.equal(macMem.swapUsedPercent, 90);
 
   const winMem = await collectMemorySignal(

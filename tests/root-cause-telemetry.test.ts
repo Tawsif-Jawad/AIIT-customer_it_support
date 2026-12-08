@@ -36,6 +36,8 @@ for (const platform of ['macos', 'linux', 'windows'] as const) {
             { Name: 'evil.exe --token=DO_NOT_SEND', PercentProcessorTime: 1000, WorkingSet: 2048 },
           ]));
         }
+        // macOS prefers top; here top is unavailable, so ps is the fallback for both lists.
+        if (bin === '/usr/bin/top') return { exitCode: 1, stdout: '', stderr: 'unavailable' };
         assert.equal(bin, '/bin/ps');
         assert.deepEqual(args, ['-ww', '-A', '-o', 'pcpu=', '-o', 'rss=', '-o', 'comm=']);
         return result([
@@ -49,7 +51,8 @@ for (const platform of ['macos', 'linux', 'windows'] as const) {
     const readings = await collectTopProcesses(deps);
     assert.equal(readings.topCpuProcesses?.length, 5);
     assert.equal(readings.topMemoryProcesses?.length, 5);
-    assert.deepEqual(readings.topCpuProcesses![0], { name: 'Google Chrome Helper', cpuPercent: 40, memoryMb: 50 });
+    // Windows sums CPU over cores (normalised to 0-100); ps reports per-core % CPU like Activity Monitor.
+    assert.deepEqual(readings.topCpuProcesses![0], { name: 'Google Chrome Helper', cpuPercent: platform === 'windows' ? 40 : 80, memoryMb: 50 });
     assert.deepEqual(readings.topMemoryProcesses![0], { name: 'Editor', memoryMb: 300, memoryPercent: 14.6 });
     assert.doesNotMatch(JSON.stringify(readings), /Private|DO_NOT_SEND|personal|https|evil/);
   });
