@@ -281,6 +281,7 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
           <div class="nav-popover" id="nav-devices-items">
             <button class="tab-btn" data-tab="approvals" id="tab-btn-approvals" type="button" style="display:none;">Waiting for Approval</button>
             <button class="tab-btn" data-tab="terminal" id="tab-btn-terminal" type="button" style="display:none;">Terminal &amp; Automation</button>
+            <button class="tab-btn" data-tab="infra" id="tab-btn-infra" type="button" style="display:none;">Server Ops (Mail &amp; DNS)</button>
           </div>
         </details>
         <details class="nav-group" id="nav-reports" hidden>
@@ -489,6 +490,15 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
         </div>
       </section>
 
+      <!-- TAB: SERVER OPS — MAIL & DNS (IT_ADMIN & CTO ONLY; the API enforces every rule) -->
+      <section id="tab-infra" class="tab-panel" style="display: none;">
+        <div class="card">
+          <h2 id="infra-heading">Server Ops (Mail &amp; DNS)</h2>
+          <p id="infra-sub" style="color:var(--text-muted);font-size:0.9rem;margin-bottom:1rem;">Every change starts as a read-only dry-run with a snapshot. A different administrator approves it, the server change is verified afterwards, and it can be rolled back from the snapshot. Ask AIIT can only suggest these operations; it can never run or approve them.</p>
+          <div id="infra-root" data-testid="infra-root"></div>
+        </div>
+      </section>
+
       <!-- TAB: TERMINAL & AUTOMATION (IT_ADMIN & CTO ONLY) -->
       <section id="tab-terminal" class="tab-panel" style="display: none;">
         <div class="card">
@@ -604,7 +614,7 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
       const requestToken = authToken;
       const requestEpoch = sessionEpoch;
       const controller = new AbortController();
-      const aiSubmission = options.method === 'POST' && (path === '/api/ai/ask' || path === '/api/tickets');
+      const aiSubmission = options.method === 'POST' && (path === '/api/ai/ask' || path === '/api/tickets' || (path.startsWith('/api/infra/operations/') && (path.endsWith('/approve') || path.endsWith('/rollback'))));
       const timeout = setTimeout(() => controller.abort(), aiSubmission ? 45000 : 8000);
       const init = Object.assign({}, options, { headers, signal: controller.signal });
       delete init.acceptError;
@@ -765,6 +775,7 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
       document.body.classList.toggle('staff-workspace', isAdminOrCto);
       document.getElementById('tab-btn-approvals').style.display = isAdminOrCto ? 'inline-block' : 'none';
       document.getElementById('tab-btn-terminal').style.display = isAdminOrCto ? 'inline-block' : 'none';
+      document.getElementById('tab-btn-infra').style.display = isAdminOrCto ? 'inline-block' : 'none';
       document.getElementById('tab-btn-sla').style.display = isAdminOrCto ? 'inline-block' : 'none';
       document.getElementById('tab-btn-cto').style.display = isAdminOrCto ? 'inline-block' : 'none';
       document.getElementById('tab-btn-audit').style.display = isAdminOrCto ? 'inline-block' : 'none';
@@ -1020,6 +1031,7 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
       if (tabName === 'kb') loadPanel(loadKbTab, 'kb-container');
       if (tabName === 'approvals') loadPanel(loadApprovalsTab, 'approvals-container');
       if (tabName === 'terminal' && window.aiitTerminal) window.aiitTerminal.open();
+      if (tabName === 'infra' && window.aiitInfra) window.aiitInfra.open();
       if (tabName === 'sla') loadPanel(loadSlaAndReportTab, 'sla-status-container');
       if (tabName === 'cto') renderCtoDashboard().catch(error => showFeedback(error.message, 'error'));
       if (tabName === 'audit') loadPanel(loadAuditTab, 'audit-logs-container');
@@ -1037,7 +1049,8 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
   <script src="/assets/insights.js"></script>
   <script src="/assets/kb-manage.js"></script>
   <script src="/assets/assistant.js"></script>
-  <script src="/assets/terminal.js"></script>${embedParent ? '\n  <script src="/assets/workstation-embed.js"></script>' : ''}
+  <script src="/assets/terminal.js"></script>
+  <script src="/assets/infra-ops.js"></script>${embedParent ? '\n  <script src="/assets/workstation-embed.js"></script>' : ''}
 </body>
 </html>`;
 }
@@ -1101,6 +1114,7 @@ export function createWebServer(apiTargetUrl = API_URL, synthetic = false): http
       '/assets/insights.js': ['insights.js', 'text/javascript'],
       '/assets/safe-fix.js': ['safe-fix.js', 'text/javascript'],
       '/assets/kb-manage.js': ['kb-manage.js', 'text/javascript'],
+      '/assets/infra-ops.js': ['infra-ops.js', 'text/javascript'],
       '/assets/enrollment.js': ['enrollment.js', 'text/javascript'],
       '/assets/workstation-embed.js': ['workstation-embed.js', 'text/javascript'],
       '/assets/workstation-embed.css': ['workstation-embed.css', 'text/css'],
@@ -1219,7 +1233,8 @@ export function createWebServer(apiTargetUrl = API_URL, synthetic = false): http
       );
       const isStream = pathname.endsWith('/stream');
       const aiSubmission = req.method === 'POST' && (pathname === '/api/ai/ask' || pathname === '/api/tickets' ||
-        pathname === '/api/workstation/api/ai/ask' || pathname === '/api/workstation/api/tickets');
+        pathname === '/api/workstation/api/ai/ask' || pathname === '/api/workstation/api/tickets' ||
+        /^\/api\/infra\/operations\/[^/]+\/(?:approve|rollback)$/.test(pathname));
       res.once('close', () => { if (!res.writableFinished) proxyReq.destroy(); });
       proxyReq.setTimeout(aiSubmission ? 43000 : isStream ? 35000 : 10000, () => proxyReq.destroy(new Error('Backend request timed out')));
       proxyReq.on('error', () => {

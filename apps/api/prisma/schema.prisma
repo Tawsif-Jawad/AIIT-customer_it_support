@@ -742,3 +742,19 @@ model AIDailyBudget {
   spent    BigInt @default(0)
   reserved BigInt @default(0)
 }
+
+// Tier 2 server operations (mail / DNS). Written only by apps/api/src/infra-ops.ts with standalone statements
+// and a compare-and-set on generation, never inside a business transaction or across an adapter call.
+model InfraOperation {
+  id         String   @id
+  sbuId      String
+  kind       String
+  status     String
+  generation Int      @default(0)
+  data       Json
+  createdAt  DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt  DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([sbuId, createdAt])
+  @@index([createdAt])
+}

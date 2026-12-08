@@ -1234,6 +1234,7 @@ function updateWorkspaceBreadcrumb(name) {
     notifications: mod ? mod.t('navNotifications') : 'Notifications',
     approvals: mod ? mod.t('navApprovals') : 'Waiting for Approval',
     terminal: mod ? mod.t('navTerminal') : 'Terminal & Automation',
+    infra: isBn ? 'সার্ভার অপারেশন (মেইল ও DNS)' : 'Server Ops (Mail & DNS)',
     sla: mod ? mod.t('navReports') : 'Reports',
     cto: mod ? mod.t('navCtoReview') : 'CTO Review',
     audit: mod ? mod.t('navActivityHistory') : 'Activity History',
@@ -2256,7 +2257,7 @@ function arrangeWorkspaceNavigation(isStaff) {
   const locations = isStaff ? {
     'nav-primary': ['dashboard', 'tickets'],
     'nav-support-items': ['assistant', 'notifications', 'create', 'kb', 'catalog', 'profile'],
-    'nav-devices-items': ['assets', 'approvals', 'terminal'],
+    'nav-devices-items': ['assets', 'approvals', 'terminal', 'infra'],
   } : {
     'nav-primary': ['dashboard', 'assistant', 'tickets', 'notifications'],
     'nav-more-items': ['create', 'assets', 'kb', 'catalog', 'profile'],

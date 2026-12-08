@@ -15,7 +15,9 @@ test('generated browser JavaScript parses, AIIT renders without JS, requests hav
   assert.match(html, /<span class="brand-badge">AIIT<\/span>/);
   assert.doesNotMatch(html.match(/<section id="login-section"[^>]*>/)![0], /display: none/);
   assert.match(script, /controller.abort\(\), aiSubmission \? 45000 : 8000/);
-  assert.match(script, /options.method === 'POST' && \(path === '\/api\/ai\/ask' \|\| path === '\/api\/tickets'\)/);
+  assert.match(script, /options.method === 'POST' && \(path === '\/api\/ai\/ask' \|\| path === '\/api\/tickets' \|\|/);
+  // Tier 2 approve / rollback run a bounded server change and its verification, so they share the longer deadline.
+  assert.match(script, /path.startsWith\('\/api\/infra\/operations\/'\) && \(path.endsWith\('\/approve'\) \|\| path.endsWith\('\/rollback'\)\)\)\);/);
 });
 
 test('production rejects development identity enumeration and email-only sign-in', async () => {

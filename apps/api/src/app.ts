@@ -23,6 +23,7 @@ import http from 'node:http';
 import { authenticatedForwarders, configuredOrigin, directOrigin } from '../../../packages/shared/src/ingress.ts';
 import { LocalAbuseCounter, abusePolicy, checkAbuse, type AbuseCounter } from './abuse-control.ts';
 import crypto from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   type RoleName,
   type Ticket,
@@ -90,6 +91,8 @@ import { BOUNDED_CLEANUP, checkApproverIndependence, entryForDevice, getRegistry
 import {EnterpriseAuthAdapter,JsonAuthenticationRepository,readEnterpriseSettings,cookieValue,sessionDigest,csrfForSession,secureEqual} from './enterprise-auth.ts';
 
 import { SessionPersistenceError, type AuthenticationRepository, type LoginFlowStore } from './enterprise-auth.ts';
+import { INFRA_ROLES, InfraOperationsService, InfraOpError, type InfraOpsOptions } from './infra-ops.ts';
+import type { InfraOperation } from '../../../packages/shared/src/infra-runbooks.ts';
 
 export interface AppInstance<Store extends RequestStore = EnterpriseDataStore> {
   server: http.Server;
@@ -110,6 +113,8 @@ export interface AppInstance<Store extends RequestStore = EnterpriseDataStore> {
   mailboxProvisioner: UnconfiguredMailboxProvisioningAdapter;
   queueProcessor: NotificationQueueProcessor;
   terminalService: TerminalExecutionService;
+  /** Tier 2 server operations (mail / DNS) behind dry-run, independent approval, verification and rollback. */
+  infra: InfraOperationsService;
 }
 
 function redactValue(value: unknown): any {
@@ -134,7 +139,9 @@ export function createServer<Store extends RequestStore>(
   automation?: { repository: AutomationRepository; transaction(): Prisma.TransactionClient; admit(input: AutomationAdmission): void },
   aiOptions?: { aiRuntime?: RuntimeAIOrchestrator; aiState?: AIRuntimeStateStore;
     /** Injected Tier 1 probe transports (tests stay offline; production uses node:dns / node:net). */
-    tier1?: { resolver?: DnsResolverLike; probe?: PortProbe; lookup?: HostLookup; allowPrivateForTests?: boolean } },
+    tier1?: { resolver?: DnsResolverLike; probe?: PortProbe; lookup?: HostLookup; allowPrivateForTests?: boolean };
+    /** Tier 2 server operations: an injected service, or options (repository / adapters) for the built-in one. */
+    infra?: InfraOperationsService | Omit<InfraOpsOptions, 'audit'> },
 ): AppInstance<Store> {
   if (process.env.MAIL_PROVIDER && process.env.MAIL_PROVIDER !== 'mock') throw new Error(durableAuth ? 'POSTGRES_REQUIRES_MOCK_MAIL' : 'JSON_MODE_REQUIRES_MOCK_MAIL');
   const ingress = authenticatedForwarders(process.env.API_TRUSTED_PROXY_IPS, process.env.API_PROXY_TOKEN);
@@ -4251,6 +4258,30 @@ export function createServer<Store extends RequestStore>(
       tail = new Promise<void>(resolve => { done = resolve; });
       await previous;
     };
+    if (pathname === '/api/infra/status' || pathname === '/api/infra/operations' || pathname === '/api/infra/dry-run' || pathname.startsWith('/api/infra/operations/')) {
+      // Tier 2: authenticate in a rolled-back read, then run adapters with no transaction or serial slot held.
+      let payload: Record<string, unknown>;
+      try { payload = await body; } catch (err) {
+        sendError(res, String(err).includes('1MB') ? 413 : 400, 'VALIDATION_ERROR', 'Invalid or oversized JSON request.');
+        return;
+      }
+      if (!infraOriginAllowed(req, method)) { sendError(res, 403, 'ORIGIN_DENIED', 'A verified same-origin request is required.'); return; }
+      const token = isDevelopmentAuthEnabled() ? extractSessionToken(req) : null;
+      let actor = null as User | null;
+      await acquireSerialSlot();
+      try {
+        await store.transaction(async () => {
+          const user = await extractAuthenticatedUser(req);
+          if (user && matchesWorkstation(user, req)) actor = user;
+          return false; // read-only: roll back
+        }, { pathname: '/api/infra/preflight', method: 'GET', developmentSessionDigest: postgres && token ? sessionDigest(token) : undefined });
+      } catch {
+        sendError(res, 503, 'PERSISTENCE_FAILURE', 'The request could not be authenticated right now.');
+        return;
+      } finally { done?.(); done = undefined; }
+      await handleInfra(res, method, pathname, payload, actor, clientIp);
+      return;
+    }
     if (method === 'POST' && pathname === '/api/ai/ask') {
       // Tier 1 DNS / mail probes: read who is asking in a rolled-back transaction, then probe with no transaction held.
       const token = isDevelopmentAuthEnabled() ? extractSessionToken(req) : null;
@@ -4451,6 +4482,74 @@ export function createServer<Store extends RequestStore>(
         'PERSISTENCE_FAILURE', 'Operation was not committed. Retry after recovery or contention clears.');
     } finally { bodies.delete(req); done?.(); }
   };
+
+  // ---- Tier 2 server operations -------------------------------------------------------------------------------
+  /** Audit rows are written in their own short committed transaction (JSON mode: under the serial slot). */
+  async function infraAudit(event: { action: string; operation: InfraOperation; actor: { id: string }; details?: Record<string, unknown> }, ipAddress?: string) {
+    const write = async () => {
+      await store.transaction(async () => {
+        const actor = store.getState().users.find(user => user.id === event.actor.id) ?? null;
+        recordAudit({ actor, action: event.action, resource: 'InfraOperation', resourceId: event.operation.id, sbuId: event.operation.sbuId, ipAddress,
+          details: { kind: event.operation.kind, status: event.operation.status, adapterMode: event.operation.adapterMode, requiredRole: event.operation.requiredRole,
+            manifestDigest: event.operation.manifestDigest, params: event.operation.params, ...event.details } });
+        return true;
+      }, { pathname: '/api/infra/audit', method: 'POST' });
+    };
+    if (postgres) { await write(); return; }
+    const previous = tail;
+    let release!: () => void;
+    tail = new Promise<void>(resolve => { release = resolve; });
+    await previous;
+    try { await write(); } finally { release(); }
+  }
+  const infraIp = new AsyncLocalStorage<string>();
+  const infra = aiOptions?.infra instanceof InfraOperationsService ? aiOptions.infra
+    : new InfraOperationsService({ ...(aiOptions?.infra ?? {}), audit: event => infraAudit(event, infraIp.getStore()) });
+
+  /** Any sent Origin must be permitted (as in the main router); writes also need the cookie / CSRF preconditions. */
+  function infraOriginAllowed(req: http.IncomingMessage, method: string) {
+    const origin = req.headers.origin;
+    if (origin) {
+      const sameOrigin = publicOrigin ?? directOrigin(req.headers.host, !!(req.socket as { encrypted?: boolean }).encrypted);
+      const allowed = process.env.AUTH_MODE === 'oidc' ? origin === enterpriseAuth?.publicUrl
+        : origin === sameOrigin || (!!process.env.CORS_ORIGIN && process.env.CORS_ORIGIN !== '*' && origin === process.env.CORS_ORIGIN);
+      if (!allowed) return false;
+    }
+    return method === 'GET' || preflightOriginAllowed(req);
+  }
+
+  async function handleInfra(res: http.ServerResponse, method: string, pathname: string, body: Record<string, unknown>, user: User | null, clientIp: string) {
+    if (!user) { sendError(res, 401, 'UNAUTHORIZED', 'Authentication required.'); return; }
+    if (!INFRA_ROLES.has(user.roleName)) {
+      try {
+        await infraAudit({ action: 'UNAUTHORIZED_INFRA_OPERATION_ATTEMPT', actor: user,
+          operation: { id: pathname.split('/')[4] ?? 'n/a', kind: 'n/a', sbuId: user.sbuId, status: 'n/a' } as unknown as InfraOperation, details: { method, pathname } }, clientIp);
+      } catch { /* the 403 stands even if the audit write fails */ }
+      sendError(res, 403, 'FORBIDDEN', 'Only IT administrators and the CTO can run server operations.');
+      return;
+    }
+    const actor = { id: user.id, roleName: user.roleName, sbuId: user.sbuId };
+    const action = /^\/api\/infra\/operations\/([^/]+)\/(approve|reject|rollback)$/.exec(pathname);
+    try {
+      await infraIp.run(clientIp, async () => {
+        if (method === 'GET' && pathname === '/api/infra/status') { sendJson(res, 200, infra.status()); return; }
+        if (method === 'GET' && pathname === '/api/infra/operations') { sendJson(res, 200, { status: infra.status(), operations: await infra.list(actor) }); return; }
+        if (method === 'POST' && pathname === '/api/infra/dry-run') { sendJson(res, 201, { operation: await infra.dryRun(actor, body) }); return; }
+        if (method === 'POST' && action) {
+          const [, id, verb] = action;
+          const operation = verb === 'approve' ? await infra.approve(actor, id!, body)
+            : verb === 'reject' ? await infra.reject(actor, id!, body) : await infra.rollback(actor, id!);
+          sendJson(res, 200, { operation });
+          return;
+        }
+        sendError(res, 404, 'NOT_FOUND', 'Unknown server operation route.');
+      });
+    } catch (error) {
+      if (error instanceof InfraOpError) { sendError(res, error.status, error.code, error.message); return; }
+      logStructured('ERROR', 'INFRA_OPERATION_ERROR', { code: error instanceof Error ? error.message.slice(0, 120) : 'unknown' });
+      sendError(res, 500, 'INFRA_OPERATION_ERROR', 'The server operation could not be completed.');
+    }
+  }
 
   /** The probe a message needs only when it is a DNS or mail check (network I/O); device topics are read in the route. */
   /** A pure device reading question, unless it names a domain to check ("check DNS for acme.com" is a DNS probe). */
@@ -4730,5 +4829,6 @@ export function createServer<Store extends RequestStore>(
     mailboxProvisioner,
     queueProcessor,
     terminalService,
+    infra,
   };
 }

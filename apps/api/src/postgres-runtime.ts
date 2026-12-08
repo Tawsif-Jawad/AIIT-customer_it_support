@@ -14,6 +14,9 @@ export async function createPostgresApiServer(client: PrismaClient, fixture?: Sy
   const { PostgresAIStateStore } = await import('./postgres-ai-state.ts');
   // Every replica shares AI cache, circuit breaker and daily budget through this database.
   const aiState = aiOptions?.aiState ?? new PostgresAIStateStore(client);
+  const { PostgresInfraOperationRepository } = await import('./infra-ops.ts');
+  // Tier 2 operation records are shared by every replica, so an approval on one replica sees a dry-run from another.
+  const infra = aiOptions?.infra ?? { repository: new PostgresInfraOperationRepository(client) };
   try { await client.$queryRaw`SELECT epoch FROM "AIStateEpoch" WHERE id = 'knowledge'`; }
   catch { throw new Error('POSTGRES_UNAVAILABLE_OR_SCHEMA_NOT_READY'); }
   if (fixture && process.env.NODE_ENV !== 'test') throw new Error('AUTOMATION_REQUIRES_SYNTHETIC_HARNESS');
@@ -21,7 +24,7 @@ export async function createPostgresApiServer(client: PrismaClient, fixture?: Sy
   const store = new PostgresRequestStore(client, repository);
   const app = createServer(() => store, new PostgresAuthenticationRepository(() => store.transactionClient), await postgresAbuseCounter(client), postgresLoginFlows(client), repository && {
     repository, transaction: () => store.transactionClient, admit: input => store.queueAutomationAdmission(input),
-  }, { ...aiOptions, aiState });
+  }, { ...aiOptions, aiState, infra });
   // Reconcile any stranded RUNNING/DISPATCHED/VERIFYING terminal jobs in PostgreSQL across server restarts without auto-replaying repairs
   await client.terminalExecutionJob.updateMany({
     where: { status: { in: ['DISPATCHED', 'RUNNING', 'VERIFYING'] } },

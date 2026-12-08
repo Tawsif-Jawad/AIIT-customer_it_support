@@ -702,3 +702,6 @@ body.app-page {
 @keyframes aiit-safe-fix-spin{to{transform:rotate(360deg)}}
 @media(max-width:600px){.safe-fix-actions button{flex:1}}
 @media(prefers-reduced-motion:reduce){.safe-fix-card,.safe-fix-spinner{animation:none}}
+
+/* Server Ops (Mail & DNS): dry-run snapshot / verification previews. */
+.infra-json { max-height: 18rem; overflow: auto; font-size: 0.78rem; background: var(--surface-2, rgba(127,127,127,0.08)); padding: 0.6rem; border-radius: 6px; white-space: pre-wrap; word-break: break-word; }

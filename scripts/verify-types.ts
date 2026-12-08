@@ -14,7 +14,7 @@ import { createWebServer, getPortalHtml } from '../apps/web/src/server.ts';
 
 new vm.Script(getPortalHtml().match(/<script>([\s\S]*?)<\/script>/)![1]);
 
-for (const asset of ['public.js', 'i18n.js', 'portal.js', 'assistant.js', 'terminal.js']) new vm.Script(fs.readFileSync(new URL('../apps/web/public/' + asset, import.meta.url), 'utf8'));
+for (const asset of ['public.js', 'i18n.js', 'portal.js', 'assistant.js', 'terminal.js', 'infra-ops.js']) new vm.Script(fs.readFileSync(new URL('../apps/web/public/' + asset, import.meta.url), 'utf8'));
 
 assert.ok(shared.ALLOWED_TICKET_TRANSITIONS, 'Shared state transitions must be defined');
 assert.equal(typeof shared.signAgentTelemetryEnvelope, 'function', 'Telemetry envelope signer must be exported');
