@@ -179,6 +179,10 @@ export function normalizeLocalAdvisory(raw: unknown): unknown {
     out.clarifyingQuestion = asked?.length ? asked[asked.length - 1]!.trim()
       : supportLanguages.includes(out.language as SupportLanguage) ? emptyQuestion[out.language as SupportLanguage] : null;
   }
+  // A citation repeated ("K1","K1") says nothing more: keep each alias once.
+  if (Array.isArray(out.citedEvidence)) out.citedEvidence = [...new Set(out.citedEvidence as unknown[])];
+  // An abstention grounds nothing, so a citation the model attached to it is dropped (ABSTAIN stays ABSTAIN).
+  if (out.disposition === 'ABSTAIN' && Array.isArray(out.citedEvidence)) out.citedEvidence = [];
   // The grammar caps text length, which can stop the answer mid-word: keep its complete sentences only.
   if (typeof out.answer === 'string') out.answer = completeSentences(out.answer);
   // One focused question: keep the first when the model asked several.

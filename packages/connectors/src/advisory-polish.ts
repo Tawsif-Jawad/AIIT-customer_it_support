@@ -194,11 +194,21 @@ export function stripAliases(text: string): string {
     .replace(/\s*\b(?:excerpt\s+)?K[1-5]\b\s*,?/gi, ' ').replace(/\s{2,}/g, ' ').replace(/\s+([.,!?।])/g, '$1').trim();
 }
 
+/**
+ * Han, kana and Hangul never belong in AIIT replies (English, Bangla or Banglish); a Qwen base model occasionally
+ * leaks a stray word such as "渠道". Removes those characters and the spacing they leave; Bangla and Latin are untouched.
+ */
+const foreignScript = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u303F\uFF01-\uFF0E\uFF10-\uFF1E\uFF20-\uFF60]+/gu;
+export function stripForeignScript(text: string): string {
+  if (!new RegExp(foreignScript.source, 'u').test(text)) return text;
+  return text.replace(foreignScript, ' ').replace(/[ \t]{2,}/g, ' ').replace(/\s+([.,!?।])/g, '$1').replace(/\(\s*\)/g, '').trim();
+}
+
 export function polishAdvisory(advisory: SupportAdvisory, context: { employeeText: string; language: SupportLanguage },
   onReport?: (report: PolishReport) => void): SupportAdvisory {
   const symptom = symptomOf(context.employeeText);
   let termFixes = 0;
-  const terms = (text: string) => { const fixed = normalizeTechTerms(text); termFixes += fixed.fixes; return fixed.text; };
+  const terms = (text: string) => { const fixed = normalizeTechTerms(stripForeignScript(text)); termFixes += fixed.fixes; return fixed.text; };
   const clean = (text: string) => onTopicText(terms(stripInternalCodes(stripAliases(text))), symptom, context.employeeText);
   const question = advisory.clarifyingQuestion ? terms(stripInternalCodes(stripAliases(advisory.clarifyingQuestion))) : '';
   const modelAnswer = clean(advisory.answer);
@@ -274,14 +284,37 @@ const vagueQuestion: Record<SupportLanguage, string> = {
   banglish: 'Kon app ba device kaj korche na, ar screen e ki dekhchen?',
 };
 
+/** Words that carry no subject: "It is not working again", "abar kaj korche na", "আবার কাজ করছে না". */
+const fillerWords = new Set([
+  'it', 'its', 'is', 'was', 'are', 'be', 'been', 'am', 'not', 'no', 'working', 'work', 'works', 'worked', 'again', 'still', 'help', 'please',
+  'pls', 'plz', 'the', 'a', 'an', 'my', 'me', 'i', 'im', 'this', 'that', 'same', 'problem', 'problems', 'issue', 'issues', 'error', 'broken',
+  'fix', 'can', 'could', 'you', 'someone', 'anyone', 'now', 'today', 'yesterday', 'and', 'or', 'but', 'so', 'very', 'really', 'keeps', 'keep',
+  'stopped', 'stop', 'doesn', 'does', 'do', 'don', 'dont', 'won', 'wont', 'isn', 'cant', 't', 's', 'hi', 'hello', 'hey', 'thanks', 'thank',
+  'sir', 'madam', 'what', 'why', 'how', 'happened', 'happening', 'there', 'something', 'anything', 'thing', 'of', 'to', 'in', 'on', 'at',
+  'with', 'for', 'up', 'just', 'also', 'too', 'urgent', 'asap', 'again', 'any', 'all', 'ok', 'okay', 'right', 'properly', 'fine',
+  'bhai', 'vai', 'apu', 'ami', 'amar', 'eta', 'oita', 'abar', 'kaj', 'korche', 'korchena', 'na', 'hocche', 'hochhe', 'ki', 'keno', 'kivabe',
+  'ektu', 'korun', 'koren', 'dekhben', 'dekhun', 'kichu', 'thik', 'moto', 'hoy', 'hoyna', 'hoina', 'ase', 'ache', 'ekhono', 'akhono',
+  'shomossa', 'somossa', 'kore', 'dite', 'parben', 'assalamualaikum', 'salam',
+  'আবার', 'কাজ', 'করছে', 'না', 'এটা', 'এটি', 'আমার', 'সমস্যা', 'হচ্ছে', 'কেন', 'কী', 'কি', 'একটু', 'দেখুন', 'সাহায্য', 'করুন', 'ঠিক',
+  'মতো', 'মত', 'এখনও', 'এখনো', 'ভাই', 'আপু', 'প্লিজ', 'দয়া', 'করে', 'হয়', 'হয়না',
+]);
+
+/** True when the words name something concrete (an app, device, file, error text) beyond filler. */
+export function namesSubject(text: string): boolean {
+  return (text.normalize('NFC').toLowerCase().match(/[\p{L}\p{M}]+/gu) ?? []).some(word => !fillerWords.has(word));
+}
+
 /**
  * Conversation only: when the employee has not named any symptom, checks would be guesses, so ask one
- * question instead. Only ever moves toward more caution (never away from escalation or abstention).
+ * question instead. A cited guide is kept only when the employee named something it could be about; for
+ * "It is not working again" any guide is a guess too. Only ever moves toward more caution (never away from
+ * escalation or abstention).
  */
 export function askWhenVague(advisory: SupportAdvisory, transcript: string, language: SupportLanguage): SupportAdvisory {
-  if (symptomOf(transcript) || advisory.citedEvidence.length || !['SELF_HELP', 'READ_ONLY_CHECKS'].includes(advisory.disposition)) return advisory;
+  if (symptomOf(transcript) || !['SELF_HELP', 'READ_ONLY_CHECKS'].includes(advisory.disposition)) return advisory;
+  if (advisory.citedEvidence.length && namesSubject(transcript)) return advisory;
   return {
-    ...advisory, disposition: 'NEEDS_CLARIFICATION', answer: vagueAnswer[language], readOnlyChecks: [], hypotheses: [],
+    ...advisory, disposition: 'NEEDS_CLARIFICATION', answer: vagueAnswer[language], readOnlyChecks: [], hypotheses: [], citedEvidence: [],
     clarifyingQuestion: advisory.clarifyingQuestion ?? vagueQuestion[language],
   };
 }

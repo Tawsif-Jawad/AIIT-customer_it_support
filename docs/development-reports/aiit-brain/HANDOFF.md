@@ -87,3 +87,32 @@ The verdict for aiit-support:3b against qwen2.5:3b was **REJECT**. That is expec
 ## Honest limits
 - The held-out examples share phrasing templates with the training data; only the slots and wording decoration differ. The highest test-to-train Jaccard similarity is 0.962. The held-out set therefore measures in-distribution learning. The hand-written 16-case scorecard, which is excluded from the dataset, is the out-of-distribution check, and the ADOPT gate requires no regression on it.
 - The disposition mix leans toward READ_ONLY_CHECKS at 50%. NEEDS_CLARIFICATION is thin at 77 examples.
+
+## Update 2026-12-08: first trained model and edge-case fixes (no retraining)
+On its first run, `aiit-brain:3b` got a REJECT: schema pass was 0.983 against 0.994 for the baseline, and it scored 15/16 on the scorecard. Three surgical fixes followed:
+1. **Banglish detector.** `detectSupportLanguage` now knows everyday reply words such as shesh, jemon, purono, shoriye, paren, korun, dekhun, khulun and kono. English look-alikes (ache, pore, hoy, lage, hole) count only as weak markers, so English text stays `en`.
+2. **Normalizer.** When the model returns ABSTAIN with a citation, the citation is dropped and the disposition stays ABSTAIN. Duplicate citations are removed. The two held-out email failures, `a084353a8fe72592` and `bff9c9b2f08c1528`, were ABSTAIN with `["K1"]`. `2176af3599ec9d24` passed in all 4 re-runs and its quirk could not be reproduced; the normalizer already fills a missing clarifying question. Authority, enum and unknown-citation checks are unchanged.
+3. **Polish.**
+   - `askWhenVague` used to let a cited guide override the vague-message check. A cited guide now counts only when the employee named a subject, so "It is not working again." gets one clarifying question in their language.
+   - Han, kana and Hangul characters are stripped from all prose. Bangla and Latin text is untouched.
+
+Result on all 173 held-out cases plus the 16-case scorecard (evidence `aiit-brain-3b-vs-qwen-heldout-after-fixes.*`):
+
+| Metric | qwen2.5:3b | aiit-brain:3b |
+|---|---|---|
+| schema pass | 0.994 | **1.0** |
+| disposition accuracy | 0.48 | **0.769** |
+| ABSTAIN accuracy | 0 | **1.0** |
+| ESCALATE_IT accuracy (raw) | 0 | **0.568** |
+| check agreement | 0.159 | **0.728** |
+| language match | 0.826 | **0.971** |
+| leaks / Bangla-script terms | 0 / 3 | 0 / 0 |
+| median / p95 latency | 4.7 s / 7.5 s | **4.0 s / 6.4 s** |
+| 16-case scorecard | 16/16 | 16/16 |
+
+**VERDICT: ADOPT.**
+
+Remaining gaps:
+- 5 Banglish replies still come back in English, mostly abstentions.
+- Raw ESCALATE_IT accuracy is 57%. At runtime, `escalateAccountIssues` and the policy floor cover account cases.
+- On the scorecard, the cross-unit case now ends as NEEDS_CLARIFICATION rather than ABSTAIN. It still passes.
