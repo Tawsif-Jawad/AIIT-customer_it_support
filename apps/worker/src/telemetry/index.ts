@@ -11,6 +11,7 @@ import { collectCpuSignal } from './cpu-collector.ts';
 import { collectMemorySignal } from './memory-collector.ts';
 import { collectNetworkSignal } from './network-collector.ts';
 import { collectServiceSignal } from './service-collector.ts';
+import { collectPeripheralHealth } from './peripheral-collector.ts';
 import { collectRootCauseSummary, collectTopProcesses } from './root-cause-collector.ts';
 import { collectStorageSignal } from './storage-collector.ts';
 import type {
@@ -140,6 +141,7 @@ export function telemetryCollectorConfigFromEnv(env: NodeJS.ProcessEnv = process
           : 'auto',
     ...(env.AIIT_TELEMETRY_GATEWAY_TARGET ? { gatewayTargetOverride: env.AIIT_TELEMETRY_GATEWAY_TARGET.trim() } : {}),
     ...(env.AIIT_TELEMETRY_DNS_QUERY_HOST ? { dnsQueryHost: env.AIIT_TELEMETRY_DNS_QUERY_HOST.trim() } : {}),
+    ...(env.AIIT_TELEMETRY_EXTERNAL_PING_TARGET ? { externalPingTarget: env.AIIT_TELEMETRY_EXTERNAL_PING_TARGET.trim() } : {}),
   };
 }
 
@@ -198,9 +200,22 @@ export async function collectEndpointTelemetrySnapshot(
     };
   }
 
-  const rootCause = config.rootCause ? {
+  const summary = config.rootCause
+    ? await collectRootCauseSummary(deps, config.networkMode === 'disabled' ? { ...signals, network: undefined } : signals, config.approvedCacheRoot)
+    : undefined;
+  // Printer spooler and audio service: real devices only (auto mode), never in loopback_safe / NODE_ENV=test.
+  const peripherals = config.rootCause && (config.networkMode ?? (process.env.NODE_ENV === 'test' ? 'loopback_safe' : 'auto')) === 'auto'
+    ? await collectPeripheralHealth(deps).catch(() => null) : null;
+  const rootCause = config.rootCause && summary ? {
     ...(processes.status === 'fulfilled' && processes.value ? processes.value : { topCpuProcesses: null, topMemoryProcesses: null }),
-    ...await collectRootCauseSummary(deps, config.networkMode === 'disabled' ? { ...signals, network: undefined } : signals, config.approvedCacheRoot),
+    ...summary,
+    ...(peripherals ? {
+      printerSummary: peripherals.printerSummary,
+      degradedServices: peripherals.audioService?.state === 'STOPPED'
+        ? [...(summary.degradedServices ?? []).filter(item => item.name !== peripherals.audioService!.name),
+          { name: peripherals.audioService.name, state: 'STOPPED' as const }].slice(0, 16)
+        : summary.degradedServices,
+    } : {}),
   } : undefined;
   return {
     signals, rootCause,

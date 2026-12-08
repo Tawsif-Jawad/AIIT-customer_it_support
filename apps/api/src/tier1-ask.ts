@@ -1,0 +1,209 @@
+/**
+ * Ask AIIT front door for Tier 1 diagnostics: decides which read-only probe an employee's message needs and turns a
+ * probe report into a short, plain answer plus a structured drawer. English and Bangla script; Banglish input is
+ * understood and answered in clear English so readings are never garbled.
+ */
+import { symptomOf } from '../../../packages/connectors/src/advisory-polish.ts';
+import { detectSupportLanguage } from '../../../packages/shared/src/ai-orchestrator-contract.ts';
+import {
+  NETWORK_THRESHOLDS, validatePublicHostname,
+  type DnsTroubleshootReport, type MailPortReport, type PeripheralReport, type SlowInternetReport,
+} from './tier1-diagnostics.ts';
+
+export type Tier1Topic = 'network' | 'dns' | 'email' | 'printer' | 'audio';
+export interface Tier1Plan { topic: Tier1Topic; domain: string | null; mailHost: string | null }
+
+const audioWords = /\b(?:sound|audio|speakers?|headphones?|headset|earphones?|mic|microphone|volume|awaz|awaj|shobdo|sobdo)\b|শব্দ|সাউন্ড|অডিও|স্পিকার|মাইক|হেডফোন/i;
+const mailProblem = /\b(?:not sending|can'?t send|cannot send|won'?t send|not going|not receiving|not arriving|slow|stuck|outbox|bounc\w*|port|smtp|imap|tls|ssl|delay\w*|timeout|time[sd]? out|jacche na|jay na|jaccena|ashe na|ashche na|asche na|pathano jacche na)\b|যাচ্ছে না|আসছে না|পাঠানো যাচ্ছে না|ধীর|স্লো/i;
+const accountWords = /\b(?:password|passcode|sign[- ]?in|log[- ]?in|account|permission|access|unlock|locked|mfa|otp)\b|পাসওয়ার্ড|অ্যাকাউন্ট/i;
+const fileExtension = /\.(?:pdf|docx?|xlsx?|pptx?|txt|csv|png|jpe?g|gif|zip|exe|msi|dmg|pkg|json|log|html?)$/i;
+
+/** Public domains named in the message: bare hostnames and the domain part of email addresses. */
+export function domainsIn(text: string): string[] {
+  const found = [...text.matchAll(/(?:[a-z0-9-]+\.)+[a-z]{2,63}\b/gi)].map(match => match[0])
+    .filter(candidate => !fileExtension.test(candidate))
+    .map(candidate => validatePublicHostname(candidate)).filter((host): host is string => !!host);
+  return [...new Set(found)].slice(0, 3);
+}
+
+/**
+ * Which probe this message needs, or null for the model. The symptom comes from the latest message, or from earlier
+ * employee turns when it names none ("still the same").
+ */
+export function planTier1(message: string, history: string[] = [], env: NodeJS.ProcessEnv = process.env): Tier1Plan | null {
+  const text = message.normalize('NFC');
+  if (!text.trim() || text.length > 600 || accountWords.test(text)) return null;
+  const symptom = symptomOf(text) ?? (audioWords.test(text) ? null : symptomOf(history.join('\n')));
+  const domains = domainsIn(text);
+  const mailHost = domains.find(host => /^(?:smtp|mail|imap|outlook|exchange|mx\d*)\./.test(host)) ?? null;
+  const domain = domains.find(host => host !== mailHost) ?? (mailHost ? mailHost.split('.').slice(1).join('.') : null);
+  if (/\bdns\b|ডিএনএস/i.test(text) && domain) return { topic: 'dns', domain, mailHost: null };
+  if (symptom === 'email' && mailProblem.test(text)) {
+    const corporateDomain = validatePublicHostname(env.AIIT_CORPORATE_MAIL_DOMAIN ?? '');
+    const corporateHost = validatePublicHostname(env.AIIT_CORPORATE_MAIL_HOST ?? '');
+    const target = domain ?? corporateDomain;
+    const host = mailHost ?? corporateHost;
+    return target || host ? { topic: 'email', domain: target, mailHost: host } : null;
+  }
+  if (symptom === 'printer') return { topic: 'printer', domain: null, mailHost: null };
+  if (audioWords.test(text)) return { topic: 'audio', domain: null, mailHost: null };
+  if (symptom === 'network') return { topic: 'network', domain: null, mailHost: null };
+  return null;
+}
+
+/** Deterministic answers are written in English or Bangla script; Banglish is answered in plain English. */
+export function tier1Language(message: string): 'en' | 'bn' {
+  return detectSupportLanguage(message) === 'bn' ? 'bn' : 'en';
+}
+
+type Lang = 'en' | 'bn';
+const ms = (value: number | null | undefined) => typeof value === 'number' ? `${Math.round(value * 10) / 10} ms` : 'n/a';
+const pct = (value: number | null | undefined) => typeof value === 'number' ? `${Math.round(value * 10) / 10}%` : 'n/a';
+const pick = (lang: Lang, en: string, bn: string) => lang === 'bn' ? bn : en;
+
+export interface Tier1Answer {
+  answer: string;
+  escalate: boolean;
+  severity: 'LOW' | 'MEDIUM' | 'HIGH';
+  confirmedFacts: string[];
+  diagnosticReport: { probe: string; verdict: string; title: string; text: string; suggestedRepair: { id: string; label: string } | null; data: unknown };
+}
+
+const thresholdLine = (lang: Lang) => pick(lang,
+  `IT thresholds: ping < ${NETWORK_THRESHOLDS.latencyMs} ms, jitter < ${NETWORK_THRESHOLDS.jitterMs} ms, packet loss 0%.`,
+  `আইটি সীমা: ping < ${NETWORK_THRESHOLDS.latencyMs} ms, jitter < ${NETWORK_THRESHOLDS.jitterMs} ms, packet loss 0%।`);
+
+export function composeSlowInternet(report: SlowInternetReport, lang: Lang): Tier1Answer {
+  const m = report.measured;
+  const gw = `${ms(m.gatewayLatencyMs)}`;
+  const ext = `${ms(m.externalLatencyMs)}`;
+  const why = report.findings.slice(0, 3).join(', ');
+  const answers: Record<SlowInternetReport['cause'], [string, string]> = {
+    INFRASTRUCTURE_MULTI_DEVICE: [
+      `This looks like a shared network problem, not your computer: ${report.peers.degraded} other devices in your unit are slow at the same time (your gateway ping ${gw}, internet ping ${ext}). Please open an IT Support request so IT can check the router, switch, access point or internet line.`,
+      `এটি আপনার কম্পিউটারের নয়, অফিস নেটওয়ার্কের সমস্যা মনে হচ্ছে: আপনার ইউনিটের আরও ${report.peers.degraded}টি ডিভাইস একই সময়ে ধীর (আপনার gateway ping ${gw}, internet ping ${ext})। রাউটার, সুইচ বা ইন্টারনেট লাইন দেখার জন্য একটি আইটি সাপোর্ট অনুরোধ খুলুন।`],
+    LOCAL_WIFI_OR_GATEWAY: [
+      `The slowdown is between your computer and the office Wi-Fi or router (${why}). Move closer to the access point or turn Wi-Fi off and on (or use a cable); if it continues, open an IT Support request.`,
+      `সমস্যাটি আপনার কম্পিউটার আর অফিসের Wi-Fi/রাউটারের মাঝে (${why})। অ্যাক্সেস পয়েন্টের কাছে যান বা Wi-Fi বন্ধ করে আবার চালু করুন; সমস্যা থাকলে আইটি সাপোর্ট অনুরোধ খুলুন।`],
+    ISP_OR_UPSTREAM: [
+      `Your link to the office router is fine (ping ${gw}), but the internet path beyond it is slow (${why}). This is outside your computer, so please open an IT Support request for IT to check the internet provider.`,
+      `অফিস রাউটারের সাথে সংযোগ ঠিক আছে (ping ${gw}), কিন্তু তার বাইরের ইন্টারনেট পথ ধীর (${why})। এটি আপনার কম্পিউটারের বাইরে, তাই ইন্টারনেট প্রোভাইডার দেখার জন্য আইটি সাপোর্ট অনুরোধ খুলুন।`],
+    DNS_FAULT: [
+      `Your network is fine, but website name lookups (DNS) are slow or failing (${why}). A safe fix is available, "Flush DNS cache", which runs only with your consent; otherwise open an IT Support request.`,
+      `নেটওয়ার্ক ঠিক আছে, কিন্তু ওয়েবসাইটের নাম খোঁজা (DNS) ধীর বা ব্যর্থ হচ্ছে (${why})। একটি নিরাপদ সমাধান আছে, "Flush DNS cache", যা শুধু আপনার সম্মতিতে চলে; না হলে আইটি সাপোর্ট অনুরোধ খুলুন।`],
+    DEVICE_OR_VPN_BOTTLENECK: [
+      `Your network path is healthy (gateway ${gw}, internet ${ext}), but ${m.vpnActive ? 'your VPN is connected and all traffic goes through it' : 'your computer is very busy'} (${why}). ${m.vpnActive ? 'Disconnect the VPN when you do not need it' : 'Close the busy app normally'}, then try again.`,
+      `নেটওয়ার্ক পথ ঠিক আছে (gateway ${gw}, internet ${ext}), কিন্তু ${m.vpnActive ? 'VPN চালু আছে এবং সব ট্রাফিক তার মধ্য দিয়ে যাচ্ছে' : 'কম্পিউটারটি খুব ব্যস্ত'} (${why})। ${m.vpnActive ? 'দরকার না থাকলে VPN বন্ধ করুন' : 'ব্যস্ত অ্যাপটি স্বাভাবিকভাবে বন্ধ করুন'}, তারপর আবার চেষ্টা করুন।`],
+    HEALTHY_NETWORK: [
+      `Your network looks healthy right now: gateway ${gw}, internet ${ext}, no packet loss, DNS ${ms(m.dnsLatencyMs)}. If one website or app is slow, it is probably that service; tell me which one.`,
+      `এই মুহূর্তে নেটওয়ার্ক ঠিক আছে: gateway ${gw}, internet ${ext}, packet loss নেই, DNS ${ms(m.dnsLatencyMs)}। কোনো নির্দিষ্ট ওয়েবসাইট বা অ্যাপ ধীর হলে সেটির নাম জানান।`],
+  };
+  const lines = [
+    `${pick(lang, 'Gateway', 'গেটওয়ে')}: ${ms(m.gatewayLatencyMs)} · jitter ${ms(m.gatewayJitterMs)} · loss ${pct(m.gatewayLossPercent)}`,
+    `${pick(lang, 'Internet', 'ইন্টারনেট')}: ${ms(m.externalLatencyMs)} · jitter ${ms(m.externalJitterMs)} · loss ${pct(m.externalLossPercent)}`,
+    `DNS: ${m.dnsReachable ? ms(m.dnsLatencyMs) : pick(lang, 'no answer', 'সাড়া নেই')}`,
+    ...(m.interfaceType === 'wifi' ? [`Wi-Fi: ${pick(lang, 'signal', 'সিগন্যাল')} ${pct(m.wifiSignalPercent)}`] : []),
+    `VPN: ${m.vpnActive === true ? pick(lang, 'connected', 'চালু') : m.vpnActive === false ? pick(lang, 'off', 'বন্ধ') : 'n/a'}`,
+    pick(lang, `Other devices in your unit checked: ${report.peers.checked} (${report.peers.degraded} degraded)`,
+      `আপনার ইউনিটের অন্য ডিভাইস পরীক্ষা: ${report.peers.checked}টি (${report.peers.degraded}টি ধীর)`),
+    thresholdLine(lang),
+  ];
+  const repair = report.nextStep.kind === 'SAFE_FIX' ? { id: report.nextStep.repairId, label: report.nextStep.label } : null;
+  return {
+    answer: answers[report.cause][lang === 'bn' ? 1 : 0],
+    escalate: report.nextStep.kind === 'ESCALATE_IT',
+    severity: report.cause === 'INFRASTRUCTURE_MULTI_DEVICE' ? 'HIGH' : report.cause === 'HEALTHY_NETWORK' ? 'LOW' : 'MEDIUM',
+    confirmedFacts: report.findings.slice(0, 5),
+    diagnosticReport: { probe: report.probe, verdict: report.cause, title: pick(lang, 'Network diagnosis', 'নেটওয়ার্ক বিশ্লেষণ'),
+      text: lines.join('\n'), suggestedRepair: repair, data: report },
+  };
+}
+
+function dnsLines(report: DnsTroubleshootReport, lang: Lang): string[] {
+  const list = (values: string[]) => values.length ? values.slice(0, 3).join(', ') : pick(lang, 'none', 'নেই');
+  return [
+    `A (${ms(report.a.ms)}): ${list(report.a.values)}`,
+    `AAAA (${ms(report.aaaa.ms)}): ${list(report.aaaa.values)}`,
+    `MX (${ms(report.mx.ms)}): ${list(report.mx.values.map(item => `${item.priority} ${item.exchange}`))}`,
+    `TXT (${ms(report.txt.ms)}): ${report.txt.values.length} ${pick(lang, 'records', 'টি রেকর্ড')}`,
+    `SPF: ${report.spf.present ? pick(lang, 'present', 'আছে') : pick(lang, 'missing', 'নেই')}`,
+    `DMARC: ${report.dmarc.present ? `${pick(lang, 'present', 'আছে')}${report.dmarc.policy ? ` (p=${report.dmarc.policy})` : ''}` : pick(lang, 'missing', 'নেই')}`,
+  ];
+}
+
+export function composeDns(report: DnsTroubleshootReport, lang: Lang): Tier1Answer {
+  const slowest = Math.max(...[report.a, report.aaaa, report.mx, report.txt].map(item => item.ms ?? 0));
+  const answer = {
+    HEALTHY: pick(lang, `DNS for ${report.domain} looks healthy: it resolves and has mail (MX) records, slowest lookup ${ms(slowest)}.`,
+      `${report.domain}-এর DNS ঠিক আছে: ঠিকানা ও মেইল (MX) রেকর্ড পাওয়া গেছে, সবচেয়ে ধীর lookup ${ms(slowest)}।`),
+    NO_MX: pick(lang, `${report.domain} resolves, but it has no mail (MX) records, so email to it can fail. Open an IT Support request if this is a company domain.`,
+      `${report.domain}-এর ঠিকানা পাওয়া যায়, কিন্তু মেইল (MX) রেকর্ড নেই, তাই ইমেইল ব্যর্থ হতে পারে। কোম্পানির ডোমেইন হলে আইটি সাপোর্ট অনুরোধ খুলুন।`),
+    NO_ADDRESS: pick(lang, `${report.domain} has no address or mail records in DNS. Check the spelling; if it is correct, open an IT Support request.`,
+      `DNS-এ ${report.domain}-এর কোনো ঠিকানা বা মেইল রেকর্ড নেই। বানান দেখুন; ঠিক থাকলে আইটি সাপোর্ট অনুরোধ খুলুন।`),
+    SLOW_LOOKUP: pick(lang, `DNS lookups for ${report.domain} are slow (up to ${ms(slowest)}). Open an IT Support request so IT can check the DNS servers.`,
+      `${report.domain}-এর DNS lookup ধীর (সর্বোচ্চ ${ms(slowest)})। DNS সার্ভার দেখার জন্য আইটি সাপোর্ট অনুরোধ খুলুন।`),
+    LOOKUP_FAILED: pick(lang, `DNS lookups for ${report.domain} failed from the AIIT server. Open an IT Support request so IT can check DNS.`,
+      `AIIT সার্ভার থেকে ${report.domain}-এর DNS lookup ব্যর্থ হয়েছে। DNS দেখার জন্য আইটি সাপোর্ট অনুরোধ খুলুন।`),
+  }[report.verdict];
+  return {
+    answer, escalate: report.verdict === 'SLOW_LOOKUP' || report.verdict === 'LOOKUP_FAILED',
+    severity: report.verdict === 'HEALTHY' ? 'LOW' : 'MEDIUM', confirmedFacts: [`DNS ${report.domain}: ${report.verdict}`],
+    diagnosticReport: { probe: report.probe, verdict: report.verdict, title: pick(lang, `DNS check: ${report.domain}`, `DNS পরীক্ষা: ${report.domain}`),
+      text: dnsLines(report, lang).join('\n'), suggestedRepair: null, data: report },
+  };
+}
+
+export function composeMail(mail: MailPortReport | null, dns: DnsTroubleshootReport | null, lang: Lang, refused: string | null): Tier1Answer {
+  const portLines = (mail?.ports ?? []).map(item =>
+    `${item.port}: TCP ${ms(item.tcpMs)}${item.tlsMs !== null || [465, 993].includes(item.port) ? ` · TLS ${ms(item.tlsMs)}` : ''} · ${pick(lang, 'greeting', 'গ্রিটিং')} ${ms(item.bannerMs)} · ${item.verdict}`);
+  const blocked = mail?.ports.filter(item => item.verdict === 'TCP_BLOCKED').map(item => item.port) ?? [];
+  const slowTls = mail?.ports.filter(item => item.verdict === 'TLS_SLOW' || item.verdict === 'TLS_FAILED').map(item => item.port) ?? [];
+  const slowBanner = mail?.ports.filter(item => item.verdict === 'BANNER_SLOW' || item.verdict === 'BANNER_INVALID').map(item => item.port) ?? [];
+  const host = mail?.host ?? dns?.domain ?? '';
+  const answer = !mail
+    ? pick(lang, `I could not test the mail server ports${refused ? ` (${refused})` : ''}${dns ? `, but DNS for ${dns.domain} is ${dns.verdict === 'HEALTHY' ? 'healthy' : dns.verdict}` : ''}. Please open an IT Support request so IT can check the mail server.`,
+      `মেইল সার্ভারের পোর্ট পরীক্ষা করা যায়নি${refused ? ` (${refused})` : ''}${dns ? `, তবে ${dns.domain}-এর DNS ${dns.verdict}` : ''}। মেইল সার্ভার দেখার জন্য আইটি সাপোর্ট অনুরোধ খুলুন।`)
+    : mail.bottleneck === 'HEALTHY'
+      ? pick(lang, `The mail server ${host} answers quickly on every mail port, so the slowdown is not the network path to it. Check Outlook's Outbox and your connection; if mail is still stuck, open an IT Support request.`,
+        `মেইল সার্ভার ${host} সব মেইল পোর্টে দ্রুত সাড়া দিচ্ছে, তাই পথের সমস্যা নয়। Outlook-এর Outbox দেখুন; তবুও আটকে থাকলে আইটি সাপোর্ট অনুরোধ খুলুন।`)
+      : pick(lang, `Mail to ${host} is held up${blocked.length ? `: port ${blocked.join(', ')} is blocked (no TCP connection)` : ''}${slowTls.length ? `${blocked.length ? ';' : ':'} TLS is slow or failing on port ${slowTls.join(', ')}` : ''}${slowBanner.length ? `${blocked.length || slowTls.length ? ';' : ':'} the server greeting is slow on port ${slowBanner.join(', ')}` : ''}. Please open an IT Support request with this result so IT can fix the firewall or mail server.`,
+        `${host}-এ মেইল আটকে যাচ্ছে${blocked.length ? `: পোর্ট ${blocked.join(', ')} বন্ধ (TCP সংযোগ হয়নি)` : ''}${slowTls.length ? `; পোর্ট ${slowTls.join(', ')}-এ TLS ধীর বা ব্যর্থ` : ''}${slowBanner.length ? `; পোর্ট ${slowBanner.join(', ')}-এ সার্ভারের গ্রিটিং ধীর` : ''}। ফায়ারওয়াল বা মেইল সার্ভার ঠিক করার জন্য এই ফলাফলসহ আইটি সাপোর্ট অনুরোধ খুলুন।`);
+  const verdict = mail?.bottleneck ?? 'NOT_TESTED';
+  return {
+    answer, escalate: verdict !== 'HEALTHY', severity: verdict === 'HEALTHY' ? 'LOW' : 'MEDIUM',
+    confirmedFacts: [...(mail ? [`Mail ports on ${host}: ${verdict}`] : []), ...(dns ? [`DNS ${dns.domain}: ${dns.verdict}`] : [])],
+    diagnosticReport: { probe: 'diag.mail.port_bottleneck', verdict, title: pick(lang, `Mail check: ${host}`, `মেইল পরীক্ষা: ${host}`),
+      text: [...portLines, ...(dns ? dnsLines(dns, lang) : [])].join('\n') || pick(lang, 'No measurements.', 'কোনো পরিমাপ নেই।'),
+      suggestedRepair: null, data: { mail, dns } },
+  };
+}
+
+export function composePeripheral(report: PeripheralReport, lang: Lang): Tier1Answer {
+  const answers: Record<PeripheralReport['verdict'], [string, string]> = {
+    SPOOLER_STOPPED: ['The print service on your computer is stopped, so nothing can print. A safe fix is available, "Restart an idle print spooler", which runs only with your consent.',
+      'আপনার কম্পিউটারের প্রিন্ট সার্ভিস বন্ধ, তাই কিছু প্রিন্ট হচ্ছে না। একটি নিরাপদ সমাধান আছে, "Restart an idle print spooler", যা শুধু আপনার সম্মতিতে চলে।'],
+    QUEUE_STUCK: [`${report.queuedJobs} print job(s) are waiting in your queue, so new prints are held behind them. Check that the printer is on and has paper; if they stay stuck, the safe fix "Restart an idle print spooler" can clear the queue with your consent.`,
+      `আপনার প্রিন্ট কিউতে ${report.queuedJobs}টি কাজ অপেক্ষা করছে, তাই নতুন প্রিন্ট আটকে আছে। প্রিন্টার চালু ও কাগজ আছে কিনা দেখুন; তবুও আটকে থাকলে নিরাপদ সমাধান "Restart an idle print spooler" আপনার সম্মতিতে কিউ পরিষ্কার করতে পারে।`],
+    PRINTER_SERVICE_HEALTHY: ['The print service on your computer is running and the queue is empty, so the problem is likely the printer itself. Check that it is on, has paper and shows no error light; if it still fails, open an IT Support request.',
+      'আপনার কম্পিউটারের প্রিন্ট সার্ভিস চালু এবং কিউ খালি, তাই সমস্যা সম্ভবত প্রিন্টারে। প্রিন্টার চালু, কাগজ আছে ও কোনো error light নেই কিনা দেখুন; তবুও না হলে আইটি সাপোর্ট অনুরোধ খুলুন।'],
+    AUDIO_SERVICE_FAILED: [`The audio service (${report.audioService}) on your computer has stopped, which explains the missing sound. A safe fix is available, "Restart the audio service", which runs only with your consent.`,
+      `আপনার কম্পিউটারের অডিও সার্ভিস (${report.audioService}) বন্ধ হয়ে গেছে, তাই শব্দ আসছে না। একটি নিরাপদ সমাধান আছে, "Restart the audio service", যা শুধু আপনার সম্মতিতে চলে।`],
+    AUDIO_SERVICE_HEALTHY: ['The audio service on your computer is running. Check the volume and mute, and pick the right speaker or headset in sound settings; if it still fails, open an IT Support request.',
+      'আপনার কম্পিউটারের অডিও সার্ভিস চালু আছে। ভলিউম ও mute দেখুন এবং sound settings-এ সঠিক স্পিকার বা হেডসেট বেছে নিন; তবুও না হলে আইটি সাপোর্ট অনুরোধ খুলুন।'],
+    NO_READING: ['There is no fresh printer or audio reading from your computer right now. Check the device is on and connected; if the problem continues, open an IT Support request.',
+      'এই মুহূর্তে আপনার কম্পিউটার থেকে প্রিন্টার বা অডিওর নতুন তথ্য নেই। ডিভাইস চালু ও সংযুক্ত আছে কিনা দেখুন; সমস্যা থাকলে আইটি সাপোর্ট অনুরোধ খুলুন।'],
+  };
+  const printer = report.probe === 'diag.printer.spooler';
+  const lines = printer
+    ? [`${pick(lang, 'Print spooler', 'প্রিন্ট স্পুলার')}: ${report.spoolerRunning === null ? 'n/a' : report.spoolerRunning ? pick(lang, 'running', 'চালু') : pick(lang, 'stopped', 'বন্ধ')}`,
+      `${pick(lang, 'Queued jobs', 'অপেক্ষমাণ কাজ')}: ${report.queuedJobs ?? 'n/a'}`]
+    : [`${pick(lang, 'Audio service', 'অডিও সার্ভিস')}: ${report.audioService ? `${report.audioService} ${pick(lang, 'stopped', 'বন্ধ')}` : report.verdict === 'NO_READING' ? 'n/a' : pick(lang, 'running', 'চালু')}`];
+  const repair = report.nextStep.kind === 'SAFE_FIX' ? { id: report.nextStep.repairId, label: report.nextStep.label } : null;
+  return {
+    answer: answers[report.verdict][lang === 'bn' ? 1 : 0], escalate: false,
+    severity: ['SPOOLER_STOPPED', 'AUDIO_SERVICE_FAILED', 'QUEUE_STUCK'].includes(report.verdict) ? 'MEDIUM' : 'LOW',
+    confirmedFacts: lines,
+    diagnosticReport: { probe: report.probe, verdict: report.verdict, title: pick(lang, printer ? 'Printer diagnosis' : 'Audio diagnosis', printer ? 'প্রিন্টার বিশ্লেষণ' : 'অডিও বিশ্লেষণ'),
+      text: lines.join('\n'), suggestedRepair: repair, data: report },
+  };
+}

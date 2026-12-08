@@ -55,3 +55,20 @@ export function verifyDeviceScanBindings(bindings: DeviceScanBinding[], devices:
     device.capabilities.endpointHealth.latestRootCause.credentialId === device.credentialId &&
     Date.parse(device.capabilities.endpointHealth.latestRootCause.sampledAt) >= Date.parse(binding.sampledAt)));
 }
+
+/**
+ * Network summaries from other online devices in the requester's business unit, for Tier 1 fleet correlation.
+ * Same freshness and credential checks as the requester's own scan; only the network numbers leave this function,
+ * never a device name, owner or address.
+ */
+export function gatherPeerNetworks(devices: ManagedDevice[], user: Pick<User, 'id' | 'sbuId'>, now = Date.now(), limit = 50) {
+  return devices.flatMap(device => {
+    if (device.sbuId !== user.sbuId || device.assignedUserId === user.id || device.status !== 'ONLINE' || device.revokedAt || device.emergencyStopped) return [];
+    const health = device.capabilities?.endpointHealth;
+    const scan = health?.latestRootCause;
+    if (!health || !scan || scan.sbuId !== user.sbuId || scan.credentialId !== device.credentialId || !Number.isFinite(health.lastReceivedAtMs) ||
+        Math.abs(now - health.lastReceivedAtMs) > maxAgeMs || !fresh(scan.sampledAt, now)) return [];
+    const details = rootCauseDetailsSchema.safeParse(scan.details);
+    return details.success && details.data.networkSummary ? [details.data.networkSummary] : [];
+  }).slice(0, limit);
+}

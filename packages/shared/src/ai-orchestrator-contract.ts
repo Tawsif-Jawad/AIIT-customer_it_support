@@ -140,6 +140,8 @@ export interface ConversationRequest {
   categoryHint?: string | null;
   evidence: KnowledgeEvidence[];
   diagnostics?: EndpointDiagnosticEvidence[];
+  /** The employee's app language, used to answer romanized Bangla in a clear script on small local models. */
+  uiLanguage?: 'en' | 'bn';
 }
 
 export const aiFailureCodes = [
@@ -303,4 +305,6 @@ export const conversationRequestBodySchema = z.strictObject({
   history: z.array(conversationTurnSchema).max(12).default([]),
   categoryHint: z.enum(modelCategories).nullable().optional(),
   ticketId: z.string().max(128).regex(/^[A-Za-z0-9._:-]+$/).optional(),
+  /** The language the employee's app is set to; only used to pick the reply script for romanized Bangla input. */
+  uiLanguage: z.enum(['en', 'bn']).optional(),
 });

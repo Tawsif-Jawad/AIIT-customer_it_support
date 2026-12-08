@@ -32,7 +32,14 @@ export const rootCauseDetailsSchema = z.strictObject({
     gatewayLatencyMs: latency, dnsLatencyMs: latency, packetLossPercent: percent.nullable(),
     gatewayReachable: z.boolean().nullable(), dnsReachable: z.boolean(),
     interfaceType: z.enum(['wifi', 'ethernet', 'virtual', 'unknown']),
+    // Additive Tier 1 fields (absent on older agents): jitter, external path, Wi-Fi radio and VPN state.
+    gatewayJitterMs: latency.optional(), externalLatencyMs: latency.optional(), externalJitterMs: latency.optional(),
+    externalPacketLossPercent: percent.nullable().optional(), wifiSignalPercent: percent.nullable().optional(),
+    wifiChannel: z.number().int().min(1).max(233).nullable().optional(), wifiTxRateMbps: z.number().min(0).max(100_000).nullable().optional(),
+    vpnActive: z.boolean().nullable().optional(),
   }).nullable(),
+  /** Local print spooler / CUPS scheduler state and queued job count only: no job titles, owners or printer names. */
+  printerSummary: z.strictObject({ spoolerRunning: z.boolean().nullable(), queuedJobs: z.number().int().min(0).max(10_000).nullable() }).nullable().optional(),
   degradedServices: z.array(z.strictObject({ name: serviceName, state: z.enum(['STOPPED', 'FAILED']) })).max(16).nullable(),
 });
 

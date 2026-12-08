@@ -3,6 +3,14 @@ import { rootCauseProcessBasename, type RootCauseDetails } from '../../../../pac
 import type { EndpointTelemetrySignals } from '../../../../packages/shared/src/terminal-contracts.ts';
 import { queryWindows, windowsNumber, windowsRecords } from './windows.ts';
 import type { TelemetryCollectorDeps } from './types.ts';
+import type { NetworkHealthSignal } from '../../../../packages/shared/src/terminal-contracts.ts';
+
+const tier1Keys = ['gatewayJitterMs', 'externalLatencyMs', 'externalJitterMs', 'externalPacketLossPercent',
+  'wifiSignalPercent', 'wifiChannel', 'wifiTxRateMbps', 'vpnActive'] as const;
+/** Copies only the Tier 1 network fields the collector actually measured (older agents send none). */
+function tier1NetworkFields(network: NetworkHealthSignal) {
+  return Object.fromEntries(tier1Keys.filter(key => network[key] !== undefined).map(key => [key, network[key]]));
+}
 
 type ProcessReading = { name: string; cpuPercent: number; memoryMb: number; memoryPercent: number };
 const round = (value: number) => Math.round(value * 10) / 10;
@@ -133,6 +141,7 @@ export async function collectRootCauseSummary(
       packetLossPercent: network.gatewayPacketLossPercent ?? null,
       gatewayReachable: network.gatewayReachable || network.gatewayPacketLossPercent != null ? network.gatewayReachable : null, dnsReachable: network.dnsReachable,
       interfaceType: network.interfaceType ?? 'unknown',
+      ...tier1NetworkFields(network),
     } : null,
     degradedServices: signals.services && signals.services.checkedServices.length ? signals.services.checkedServices
       .flatMap(({ name, state }) => (state === 'FAILED' || state === 'STOPPED') && /^[a-zA-Z0-9][a-zA-Z0-9._@-]{0,62}$/.test(name)

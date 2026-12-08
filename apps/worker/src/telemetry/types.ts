@@ -53,8 +53,10 @@ export interface TelemetryCollectorConfig {
   networkMode?: 'auto' | 'loopback_safe' | 'disabled';
   /** Optional explicit gateway IP/hostname override for controlled environments. */
   gatewayTargetOverride?: string;
-  /** Hostname resolved via local OS DNS client to measure DNS health (default: `'localhost'`). */
+  /** Hostname resolved via local OS DNS client to measure DNS health (default: `'localhost'`; `'google.com'` in Tier 1 auto mode). */
   dnsQueryHost?: string;
+  /** Allowlisted public IPv4 for the Tier 1 external path ping (default `1.1.1.1`; see EXTERNAL_PING_TARGETS). */
+  externalPingTarget?: string;
 }
 
 export interface TelemetryCollectorDeps {

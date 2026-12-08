@@ -69,7 +69,13 @@ import {
 } from './proactive-monitoring.ts';
 import { NotificationQueueProcessor } from './queue.ts';
 import { authDiagnostic, integrationDiagnostics } from './integration-diagnostics.ts';
-import { gatherDeviceScans, isDeviceDiagnosisIntent } from './device-root-cause.ts';
+import { gatherDeviceScans, gatherPeerNetworks, isDeviceDiagnosisIntent } from './device-root-cause.ts';
+import { symptomOf } from '../../../packages/connectors/src/advisory-polish.ts';
+import { composeDns, composeMail, composePeripheral, composeSlowInternet, planTier1, tier1Language, type Tier1Answer } from './tier1-ask.ts';
+import {
+  diagnosePrinterOrAudio, diagnoseSlowInternet, runDnsTroubleshoot, runMailPortBottleneck, Tier1ProbeRefused,
+  type DnsResolverLike, type HostLookup, type PortProbe,
+} from './tier1-diagnostics.ts';
 import { ownDeviceAlertEvidence, referencesDeviceAlert, withProactiveGuides } from './proactive-guides.ts';
 import { composeDeviceStatusAnswer, detectDeviceMetricFocus, deviceStatusMetrics, type DeviceStatusView } from './device-status-intent.ts';
 import { aiReliabilityTotals, citedArticleTitles } from './ai-analytics.ts';
@@ -126,7 +132,9 @@ export function createServer<Store extends RequestStore>(
   abuse: AbuseCounter = new LocalAbuseCounter(),
   loginFlows?: LoginFlowStore,
   automation?: { repository: AutomationRepository; transaction(): Prisma.TransactionClient; admit(input: AutomationAdmission): void },
-  aiOptions?: { aiRuntime?: RuntimeAIOrchestrator; aiState?: AIRuntimeStateStore },
+  aiOptions?: { aiRuntime?: RuntimeAIOrchestrator; aiState?: AIRuntimeStateStore;
+    /** Injected Tier 1 probe transports (tests stay offline; production uses node:dns / node:net). */
+    tier1?: { resolver?: DnsResolverLike; probe?: PortProbe; lookup?: HostLookup; allowPrivateForTests?: boolean } },
 ): AppInstance<Store> {
   if (process.env.MAIL_PROVIDER && process.env.MAIL_PROVIDER !== 'mock') throw new Error(durableAuth ? 'POSTGRES_REQUIRES_MOCK_MAIL' : 'JSON_MODE_REQUIRES_MOCK_MAIL');
   const ingress = authenticatedForwarders(process.env.API_TRUSTED_PROXY_IPS, process.env.API_PROXY_TOKEN);
@@ -161,6 +169,8 @@ export function createServer<Store extends RequestStore>(
     catch { logStructured('ERROR', 'AI_CACHE_INVALIDATION_FAILED'); }
   }
   const aiPreflights = new WeakMap<http.IncomingMessage, AIPreflight>();
+  /** DNS / mail probe results, measured before the request transaction opens (never inside it). */
+  const tier1Probes = new WeakMap<http.IncomingMessage, { userId: string; digest: string; answer: Tier1Answer }>();
   const adAdapter = new MockActiveDirectoryAdapter();
   const emailTransport = new DevelopmentEmailTransport({
     mode: (process.env.MAIL_PROVIDER as 'mock' | 'mailpit') || 'mock',
@@ -1249,7 +1259,7 @@ export function createServer<Store extends RequestStore>(
         const input = parsed.data;
         // Pure reading questions ("What is memory usage now?", "ram koto use hocche?", "Check my device status") are
         // answered from signed telemetry with exact numbers. "Why / how do I reduce / slow / AIIT noticed" go to the model.
-        const metricFocus = detectDeviceMetricFocus(input.message);
+        const metricFocus = readingFocus(input.message);
         if (metricFocus) {
           // Read-only status question: answered from the requester's own enrolled devices (same business unit),
           // never sent to the model, never abstained, never escalated.
@@ -1269,7 +1279,7 @@ export function createServer<Store extends RequestStore>(
               return { displayName: device.displayName, status, healthPosture: posture.healthPosture, connectivity: posture.connectivity,
                 lastObservedAt: multi?.lastReceivedAtMs ? new Date(multi.lastReceivedAtMs).toISOString() : null,
                 ...(posture.telemetryFresh && multi ? { metrics: deviceStatusMetrics(multi, monPolicy.telemetryIntervalMs * monPolicy.staleSampleMultiplier, Date.now(), currentUser.sbuId) } : {}),
-                openIncidents: open.slice(0, 3).map(inc => ({ title: String(inc.title), summary: String(inc.summary), severity: String(inc.severity) })) };
+                openIncidents: open.slice(0, 8).map(inc => ({ title: String(inc.title), summary: String(inc.summary), severity: String(inc.severity), signal: String(inc.signal) })) };
             });
           const reply = composeDeviceStatusAnswer(input.message, views, metricFocus);
           const runtime = { provider: 'device-telemetry', model: 'signed-endpoint-health', modelVersion: null, promptVersion: null, fallback: false,
@@ -1283,6 +1293,25 @@ export function createServer<Store extends RequestStore>(
             followUpQuestion: null, recommendedChecks: [], escalate: false, escalationTarget: null, abstained: false, repairAuthorized: false,
             citations: [], intent: 'DEVICE_STATUS', metricFocus, deviceStatus: views.map(({ displayName, status, lastObservedAt }) => ({ displayName, status, lastObservedAt })),
             aiRuntime: runtime,
+          });
+          return;
+        }
+        // Tier 1 diagnostics: network, DNS, mail ports, printer and audio, answered from measurements, not the model.
+        const tier1 = tier1AnswerFor(req, input, currentUser);
+        if (tier1) {
+          const report = tier1.diagnosticReport;
+          const runtime = { provider: 'tier1-diagnostics', model: report.probe, modelVersion: null, promptVersion: null, fallback: false,
+            fallbackReason: null, rejectedFields: [], attempts: 0, usage: null, estimatedCostMicroUsd: 0, latencyMs: 0, cached: false,
+            grounded: true, citedArticleVersions: [], language: tier1Language(input.message) };
+          const disposition = tier1.escalate ? 'ESCALATE_IT' : 'READ_ONLY_CHECKS';
+          recordAudit({ actor: currentUser, action: 'AI_ASSIST_CONVERSATION', resource: 'AIConversation', resourceId: null, ipAddress: clientIp,
+            details: { ai: runtime, disposition, intent: 'TIER1_DIAGNOSTIC', probe: report.probe, verdict: report.verdict,
+              suggestedRepair: report.suggestedRepair?.id ?? null, escalate: tier1.escalate, abstained: false,
+              turns: input.history.length + 1, ticketId: input.ticketId ?? null } });
+          sendJson(res, 200, {
+            answer: tier1.answer, disposition, severity: tier1.severity, confirmedFacts: tier1.confirmedFacts, hypotheses: [],
+            followUpQuestion: null, recommendedChecks: [], escalate: tier1.escalate, escalationTarget: tier1.escalate ? 'IT' : null,
+            abstained: false, repairAuthorized: false, citations: [], intent: 'TIER1_DIAGNOSTIC', diagnosticReport: report, aiRuntime: runtime,
           });
           return;
         }
@@ -4222,6 +4251,16 @@ export function createServer<Store extends RequestStore>(
       tail = new Promise<void>(resolve => { done = resolve; });
       await previous;
     };
+    if (method === 'POST' && pathname === '/api/ai/ask') {
+      // Tier 1 DNS / mail probes: read who is asking in a rolled-back transaction, then probe with no transaction held.
+      const token = isDevelopmentAuthEnabled() ? extractSessionToken(req) : null;
+      await acquireSerialSlot();
+      try { await body; } catch { /* reported by the main request path */ }
+      let planned: Awaited<ReturnType<typeof tier1Prepare>> = null;
+      try { planned = await tier1Prepare(req, postgres && token ? sessionDigest(token) : undefined); }
+      finally { done?.(); done = undefined; }
+      if (planned) tier1Probes.set(req, { userId: planned.userId, digest: planned.digest, answer: await runTier1Probes(planned.plan, planned.lang) });
+    }
     if (aiRuntime.external && method === 'POST' && (pathname === '/api/tickets' || pathname === '/api/ai/ask')) {
       // Reads under the serial slot, then releases it before the external call.
       const token = isDevelopmentAuthEnabled() ? extractSessionToken(req) : null;
@@ -4413,20 +4452,104 @@ export function createServer<Store extends RequestStore>(
     } finally { bodies.delete(req); done?.(); }
   };
 
-  async function prepareConversation(input: Pick<ConversationRequest, 'message' | 'history' | 'categoryHint'> & { ticketId?: string }, user: User, knowledge: ScopedKnowledgeArticle[]) {
+  /** The probe a message needs only when it is a DNS or mail check (network I/O); device topics are read in the route. */
+  /** A pure device reading question, unless it names a domain to check ("check DNS for acme.com" is a DNS probe). */
+  function readingFocus(message: string) {
+    const topic = planTier1(message)?.topic;
+    return topic === 'dns' || topic === 'email' ? null : detectDeviceMetricFocus(message);
+  }
+
+  type Tier1Planned = { userId: string; digest: string; plan: NonNullable<ReturnType<typeof planTier1>>; lang: 'en' | 'bn' };
+  async function tier1Prepare(req: http.IncomingMessage, developmentSessionDigest?: string): Promise<Tier1Planned | null> {
+    let planned = null as Tier1Planned | null;
+    try {
+      // Decide from the body first, so ordinary questions never open an extra transaction.
+      const parsed = conversationRequestBodySchema.safeParse(await readBody(req));
+      if (!parsed.success || readingFocus(parsed.data.message)) return null;
+      const plan = planTier1(parsed.data.message, parsed.data.history.filter(turn => turn.role === 'user').map(turn => turn.text));
+      if (!plan || (plan.topic !== 'dns' && plan.topic !== 'email') || !preflightOriginAllowed(req)) return null;
+      await store.transaction(async () => {
+        const user = await extractAuthenticatedUser(req);
+        if (!user || !AI_ROLES.has(user.roleName) || !matchesWorkstation(user, req)) return false;
+        planned = { userId: user.id, digest: tier1Digest(parsed.data), plan, lang: tier1Language(parsed.data.message) };
+        return false; // read-only: roll back
+      }, { pathname: '/api/ai/tier1-preflight', method: 'GET', developmentSessionDigest });
+    } catch { return null; }
+    return planned;
+  }
+
+  /** Runs outside every transaction. Probes are bounded (3 s per lookup / port) and refuse private targets. */
+  async function runTier1Probes(plan: NonNullable<ReturnType<typeof planTier1>>, lang: 'en' | 'bn'): Promise<Tier1Answer> {
+    const transports = aiOptions?.tier1 ?? {};
+    const dns = plan.domain ? await runDnsTroubleshoot(plan.domain, { resolver: transports.resolver }).catch(() => null) : null;
+    if (plan.topic === 'dns' && dns) return composeDns(dns, lang);
+    const host = plan.mailHost ?? dns?.mx.values[0]?.exchange ?? null;
+    let refused: string | null = host ? null : 'NO_MAIL_HOST';
+    const mail = host ? await runMailPortBottleneck(host, undefined, transports).catch(err => {
+      refused = err instanceof Tier1ProbeRefused ? err.code : 'PROBE_FAILED';
+      return null;
+    }) : null;
+    return composeMail(mail, dns, lang, refused);
+  }
+
+  const tier1Digest = (input: { message: string; history: { role: string; text: string }[] }) => inputDigest(['tier1', input.message, input.history]);
+
+  /** A Tier 1 answer for this request, or null to let the model answer. Pure: no I/O, safe inside the transaction. */
+  function tier1AnswerFor(req: http.IncomingMessage, input: { message: string; history: { role: 'user' | 'assistant'; text: string }[] }, user: User): Tier1Answer | null {
+    const plan = planTier1(input.message, input.history.filter(turn => turn.role === 'user').map(turn => turn.text));
+    if (!plan) return null;
+    const lang = tier1Language(input.message);
+    if (plan.topic === 'dns' || plan.topic === 'email') {
+      const probed = tier1Probes.get(req);
+      return probed && probed.userId === user.id && probed.digest === tier1Digest(input) ? probed.answer : null;
+    }
+    const state = store.getState();
+    if (terminalService.getPolicy(state).emergencyStopActive) return null;
+    const scan = gatherDeviceScans(state.managedDevices ?? [], user).scans[0];
+    if (!scan) return null;
+    if (plan.topic === 'network') {
+      if (!scan.details.networkSummary) return null;
+      const report = diagnoseSlowInternet({ sampledAt: scan.sampledAt, network: scan.details.networkSummary, cpuPercent: scan.cpuPercent,
+        memoryPercent: scan.memoryPercent, topCpuProcesses: scan.details.topCpuProcesses, topMemoryProcesses: scan.details.topMemoryProcesses },
+        gatherPeerNetworks(state.managedDevices ?? [], user));
+      return composeSlowInternet(report, lang);
+    }
+    if (plan.topic === 'printer' && scan.details.printerSummary === undefined) return null; // older agent: let the model help
+    return composePeripheral(diagnosePrinterOrAudio(scan.details, plan.topic === 'printer' ? 'printer' : 'audio'), lang);
+  }
+
+  /** Same origin / CSRF preconditions as the request itself, so a forged cross-site request cannot trigger probes. */
+  function preflightOriginAllowed(req: http.IncomingMessage) {
+    const origin = req.headers.origin;
+    if (process.env.AUTH_MODE === 'oidc') {
+      const session = cookieValue(req.headers.cookie, 'itsupport_session');
+      const supplied = req.headers['x-csrf-token'];
+      return !!enterpriseAuth && origin === enterpriseAuth.publicUrl && !!session && typeof supplied === 'string' && secureEqual(supplied, csrfForSession(session));
+    }
+    if (req.headers.cookie?.includes('itsupport_session=')) {
+      const sameOrigin = publicOrigin ?? directOrigin(req.headers.host, !!(req.socket as { encrypted?: boolean }).encrypted);
+      return origin === sameOrigin;
+    }
+    return true;
+  }
+
+  async function prepareConversation(input: Pick<ConversationRequest, 'message' | 'history' | 'categoryHint' | 'uiLanguage'> & { ticketId?: string }, user: User, knowledge: ScopedKnowledgeArticle[]) {
     const state = store.getState();
     const diagnosis = isDeviceDiagnosisIntent(input.message) || referencesDeviceAlert(input.message);
     const { scans, bindings } = diagnosis && !terminalService.getPolicy(state).emergencyStopActive
       ? gatherDeviceScans(state.managedDevices ?? [], user) : { scans: [], bindings: [] };
     const transcript = [...input.history.filter(turn => turn.role === 'user').map(turn => turn.text), input.message].join('\n');
     const scan = scans[0];
-    const scanTopic = diagnosis && !/\b(cpu|memory|ram|swap|disk|storage|network|wifi|internet|dns|gateway|service)\b|মেমরি|ডিস্ক|সিপিইউ|নেটওয়ার্ক/i.test(transcript)
+    // Bug A: a network, email or printer question never pulls in the disk alert guide, even when the disk is nearly full.
+    const asked = symptomOf(transcript);
+    const pool = asked === 'network' || asked === 'email' || asked === 'printer' ? knowledge.filter(article => article.id !== 'kb-proactive-disk') : knowledge;
+    const scanTopic = diagnosis && !asked && !/\b(cpu|memory|ram|swap|disk|storage|network|wifi|internet|dns|gateway|service)\b|মেমরি|ডিস্ক|সিপিইউ|নেটওয়ার্ক/i.test(transcript)
       ? scan?.details.storageSummary && scan.details.storageSummary.usedPercent >= 90 ? 'disk storage space'
         : scan?.details.networkSummary && (scan.details.networkSummary.dnsReachable === false || scan.details.networkSummary.gatewayReachable === false) ? 'network DNS gateway'
           : scan?.details.degradedServices?.length ? 'background service stopped'
             : (scan?.memoryPercent ?? 0) >= 85 || (scan?.swapPercent ?? 0) >= 70 ? 'memory RAM swap pressure' : 'CPU processor usage slow'
       : '';
-    const retrieval = await retrieveKnowledge(user, transcript + (scanTopic ? '\n' + scanTopic : ''), knowledge);
+    const retrieval = await retrieveKnowledge(user, transcript + (scanTopic ? '\n' + scanTopic : ''), pool);
     // Diagnosis carries only the identifier-free live snapshot. Legacy ticket diagnostics can include mount paths.
     const diagnostics = diagnosis
       ? scans.length ? [] : ownDeviceAlertEvidence(state.managedDevices ?? [], user, Date.now(), 120_000)
@@ -4435,6 +4558,7 @@ export function createServer<Store extends RequestStore>(
       requestId: newAIRequestId(), sbuCode: user.sbuCode, message: input.message, history: diagnosis ? input.history.filter(turn => turn.role === 'user') : input.history,
       categoryHint: input.categoryHint ?? null, evidence: retrieval.evidence, diagnostics,
       ...(diagnosis ? { deviceScans: scans } : {}),
+      ...(input.uiLanguage ? { uiLanguage: input.uiLanguage } : {}),
     };
     return { request, deviceScanBindings: bindings };
   }
@@ -4449,16 +4573,7 @@ export function createServer<Store extends RequestStore>(
     try {
       // Same origin/CSRF preconditions as the request itself, so a forged cross-site
       // request cannot spend model budget even though it would later be rejected.
-      const origin = req.headers.origin;
-      if (process.env.AUTH_MODE === 'oidc') {
-        const session = cookieValue(req.headers.cookie, 'itsupport_session');
-        const supplied = req.headers['x-csrf-token'];
-        if (!enterpriseAuth || origin !== enterpriseAuth.publicUrl || !session || typeof supplied !== 'string' ||
-            !secureEqual(supplied, csrfForSession(session))) return null;
-      } else if (req.headers.cookie?.includes('itsupport_session=')) {
-        const sameOrigin = publicOrigin ?? directOrigin(req.headers.host, !!(req.socket as { encrypted?: boolean }).encrypted);
-        if (origin !== sameOrigin) return null;
-      }
+      if (!preflightOriginAllowed(req)) return null;
       await store.transaction(async () => {
         const user = await extractAuthenticatedUser(req);
         if (!user || !AI_ROLES.has(user.roleName) || !matchesWorkstation(user, req)) return false;
@@ -4485,7 +4600,8 @@ export function createServer<Store extends RequestStore>(
         } else {
           const parsed = conversationRequestBodySchema.safeParse(body);
           if (!parsed.success) return false;
-          if (detectDeviceMetricFocus(parsed.data.message)) return false; // answered from telemetry, no model call
+          if (readingFocus(parsed.data.message)) return false; // answered from telemetry, no model call
+          if (tier1AnswerFor(req, parsed.data, user)) return false; // answered by Tier 1 diagnostics, no model call
           const input = parsed.data;
           const conversational = await prepareConversation(input, user, knowledge);
           prepared = {

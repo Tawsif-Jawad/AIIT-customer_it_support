@@ -567,6 +567,15 @@ export interface StorageHealthSignal {
 export interface NetworkHealthSignal {
   interfaceType?: NonNullable<RootCauseDetails['networkSummary']>['interfaceType'];
   gatewayPacketLossPercent?: number | null;
+  /** Tier 1 root-cause extras (auto mode only): mean absolute difference between consecutive gateway pings. */
+  gatewayJitterMs?: number | null;
+  externalLatencyMs?: number | null;
+  externalJitterMs?: number | null;
+  externalPacketLossPercent?: number | null;
+  wifiSignalPercent?: number | null;
+  wifiChannel?: number | null;
+  wifiTxRateMbps?: number | null;
+  vpnActive?: boolean | null;
   gatewayReachable: boolean;
   gatewayTarget: string | null;
   gatewayLatencyMs: number | null;

@@ -110,7 +110,8 @@ test('local runtime sends a final language reminder and returns clean, relevant,
   } });
   const output = await runtime.converse({ requestId: 'q', sbuCode: 'TECH', message: owner, history: [], evidence: [] });
   assert.equal(output.runtime.fallback, false);
-  assert.equal(output.runtime.language, 'banglish');
+  // A 3B local model reads the Banglish question but answers in clear English (no romanized word salad).
+  assert.equal(output.runtime.language, 'en');
   assert.equal(output.repairAuthorized, false);
   assert.equal(containsInternalCode(output.answer), false, output.answer);
   assert.deepEqual(output.recommendedChecks.map(check => check.id), ['CHECK_DISK_SPACE']);
@@ -119,7 +120,7 @@ test('local runtime sends a final language reminder and returns clean, relevant,
   assert.equal(body.keep_alive, '2m');
   assert.equal(body.messages.length, 3);
   assert.equal(body.messages[2].role, 'system');
-  assert.match(body.messages[2].content, /Banglish/);
+  assert.match(body.messages[2].content, /plain, simple English/);
 
   const triage = await runtime.triage({ requestId: 't', sbuCode: 'TECH', title: 'Storage', description: owner,
     categorySlug: 'general', knowledgeBase: [], evidence: [] });

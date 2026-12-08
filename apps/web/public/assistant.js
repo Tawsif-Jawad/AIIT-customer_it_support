@@ -103,7 +103,26 @@
       modelVersion: runtime.modelVersion || null,
       latencyMs: Number.isFinite(runtime.latencyMs) ? runtime.latencyMs : null,
       deviceSnapshot: snapshotView(reply.deviceSnapshot),
+      // Measured by a read-only Tier 1 probe (network, DNS, mail ports, printer, audio).
+      diagnostic: reply.intent === 'TIER1_DIAGNOSTIC' || runtime.provider === 'tier1-diagnostics',
+      diagnosticReport: reportView(reply.diagnosticReport),
     };
+  }
+
+  /** The Tier 1 measurements behind an answer: capped plain text, shown collapsed under the answer. */
+  function reportView(report) {
+    if (!report || typeof report !== 'object' || typeof report.text !== 'string' || !report.text.trim()) return null;
+    const repair = report.suggestedRepair && typeof report.suggestedRepair.label === 'string' ? report.suggestedRepair.label.slice(0, 80) : null;
+    return { title: String(report.title || '').slice(0, 120), text: report.text.slice(0, 1600), repair };
+  }
+
+  function reportDrawer(report) {
+    const drawer = node('details', 'ask-source ask-device-snapshot ask-diagnostic-report');
+    const summaryEl = node('summary');
+    summaryEl.append(node('span', 'ask-source-title', report.title || say('Diagnostic details', 'ডায়াগনস্টিক বিবরণ')));
+    drawer.append(summaryEl, node('p', 'ask-excerpt ask-snapshot-text', report.text));
+    if (report.repair) drawer.append(node('p', 'ask-note', say('Safe fix available (runs only with your consent): ', 'নিরাপদ সমাধান আছে (শুধু আপনার সম্মতিতে চলে): ') + report.repair));
+    return drawer;
   }
 
   /** The signed device sample behind a diagnosis: kept as capped plain text, shown collapsed under the answer. */
@@ -133,6 +152,7 @@
     const el = message(item.text);
     el.classList.add('ask-ai');
     if (ai.deviceSnapshot) el.append(snapshotDrawer(ai.deviceSnapshot));
+    if (ai.diagnosticReport) el.append(reportDrawer(ai.diagnosticReport));
     if (ai.checks.length) {
       el.append(node('p', 'ask-label', say('Safe checks you can do', 'নিরাপদে যা দেখে নিতে পারেন')));
       const list = node('ul', 'ask-checks');
@@ -156,6 +176,9 @@
         sources.append(source);
       }
       el.append(sources);
+    } else if (ai.diagnostic) {
+      el.append(node('p', 'ask-note', say('Measured just now by AIIT\'s read-only diagnostics.',
+        'AIIT-এর শুধু-পড়ার (read-only) ডায়াগনস্টিক দিয়ে এইমাত্র মাপা হয়েছে।')));
     } else if (ai.telemetry) {
       el.append(node('p', 'ask-note', say('Live reading from your device\'s signed telemetry.',
         'আপনার ডিভাইসের লাইভ স্বাক্ষরিত টেলিমেট্রি থেকে প্রাপ্ত তথ্য।')));
@@ -577,7 +600,7 @@
     let reply = null;
     try {
       reply = await apiFetch('/api/ai/ask', { method: 'POST',
-        body: JSON.stringify({ message: text.slice(0, 2000), history }) });
+        body: JSON.stringify({ message: text.slice(0, 2000), history, uiLanguage: L()?.lang === 'bn' ? 'bn' : 'en' }) });
     } catch { reply = null; }
     if (seq !== askSeq || account !== owner) return;
     busy = thinking = false;

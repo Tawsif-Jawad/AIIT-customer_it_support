@@ -63,7 +63,8 @@ export function detectDeviceMetricFocus(message: string): DeviceMetricFocus | nu
 export interface DeviceStatusView {
   displayName: string; status: string; healthPosture: string; connectivity: string; lastObservedAt: string | null;
   metrics?: ReturnType<typeof deviceStatusMetrics>;
-  openIncidents: { title: string; summary: string; severity: string }[];
+  /** `signal` is the incident's telemetry kind (cpu, memory, storage, network, services) when known. */
+  openIncidents: { title: string; summary: string; severity: string; signal?: string }[];
 }
 
 /**
@@ -96,7 +97,11 @@ export function deviceStatusMetrics(health: EndpointMultiSignalHealthState, fres
     } : undefined,
     disk: primary ? { usedPercent: primary.usedPercent, freeBytes: primary.availableBytes } : undefined,
     network: network ? { gatewayReachable: network.gatewayReachable, gatewayLatencyMs: network.gatewayLatencyMs,
-      dnsReachable: network.dnsReachable, dnsLatencyMs: network.dnsLatencyMs } : undefined,
+      dnsReachable: network.dnsReachable, dnsLatencyMs: network.dnsLatencyMs,
+      // Tier 1 extras, present only from agents that measured them.
+      gatewayJitterMs: network.gatewayJitterMs ?? null, packetLossPercent: network.gatewayPacketLossPercent ?? null,
+      externalLatencyMs: network.externalLatencyMs ?? null, wifiSignalPercent: network.wifiSignalPercent ?? null,
+      vpnActive: network.vpnActive ?? null } : undefined,
     topCpu: top?.topCpuProcesses?.slice(0, 3).map(({ name, cpuPercent }) => ({ name, cpuPercent })),
     topMemory: top?.topMemoryProcesses?.slice(0, 3).map(({ name, memoryMb }) => ({ name, memoryMb })),
   };
@@ -148,17 +153,28 @@ export function composeDeviceStatusAnswer(message: string, devices: DeviceStatus
     const dns = m.network.dnsReachable
       ? `DNS ${m.network.dnsLatencyMs !== null ? ms(m.network.dnsLatencyMs) : t('reachable', 'সংযোগ আছে', 'reachable')}`
       : t('DNS did not respond', 'DNS সাড়া দেয়নি', 'DNS sara dey ni');
-    return `${label}: ${gateway} · ${dns}`;
+    const extras = [
+      m.network.gatewayJitterMs !== null ? `jitter ${ms(m.network.gatewayJitterMs)}` : '',
+      m.network.packetLossPercent !== null ? `loss ${pct(m.network.packetLossPercent)}` : '',
+      m.network.externalLatencyMs !== null ? `${t('internet', 'ইন্টারনেট', 'internet')} ${ms(m.network.externalLatencyMs)}` : '',
+      m.network.wifiSignalPercent !== null ? `Wi-Fi ${pct(m.network.wifiSignalPercent)}` : '',
+      m.network.vpnActive === true ? t('VPN on', 'VPN চালু', 'VPN on') : '',
+    ].filter(Boolean);
+    return `${label}: ${gateway} · ${dns}${extras.length ? ` · ${extras.join(' · ')}` : ''}`;
   };
   const topMemoryLine = (m: DeviceStatusView['metrics']) => m?.topMemory?.length
     ? `${t('Top memory', 'সবচেয়ে বেশি মেমোরি', 'Top memory')}: ${m.topMemory.map(row => `${row.name} (${number(row.memoryMb, 0)} MB)`).join(', ')}` : '';
   const topCpuLine = (m: DeviceStatusView['metrics']) => m?.topCpu?.length
     ? `${t('Top CPU', 'সবচেয়ে বেশি CPU', 'Top CPU')}: ${m.topCpu.map(row => `${row.name} (${pct(row.cpuPercent)})`).join(', ')}` : '';
 
+  // Bug B: a specific reading ("ping koto?") only shows alerts about that signal, not disk or memory alerts.
+  const focusSignal: Partial<Record<DeviceMetricFocus, string>> = { memory: 'memory', cpu: 'cpu', disk: 'storage', network: 'network' };
+  const relevant = (device: DeviceStatusView) => focus === 'all' ? device.openIncidents
+    : device.openIncidents.filter(item => item.signal === focusSignal[focus]);
   const lines = devices.map(device => {
     const state = plain[device.status]?.[language] ?? plain.UNKNOWN[language];
     const seen = device.lastObservedAt ? t(` Last report: ${device.lastObservedAt}.`, ` শেষ রিপোর্ট: ${device.lastObservedAt}।`, ` Last report: ${device.lastObservedAt}.`) : '';
-    const issues = device.openIncidents.slice(0, 3).map(item => `\n  • ${item.title}: ${item.summary}`).join('');
+    const issues = relevant(device).slice(0, 3).map(item => `\n  • ${item.title}: ${item.summary}`).join('');
     const m = device.metrics;
     if (!m) return `${device.displayName}: ${state}.${seen}${issues}`;
     const readings = focus === 'memory' ? [memoryLine(m), topMemoryLine(m)]
@@ -170,7 +186,7 @@ export function composeDeviceStatusAnswer(message: string, devices: DeviceStatus
     // A specific reading leads with the numbers; the full status starts with the device's health.
     return focus === 'all' ? `${device.displayName}: ${state}.${seen}${body}${issues}` : `${device.displayName}:${body}${seen ? `\n ${seen.trim()}` : ''}${issues}`;
   });
-  const attention = devices.some(device => device.status === 'ACTIONABLE' || device.openIncidents.length);
+  const attention = devices.some(device => focus === 'all' ? device.status === 'ACTIONABLE' || device.openIncidents.length : relevant(device).length > 0);
   const tail = attention
     ? t('\nIf you want IT to look at this, choose "Open an IT Support request".', '\nআইটি টিমকে দেখাতে চাইলে "আইটি সাপোর্ট অনুরোধ খুলুন" বেছে নিন।', '\nIT ke dekhate chaile "Open an IT Support request" choose korun.')
     : '';

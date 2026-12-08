@@ -297,7 +297,10 @@ abstract class AdvisoryRuntime implements RuntimeAIOrchestrator {
 
   async converse(request: ConversationRequest, signal?: AbortSignal): Promise<ConversationOutcome> {
     const started = this.now();
-    const language = detectSupportLanguage(request.message);
+    // A 3B local model turns free-form Banglish replies into word salad. It still reads the Banglish message (intent,
+    // retrieval and diagnostics are unchanged) but answers in clear English, or Bangla script when the app is in Bangla.
+    const detected = detectSupportLanguage(request.message);
+    const language = replyLanguageFor(this.providerName, detected, request.uiLanguage);
     const evaluate = this.fallback.evaluateTicket.bind(this.fallback);
     const baseline = deterministicConversation(evaluate, this.fallback.providerName, this.fallback.modelName, request, null, started);
     const transcript = [...request.history.filter(turn => turn.role === 'user').map(turn => turn.text), request.message].join('\n');
@@ -666,3 +669,8 @@ export function newAIRequestId() { return `ai-${randomUUID()}`; }
 
 export const readOnlyCheckCatalog = readOnlyChecks;
 export type { SupportLanguage };
+
+/** Reply language for a provider: local models answer romanized Bangla in English (or Bangla script for a Bangla UI). */
+export function replyLanguageFor(provider: string, detected: SupportLanguage, uiLanguage?: 'en' | 'bn'): SupportLanguage {
+  return provider === 'local-llm-runtime' && detected === 'banglish' ? uiLanguage ?? 'en' : detected;
+}
