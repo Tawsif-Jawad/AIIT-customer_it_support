@@ -32,27 +32,34 @@ Pageouts:                                    3731734.
 Swapins:                                    33242422.
 Swapouts:                                   35337360.`;
 
-test('parseMacOsMemory reports Activity Monitor Memory Used = App + Wired + Compressed', () => {
+test('parseMacOsMemory reports Activity Monitor Memory Used = total - (free + speculative + file-backed)', () => {
   const total = 8 * 2 ** 30;
   const memory = parseMacOsMemory(total, realVmStat, 'total = 3072.00M  used = 2290.25M  free = 781.75M  (encrypted)');
   assert.ok(memory);
   const page = 16384;
-  const app = (100661 - 2) * page;
-  const wired = 137862 * page;
-  const compressed = 183773 * page;
-  const used = app + wired + compressed;
-  assert.equal(memory.totalBytes - memory.availableBytes, used);
-  assert.equal(memory.usedPercent, Math.round(used / total * 1000) / 10);
-  assert.equal(memory.usedPercent, 80.5);
-  // The old reclaimable formula treated inactive file cache as free and counted purgeable twice: about 89.6%.
-  assert.notEqual(memory.usedPercent, 89.6);
+  const reusable = (3858 + 5382 + 58959) * page;
+  assert.equal(memory.availableBytes, reusable);
+  assert.equal(memory.totalBytes - memory.availableBytes, total - reusable);
+  assert.equal(memory.usedPercent, 87);
+  // Inactive pages (73,932) are not treated as free when file-backed pages are known.
+  assert.notEqual(memory.availableBytes, (3858 + 5382 + 73932) * page);
   assert.equal(memory.swapUsedPercent, 74.6);
 });
 
-test('parseMacOsMemory caps used memory at the physical total', () => {
-  const full = parseMacOsMemory(2 ** 30, 'Mach Virtual Memory Statistics: (page size of 16384 bytes)\nAnonymous pages: 90000.\nPages wired down: 9000.\nPages occupied by compressor: 9000.\n', '');
-  assert.equal(full?.usedPercent, 100);
-  assert.equal(full?.availableBytes, 0);
+test('parseMacOsMemory: Activity Monitor example 7.33 of 8.00 GB used reads 91.6%', () => {
+  const total = 8 * 2 ** 30;
+  const reusablePages = Math.round((8 - 7.33) * 2 ** 30 / 16384);
+  const vmStat = `Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free: ${reusablePages - 3000}.\nPages speculative: 1000.\n`
+    + `Pages inactive: 90000.\nPages purgeable: 400.\nFile-backed pages: 2000.\nAnonymous pages: 300000.\n`;
+  assert.equal(parseMacOsMemory(total, vmStat, '')?.usedPercent, 91.6);
+});
+
+test('parseMacOsMemory falls back to free + speculative + inactive without file-backed pages, and caps at total', () => {
+  const minimal = parseMacOsMemory(2 ** 30, 'Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free: 8192.\nPages speculative: 4096.\nPages inactive: 4096.\nPages purgeable: 4096.\n', '');
+  assert.equal(minimal?.availableBytes, 16384 * 16384);
+  assert.equal(minimal?.usedPercent, 75);
+  const none = parseMacOsMemory(2 ** 30, 'Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free: 0.\nFile-backed pages: 0.\n', '');
+  assert.equal(none?.usedPercent, 100);
 });
 
 const memTop = `Processes: 612 total, 4 running, 608 sleeping, 3285 threads
@@ -165,4 +172,32 @@ test('rootCauseDetailsSchema accepts per-core CPU above 100 but keeps every othe
   const storage = details(50);
   storage.storageSummary!.usedPercent = 101;
   assert.equal(rootCauseDetailsSchema.safeParse(storage).success, false);
+});
+
+// --- Live metric questions answered from signed telemetry ---------------------------------------------------
+
+test('detectDeviceMetricFocus routes pure reading questions to telemetry and advice questions to the model', async () => {
+  const { detectDeviceMetricFocus } = await import('../apps/api/src/device-status-intent.ts');
+  const reading: [string, string][] = [
+    ['What is memory usage now?', 'memory'], ['How much RAM is being used?', 'memory'], ['ram koto use hocche?', 'memory'],
+    ['মেমরি কত ব্যবহার হচ্ছে?', 'memory'], ['What is CPU usage now?', 'cpu'], ['What is CPU usage?', 'cpu'], ['cpu koto?', 'cpu'],
+    ['How much disk space is free?', 'disk'], ['storage koto khali?', 'disk'], ['What is my network latency?', 'network'],
+    ['Check my device status', 'all'], ['What is my device details?', 'all'], ['Please check my device status', 'all'],
+    ['আমার ডিভাইসের অবস্থা দেখুন', 'all'], ['How much CPU and RAM is used right now?', 'all'],
+  ];
+  for (const [message, focus] of reading) assert.equal(detectDeviceMetricFocus(message), focus, message);
+  for (const message of ['Ram usage komabo kivabe?', 'Why is my RAM high?', 'Why is my Mac slow?', 'How do I free disk space?',
+    'How to reduce CPU usage?', 'AIIT noticed on my device: memory pressure is high.', 'My laptop is slow', 'scan my device',
+    'Outlook is not connecting', 'Reset my password', 'মেমরি কেন বেশি?', 'cpu beshi keno?'])
+    assert.equal(detectDeviceMetricFocus(message), null, message);
+});
+
+test('Ask AIIT labels live telemetry answers instead of calling them general guidance', async () => {
+  const { readFileSync } = await import('node:fs');
+  const js = readFileSync('apps/web/public/assistant.js', 'utf8');
+  assert.match(js, /telemetry: reply\.intent === 'DEVICE_STATUS' \|\| runtime\.provider === 'device-telemetry'/);
+  const branch = js.slice(js.indexOf('} else if (ai.telemetry) {'), js.indexOf('} else if (ai.abstained) {'));
+  assert.match(branch, /Live reading from your device\\'s signed telemetry\./);
+  assert.match(branch, /আপনার ডিভাইসের লাইভ স্বাক্ষরিত টেলিমেট্রি থেকে প্রাপ্ত তথ্য।/);
+  assert.ok(js.indexOf('} else if (ai.telemetry) {') < js.indexOf('This is general guidance'), 'telemetry note replaces the general-guidance note');
 });

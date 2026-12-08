@@ -96,6 +96,8 @@
       fallback: Boolean(runtime.fallback),
       // Device answers (status intent or a proactive-alert guide) may show the owner's Permission Card.
       device: reply.intent === 'DEVICE_STATUS' || (reply.citations || []).some(c => /^kb-proactive-/.test(String(c.articleId || ''))),
+      // Exact readings answered from the device's own signed telemetry, not from a model.
+      telemetry: reply.intent === 'DEVICE_STATUS' || runtime.provider === 'device-telemetry',
       provider: runtime.provider || null,
       model: runtime.model || null,
       modelVersion: runtime.modelVersion || null,
@@ -154,6 +156,9 @@
         sources.append(source);
       }
       el.append(sources);
+    } else if (ai.telemetry) {
+      el.append(node('p', 'ask-note', say('Live reading from your device\'s signed telemetry.',
+        'আপনার ডিভাইসের লাইভ স্বাক্ষরিত টেলিমেট্রি থেকে প্রাপ্ত তথ্য।')));
     } else if (ai.abstained) {
       el.append(node('p', 'ask-note', say('No approved help guide matched this, so AIIT will not guess.',
         'কোনো অনুমোদিত নির্দেশিকা মেলেনি, তাই AIIT অনুমান করবে না।')));

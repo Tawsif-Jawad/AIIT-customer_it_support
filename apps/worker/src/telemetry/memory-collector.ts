@@ -1,7 +1,7 @@
 /**
  * Modular Memory & Swap Pressure Collector
  * - Linux: parses `/proc/meminfo` (`MemTotal`, `MemAvailable`, `SwapTotal`, `SwapFree`)
- * - macOS: parses `/usr/bin/vm_stat` as Activity Monitor's Memory Used (App + Wired + Compressed) + `/usr/sbin/sysctl vm.swapusage`
+ * - macOS: parses `/usr/bin/vm_stat` as Activity Monitor's Memory Used (total - free - speculative - file-backed) + `/usr/sbin/sysctl vm.swapusage`
  * - Windows: OS memory totals and CIM page-file usage
  */
 
@@ -73,23 +73,17 @@ export function parseMacOsMemory(
   }
   if (pages.size === 0) return null;
 
-  let usedBytes: number;
-  let availableBytes: number;
-  if (pages.has('anonymous pages') && pages.has('pages wired down') && pages.has('pages occupied by compressor')) {
-    // Activity Monitor's "Memory Used" = App Memory + Wired + Compressed. App memory is anonymous pages that
-    // cannot be purged; file-backed cache (inactive/speculative) is reusable and does not count as used.
-    const appPages = Math.max(0, (pages.get('anonymous pages') ?? 0) - (pages.get('pages purgeable') ?? 0));
-    const wiredPages = pages.get('pages wired down') ?? 0;
-    const compressedPages = pages.get('pages occupied by compressor') ?? 0;
-    usedBytes = Math.min(totalBytes, (appPages + wiredPages + compressedPages) * pageSize);
-    availableBytes = Math.max(0, totalBytes - usedBytes);
-  } else {
-    // Minimal vm_stat output: free, speculative and inactive pages are reusable. Purgeable pages are already
-    // counted inside active/inactive, so they are not added a second time.
-    const reusablePages = (pages.get('pages free') ?? 0) + (pages.get('pages speculative') ?? 0) + (pages.get('pages inactive') ?? 0);
-    availableBytes = Math.max(0, Math.min(totalBytes, reusablePages * pageSize));
-    usedBytes = Math.max(0, totalBytes - availableBytes);
-  }
+  const free = pages.get('pages free') ?? 0;
+  const speculative = pages.get('pages speculative') ?? 0;
+  // Activity Monitor's headline "Memory Used" is physical memory minus what is free or file cache that can be
+  // dropped at once: total - (free + speculative + file-backed). On a sample where Activity Monitor shows
+  // 7.33 of 8.00 GB used this gives 91.6%. Minimal vm_stat output without file-backed pages falls back to
+  // free + speculative + inactive (purgeable pages are inside active/inactive, so they are not added again).
+  const reusablePages = pages.has('file-backed pages')
+    ? free + speculative + (pages.get('file-backed pages') ?? 0)
+    : free + speculative + (pages.get('pages inactive') ?? 0);
+  const availableBytes = Math.max(0, Math.min(totalBytes, reusablePages * pageSize));
+  const usedBytes = Math.max(0, totalBytes - availableBytes);
 
   let swapTotalBytes = 0;
   let swapUsedBytes = 0;

@@ -87,7 +87,8 @@ test('device-status advice includes only fresh aggregate readings', () => {
   const response = composeDeviceStatusAnswer('Please check my device status', [
     { displayName: 'Work laptop', status: 'HEALTHY', healthPosture: 'HEALTHY', connectivity: 'ONLINE', lastObservedAt: null, metrics, openIncidents: [] },
   ]);
-  assert.match(response.answer, /CPU 34%/);
+  assert.match(response.answer, /CPU: 34%/);
+  assert.match(response.answer, /Memory: no fresh reading right now/);
   assert.doesNotMatch(response.answer, /86%/);
 });
 

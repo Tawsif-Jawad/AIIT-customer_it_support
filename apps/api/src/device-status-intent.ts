@@ -7,6 +7,8 @@
  */
 import type { EndpointMultiSignalHealthState, EndpointSignalKind } from '../../../packages/shared/src/terminal-contracts.ts';
 import { detectSupportLanguage, type SupportLanguage } from '../../../packages/shared/src/ai-orchestrator-contract.ts';
+import { rootCauseDetailsSchema } from '../../../packages/shared/src/root-cause-telemetry.ts';
+import { isDeviceDiagnosisIntent } from './device-root-cause.ts';
 
 const english = [
   /\b(check|show|see|tell|what(?:'s| is)|how(?:'s| is))\b[^.?!]{0,40}\b(my|this)\s+(device|computer|pc|laptop|desktop|machine|workstation)(?:'s)?\s*(status|health|condition|state)?\b/i,
@@ -31,23 +33,72 @@ export function isDeviceStatusIntent(message: string): boolean {
   return [...english, ...bangla, ...banglish].some(pattern => pattern.test(text));
 }
 
+export type DeviceMetricFocus = 'all' | 'memory' | 'cpu' | 'disk' | 'network';
+
+/** "How do I free it / why is it high / reduce it" asks for advice, which goes to the model with the device snapshot. */
+const troubleshooting = /\b(?:why|keno|kno|how (?:do|can|to|should|would)|kivabe|kibhabe|kemne|kibabe|komabo|komano|komate|kombe|reduce|lower|decrease|fix|solve|repair|free up|clean\w*|clear\w*|speed up|improve|optimi[sz]e|slow\w*|lag\w*|hang\w*|freez\w*|stuck|crash\w*|error|problem|issue|somossa|shomossa|thik korbo|thik kori)\b|AIIT noticed|AIIT আমার ডিভাইসে দেখেছে|কেন|কিভাবে|কীভাবে|কমাব|কমানো|কমাতে|ঠিক কর|সমস্যা|ধীর|স্লো|হ্যাং/i;
+const metricWords: [Exclude<DeviceMetricFocus, 'all'>, RegExp][] = [
+  ['memory', /\b(?:ram|memory|swap)\b|মেম[োে]?রি|র‍্যাম|র্যাম/i],
+  ['cpu', /\b(?:cpu|processor)\b|সিপিইউ|প্রসেসর/i],
+  ['disk', /\b(?:disk|storage|drive|ssd|hdd|disk space|free space)\b|ডিস্ক|স্টোরেজ|জায়গা|জায়গা/i],
+  ['network', /\b(?:network|wi-?fi|internet|gateway|dns|latency|ping)\b|নেটওয়ার্ক|ইন্টারনেট|ওয়াইফাই/i],
+];
+/** A request for a reading: "what is", "how much", "usage now", "koto", "কত". */
+const readingAsk = /\b(?:what(?:'s| is| are)?|how much|how many|current\w*|now|right now|usage|used|use|in use|free|left|available|remaining|level|percent\w*|status|reading|show|tell|check|koto|kot|ekhon|baki|khali)\b|কত|এখন|ব্যবহার|খালি|বাকি|অবস্থা/i;
+const deviceDetails = /\b(?:device|computer|laptop|pc|mac|machine)\b[^.?!]{0,20}\b(?:details|info|information|specs?|stats|summary|metrics)\b/i;
+
+/**
+ * What live reading a read-only question asks for, or null when it is not a pure reading question.
+ * "What is memory usage now?" -> 'memory'; "Check my device status" -> 'all'; "Why is my RAM high?" -> null (model).
+ */
+export function detectDeviceMetricFocus(message: string): DeviceMetricFocus | null {
+  const text = message.normalize('NFC').trim();
+  if (!text || text.length > 200 || troubleshooting.test(text)) return null;
+  const foci = metricWords.filter(([, pattern]) => pattern.test(text)).map(([focus]) => focus);
+  if (foci.length && readingAsk.test(text)) return foci.length === 1 ? foci[0]! : 'all';
+  if (deviceDetails.test(text) || (isDeviceStatusIntent(text) && !isDeviceDiagnosisIntent(text))) return 'all';
+  return null;
+}
+
 export interface DeviceStatusView {
   displayName: string; status: string; healthPosture: string; connectivity: string; lastObservedAt: string | null;
   metrics?: ReturnType<typeof deviceStatusMetrics>;
   openIncidents: { title: string; summary: string; severity: string }[];
 }
 
-export function deviceStatusMetrics(health: EndpointMultiSignalHealthState, freshMs: number, now = Date.now()) {
-  const fresh = (kind: EndpointSignalKind) => {
-    const age = now - Date.parse(health.signalStates[kind]?.lastSampledAt ?? '');
+/**
+ * Exact live readings from the device's signed telemetry, each only when its signal is fresh. Top processes come
+ * from the signed root-cause sample when it is fresh and belongs to the viewer's business unit.
+ */
+export function deviceStatusMetrics(health: EndpointMultiSignalHealthState, freshMs: number, now = Date.now(), sbuId?: string) {
+  const freshAt = (sampledAt: string | undefined) => {
+    const age = now - Date.parse(sampledAt ?? '');
     return age >= 0 && age <= freshMs;
   };
+  const fresh = (kind: EndpointSignalKind) => freshAt(health.signalStates[kind]?.lastSampledAt);
   const signals = health.latestSignals;
+  const memory = fresh('memory') ? signals.memory : undefined;
+  const storage = fresh('storage') && signals.storage?.mounts.length ? signals.storage : undefined;
+  const primary = storage ? storage.mounts.find(mount => mount.mountPoint === '/' || /^[cC]:\\?$/.test(mount.mountPoint)) ?? storage.mounts[0] : undefined;
+  const network = fresh('network') ? signals.network : undefined;
+  const root = health.latestRootCause;
+  const details = root && (sbuId === undefined || root.sbuId === sbuId) && freshAt(root.sampledAt)
+    ? rootCauseDetailsSchema.safeParse(root.details) : null;
+  const top = details?.success ? details.data : null;
   return {
     cpuPercent: fresh('cpu') ? signals.cpu?.utilizationPercent : undefined,
-    memoryPercent: fresh('memory') ? signals.memory?.usedPercent : undefined,
-    storagePercent: fresh('storage') && signals.storage?.mounts.length ? signals.storage.worstUsedPercent : undefined,
-    gatewayReachable: fresh('network') ? signals.network?.gatewayReachable : undefined,
+    memoryPercent: memory?.usedPercent,
+    storagePercent: storage ? storage.worstUsedPercent : undefined,
+    gatewayReachable: network?.gatewayReachable,
+    memory: memory && memory.totalBytes > 0 ? {
+      usedBytes: Math.max(0, memory.totalBytes - memory.availableBytes), totalBytes: memory.totalBytes, usedPercent: memory.usedPercent,
+      swapUsedBytes: memory.swapUsedBytes,
+    } : undefined,
+    disk: primary ? { usedPercent: primary.usedPercent, freeBytes: primary.availableBytes } : undefined,
+    network: network ? { gatewayReachable: network.gatewayReachable, gatewayLatencyMs: network.gatewayLatencyMs,
+      dnsReachable: network.dnsReachable, dnsLatencyMs: network.dnsLatencyMs } : undefined,
+    topCpu: top?.topCpuProcesses?.slice(0, 3).map(({ name, cpuPercent }) => ({ name, cpuPercent })),
+    topMemory: top?.topMemoryProcesses?.slice(0, 3).map(({ name, memoryMb }) => ({ name, memoryMb })),
   };
 }
 
@@ -60,7 +111,7 @@ const plain: Record<string, Record<SupportLanguage, string>> = {
   UNKNOWN: { en: 'not reporting fresh health data yet', bn: 'এখনো নতুন স্বাস্থ্য তথ্য পাঠায়নি', banglish: 'ekhono notun health data pathay ni' },
 };
 
-export function composeDeviceStatusAnswer(message: string, devices: DeviceStatusView[]) {
+export function composeDeviceStatusAnswer(message: string, devices: DeviceStatusView[], focus: DeviceMetricFocus = 'all') {
   const language = detectSupportLanguage(message);
   const t = (en: string, bn: string, bl: string) => language === 'bn' ? bn : language === 'banglish' ? bl : en;
   if (!devices.length) {
@@ -70,23 +121,54 @@ export function composeDeviceStatusAnswer(message: string, devices: DeviceStatus
       'Apnar jonno ekhono kono device enroll kora hoy ni, tai AIIT er obostha dekhte parche na. IT team apnar computer enroll korte pare; totokkhon kono somossa dekhle amake jiggesh korun.'),
     confirmedFacts: ['No enrolled device for this account'] };
   }
+  const number = (value: number, digits: number) => new Intl.NumberFormat(language === 'bn' ? 'bn-BD' : 'en',
+    { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value);
+  const pct = (value: number) => `${new Intl.NumberFormat(language === 'bn' ? 'bn-BD' : 'en', { maximumFractionDigits: 1 }).format(value)}%`;
+  // Memory in GiB as Activity Monitor shows it ("8.00 GB"); disk in decimal GB as Finder and Storage settings show it.
+  const gib = (bytes: number) => `${number(bytes / 2 ** 30, 2)} GB`;
+  const gb = (bytes: number) => `${number(bytes / 1e9, 1)} GB`;
+  const ms = (value: number) => `${new Intl.NumberFormat(language === 'bn' ? 'bn-BD' : 'en', { maximumFractionDigits: 1 }).format(value)} ms`;
+  const noReading = t('no fresh reading right now', 'এই মুহূর্তে নতুন তথ্য নেই', 'ekhon notun reading nei');
+
+  const memoryLine = (m: DeviceStatusView['metrics']) => {
+    if (!m?.memory) return m?.memoryPercent !== undefined ? `${t('Memory', 'মেমোরি', 'Memory')}: ${pct(m.memoryPercent)}` : `${t('Memory', 'মেমোরি', 'Memory')}: ${noReading}`;
+    const swap = m.memory.swapUsedBytes > 0 ? ` · ${t('Swap', 'সোয়াপ', 'Swap')}: ${gib(m.memory.swapUsedBytes)}` : '';
+    return `${t('Memory', 'মেমোরি', 'Memory')}: ${gib(m.memory.usedBytes)} / ${gib(m.memory.totalBytes)} (${pct(m.memory.usedPercent)})${swap}`;
+  };
+  const cpuLine = (m: DeviceStatusView['metrics']) => `CPU: ${m?.cpuPercent !== undefined ? pct(m.cpuPercent) : noReading}`;
+  const diskLine = (m: DeviceStatusView['metrics']) => `${t('Disk', 'ডিস্ক', 'Disk')}: ${m?.disk
+    ? `${pct(m.disk.usedPercent)} ${t('used', 'ব্যবহৃত', 'used')} · ${gb(m.disk.freeBytes)} ${t('free', 'খালি', 'free')}`
+    : m?.storagePercent !== undefined ? `${pct(m.storagePercent)} ${t('used', 'ব্যবহৃত', 'used')}` : noReading}`;
+  const networkLine = (m: DeviceStatusView['metrics']) => {
+    const label = t('Network', 'নেটওয়ার্ক', 'Network');
+    if (!m?.network) return m?.gatewayReachable !== undefined ? `${label}: ${m.gatewayReachable ? t('gateway reachable', 'গেটওয়েতে সংযোগ আছে', 'gateway reachable') : t('gateway did not respond', 'গেটওয়ে সাড়া দেয়নি', 'gateway sara dey ni')}` : `${label}: ${noReading}`;
+    const gateway = m.network.gatewayReachable
+      ? `${t('gateway', 'গেটওয়ে', 'gateway')} ${m.network.gatewayLatencyMs !== null ? ms(m.network.gatewayLatencyMs) : t('reachable', 'সংযোগ আছে', 'reachable')}`
+      : t('gateway did not respond', 'গেটওয়ে সাড়া দেয়নি', 'gateway sara dey ni');
+    const dns = m.network.dnsReachable
+      ? `DNS ${m.network.dnsLatencyMs !== null ? ms(m.network.dnsLatencyMs) : t('reachable', 'সংযোগ আছে', 'reachable')}`
+      : t('DNS did not respond', 'DNS সাড়া দেয়নি', 'DNS sara dey ni');
+    return `${label}: ${gateway} · ${dns}`;
+  };
+  const topMemoryLine = (m: DeviceStatusView['metrics']) => m?.topMemory?.length
+    ? `${t('Top memory', 'সবচেয়ে বেশি মেমোরি', 'Top memory')}: ${m.topMemory.map(row => `${row.name} (${number(row.memoryMb, 0)} MB)`).join(', ')}` : '';
+  const topCpuLine = (m: DeviceStatusView['metrics']) => m?.topCpu?.length
+    ? `${t('Top CPU', 'সবচেয়ে বেশি CPU', 'Top CPU')}: ${m.topCpu.map(row => `${row.name} (${pct(row.cpuPercent)})`).join(', ')}` : '';
+
   const lines = devices.map(device => {
     const state = plain[device.status]?.[language] ?? plain.UNKNOWN[language];
     const seen = device.lastObservedAt ? t(` Last report: ${device.lastObservedAt}.`, ` শেষ রিপোর্ট: ${device.lastObservedAt}।`, ` Last report: ${device.lastObservedAt}.`) : '';
     const issues = device.openIncidents.slice(0, 3).map(item => `\n  • ${item.title}: ${item.summary}`).join('');
-    const readings: string[] = [];
-    const metrics = device.metrics;
-    const pct = (value: number | undefined, label: string) => {
-      if (value !== undefined) readings.push(`${label} ${new Intl.NumberFormat(language === 'bn' ? 'bn-BD' : 'en').format(Math.round(value))}%`);
-    };
-    pct(metrics?.cpuPercent, t('CPU', 'সিপিইউ', 'CPU'));
-    pct(metrics?.memoryPercent, t('memory', 'মেমোরি', 'memory'));
-    pct(metrics?.storagePercent, t('busiest disk', 'সবচেয়ে ভরা ডিস্ক', 'sobcheye bhora disk'));
-    if (metrics?.gatewayReachable !== undefined) readings.push(metrics.gatewayReachable
-      ? t('local network reachable', 'স্থানীয় নেটওয়ার্কে সংযোগ আছে', 'local network reachable')
-      : t('local gateway did not respond', 'স্থানীয় গেটওয়ে সাড়া দেয়নি', 'local gateway sara dey ni'));
-    const summary = readings.length ? ` ${t('Latest readings', 'সর্বশেষ তথ্য', 'Latest readings')} • ${readings.join(' · ')}.` : '';
-    return `${device.displayName}: ${state}.${seen}${summary}${issues}`;
+    const m = device.metrics;
+    if (!m) return `${device.displayName}: ${state}.${seen}${issues}`;
+    const readings = focus === 'memory' ? [memoryLine(m), topMemoryLine(m)]
+      : focus === 'cpu' ? [cpuLine(m), topCpuLine(m)]
+      : focus === 'disk' ? [diskLine(m)]
+      : focus === 'network' ? [networkLine(m)]
+      : [cpuLine(m), memoryLine(m), diskLine(m), networkLine(m), topCpuLine(m), topMemoryLine(m)];
+    const body = readings.filter(Boolean).map(line => `\n  • ${line}`).join('');
+    // A specific reading leads with the numbers; the full status starts with the device's health.
+    return focus === 'all' ? `${device.displayName}: ${state}.${seen}${body}${issues}` : `${device.displayName}:${body}${seen ? `\n ${seen.trim()}` : ''}${issues}`;
   });
   const attention = devices.some(device => device.status === 'ACTIONABLE' || device.openIncidents.length);
   const tail = attention

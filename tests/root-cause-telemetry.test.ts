@@ -68,7 +68,13 @@ const details = (name: string): RootCauseDetails => ({
 
 const report = (name: string, n = 1): AgentTelemetryReport => ({
   schemaVersion: '1.0', sequenceNumber: n, sampledAt: new Date().toISOString(), buffered: false, platform: 'macos', agentVersion: '1.0.0',
-  signals: { cpu: { utilizationPercent: 74, loadAvg1m: 1, coreCount: 8, runawayProcess: null } },
+  signals: {
+    cpu: { utilizationPercent: 74, loadAvg1m: 1, coreCount: 8, runawayProcess: null },
+    memory: { totalBytes: 8 * 2 ** 30, availableBytes: 0.67 * 2 ** 30, usedPercent: 91.6, swapTotalBytes: 3 * 2 ** 30, swapUsedBytes: 1.5 * 2 ** 30, swapUsedPercent: 50 },
+    storage: { mounts: [{ mountPoint: '/', totalBytes: 494e9, availableBytes: 31.2e9, usedPercent: 93.7, inodesTotal: null, inodesAvailable: null, inodeUsedPercent: null }],
+      worstUsedPercent: 93.7, worstInodeUsedPercent: null, criticalMount: null },
+    network: { gatewayReachable: true, gatewayTarget: null, gatewayLatencyMs: 4.2, dnsReachable: true, dnsResolver: null, dnsLatencyMs: 11.5 },
+  },
   rootCause: details(name),
 });
 
@@ -204,6 +210,32 @@ for (const pg of [false, true]) {
       assert.ok(status.data.answer.trim().length > 0);
       assert.equal(status.data.deviceStatus.length, 1);
       assert.equal(bodies.length, calls);
+
+      // Pure reading questions are answered with exact numbers from signed telemetry, never by the model.
+      const memoryNow = await ask('What is memory usage now?');
+      assert.equal(memoryNow.data.intent, 'DEVICE_STATUS');
+      assert.equal(memoryNow.data.metricFocus, 'memory');
+      assert.match(memoryNow.data.answer, /Memory: 7\.33 GB \/ 8\.00 GB \(91\.6%\) · Swap: 1\.50 GB/);
+      assert.match(memoryNow.data.answer, /Top memory: Office Monitor \(256 MB\)/);
+      assert.doesNotMatch(memoryNow.data.answer, /CPU|Disk/);
+      const cpuNow = await ask('cpu koto?');
+      assert.equal(cpuNow.data.metricFocus, 'cpu');
+      assert.match(cpuNow.data.answer, /CPU: 74%/);
+      assert.match(cpuNow.data.answer, /Top CPU: Office Monitor \(61%\)/);
+      const diskNow = await ask('How much disk space is free?');
+      assert.equal(diskNow.data.metricFocus, 'disk');
+      assert.match(diskNow.data.answer, /Disk: 93\.7% used · 31\.2 GB free/);
+      const all = await ask('What is my device details?');
+      assert.equal(all.data.metricFocus, 'all');
+      for (const part of [/CPU: 74%/, /Memory: 7\.33 GB \/ 8\.00 GB \(91\.6%\)/, /Disk: 93\.7% used · 31\.2 GB free/, /Network: gateway 4\.2 ms · DNS 11\.5 ms/,
+        /Top CPU: Office Monitor \(61%\)/]) assert.match(all.data.answer, part);
+      assert.doesNotMatch(all.data.answer, /Other Unit App/);
+      assert.equal(bodies.length, calls, 'no model call for reading questions');
+      // Advice questions still go to the model, with the snapshot drawer.
+      const advice = await ask('Ram usage komabo kivabe?');
+      assert.equal(advice.data.intent, undefined);
+      assert.equal(bodies.length, calls + 1);
+      assert.match(advice.data.deviceSnapshot.text, /Office Monitor/);
 
       busy = true;
       const fallback = await ask('Scan my device');

@@ -71,7 +71,7 @@ import { NotificationQueueProcessor } from './queue.ts';
 import { authDiagnostic, integrationDiagnostics } from './integration-diagnostics.ts';
 import { gatherDeviceScans, isDeviceDiagnosisIntent } from './device-root-cause.ts';
 import { ownDeviceAlertEvidence, referencesDeviceAlert, withProactiveGuides } from './proactive-guides.ts';
-import { composeDeviceStatusAnswer, deviceStatusMetrics, isDeviceStatusIntent, type DeviceStatusView } from './device-status-intent.ts';
+import { composeDeviceStatusAnswer, detectDeviceMetricFocus, deviceStatusMetrics, type DeviceStatusView } from './device-status-intent.ts';
 import { aiReliabilityTotals, citedArticleTitles } from './ai-analytics.ts';
 import { TerminalExecutionService, verifyStorageEvidence } from './terminal-service.ts';
 import {
@@ -1247,7 +1247,10 @@ export function createServer<Store extends RequestStore>(
           return;
         }
         const input = parsed.data;
-        if (isDeviceStatusIntent(input.message) && !isDeviceDiagnosisIntent(input.message)) {
+        // Pure reading questions ("What is memory usage now?", "ram koto use hocche?", "Check my device status") are
+        // answered from signed telemetry with exact numbers. "Why / how do I reduce / slow / AIIT noticed" go to the model.
+        const metricFocus = detectDeviceMetricFocus(input.message);
+        if (metricFocus) {
           // Read-only status question: answered from the requester's own enrolled devices (same business unit),
           // never sent to the model, never abstained, never escalated.
           const state = store.getState();
@@ -1265,20 +1268,20 @@ export function createServer<Store extends RequestStore>(
                 : posture.healthPosture === 'WATCHING' ? 'WATCHING' : posture.healthPosture === 'HEALTHY' ? 'HEALTHY' : 'UNKNOWN';
               return { displayName: device.displayName, status, healthPosture: posture.healthPosture, connectivity: posture.connectivity,
                 lastObservedAt: multi?.lastReceivedAtMs ? new Date(multi.lastReceivedAtMs).toISOString() : null,
-                ...(posture.telemetryFresh && multi ? { metrics: deviceStatusMetrics(multi, monPolicy.telemetryIntervalMs * monPolicy.staleSampleMultiplier) } : {}),
+                ...(posture.telemetryFresh && multi ? { metrics: deviceStatusMetrics(multi, monPolicy.telemetryIntervalMs * monPolicy.staleSampleMultiplier, Date.now(), currentUser.sbuId) } : {}),
                 openIncidents: open.slice(0, 3).map(inc => ({ title: String(inc.title), summary: String(inc.summary), severity: String(inc.severity) })) };
             });
-          const reply = composeDeviceStatusAnswer(input.message, views);
+          const reply = composeDeviceStatusAnswer(input.message, views, metricFocus);
           const runtime = { provider: 'device-telemetry', model: 'signed-endpoint-health', modelVersion: null, promptVersion: null, fallback: false,
             fallbackReason: null, rejectedFields: [], attempts: 0, usage: null, estimatedCostMicroUsd: 0, latencyMs: 0, cached: false,
             grounded: views.length > 0, citedArticleVersions: [], language: reply.language };
           recordAudit({ actor: currentUser, action: 'AI_ASSIST_CONVERSATION', resource: 'AIConversation', resourceId: null, ipAddress: clientIp,
-            details: { ai: runtime, disposition: 'READ_ONLY_CHECKS', intent: 'DEVICE_STATUS', devices: views.length, escalate: false, abstained: false,
+            details: { ai: runtime, disposition: 'READ_ONLY_CHECKS', intent: 'DEVICE_STATUS', focus: metricFocus, devices: views.length, escalate: false, abstained: false,
               turns: input.history.length + 1, ticketId: input.ticketId ?? null } });
           sendJson(res, 200, {
             answer: reply.answer, disposition: 'READ_ONLY_CHECKS', severity: 'LOW', confirmedFacts: reply.confirmedFacts, hypotheses: [],
             followUpQuestion: null, recommendedChecks: [], escalate: false, escalationTarget: null, abstained: false, repairAuthorized: false,
-            citations: [], intent: 'DEVICE_STATUS', deviceStatus: views.map(({ displayName, status, lastObservedAt }) => ({ displayName, status, lastObservedAt })),
+            citations: [], intent: 'DEVICE_STATUS', metricFocus, deviceStatus: views.map(({ displayName, status, lastObservedAt }) => ({ displayName, status, lastObservedAt })),
             aiRuntime: runtime,
           });
           return;
@@ -4482,7 +4485,7 @@ export function createServer<Store extends RequestStore>(
         } else {
           const parsed = conversationRequestBodySchema.safeParse(body);
           if (!parsed.success) return false;
-          if (isDeviceStatusIntent(parsed.data.message) && !isDeviceDiagnosisIntent(parsed.data.message)) return false; // answered from telemetry, no model call
+          if (detectDeviceMetricFocus(parsed.data.message)) return false; // answered from telemetry, no model call
           const input = parsed.data;
           const conversational = await prepareConversation(input, user, knowledge);
           prepared = {
