@@ -239,6 +239,22 @@ export function stripForeignScript(text: string): string {
   return text.replace(foreignScript, ' ').replace(/[ \t]{2,}/g, ' ').replace(/\s+([.,!?।])/g, '$1').replace(/\(\s*\)/g, '').trim();
 }
 
+const genericQuestion = new Set([...Object.values(emptyQuestion), 'What do you see?', 'Apni ki dekhchen?', 'আপনি কী দেখছেন?']
+  .map(text => normalizeQuestion(text)));
+function normalizeQuestion(text: string): string {
+  return text.toLowerCase().replace(/[?.!।,\s]+/g, ' ').trim();
+}
+
+/**
+ * Only NEEDS_CLARIFICATION falls back to the neutral question (a question emptied by stripping would break it).
+ * Once a SELF_HELP or READ_ONLY_CHECKS answer addresses a known symptom, a generic "what do you see?" adds nothing.
+ */
+function finalQuestion(question: string, advisory: SupportAdvisory, symptom: Symptom | null, language: SupportLanguage): string | null {
+  if (!question) return advisory.disposition === 'NEEDS_CLARIFICATION' && advisory.clarifyingQuestion ? emptyQuestion[language] : null;
+  if (symptom && ['SELF_HELP', 'READ_ONLY_CHECKS'].includes(advisory.disposition) && genericQuestion.has(normalizeQuestion(question))) return null;
+  return question;
+}
+
 export function polishAdvisory(advisory: SupportAdvisory, context: { employeeText: string; language: SupportLanguage },
   onReport?: (report: PolishReport) => void): SupportAdvisory {
   const symptom = symptomOf(context.employeeText);
@@ -251,8 +267,7 @@ export function polishAdvisory(advisory: SupportAdvisory, context: { employeeTex
     ...advisory,
     language: context.language,
     answer: modelAnswer || (symptom ? symptomAnswer[symptom][context.language] : emptyAnswer[context.language]),
-    // A question emptied by stripping would break NEEDS_CLARIFICATION, so keep a neutral one there.
-    clarifyingQuestion: question || (advisory.clarifyingQuestion ? emptyQuestion[context.language] : null),
+    clarifyingQuestion: finalQuestion(question, advisory, symptom, context.language),
     confirmedFacts: advisory.confirmedFacts.map(fact => terms(stripInternalCodes(stripAliases(fact)))).filter(Boolean),
     hypotheses: advisory.hypotheses.map(item => ({ ...item, statement: clean(item.statement) })).filter(item => item.statement),
     readOnlyChecks: relevantChecks(advisory.readOnlyChecks, symptom),

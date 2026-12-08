@@ -87,7 +87,7 @@ test('the system and local instructions forbid codes in prose and require the de
   assert.equal(supportPromptVersion, 'aiit-corporate-support-v4');
   assert.match(supportSystemInstruction, /Put them ONLY in the readOnlyChecks array/);
   assert.match(supportSystemInstruction, /Never write any check ID.*inside answer/);
-  assert.match(supportSystemInstruction, /"banglish": write them in friendly, simple romanized Bangla/);
+  assert.match(supportSystemInstruction, /"banglish": write them in simple, natural everyday romanized Bangla/);
   assert.match(supportSystemInstruction, /Wi-Fi, DNS, CPU, RAM, GB, Outlook, VPN, cache/);
   assert.match(supportSystemInstruction, /storage or disk question gets CHECK_DISK_SPACE, never network checks/);
   assert.match(replyLanguageDirective('bn'), /Bangla \(বাংলা script\)/);

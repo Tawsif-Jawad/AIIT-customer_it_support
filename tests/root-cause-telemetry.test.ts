@@ -198,7 +198,9 @@ for (const pg of [false, true]) {
       assert.ok(!Number.isNaN(Date.parse(first.data.deviceSnapshot.sampledAt)));
       assert.equal(first.data.repairAuthorized, false);
       assert.match(bodies[0], /Office Monitor/);
-      assert.match(bodies[0], /packetLossPercent/);
+      // A CPU question sends only CPU/memory measurements; network and spare-disk figures stay out of the prompt.
+      assert.match(bodies[0], /topCpuProcesses/);
+      assert.doesNotMatch(bodies[0], /packetLossPercent|networkSummary/);
       assert.doesNotMatch(bodies[0], /Other Unit App|private-host|Tampered App/);
 
       // An explicit status request is still answered inline from telemetry, with no model call and no drawer.
