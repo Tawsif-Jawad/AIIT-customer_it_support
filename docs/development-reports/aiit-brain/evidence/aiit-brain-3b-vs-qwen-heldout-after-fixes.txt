@@ -1,0 +1,30 @@
+Held-out head-to-head: qwen2.5:3b vs aiit-brain:3b on 173 unseen examples (+16-case scorecard: true)
+  qwen2.5:3b: 25/173
+  qwen2.5:3b: 50/173
+  qwen2.5:3b: 75/173
+  qwen2.5:3b: 100/173
+  qwen2.5:3b: 125/173
+  qwen2.5:3b: 150/173
+  aiit-brain:3b: 25/173
+  aiit-brain:3b: 50/173
+  aiit-brain:3b: 75/173
+  aiit-brain:3b: 100/173
+  aiit-brain:3b: 125/173
+  aiit-brain:3b: 150/173
+| metric | qwen2.5:3b | aiit-brain:3b |
+|---|---|---|
+| schema pass rate | 0.994 | 1 |
+| disposition accuracy | 0.48 | 0.769 |
+| ABSTAIN accuracy | 0 | 1 |
+| ESCALATE_IT accuracy | 0 | 0.568 |
+| raw on-topic rate | 0.988 | 0.983 |
+| check agreement | 0.159 | 0.728 |
+| language match | 0.826 | 0.971 |
+| code/alias leaks | 0 | 0 |
+| Bangla-script tech terms | 3 | 0 |
+| median latency ms | 4671 | 4007 |
+| p95 latency ms | 7481 | 6369 |
+| 16-case scorecard | 16/16 | 16/16 |
+| scorecard raw on-topic | 11/15 | 14/15 |
+
+VERDICT: ADOPT

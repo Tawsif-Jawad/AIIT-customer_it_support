@@ -6,7 +6,10 @@
  *   2. poisoning filter: chunks that address the AI with imperative instructions are dropped;
  *   3. ranking: local BM25 over heading-aware chunks with bilingual query expansion,
  *      optionally fused (RRF) with a pluggable embedding/vector store;
- *   4. abstention when nothing scores above the grounding threshold.
+ *   4. noise filter: a chunk must score at least half of the best match, share a non-generic query word
+ *      ("ledger", not just "reset"), and, when the employee named a symptom, actually be about that symptom
+ *      (a printer or handover guide on a storage question is never sent), so small local models do not drift;
+ *   5. abstention when nothing scores above the grounding threshold.
  * At dispatch, verifyCitations() re-checks scope and version against current data.
  *
  * Scope convention (no schema migration required): an article is organisation-wide unless it
@@ -18,6 +21,7 @@ import type { KnowledgeArticle } from '../../../packages/shared/src/index.ts';
 import type { Citation, KnowledgeEvidence } from '../../../packages/shared/src/ai-orchestrator-contract.ts';
 import { stripHiddenCharacters, redactCredentials } from '../../../packages/shared/src/ai-orchestrator-contract.ts';
 import { canonicalSymptomTerms } from '../../../packages/shared/src/support-lexicon.ts';
+import { aboutSymptom, symptomOf } from '../../../packages/connectors/src/advisory-polish.ts';
 
 export type ScopedKnowledgeArticle = KnowledgeArticle & { sbuScope?: string[] | null; version?: string | number | null };
 export interface KnowledgePrincipal { sbuId: string; sbuCode: string }
@@ -48,6 +52,17 @@ const stopwords = new Set(['the', 'a', 'an', 'and', 'or', 'to', 'of', 'in', 'on'
   'with', 'at', 'be', 'this', 'that', 'not', 'can', 'cannot', 'do', 'does', 'from', 'your', 'you', 'we', 'our', 'by', 'as',
   'please', 'help', 'issue', 'problem', 'ami', 'amar', 'ki', 'na', 'ar', 'ta', 'ti', 'ekhon', 'hoy',
   'আমার', 'আমি', 'না', 'কি', 'এবং', 'ও', 'করে', 'হয়', 'হয়', 'এই', 'সেই', 'থেকে']);
+
+/**
+ * Words that say what the employee wants done, not what is broken. A chunk matched ONLY on these
+ * ("reset", "how", "team") is noise: "reset the Finance ledger token" must not pull in an Outlook reset guide.
+ */
+const genericQueryTerms = new Set(['reset', 'fix', 'how', 'what', 'why', 'when', 'where', 'which', 'who', 'team', 'system',
+  'work', 'working', 'use', 'using', 'need', 'get', 'check', 'next', 'try', 'update', 'change', 'set', 'open', 'new', 'still',
+  'again', 'keep', 'keeps', 'show', 'say', 'says', 'should', 'will', 'would', 'could', 'now', 'today', 'tomorrow', 'time',
+  'there', 'here', 'also', 'just', 'all', 'any', 'some', 'one', 'have', 'has', 'had', 'been', 'was', 'were', 'so', 'if', 'then',
+  'but', 'about', 'into', 'out', 'up', 'down', 'after', 'before', 'since', 'every', 'very', 'company', 'office', 'employee',
+  'give', 'make', 'want', 'like', 'know', 'tell', 'step', 'way', 'start', 'stop', 'turn', 'run', 'go', 'see', 'look']);
 
 function stem(token: string) {
   if (!/^[a-z]+$/.test(token) || token.length <= 4) return token;
@@ -121,7 +136,20 @@ export interface VectorStore {
 }
 export interface SemanticRetrieval { embedding: EmbeddingProvider; store: VectorStore }
 
-export interface RetrievalOptions { topK?: number; minScore?: number; excerptChars?: number; semantic?: SemanticRetrieval }
+export interface RetrievalOptions {
+  topK?: number; minScore?: number; excerptChars?: number; semantic?: SemanticRetrieval;
+  /** A chunk must reach this share of the best lexical score to be sent (noise floor). */
+  relativeScore?: number;
+}
+
+/** Collapses markdown and whitespace and cuts at a sentence end, so excerpts stay short and on point. */
+export function conciseExcerpt(text: string, maxChars: number): string {
+  const flat = text.replace(/^\s*(?:#{1,6}\s+|[-*•]\s+|\d+[.)]\s+|>\s*)/gm, '').replace(/[*_`]{1,3}/g, '').replace(/\s+/g, ' ').trim();
+  if (flat.length <= maxChars) return flat;
+  const cut = flat.slice(0, maxChars);
+  const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('। '), cut.lastIndexOf('! '), cut.lastIndexOf('? '));
+  return end > maxChars * 0.5 ? cut.slice(0, end + 1) : cut.replace(/\s+\S*$/, '') + '…';
+}
 export interface RetrievalResult {
   evidence: KnowledgeEvidence[];
   abstained: boolean;
@@ -155,12 +183,16 @@ export async function retrieveKnowledge(principal: KnowledgePrincipal, query: st
   options: RetrievalOptions = {}): Promise<RetrievalResult> {
   const topK = Math.min(Math.max(options.topK ?? 3, 1), 5);
   const minScore = options.minScore ?? 0.9;
-  const excerptChars = Math.min(options.excerptChars ?? 600, 1000);
+  const relativeScore = Math.min(Math.max(options.relativeScore ?? 0.5, 0), 1);
+  const excerptChars = Math.min(options.excerptChars ?? 420, 1000);
+  const symptom = symptomOf(query);
   // 1. Scope BEFORE anything is scored.
   const scoped = articles.filter(article => isVisibleTo(article, principal));
   const allowed = new Set(scoped.map(article => article.id));
   const chunks = scoped.flatMap(article => chunkArticle(article));
   const terms = expandQuery(query);
+  const anchors = new Set(terms.filter(term => !genericQueryTerms.has(term)));
+  const anchored = (chunk: KnowledgeChunk) => !anchors.size || chunk.tokens.some(token => anchors.has(token));
   const lexical = bm25(chunks, terms).filter(row => row.score > 0).sort((a, b) => b.score - a.score);
 
   let ranked = lexical.map(row => ({ chunk: row.chunk, score: row.score, lexical: row.score }));
@@ -181,14 +213,16 @@ export async function retrieveKnowledge(principal: KnowledgePrincipal, query: st
 
   // One passage per article, newest version only, grounded by a lexical match.
   const seen = new Set<string>();
-  const selected = ranked.filter(row => row.lexical >= minScore).filter(row => {
+  const best = Math.max(0, ...ranked.map(row => row.lexical));
+  const selected = ranked.filter(row => row.lexical >= minScore && row.lexical >= best * relativeScore && anchored(row.chunk))
+    .filter(row => aboutSymptom(`${row.chunk.title} ${row.chunk.heading} ${row.chunk.text}`, symptom)).filter(row => {
     if (seen.has(row.chunk.articleId)) return false;
     seen.add(row.chunk.articleId);
     return true;
   }).slice(0, topK);
   const evidence: KnowledgeEvidence[] = selected.map((row, index) => ({
     alias: `K${index + 1}`, articleId: row.chunk.articleId, slug: row.chunk.slug, version: row.chunk.version,
-    title: row.chunk.title, excerpt: row.chunk.text.slice(0, excerptChars), score: Math.round(row.lexical * 1000) / 1000,
+    title: row.chunk.title, excerpt: conciseExcerpt(row.chunk.text, excerptChars), score: Math.round(row.lexical * 1000) / 1000,
   }));
   return {
     evidence, abstained: evidence.length === 0, scopedArticleCount: scoped.length,

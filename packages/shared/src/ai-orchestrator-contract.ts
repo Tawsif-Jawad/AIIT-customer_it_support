@@ -234,10 +234,16 @@ const banglishMarkers = new Set([
   'lagbe', 'theke', 'kintu', 'abar', 'ar', 'eta', 'oita', 'kono', 'kichu', 'hobe', 'korbo', 'korte', 'dite',
   'ase', 'achhe', 'acche', 'koto', 'kotota', 'tuku', 'baki', 'er', 'hoise', 'hoyeche', 'hoye', 'jay', 'jayna', 'kore',
   'kemne', 'kothay', 'amra', 'amader', 'apnake', 'tumi', 'tomar', 'paitesi', 'pacchi', 'pacchina', 'chole', 'cholche', 'cholchena',
+  // Everyday Banglish that small models write in replies ("Storage shesh hole computer slow hoy").
+  'shesh', 'pore', 'jemon', 'purono', 'shoriye', 'paren', 'parben', 'dekhun', 'khulun', 'koren', 'korun', 'bolun', 'lage',
+  'thake', 'kaje', 'tai', 'jodi', 'hole', 'tahole', 'diye', 'din', 'nin', 'kina', 'ekta', 'ektu', 'shudhu', 'abong',
 ]);
 const strongBanglish = new Set(['korche', 'korchena', 'hocche', 'hochhe', 'jacche', 'jacchena', 'asche', 'aschena',
   'parchi', 'parchina', 'parina', 'bhule', 'gechi', 'kharap', 'bondho', 'dekhacche', 'lagbe', 'dorkar', 'amar', 'ami', 'keno',
-  'koto', 'baki', 'hoise', 'hoyeche', 'cholche', 'cholchena', 'pacchi', 'pacchina', 'kivabe', 'kothay']);
+  'koto', 'baki', 'hoise', 'hoyeche', 'cholche', 'cholchena', 'pacchi', 'pacchina', 'kivabe', 'kothay',
+  // Unambiguous verb forms and Bangla-only words. English look-alikes ("ache", "pore", "hoy", "lage") stay weak markers only.
+  'shesh', 'jemon', 'purono', 'shoriye', 'paren', 'parben', 'dekhun', 'khulun', 'koren', 'korun', 'bolun', 'thake', 'kaje',
+  'onek', 'kono', 'tahole', 'kina', 'shudhu']);
 
 export function detectSupportLanguage(text: string): SupportLanguage {
   const bengali = (text.match(/[\u0980-\u09FF]/g) ?? []).length;

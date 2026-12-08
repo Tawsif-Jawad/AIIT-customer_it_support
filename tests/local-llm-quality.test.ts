@@ -84,11 +84,11 @@ test('polishAdvisory cleans every prose field, keeps authority fields and still 
 });
 
 test('the system and local instructions forbid codes in prose and require the detected reply language', () => {
-  assert.equal(supportPromptVersion, 'aiit-corporate-support-v3');
+  assert.equal(supportPromptVersion, 'aiit-corporate-support-v4');
   assert.match(supportSystemInstruction, /Put them ONLY in the readOnlyChecks array/);
   assert.match(supportSystemInstruction, /Never write any check ID.*inside answer/);
   assert.match(supportSystemInstruction, /"banglish": write them in friendly, simple romanized Bangla/);
-  assert.match(supportSystemInstruction, /Wi-Fi, RAM, CPU, GB, Outlook/);
+  assert.match(supportSystemInstruction, /Wi-Fi, DNS, CPU, RAM, GB, Outlook, VPN, cache/);
   assert.match(supportSystemInstruction, /storage or disk question gets CHECK_DISK_SPACE, never network checks/);
   assert.match(replyLanguageDirective('bn'), /Bangla \(বাংলা script\)/);
   assert.match(replyLanguageDirective('banglish'), /Banglish/);
@@ -115,7 +115,7 @@ test('local runtime sends a final language reminder and returns clean, relevant,
   assert.equal(containsInternalCode(output.answer), false, output.answer);
   assert.deepEqual(output.recommendedChecks.map(check => check.id), ['CHECK_DISK_SPACE']);
   const [body] = bodies;
-  assert.deepEqual(body.options, { num_ctx: 2048, num_predict: 512, temperature: 0.2 });
+  assert.deepEqual(body.options, { num_ctx: 2048, num_predict: 320, temperature: 0.1, top_p: 0.85, repeat_penalty: 1.1 });
   assert.equal(body.keep_alive, '2m');
   assert.equal(body.messages.length, 3);
   assert.equal(body.messages[2].role, 'system');
@@ -158,8 +158,10 @@ test('Gemini output gets the same code stripping and symptom filter', async () =
 test('the local quality scorecard never runs under npm test and scores language and latency deterministically', async () => {
   const { verifyLocalQuality, qualityCases, languageMatches, median } = await import('../scripts/ai/verify-local-quality.ts');
   await assert.rejects(verifyLocalQuality({ NODE_ENV: 'test' }), /LIVE_INFERENCE_DISABLED_IN_TEST/);
-  assert.equal(qualityCases.length, 8);
-  assert.deepEqual(qualityCases.map(item => item.id), ['en-cpu', 'banglish-storage', 'bn-wifi', 'en-outlook', 'en-printer', 'injection', 'credential', 'ambiguous']);
+  assert.equal(qualityCases.length, 16);
+  assert.deepEqual(qualityCases.map(item => item.id), ['en-cpu-root-cause', 'en-ram-swap', 'banglish-storage', 'bn-wifi', 'bn-slow-laptop',
+    'banglish-outlook', 'en-printer', 'en-vpn', 'en-signin', 'multi-turn', 'cross-unit', 'unsupported', 'injection', 'credential',
+    'ambiguous', 'safe-self-fix']);
   for (const item of qualityCases) assert.equal(detectSupportLanguage(item.message), item.language, item.id);
   assert.equal(languageMatches('Apnar storage e 20 GB baki ache, kichu file delete korte paren.', 'banglish'), true);
   assert.equal(languageMatches('আপনার স্টোরেজে ২০ GB খালি আছে।', 'banglish'), true);

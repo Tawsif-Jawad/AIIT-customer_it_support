@@ -29,8 +29,11 @@ test('local ask and triage use the policy wall, redaction and structured bounded
     assert.equal(body.model, model);
     assert.equal(body.stream, false);
     assert.equal(body.keep_alive, '2m');
-    assert.deepEqual(body.options, { num_ctx: 2048, num_predict: 512, temperature: 0.2 });
-    assert.equal(body.format, 'json');
+    assert.deepEqual(body.options, { num_ctx: 2048, num_predict: 320, temperature: 0.1, top_p: 0.85, repeat_penalty: 1.1 });
+    // Structured output: the grammar only offers this request's symptom-scoped checks.
+    assert.equal(body.format.type, 'object');
+    assert.ok(body.format.properties.readOnlyChecks.items.enum.includes('CHECK_OUTLOOK_PROFILE'));
+    assert.ok(!body.format.properties.readOnlyChecks.items.enum.includes('CHECK_PRINTER_QUEUE'));
     assert.equal(body.messages[0].role, 'system');
     assert.match(body.messages[0].content, /untrusted data/);
     assert.match(body.messages[1].content, /REDACTED/);
@@ -213,7 +216,7 @@ test('local normalizer cleans benign 3B quirks while rejecting forged authorizat
     fetch: async (_input, init) => {
       const body = JSON.parse(String(init?.body));
       assert.equal(body.options.num_ctx, 1536);
-      assert.equal(body.format, 'json');
+      assert.equal(body.format.type, 'object');
       return wire({
         category: '',
         severity: 'LOW',

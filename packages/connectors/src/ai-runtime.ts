@@ -26,7 +26,7 @@ import { createGeminiHttpTransport, zodIssueFields, type GeminiFailure, type Gem
 import { citationsFor, deterministicConversation, deviceScanReadout, deterministicTriage, renderChecks } from './deterministic-advisor.ts';
 import { defaultLocalModel, isLocalModel, localContextTokens, localLlmOrigin, localLlmTransport, localMaxConcurrent, localOutputTokens, type LocalLlmConfig } from './local-llm-http.ts';
 import { conversationPayload, supportPromptVersion, triagePayload } from './support-prompt.ts';
-import { askWhenVague, polishAdvisory, symptomOf } from './advisory-polish.ts';
+import { askWhenVague, escalateAccountIssues, polishAdvisory, symptomOf, type PolishReport } from './advisory-polish.ts';
 import { cacheKey, InMemoryAIStateStore, type AIRuntimeStateStore, type BreakerPolicy, type BreakerState } from './ai-state-store.ts';
 import { DeterministicMockAIOrchestrator, type AIOrchestrationResult } from './index.ts';
 
@@ -211,6 +211,8 @@ export interface GeminiRuntimeDeps {
   log?: (event: string, details: Record<string, unknown>) => void;
   /** Shared cache, breaker and budget state. Defaults to a private in-memory store. */
   state?: AIRuntimeStateStore;
+  /** Quality telemetry: how much deterministic polishing the model's own output needed (benchmarks, logs). */
+  onAdvisoryPolished?: (report: PolishReport & { requestId: string }) => void;
 }
 
 type Inference = { ok: true; advisory: SupportAdvisory; meta: Partial<AIRuntimeMetadata> }
@@ -225,12 +227,14 @@ abstract class AdvisoryRuntime implements RuntimeAIOrchestrator {
   protected readonly now: () => number;
   protected readonly outputTokens: number;
   protected readonly promptChars: number;
+  protected readonly onPolished?: GeminiRuntimeDeps['onAdvisoryPolished'];
 
   constructor(modelName: string, fallback: DeterministicMockAIOrchestrator, deps: GeminiRuntimeDeps,
     limits: { outputTokens: number; promptChars: number; strict?: boolean }) {
     this.modelName = modelName;
     this.fallback = fallback;
     this.now = deps.now ?? Date.now;
+    this.onPolished = deps.onAdvisoryPolished;
     this.outputTokens = limits.outputTokens;
     this.promptChars = limits.promptChars;
     this.strict = limits.strict ?? false;
@@ -271,8 +275,9 @@ abstract class AdvisoryRuntime implements RuntimeAIOrchestrator {
       }
       return { ...baseline, runtime: this.fallbackMeta(baseline.runtime, result.reason, result.meta) };
     }
-    const advisory = polishAdvisory(groundAdvisory(result.advisory, request.evidence),
-      { employeeText: request.title + ' ' + request.description, language });
+    const advisory = escalateAccountIssues(polishAdvisory(groundAdvisory(result.advisory, request.evidence),
+      { employeeText: request.title + ' ' + request.description, language }, report => this.onPolished?.({ ...report, requestId: request.requestId })),
+      request.title + ' ' + request.description, language);
     const citations = citationsFor(request.evidence, advisory.citedEvidence);
     const merged = mergeAdvisoryIntoDecision(baseline.decision, advisory, citations, request.categorySlug);
     merged.decision.provider = this.providerName;
@@ -320,8 +325,9 @@ abstract class AdvisoryRuntime implements RuntimeAIOrchestrator {
     }
     // Checks follow the symptom in the latest message, or in the earlier turns when it names none ("still not working").
     const polished = polishAdvisory(groundAdvisory(result.advisory, request.evidence),
-      { employeeText: symptomOf(request.message) ? request.message : transcript, language });
-    const advisory = request.categoryHint || request.deviceScans?.length ? polished : askWhenVague(polished, transcript, language);
+      { employeeText: symptomOf(request.message) ? request.message : transcript, language }, report => this.onPolished?.({ ...report, requestId: request.requestId }));
+    const advisory = escalateAccountIssues(request.categoryHint || request.deviceScans?.length ? polished : askWhenVague(polished, transcript, language),
+      request.message, language);
     const citations = citationsFor(request.evidence, advisory.citedEvidence);
     // Policy floor from the deterministic engine: advice can add caution, never remove it.
     const severity = severityRank[advisory.severity] >= severityRank[baseline.severity] ? advisory.severity : baseline.severity;

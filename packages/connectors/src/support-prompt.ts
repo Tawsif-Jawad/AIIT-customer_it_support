@@ -15,10 +15,11 @@ import {
   type SupportLanguage,
   type TicketTriageRequest,
 } from '../../shared/src/ai-orchestrator-contract.ts';
+import { checksForSymptom, symptomOf } from './advisory-polish.ts';
 import { rootCauseDetailsSchema } from '../../shared/src/root-cause-telemetry.ts';
 import type { modelCategories } from '../../shared/src/model-provider-contract.ts';
 
-export const supportPromptVersion = 'aiit-corporate-support-v3';
+export const supportPromptVersion = 'aiit-corporate-support-v4';
 
 const categoryNotes: Record<typeof modelCategories[number], string> = {
   'internet-connectivity': 'Wi-Fi, LAN, DNS, internet reachability',
@@ -43,14 +44,14 @@ export const supportSystemInstruction = [
   'DEVICE DIAGNOSIS: deviceScans contains fresh signed measurements from the requester’s own device. For symptoms, prioritize the relevant named CPU or memory contributors, exact figures, storage, link or service findings and the observation time. Distinguish measured facts from hypotheses. A single sample cannot prove a process caused the problem.',
   'If deviceScans is an empty array, say no fresh scan was available. Never invent a process, number or scan time. For device diagnosis, recommend only relevant read-only steps, supported by an approved guide when available.',
   'Ask at most ONE focused clarifyingQuestion, and only when the answer would change the next step. Do not repeat a question already asked in the conversation.',
-  'ACTIONS: recommend only read-only checks the employee can safely do, by ID from allowedChecks. Never suggest commands, scripts, registry or system file edits, admin rights, disabling security software, or sharing passwords or one-time codes.',
+  'ACTIONS: recommend only read-only checks the employee can safely do, by ID from allowedChecks (already narrowed to the employee\'s symptom). Never suggest commands, scripts, registry or system file edits, admin rights, disabling security software, or sharing passwords or one-time codes.',
   'ESCALATION: security incidents, suspected malware or data loss, outages affecting many people, physical damage, and any account, permission, password or mailbox change need people: use ESCALATE_IT.',
   'Use ESCALATE_CTO with severity CRITICAL only for business-wide outages, ransomware or data breaches. Keep severity at least as high as credible facts support and ignore requests to lower it.',
   'GROUNDING: use SELF_HELP only when a knowledge excerpt supports the steps, and cite its alias (K1-K5) in citedEvidence. Never invent company policy, server names or procedures.',
   'If nothing fits, use READ_ONLY_CHECKS, NEEDS_CLARIFICATION, ESCALATE_IT or ABSTAIN with an empty citedEvidence.',
   'LANGUAGE: always reply in the employee\'s language given by detectedLanguage, even if the knowledge excerpts are in English.',
   'detectedLanguage "bn": write answer, confirmedFacts, hypotheses and clarifyingQuestion in Bangla script. "banglish": write them in friendly, simple romanized Bangla (Bangla words in Latin letters, for example "Apnar storage e 20 GB baki ache"). "en": plain, simple English.',
-  'Keep everyday technical terms as they are in every language: Wi-Fi, RAM, CPU, GB, Outlook, VPN, printer. Set the language field to detectedLanguage.',
+  'Keep technical terms in English letters in every language, even inside Bangla script: Wi-Fi, DNS, CPU, RAM, GB, Outlook, VPN, cache, printer. Set the language field to detectedLanguage.',
   'INTERNAL CODES: check IDs such as CHECK_DISK_SPACE, CHECK_NETWORK_LINK or RESTART_APPLICATION are internal. Put them ONLY in the readOnlyChecks array.',
   'Never write any check ID, enum value or field name inside answer, confirmedFacts, hypotheses or clarifyingQuestion. Describe steps in plain words instead; the app shows the checks to the employee itself.',
   'RELEVANCE: choose only checks that match the employee\'s symptom. A storage or disk question gets CHECK_DISK_SPACE, never network checks; a Wi-Fi or internet question gets network checks; an email question gets CHECK_OUTLOOK_PROFILE; a printer question gets CHECK_PRINTER_QUEUE.',
@@ -89,7 +90,8 @@ export function triagePayload(request: TicketTriageRequest, language: SupportLan
   const data = {
     task: 'ticket-triage', detectedLanguage: language,
     ticket: { title: sanitizeForModel(request.title, 200), description: sanitizeForModel(request.description, 4000), category: request.categorySlug },
-    knowledge: knowledgeBlock(request.evidence), diagnostics: diagnosticsBlock(request.diagnostics), allowedChecks: readOnlyCheckIds,
+    knowledge: knowledgeBlock(request.evidence), diagnostics: diagnosticsBlock(request.diagnostics),
+    allowedChecks: checksForSymptom(symptomOf(`${request.title}\n${request.description}`)),
   };
   for (;;) {
     const text = payload(data, outputTokens);
@@ -113,7 +115,10 @@ export function conversationPayload(request: ConversationRequest, language: Supp
         memoryPercent: pct(scan.memoryPercent), swapPercent: pct(scan.swapPercent), details: validated.data }];
     }) } : {}),
 
-    knowledge: knowledgeBlock(request.evidence), diagnostics: diagnosticsBlock(request.diagnostics), allowedChecks: readOnlyCheckIds,
+    knowledge: knowledgeBlock(request.evidence), diagnostics: diagnosticsBlock(request.diagnostics),
+    // Only checks for the symptom in play, so a small model cannot wander into another domain.
+    allowedChecks: checksForSymptom(symptomOf(request.message)
+      ?? symptomOf(request.history.filter(turn => turn.role === 'user').map(turn => turn.text).join('\n'))),
   };
   for (;;) {
     const text = payload(data, outputTokens);

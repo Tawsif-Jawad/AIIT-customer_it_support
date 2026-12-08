@@ -1,0 +1,21 @@
+# aiit-brain:3b, the AIIT QLoRA fine-tune of Qwen2.5-3B-Instruct, exported by
+# ml/aiit-brain/AIIT_Brain_QLoRA_ColabPro.ipynb as a 4-bit Q4_K_M GGUF.
+# 1. Put the downloaded file at ml/aiit-brain/models/aiit-brain-3b-q4_k_m.gguf (git-ignored).
+# 2. Build: npm run ai:build-local-model -- --brain   (or: ollama create aiit-brain:3b -f infra/ollama/Modelfile.aiit-brain-3b)
+# 3. Compare: npm run ai:eval-brain -- --baseline qwen2.5:3b --candidate aiit-brain:3b
+# The app always sends its own system instruction and reminder and validates every reply, so no SYSTEM is set here.
+FROM ../../ml/aiit-brain/models/aiit-brain-3b-q4_k_m.gguf
+
+# Qwen2.5 ChatML, byte-for-byte the format used in training (system, user, system reminder, assistant).
+TEMPLATE """{{- range .Messages }}<|im_start|>{{ .Role }}
+{{ .Content }}<|im_end|>
+{{ end }}<|im_start|>assistant
+"""
+
+PARAMETER stop "<|im_end|>"
+PARAMETER stop "<|endoftext|>"
+PARAMETER temperature 0.1
+PARAMETER top_p 0.85
+PARAMETER repeat_penalty 1.1
+PARAMETER num_ctx 2048
+PARAMETER num_predict 320

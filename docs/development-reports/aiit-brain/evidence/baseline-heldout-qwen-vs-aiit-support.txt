@@ -1,0 +1,30 @@
+Held-out head-to-head: qwen2.5:3b vs aiit-support:3b on 173 unseen examples (+16-case scorecard: false)
+  qwen2.5:3b: 25/173
+  qwen2.5:3b: 50/173
+  qwen2.5:3b: 75/173
+  qwen2.5:3b: 100/173
+  qwen2.5:3b: 125/173
+  qwen2.5:3b: 150/173
+  aiit-support:3b: 25/173
+  aiit-support:3b: 50/173
+  aiit-support:3b: 75/173
+  aiit-support:3b: 100/173
+  aiit-support:3b: 125/173
+  aiit-support:3b: 150/173
+| metric | qwen2.5:3b | aiit-support:3b |
+|---|---|---|
+| schema pass rate | 0.994 | 1 |
+| disposition accuracy | 0.474 | 0.48 |
+| ABSTAIN accuracy | 0 | 0 |
+| ESCALATE_IT accuracy | 0 | 0 |
+| raw on-topic rate | 0.983 | 0.994 |
+| check agreement | 0.174 | 0.172 |
+| language match | 0.808 | 0.809 |
+| code/alias leaks | 5 | 1 |
+| Bangla-script tech terms | 2 | 2 |
+| median latency ms | 5130 | 4517 |
+| p95 latency ms | 8658 | 7317 |
+| 16-case scorecard | skipped | skipped |
+| scorecard raw on-topic | skipped | skipped |
+
+VERDICT: REJECT (1 code/alias leak(s) in prose; language match below 95% or regressed; no clear improvement (needs +5 pts disposition accuracy or raw on-topic, or +10 pts ABSTAIN accuracy))
