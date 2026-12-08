@@ -7,7 +7,7 @@ COPY packages/shared/package.json ./packages/shared/package.json
 COPY packages/shared/src/ingress.ts packages/shared/src/isolation.ts packages/shared/src/workstation-context.ts ./packages/shared/src/
 RUN node --check apps/web/src/server.ts && node --check apps/web/src/landing.ts
 
-FROM cgr.dev/chainguard/node:latest@sha256:dfb7a1e2b45044c6c52630bf9b706c6d1702c2babbb5702aa2c0092b51b7330a AS runtime-base
+FROM cgr.dev/chainguard/node:latest@sha256:b294512285f1dac39e1d3413a223dc9e01567d6832ea8a22193a2ac3b0d1e37f AS runtime-base
 USER 0:0
 COPY infra/production/remove-node-build-tools.cjs /tmp/remove-node-build-tools.cjs
 RUN ["/usr/bin/node", "/tmp/remove-node-build-tools.cjs"]
