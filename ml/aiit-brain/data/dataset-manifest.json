@@ -2,135 +2,155 @@
   "name": "aiit-brain",
   "version": 1,
   "seed": 20261207,
-  "perCell": 105,
+  "perCell": 120,
   "promptVersion": "aiit-corporate-support-v4-local",
   "localInstructionSha256": "cfaa96edb8e542aec132c472134c23ab9142d0f004cd7c9fbf78b63329a86133",
   "format": "ChatML messages: system(localInstruction), user(DATA block), system(localReminder), assistant(compact JSON advisory)",
   "totals": {
-    "total": 3150,
+    "total": 5040,
     "byDomain": {
-      "networking": 315,
-      "vpn": 315,
-      "performance": 315,
-      "email": 315,
-      "printing": 315,
-      "account": 315,
-      "self-fix": 315,
-      "multi-turn": 315,
-      "abstention": 315,
-      "security": 315
+      "networking": 360,
+      "vpn": 360,
+      "performance": 360,
+      "email": 360,
+      "printing": 360,
+      "account": 360,
+      "self-fix": 360,
+      "multi-turn": 360,
+      "abstention": 360,
+      "security": 360,
+      "incident": 360,
+      "tier1-diagnostics": 360,
+      "server-ops": 360,
+      "decision-boundary": 360
     },
     "byLanguage": {
-      "en": 1050,
-      "bn": 1050,
-      "banglish": 1050
+      "en": 1680,
+      "bn": 1680,
+      "banglish": 1680
     },
     "byDisposition": {
-      "SELF_HELP": 537,
-      "READ_ONLY_CHECKS": 1591,
-      "ESCALATE_IT": 630,
-      "ABSTAIN": 315,
-      "NEEDS_CLARIFICATION": 77
+      "READ_ONLY_CHECKS": 2181,
+      "SELF_HELP": 728,
+      "ESCALATE_IT": 1301,
+      "ABSTAIN": 423,
+      "NEEDS_CLARIFICATION": 211,
+      "ESCALATE_CTO": 196
     }
   },
   "splits": {
     "train": {
-      "total": 2638,
+      "total": 4230,
       "byDomain": {
-        "networking": 259,
-        "vpn": 263,
-        "performance": 261,
-        "email": 264,
-        "printing": 265,
-        "account": 263,
-        "self-fix": 265,
-        "multi-turn": 274,
-        "abstention": 264,
-        "security": 260
+        "networking": 302,
+        "vpn": 301,
+        "performance": 305,
+        "email": 303,
+        "printing": 301,
+        "account": 299,
+        "self-fix": 302,
+        "multi-turn": 304,
+        "abstention": 305,
+        "security": 300,
+        "incident": 303,
+        "tier1-diagnostics": 302,
+        "server-ops": 304,
+        "decision-boundary": 299
       },
       "byLanguage": {
-        "en": 888,
-        "bn": 876,
-        "banglish": 874
+        "en": 1403,
+        "bn": 1417,
+        "banglish": 1410
       },
       "byDisposition": {
-        "SELF_HELP": 441,
-        "READ_ONLY_CHECKS": 1353,
-        "ESCALATE_IT": 523,
-        "ABSTAIN": 264,
-        "NEEDS_CLARIFICATION": 57
+        "READ_ONLY_CHECKS": 1871,
+        "SELF_HELP": 600,
+        "ESCALATE_IT": 1080,
+        "ABSTAIN": 361,
+        "NEEDS_CLARIFICATION": 145,
+        "ESCALATE_CTO": 173
       }
     },
     "val": {
-      "total": 339,
+      "total": 521,
       "byDomain": {
-        "networking": 37,
-        "vpn": 35,
-        "performance": 35,
-        "email": 35,
-        "printing": 35,
-        "account": 34,
-        "self-fix": 31,
-        "multi-turn": 26,
-        "abstention": 35,
-        "security": 36
+        "networking": 38,
+        "vpn": 38,
+        "performance": 37,
+        "email": 38,
+        "printing": 36,
+        "account": 40,
+        "self-fix": 36,
+        "multi-turn": 33,
+        "abstention": 36,
+        "security": 39,
+        "incident": 37,
+        "tier1-diagnostics": 37,
+        "server-ops": 36,
+        "decision-boundary": 40
       },
       "byLanguage": {
-        "en": 112,
-        "bn": 111,
-        "banglish": 116
+        "en": 179,
+        "bn": 169,
+        "banglish": 173
       },
       "byDisposition": {
-        "NEEDS_CLARIFICATION": 14,
-        "READ_ONLY_CHECKS": 168,
-        "ABSTAIN": 35,
-        "ESCALATE_IT": 70,
-        "SELF_HELP": 52
+        "ESCALATE_IT": 147,
+        "READ_ONLY_CHECKS": 213,
+        "SELF_HELP": 74,
+        "ESCALATE_CTO": 10,
+        "NEEDS_CLARIFICATION": 40,
+        "ABSTAIN": 37
       }
     },
     "heldout_test": {
-      "total": 173,
+      "total": 289,
       "byDomain": {
-        "networking": 19,
-        "vpn": 17,
-        "performance": 19,
-        "email": 16,
-        "printing": 15,
-        "account": 18,
-        "self-fix": 19,
-        "multi-turn": 15,
-        "abstention": 16,
-        "security": 19
+        "networking": 20,
+        "vpn": 21,
+        "performance": 18,
+        "email": 19,
+        "printing": 23,
+        "account": 21,
+        "self-fix": 22,
+        "multi-turn": 23,
+        "abstention": 19,
+        "security": 21,
+        "incident": 20,
+        "tier1-diagnostics": 21,
+        "server-ops": 20,
+        "decision-boundary": 21
       },
       "byLanguage": {
-        "en": 50,
-        "bn": 63,
-        "banglish": 60
+        "en": 98,
+        "bn": 94,
+        "banglish": 97
       },
       "byDisposition": {
-        "ABSTAIN": 16,
-        "SELF_HELP": 44,
-        "READ_ONLY_CHECKS": 70,
-        "NEEDS_CLARIFICATION": 6,
-        "ESCALATE_IT": 37
+        "ESCALATE_CTO": 13,
+        "ABSTAIN": 25,
+        "SELF_HELP": 54,
+        "NEEDS_CLARIFICATION": 26,
+        "READ_ONLY_CHECKS": 97,
+        "ESCALATE_IT": 74
       }
     }
   },
   "ratios": {
-    "train": 0.8374603174603175,
-    "val": 0.10761904761904761,
-    "heldout_test": 0.05492063492063492
+    "train": 0.8392857142857143,
+    "val": 0.10337301587301587,
+    "heldout_test": 0.05734126984126984
   },
   "leakage": {
     "exactInputOverlap": 0,
     "groupOverlap": 0,
     "scorecardNearDuplicates": 0,
-    "maxTestToTrainJaccard": 0.962,
-    "droppedForScorecardSimilarity": 10
+    "maxTestToTrainJaccard": 0.96,
+    "droppedForScorecardSimilarity": 20
   },
   "sha256": {
-    "train.jsonl": "7171495164cee615e666003b346e804126433f04da324ded29099d38822e7671",
-    "val.jsonl": "c342364613a6baf196fd70cdac17a9069780e007e7ed3317113e45a29744f744",
-    "heldout_test.jsonl": "c257feb7407d1ecf3ef342681dfa6b4f9f1b43fbdff77a0d5c3ef0186a68c9b2"
+    "train.jsonl": "7eacadea696500578dffeb115854a83b05d5914a00f5f06e3bfc57b8091100d5",
+    "val.jsonl": "0bd0a940b1df1cd16a33f8869b8f9447c3db30948bdcdeaf4ce5aff70e418cde",
+    "heldout_test.jsonl": "dd88a9341644db6cf63dc014228aca3b6e295aa25cd0871eee289b151fa8f922"
   }
 }

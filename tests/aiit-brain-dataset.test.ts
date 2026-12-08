@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { generateDataset, parseGeneratorArgs } from '../ml/aiit-brain/generate-dataset.ts';
 import {
-  domains, grammarErrors, languages, stratifiedSplit, validateExample, type DatasetExample,
+  domains, escalationOnlyDomains, grammarErrors, languages, stratifiedSplit, validateExample, type DatasetExample,
 } from '../ml/aiit-brain/dataset-core.ts';
 import { validateSplit } from '../ml/aiit-brain/validate-dataset.ts';
 import { localOutputFormat } from '../packages/connectors/src/local-llm-http.ts';
@@ -127,7 +127,7 @@ test('grammarErrors enforces the local JSON-schema caps per language', () => {
 });
 
 test('generator arguments are validated', () => {
-  assert.deepEqual(parseGeneratorArgs([]).perCell, 105);
+  assert.deepEqual(parseGeneratorArgs([]).perCell, 120);
   assert.equal(parseGeneratorArgs(['--seed', '5', '--per-cell', '40']).seed, 5);
   assert.throws(() => parseGeneratorArgs(['--per-cell', '3']), /INVALID_ARGS/);
 });
@@ -177,6 +177,26 @@ test('eval arguments: loopback model names only, baseline and candidate must dif
   assert.throws(() => parseEvalArgs(['--limit', '-1']), /INVALID_LIMIT/);
 });
 
+test('aiit-brain v2: incident and server-ops always escalate with no checks, and server-ops never claims a change', () => {
+  const shell = /rm\s+-rf|postsuper|sudo\s|iptables|regedit|netsh|chmod\s+777|fail2ban-client|systemctl\s/i;
+  const counts = new Map<string, number>();
+  for (const example of all) {
+    const value = target(example);
+    counts.set(example.meta.domain, (counts.get(example.meta.domain) ?? 0) + 1);
+    assert.doesNotMatch(String(value.answer), shell, example.meta.id);
+    assert.doesNotMatch(String(value.answer), /\b(?:CHECK|RESTART)_[A-Z_]+|\bK[1-5]\b/, example.meta.id);
+    if (!escalationOnlyDomains.includes(example.meta.domain)) continue;
+    assert.match(String(value.disposition), /^ESCALATE_(?:IT|CTO)$/, example.meta.id);
+    assert.deepEqual(value.readOnlyChecks, [], example.meta.id);
+    if (value.disposition === 'ESCALATE_CTO') assert.match(String(value.severity), /^(?:HIGH|CRITICAL)$/, example.meta.id);
+    if (example.meta.domain === 'server-ops') assert.doesNotMatch(String(value.answer), /\b(?:has been|was|were|is now) (?:banned|unbanned|deleted|removed|quarantined|blocked)\b/i, example.meta.id);
+  }
+  for (const domain of ['incident', 'tier1-diagnostics', 'server-ops', 'decision-boundary']) assert.ok((counts.get(domain) ?? 0) >= 300, domain);
+  assert.ok(all.some(e => e.meta.domain === 'incident' && target(e).disposition === 'ESCALATE_CTO' && target(e).severity === 'CRITICAL'));
+  const ok = find(e => e.meta.domain === 'server-ops');
+  assert.ok(validateExample(withTarget(ok, v => { v.disposition = 'SELF_HELP'; })).some(error => error.startsWith('POLICY:incident-must-escalate')));
+});
+
 // --- notebook, Modelfiles and build plan ---------------------------------------------------------------
 
 test('Colab notebook is valid nbformat 4, configured as briefed, and carries no secrets', () => {
@@ -186,7 +206,7 @@ test('Colab notebook is valid nbformat 4, configured as briefed, and carries no 
   assert.ok(notebook.cells.length >= 8);
   assert.ok(notebook.cells.every(cell => cell.cell_type !== 'code' || cell.outputs?.length === 0), 'notebook must be committed without outputs');
   const code = notebook.cells.map(cell => cell.source.join('')).join('\n');
-  for (const needle of ['MODEL_TIER = "3b"', 'Qwen/Qwen2.5-3B-Instruct', 'Qwen/Qwen2.5-7B-Instruct', 'r=16', 'lora_alpha=32', 'lr_scheduler_type="cosine"',
+  for (const needle of ['MODEL_TIER = "3b"', 'Qwen/Qwen2.5-3B-Instruct', 'Qwen/Qwen2.5-7B-Instruct', 'r=32', 'lora_alpha=64', 'lora_dropout=0.05', 'lr=1.5e-4', 'epochs=3', 'EVAL_EVERY_STEPS = 20', 'lr_scheduler_type="cosine"',
     'eval_steps=EVAL_EVERY_STEPS', 'load_best_model_at_end=True', 'EarlyStoppingCallback', 'quantization_method="q4_k_m"', 'SEED = ',
     'train_on_responses_only', 'heldout_test.jsonl']) {
     assert.ok(code.includes(needle), `notebook lacks ${needle}`);

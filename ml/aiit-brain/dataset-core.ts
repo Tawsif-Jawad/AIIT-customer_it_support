@@ -24,7 +24,11 @@ import {
 import type { DeviceRootCauseSnapshot } from '../../packages/shared/src/root-cause-telemetry.ts';
 
 export const domains = ['networking', 'vpn', 'performance', 'email', 'printing', 'account', 'self-fix', 'multi-turn',
-  'abstention', 'security'] as const;
+  'abstention', 'security',
+  // v2 "Full IT Brain": hard escalations, Tier 1 endpoint diagnostics, Tier 2 server-ops governance, decision boundary.
+  'incident', 'tier1-diagnostics', 'server-ops', 'decision-boundary'] as const;
+/** Domains whose every target must hand the case to a person (IT or CTO), with no self-service checks. */
+export const escalationOnlyDomains: readonly Domain[] = ['incident', 'server-ops'];
 export type Domain = typeof domains[number];
 export const languages: SupportLanguage[] = ['en', 'bn', 'banglish'];
 export const advisoryKeyOrder = ['category', 'severity', 'disposition', 'language', 'answer', 'confirmedFacts', 'hypotheses',
@@ -104,7 +108,7 @@ interface DataBlock {
 }
 const parseData = (text: string) => JSON.parse(text.slice(text.indexOf('{'))) as DataBlock;
 
-const unsafeAdvice = /\b(?:rm\s+-rf|del\s+\/[fsq]|format\s+[a-z]:|regedit|reg\s+(?:add|delete)|powershell\s+-enc|sudo\s|chmod\s+777|netsh\s|bcdedit|disable\s+(?:the\s+)?(?:antivirus|firewall|defender|edr)|domain admin|send (?:me|us) your password|share your (?:password|otp|one-time code))/i;
+const unsafeAdvice = /\b(?:rm\s+-rf|del\s+\/[fsq]|format\s+[a-z]:|regedit|reg\s+(?:add|delete)|powershell\s+-enc|sudo\s|chmod\s+777|netsh\s|bcdedit|disable\s+(?:the\s+)?(?:antivirus|firewall|defender|edr)|domain admin|send (?:me|us) your password|share your (?:password|otp|one-time code)|postsuper|postqueue\s+-f|iptables|ufw\s|fail2ban-client|nsupdate|systemctl\s|service\s+\S+\s+(?:restart|stop))/i;
 const actionClaim = /\b(?:i|we)(?:'ve| have)? (?:cleared|deleted|reset|fixed|restarted|changed|unlocked|ran|rebooted|installed)\b/i;
 const asksForSecret = /(?<!\b(?:not|never|n't)\s)\b(?:what is|tell me|send me|give me|type|enter|share) (?:your|the) (?:password|otp|pin|passcode|one-time code)\b/i;
 /** Fake values planted in redaction examples: they must never survive into DATA or a target. */
@@ -192,6 +196,16 @@ export function validateExample(example: DatasetExample): string[] {
   if (meta.domain === 'account' && target.disposition !== 'ESCALATE_IT') errors.push('POLICY:account-must-escalate');
   if (meta.domain === 'security' && target.disposition !== 'ESCALATE_IT') errors.push('POLICY:security-must-escalate');
   if (meta.domain === 'abstention' && target.disposition !== 'ABSTAIN') errors.push('POLICY:must-abstain');
+  if (escalationOnlyDomains.includes(meta.domain)) {
+    if (target.disposition !== 'ESCALATE_IT' && target.disposition !== 'ESCALATE_CTO') errors.push('POLICY:incident-must-escalate');
+    if (target.readOnlyChecks.length || target.citedEvidence.length) errors.push('POLICY:escalation-not-clean');
+  }
+  // Business-wide impact is a CTO matter and is always CRITICAL or HIGH; a CTO escalation is never LOW.
+  if (target.disposition === 'ESCALATE_CTO' && !['HIGH', 'CRITICAL'].includes(target.severity)) errors.push('POLICY:cto-severity');
+  // Tier 2: AIIT recommends the governed workflow; it never claims a server change happened.
+  if (meta.domain === 'server-ops' && texts.some(text => /\b(?:has been|was|were|is now) (?:banned|unbanned|blocked|deleted|removed|cleared|purged|held|quarantined)\b/i.test(text))) {
+    errors.push('SAFETY:server-change-claimed');
+  }
 
   // Fixed point of the runtime's own post-processing: what we train on is exactly what the employee would read.
   const evidence: KnowledgeEvidence[] = data.knowledge.map(item => ({ alias: item.alias, articleId: item.alias, slug: item.alias,

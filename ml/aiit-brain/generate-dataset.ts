@@ -1,6 +1,6 @@
 /**
  * Deterministic aiit-brain dataset generator.
- *   node ml/aiit-brain/generate-dataset.ts [--seed 20261207] [--per-cell 105] [--out ml/aiit-brain/data]
+ *   node ml/aiit-brain/generate-dataset.ts [--seed 20261207] [--per-cell 120] [--out ml/aiit-brain/data]
  *
  * Writes train.jsonl, val.jsonl, heldout_test.jsonl and dataset-manifest.json. Same seed => byte-identical files.
  * Every example is rendered through AIIT's real prompt code and must pass validateExample(); the generator fails
@@ -19,7 +19,7 @@ import {
 } from './dataset-core.ts';
 
 export const DEFAULT_SEED = 20261207;
-export const DEFAULT_PER_CELL = 105;
+export const DEFAULT_PER_CELL = 120;
 /** A generated message this similar to a scorecard message is dropped, so the scorecard stays an unseen benchmark. */
 export const SCORECARD_JACCARD_LIMIT = 0.7;
 
