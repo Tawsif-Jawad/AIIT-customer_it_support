@@ -93,6 +93,40 @@ export function checksForSymptom(symptom: Symptom | null): ReadOnlyCheckId[] {
   return symptom ? readOnlyCheckIds.filter(id => relevant[symptom].has(id)) : [...readOnlyCheckIds];
 }
 
+const sentenceEnd = new Set(['.', '!', '?', '।']);
+/**
+ * Splits prose into sentences, each keeping its end punctuation and trailing space (so join('') restores it).
+ * A sentence ends at . ! ? । only when whitespace or the end of text follows, or at a line break, so decimals
+ * (89.6%, 1915.5 MB, 2.2 ms), versions and host or file names (Tawsifs-MacBook-Pro.local, setup.exe) stay whole.
+ */
+export function splitSentences(text: string): string[] {
+  const sentences: string[] = [];
+  let start = 0;
+  let i = 0;
+  while (i < text.length) {
+    const ch = text[i]!;
+    let end = -1;
+    if (ch === '\n') end = i;
+    else if (sentenceEnd.has(ch)) {
+      let k = i;
+      while (k < text.length && sentenceEnd.has(text[k]!)) k++;
+      if (k === text.length || /\s/.test(text[k]!)) end = k - 1;
+      else i = k - 1;
+    }
+    if (end >= 0) {
+      let next = end + 1;
+      while (next < text.length && /\s/.test(text[next]!)) next++;
+      if (text.slice(start, next).trim()) sentences.push(text.slice(start, next));
+      start = next;
+      i = next;
+      continue;
+    }
+    i++;
+  }
+  if (start < text.length && text.slice(start).trim()) sentences.push(text.slice(start));
+  return sentences;
+}
+
 const normalize = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 /**
@@ -101,7 +135,8 @@ const normalize = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/g
  */
 export function onTopicText(text: string, symptom: Symptom | null, employeeText: string): string {
   const said = normalize(employeeText);
-  const sentences = text.match(/[^.!?।\n]+[.!?।]*\s*/g) ?? [text];
+  const split = splitSentences(text);
+  const sentences = split.length ? split : [text];
   const kept = sentences.filter(sentence => {
     const words = normalize(sentence);
     if (!words) return false;
@@ -228,7 +263,7 @@ export function polishAdvisory(advisory: SupportAdvisory, context: { employeeTex
     leakedAliases: [advisory.answer, advisory.clarifyingQuestion ?? ''].reduce((n, text) => n + (text.match(knowledgeAlias) ?? []).length, 0),
     strippedCodes: [advisory.answer, advisory.clarifyingQuestion ?? '', ...advisory.confirmedFacts, ...advisory.hypotheses.map(h => h.statement)]
       .filter(containsInternalCode).length,
-    rawOffTopicSentences: (advisory.answer.match(/[^.!?।\n]+[.!?।]*/g) ?? []).filter(sentence => offTopics(sentence, symptom).length).length,
+    rawOffTopicSentences: splitSentences(advisory.answer).filter(sentence => offTopics(sentence, symptom).length).length,
     rawAwkwardTerms: awkwardTechTerms(advisory.answer + ' ' + (advisory.clarifyingQuestion ?? '')),
     termFixes,
   });

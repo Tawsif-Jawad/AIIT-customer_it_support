@@ -20,6 +20,7 @@ import {
   type TicketTriageRequest,
   type TriageDecisionShape,
   type TriageOutcome,
+  type DeviceSnapshot,
 } from '../../shared/src/ai-orchestrator-contract.ts';
 import { canonicalSymptomTerms, withCanonicalSymptoms } from '../../shared/src/support-lexicon.ts';
 
@@ -170,6 +171,12 @@ export function deviceScanReadout(scan: NonNullable<ConversationRequest['deviceS
   return lines.join('\n');
 }
 
+/** The formatted readout as a separate snapshot, so the answer itself stays plain guidance. */
+export function deviceSnapshotOf(scan: NonNullable<ConversationRequest['deviceScans']>[number], language: string): DeviceSnapshot {
+  const ageSeconds = Math.max(0, Math.floor((Date.now() - new Date(scan.sampledAt).getTime()) / 1000));
+  return { sampledAt: scan.sampledAt, ageSeconds: Number.isFinite(ageSeconds) ? ageSeconds : 0, text: deviceScanReadout(scan, language) };
+}
+
 function scanNextStep(message: string, scan: ConversationRequest['deviceScans'], language: string) {
   const t = (en: string, bn: string, bl = en) => language === 'bn' ? bn : language === 'banglish' ? bl : en;
   if (!scan?.length) return t(
@@ -234,7 +241,7 @@ export function deterministicConversation<D extends TriageDecisionShape>(evaluat
     : disposition === 'ESCALATE_CTO' ? words.cto
     : disposition === 'ESCALATE_IT' ? (language === 'en' || language === 'bn') && decision.suggestedResponse ? decision.suggestedResponse : words.escalate
     : request.deviceScans !== undefined ? [
-      request.deviceScans[0] ? deviceScanReadout(request.deviceScans[0], language) : deviceLine(request.diagnostics, language).trim(),
+      request.deviceScans[0] ? '' : deviceLine(request.diagnostics, language).trim(),
       scanNextStep(request.message, request.deviceScans, language),
     ].filter(Boolean).join('\n')
     : disposition === 'SELF_HELP' ? `${deviceLine(request.diagnostics, language)}${words.selfHelp} ${citations.map(item => item.title).join('; ')}.\n${citations[0]?.excerpt ?? ''}`.trim()
@@ -248,6 +255,7 @@ export function deterministicConversation<D extends TriageDecisionShape>(evaluat
     followUpQuestion: question, recommendedChecks: checks,
     escalate: target !== null, escalationTarget: target, abstained: disposition === 'ABSTAIN',
     repairAuthorized: false, citations,
+    ...(request.deviceScans?.[0] ? { deviceSnapshot: deviceSnapshotOf(request.deviceScans[0], language) } : {}),
     runtime: runtimeMetadata(provider, model, language, citations, {
       fallback: reason !== null, fallbackReason: reason, latencyMs: Date.now() - started,
     }),

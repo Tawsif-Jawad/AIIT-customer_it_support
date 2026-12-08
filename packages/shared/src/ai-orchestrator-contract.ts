@@ -212,7 +212,11 @@ export interface ConversationOutcome {
   repairAuthorized: false;
   citations: Citation[];
   runtime: AIRuntimeMetadata;
+  /** The signed device sample behind the answer, shown collapsed under it (never part of answer). */
+  deviceSnapshot?: DeviceSnapshot | null;
 }
+
+export interface DeviceSnapshot { sampledAt: string; ageSeconds: number; text: string }
 
 export interface AIOrchestrator<D extends TriageDecisionShape = TriageDecisionShape> {
   readonly providerName: string;

@@ -100,13 +100,37 @@
       model: runtime.model || null,
       modelVersion: runtime.modelVersion || null,
       latencyMs: Number.isFinite(runtime.latencyMs) ? runtime.latencyMs : null,
+      deviceSnapshot: snapshotView(reply.deviceSnapshot),
     };
+  }
+
+  /** The signed device sample behind a diagnosis: kept as capped plain text, shown collapsed under the answer. */
+  function snapshotView(snapshot) {
+    if (!snapshot || typeof snapshot !== 'object' || typeof snapshot.text !== 'string' || !snapshot.text.trim()) return null;
+    const age = Number(snapshot.ageSeconds);
+    return {
+      sampledAt: String(snapshot.sampledAt || '').slice(0, 40),
+      ageSeconds: Number.isFinite(age) && age >= 0 ? Math.floor(age) : 0,
+      text: snapshot.text.slice(0, 1200),
+    };
+  }
+
+  function snapshotDrawer(snapshot) {
+    const drawer = node('details', 'ask-source ask-device-snapshot');
+    const summaryEl = node('summary');
+    summaryEl.append(node('span', 'ask-source-title', say('Live device snapshot (' + snapshot.ageSeconds + ' s ago)',
+      'লাইভ ডিভাইস নমুনা (' + snapshot.ageSeconds + ' সেকেন্ড আগে)')));
+    const body = node('p', 'ask-excerpt ask-snapshot-text', snapshot.text);
+    if (snapshot.sampledAt) body.title = snapshot.sampledAt;
+    drawer.append(summaryEl, body);
+    return drawer;
   }
 
   function aiMessage(item, last) {
     const ai = item.ai;
     const el = message(item.text);
     el.classList.add('ask-ai');
+    if (ai.deviceSnapshot) el.append(snapshotDrawer(ai.deviceSnapshot));
     if (ai.checks.length) {
       el.append(node('p', 'ask-label', say('Safe checks you can do', 'নিরাপদে যা দেখে নিতে পারেন')));
       const list = node('ul', 'ask-checks');

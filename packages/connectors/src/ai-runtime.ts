@@ -23,7 +23,7 @@ import {
   type TriageOutcome,
 } from '../../shared/src/ai-orchestrator-contract.ts';
 import { createGeminiHttpTransport, zodIssueFields, type GeminiFailure, type GeminiResponse } from './gemini-http.ts';
-import { citationsFor, deterministicConversation, deviceScanReadout, deterministicTriage, renderChecks } from './deterministic-advisor.ts';
+import { citationsFor, deterministicConversation, deviceSnapshotOf, deterministicTriage, renderChecks } from './deterministic-advisor.ts';
 import { defaultLocalModel, isLocalModel, localContextTokens, localLlmOrigin, localLlmTransport, localMaxConcurrent, localOutputTokens, type LocalLlmConfig } from './local-llm-http.ts';
 import { conversationPayload, supportPromptVersion, triagePayload } from './support-prompt.ts';
 import { askWhenVague, escalateAccountIssues, polishAdvisory, symptomOf, type PolishReport } from './advisory-polish.ts';
@@ -337,11 +337,10 @@ abstract class AdvisoryRuntime implements RuntimeAIOrchestrator {
     const unsafe = unsafeAdvice.test(advisory.answer);
     const baselineRequired = unsafe || (escalateByPolicy && disposition === baseline.disposition && disposition !== advisory.disposition);
     const scan = request.deviceScans?.[0];
-    const modelAnswer = sanitizeForModel(advisory.answer, scan ? 820 : 1600);
-    const answer = baselineRequired ? baseline.answer : scan
-      ? `${deviceScanReadout(scan, advisory.language)}\n${modelAnswer}`.slice(0, 1600) : modelAnswer;
+    const answer = baselineRequired ? baseline.answer : sanitizeForModel(advisory.answer, 1600);
     return {
       answer,
+      ...(scan ? { deviceSnapshot: deviceSnapshotOf(scan, advisory.language) } : {}),
       disposition, severity,
       confirmedFacts: advisory.confirmedFacts.map(fact => sanitizeForModel(fact, 200)),
       hypotheses: advisory.hypotheses.map(item => ({ ...item, statement: sanitizeForModel(item.statement, 200) })),

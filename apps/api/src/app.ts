@@ -1322,6 +1322,7 @@ export function createServer<Store extends RequestStore>(
           abstained: outcome.abstained,
           repairAuthorized: false,
           citations: outcome.citations,
+          ...(outcome.deviceSnapshot ? { deviceSnapshot: outcome.deviceSnapshot } : {}),
           aiRuntime: aiRuntimeAudit(outcome.runtime),
         });
         return;

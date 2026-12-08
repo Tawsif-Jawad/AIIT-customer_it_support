@@ -181,17 +181,34 @@ for (const pg of [false, true]) {
       const first = await ask('Why is CPU usage high?');
       assert.equal(first.status, 200);
       assert.equal(first.data.aiRuntime.provider, 'gemini-runtime', JSON.stringify(first.data.aiRuntime));
-      assert.match(first.data.answer, /Office Monitor 61%/);
+      // The raw readout sits in its own collapsed drawer; the answer is only the model's guidance.
+      assert.equal(first.data.answer, 'Check the app in Activity Monitor.');
+      assert.match(first.data.deviceSnapshot.text, /Office Monitor 61%/);
+      assert.match(first.data.deviceSnapshot.text, /^Signed device sample/);
+      assert.ok(Number.isInteger(first.data.deviceSnapshot.ageSeconds) && first.data.deviceSnapshot.ageSeconds >= 0);
+      assert.ok(!Number.isNaN(Date.parse(first.data.deviceSnapshot.sampledAt)));
       assert.equal(first.data.repairAuthorized, false);
       assert.match(bodies[0], /Office Monitor/);
       assert.match(bodies[0], /packetLossPercent/);
       assert.doesNotMatch(bodies[0], /Other Unit App|private-host|Tampered App/);
 
+      // An explicit status request is still answered inline from telemetry, with no model call and no drawer.
+      const calls = bodies.length;
+      const status = await ask('Please check my device status');
+      assert.equal(status.status, 200);
+      assert.equal(status.data.intent, 'DEVICE_STATUS');
+      assert.equal(status.data.deviceSnapshot, undefined);
+      assert.ok(status.data.answer.trim().length > 0);
+      assert.equal(status.data.deviceStatus.length, 1);
+      assert.equal(bodies.length, calls);
+
       busy = true;
       const fallback = await ask('Scan my device');
       assert.equal(fallback.data.aiRuntime.fallback, true);
-      assert.match(fallback.data.answer, /Office Monitor 61%/);
-      assert.match(fallback.data.answer, /spooler \(stopped\)/);
+      assert.doesNotMatch(fallback.data.answer, /Signed device sample|Office Monitor 61%/);
+      assert.match(fallback.data.answer, /Activity Monitor|Task Manager/);
+      assert.match(fallback.data.deviceSnapshot.text, /Office Monitor 61%/);
+      assert.match(fallback.data.deviceSnapshot.text, /spooler \(stopped\)/);
       assert.equal(fallback.data.repairAuthorized, false);
 
       busy = false;
@@ -199,6 +216,7 @@ for (const pg of [false, true]) {
       const reScoped = await ask('Why is my laptop slow?');
       assert.equal(reScoped.data.aiRuntime.fallbackReason, 'SCOPE_CHANGED');
       assert.doesNotMatch(reScoped.data.answer, /Office Monitor|Other Unit App/);
+      assert.doesNotMatch(JSON.stringify(reScoped.data.deviceSnapshot ?? null), /Office Monitor|Other Unit App/);
       const health = await app.inject({ method: 'GET', url: '/api/device-health', token });
       assert.deepEqual(health.data.items, []);
     });
