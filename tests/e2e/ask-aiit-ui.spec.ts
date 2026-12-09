@@ -48,7 +48,7 @@ test('home composer asks AIIT, shows cited guides, keeps the conversation after 
   const asked = page.waitForRequest(request => request.url().endsWith('/api/ai/ask') && request.method() === 'POST');
   await page.fill('#quick-help-input', 'Outlook is not connecting to mail on my laptop');
   await page.press('#quick-help-input', 'Enter');
-  expect((await asked).postDataJSON()).toEqual({ message: 'Outlook is not connecting to mail on my laptop', history: [] });
+  expect((await asked).postDataJSON()).toEqual({ message: 'Outlook is not connecting to mail on my laptop', history: [], uiLanguage: 'en' });
   await expect(page.locator('#tab-assistant')).toBeVisible();
   const answer = page.locator('.ask-message.ask-ai').first();
   await expect(answer).toContainText('Advice only: nothing was changed on your device.');

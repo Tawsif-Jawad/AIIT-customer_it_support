@@ -72,8 +72,13 @@ const round2 = (value: number) => Math.round(value * 100) / 100;
  * Windows "(20% loss)"). Jitter is the mean absolute difference between consecutive replies (RFC 3550 style).
  */
 export function parsePingSeries(stdout: string): PingSeries {
-  const samplesMs = [...stdout.matchAll(/time[=<]\s*(\d+(?:\.\d+)?)\s*ms/gi)].map(match => Number(match[1]))
+  const replies = [...stdout.matchAll(/time[=<]\s*(\d+(?:\.\d+)?)\s*ms/gi)].map(match => Number(match[1]))
     .filter(value => Number.isFinite(value) && value >= 0 && value <= 120_000).slice(0, 20);
+  // macOS/Linux summary "min/avg/max/stddev = 3.710/3.710/3.710/nan ms": with a single reply the stddev is "nan",
+  // so take only the finite avg, and only when no per-reply line was captured.
+  const summaryAvg = /=\s*[\d.]+\/(\d+(?:\.\d+)?)\/[\d.]+\/(?:[\d.]+|nan)\s*ms/i.exec(stdout);
+  const fallback = summaryAvg ? Number(summaryAvg[1]) : NaN;
+  const samplesMs = replies.length ? replies : Number.isFinite(fallback) && fallback >= 0 && fallback <= 120_000 ? [round2(fallback)] : [];
   const loss = /\b(\d+(?:\.\d+)?)%\s+(?:packet\s+)?loss\b/i.exec(stdout);
   const lossPercent = loss && Number(loss[1]) <= 100 ? Number(loss[1]) : null;
   const avgMs = samplesMs.length ? round2(samplesMs.reduce((sum, value) => sum + value, 0) / samplesMs.length) : null;

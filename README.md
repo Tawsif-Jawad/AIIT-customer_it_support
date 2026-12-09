@@ -90,6 +90,44 @@ Development only: use the quick-selector on the login screen (`http://localhost:
 
 > **Important Security Note**: `tawsif.zawad@upstra.com` is used strictly as a seeded user identity record. No real emails are sent to this address, and no SMTP/AD server parameters are assumed.
 
+## Autonomous IT Operations (Tier 1 & Tier 2)
+
+**Tier 1, read-only diagnostics.** The worker sends signed live telemetry (`apps/worker/src/telemetry/`), and the API runs unified diagnostics in `apps/api/src/tier1-diagnostics.ts`:
+
+- Slow internet: gateway vs external ping, jitter and loss, Wi-Fi signal, VPN and device load, with same-SBU peer correlation (two or more degraded peers escalate as shared infrastructure). Router ICMP rate-limiting (gateway ping loss only, with a clean external path) is reported as healthy.
+- DNS: `A`, `AAAA`, `MX`, `TXT`, `SPF` and `DMARC` lookups.
+- Mail ports: only the allowlisted `25`, `465`, `587` and `993`, with an SSRF guard that refuses private IP targets.
+- Printer spooler and audio service checks.
+
+Every Tier 1 probe is read-only and returns `repairAuthorized: false`.
+
+**Tier 2, Server Ops.** Four operations are supported:
+
+- `mail.ip_block_unblock`
+- `mail.stop_spam_sender`
+- `mail.selective_queue_clear`, which quarantines matching mail with Postfix `hold` so it can be rolled back instead of deleted.
+- `dns.remove_record`, which protects the apex `SOA`, `NS` and the last `MX`.
+
+Each operation goes through these steps:
+
+1. Dry-Run.
+2. Snapshot, with a `manifestDigest`.
+3. Independent `IT_ADMIN`/`CTO` approval. Approvals expire after 15 minutes, and nobody can approve their own request.
+4. Execute, outside database transactions.
+5. Verify.
+6. Rollback, if needed.
+7. Audit.
+
+The **Server Ops (Mail & DNS)** tab is visible only to IT and CTO users.
+
+**Adapters.** In development and under `NODE_ENV=test`, the adapters default to offline lab simulators. To use real servers, set:
+
+| Target | Environment variables |
+|---|---|
+| Mail (Postfix + Fail2ban) | `AIIT_MAIL_ADAPTER=postfix-fail2ban`, `AIIT_POSTFIX_SENDER_ACCESS_MAP` (default `/etc/postfix/aiit_sender_access`), `AIIT_PROTECTED_IPS` |
+| DNS (Cloudflare) | `AIIT_DNS_ADAPTER=cloudflare`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ZONE_ID` |
+| DNS (BIND) | `AIIT_DNS_ADAPTER=bind`, `BIND_SERVER`, `BIND_NSUPDATE_KEY_PATH` |
+
 ## No-cloud-cost verification fallback
 
 Run `node scripts/verify-local.ts` to execute all ten mandatory checks and save actual logs/exit codes in a temporary evidence directory. PostgreSQL binaries and Chromium prerequisites must be installed; missing prerequisites fail the run. This is local development verification, not hosted CI acceptance. See [no-cost recovery and CircleCI preparation](docs/ci/NO_COST_VERIFICATION.md) and the [prepared GitHub Support request](docs/ci/GITHUB_SUPPORT_REQUEST.md). CircleCI is not connected; existing GitHub checks/protection remain required.

@@ -40,6 +40,13 @@ test('multi-ping parsing: average, jitter and loss on macOS, Linux and Windows',
   const windows = 'Reply from 10.0.0.1: bytes=32 time=3ms TTL=64\r\nReply from 10.0.0.1: bytes=32 time<1ms TTL=64\r\nRequest timed out.\r\n' +
     '    Packets: Sent = 3, Received = 2, Lost = 1 (33% loss),';
   assert.deepEqual(parsePingSeries(windows), { samplesMs: [3, 1], avgMs: 2, jitterMs: 2, lossPercent: 33 });
+  const macSingle = 'PING 192.168.1.1 (192.168.1.1): 56 data bytes\nRequest timeout for icmp_seq 0\n\n--- 192.168.1.1 ping statistics ---\n' +
+    '5 packets transmitted, 1 packets received, 80.0% packet loss\nround-trip min/avg/max/stddev = 3.710/3.710/3.710/nan ms\n';
+  const single = parsePingSeries(macSingle);
+  assert.deepEqual(single, { samplesMs: [3.71], avgMs: 3.71, jitterMs: null, lossPercent: 80 });
+  assert.ok(Object.values(single).every(value => !Number.isNaN(value)));
+  const withReply = macSingle.replace('Request timeout for icmp_seq 0\n', '64 bytes from 192.168.1.1: icmp_seq=0 ttl=64 time=3.710 ms\n');
+  assert.deepEqual(parsePingSeries(withReply), { samplesMs: [3.71], avgMs: 3.71, jitterMs: null, lossPercent: 80 });
   assert.deepEqual(parsePingSeries('ping: cannot resolve'), { samplesMs: [], avgMs: null, jitterMs: null, lossPercent: null });
 });
 
@@ -171,6 +178,14 @@ test('diagnoseSlowInternet pinpoints each root cause and correlates the same bus
   assert.equal(wifi.cause, 'LOCAL_WIFI_OR_GATEWAY');
   assert.match(wifi.findings.join(), /gateway packet loss 20%/);
   assert.equal(diagnoseSlowInternet(view({ wifiSignalPercent: 20 }), []).cause, 'LOCAL_WIFI_OR_GATEWAY');
+  // A router that answers only 1 of 5 pings while the internet path is clean is ICMP rate-limiting, not a fault.
+  const icmp = diagnoseSlowInternet(view({ gatewayLatencyMs: 3.71, gatewayJitterMs: null, packetLossPercent: 80, externalLatencyMs: 27.9, externalPacketLossPercent: 0 }), []);
+  assert.equal(icmp.cause, 'HEALTHY_NETWORK');
+  assert.match(icmp.findings.join(), /ICMP rate-limited \(80% loss, external path 0% loss\)/);
+  assert.doesNotMatch(icmp.findings.join(), /gateway packet loss/);
+  assert.equal(diagnoseSlowInternet(view({ packetLossPercent: 80, externalPacketLossPercent: 5 }), []).cause, 'LOCAL_WIFI_OR_GATEWAY');
+  assert.equal(diagnoseSlowInternet(view({ packetLossPercent: 80, gatewayReachable: false }), []).cause, 'LOCAL_WIFI_OR_GATEWAY');
+  assert.equal(diagnoseSlowInternet(view({ packetLossPercent: 80, wifiSignalPercent: 20 }), []).cause, 'LOCAL_WIFI_OR_GATEWAY');
   const isp = diagnoseSlowInternet(view({ externalLatencyMs: 180, externalPacketLossPercent: 10 }), []);
   assert.equal(isp.cause, 'ISP_OR_UPSTREAM');
   assert.equal(isp.nextStep.kind, 'ESCALATE_IT');

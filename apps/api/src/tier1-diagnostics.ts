@@ -63,7 +63,19 @@ export interface SlowInternetReport {
 const over = (value: number | null | undefined, limit: number) => typeof value === 'number' && value >= limit;
 const lossy = (value: number | null | undefined) => typeof value === 'number' && value > NETWORK_THRESHOLDS.lossPercent;
 
+/**
+ * Many routers deliberately answer only some pings. Loss on gateway pings alone, while the gateway replies fast and
+ * steadily and the internet path shows 0% loss, is ICMP rate-limiting by the router, not a local network fault.
+ */
+export function gatewayIcmpRateLimited(n: NetworkSummary): boolean {
+  return n.gatewayReachable === true && lossy(n.packetLossPercent) &&
+    !over(n.gatewayLatencyMs, NETWORK_THRESHOLDS.latencyMs) && !over(n.gatewayJitterMs, NETWORK_THRESHOLDS.jitterMs) &&
+    !(n.interfaceType === 'wifi' && typeof n.wifiSignalPercent === 'number' && n.wifiSignalPercent < NETWORK_THRESHOLDS.wifiSignalPercent) &&
+    n.externalPacketLossPercent === 0 && typeof n.externalLatencyMs === 'number' && n.externalLatencyMs < NETWORK_THRESHOLDS.latencyMs;
+}
+
 function gatewayFault(n: NetworkSummary) {
+  if (gatewayIcmpRateLimited(n)) return false;
   return n.gatewayReachable === false || lossy(n.packetLossPercent) || over(n.gatewayLatencyMs, NETWORK_THRESHOLDS.latencyMs) ||
     over(n.gatewayJitterMs, NETWORK_THRESHOLDS.jitterMs) ||
     (n.interfaceType === 'wifi' && typeof n.wifiSignalPercent === 'number' && n.wifiSignalPercent < NETWORK_THRESHOLDS.wifiSignalPercent);
@@ -91,7 +103,8 @@ export function diagnoseSlowInternet(device: DeviceNetworkView, peerNetworks: Ne
   const base = { probe: 'diag.network.slow_internet' as const, sampledAt: device.sampledAt, measured, peers: { checked: peerNetworks.length, degraded: degradedPeers } };
   const findings: string[] = [];
   if (n.gatewayReachable === false) findings.push('gateway did not reply');
-  if (lossy(n.packetLossPercent)) findings.push(`gateway packet loss ${n.packetLossPercent}%`);
+  if (gatewayIcmpRateLimited(n)) findings.push(`gateway ICMP rate-limited (${n.packetLossPercent}% loss, external path 0% loss)`);
+  else if (lossy(n.packetLossPercent)) findings.push(`gateway packet loss ${n.packetLossPercent}%`);
   if (over(n.gatewayLatencyMs, NETWORK_THRESHOLDS.latencyMs)) findings.push(`gateway ping ${n.gatewayLatencyMs} ms`);
   if (over(n.gatewayJitterMs, NETWORK_THRESHOLDS.jitterMs)) findings.push(`gateway jitter ${n.gatewayJitterMs} ms`);
   if (n.interfaceType === 'wifi' && typeof n.wifiSignalPercent === 'number' && n.wifiSignalPercent < NETWORK_THRESHOLDS.wifiSignalPercent) findings.push(`weak Wi-Fi signal ${n.wifiSignalPercent}%`);
