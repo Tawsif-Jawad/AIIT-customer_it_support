@@ -92,6 +92,22 @@ test('device-status advice includes only fresh aggregate readings', () => {
   assert.doesNotMatch(response.answer, /86%/);
 });
 
+test('device-status "Last report" is a relative age for ISO times and keeps any other value as given', () => {
+  const now = Date.parse('2026-12-09T06:00:00.000Z');
+  const view = (lastObservedAt: string | null) => [{ displayName: 'Work laptop', status: 'HEALTHY', healthPosture: 'HEALTHY', connectivity: 'ONLINE',
+    lastObservedAt, openIncidents: [] }] as Parameters<typeof composeDeviceStatusAnswer>[1];
+  const ask = (when: string | null, message = 'Please check my device status') => composeDeviceStatusAnswer(message, view(when), 'all', now).answer;
+  assert.match(ask('2026-12-09T05:59:48.000Z'), /Last report: 12 s ago\./);
+  assert.match(ask('2026-12-09T05:58:00.000Z'), /Last report: 2 min ago\./);
+  assert.match(ask('2026-12-09T03:00:00.000Z'), /Last report: 3 h ago\./);
+  assert.match(ask('2026-12-07T06:00:00.000Z'), /Last report: 2 d ago\./);
+  assert.match(ask('2026-12-09T06:00:30.000Z'), /Last report: 0 s ago\./, 'small clock skew reads as now');
+  assert.match(ask('2026-12-09T07:00:00.000Z'), /Last report: 2026-12-09T07:00:00\.000Z\./, 'a future time is shown as given');
+  assert.match(ask('yesterday'), /Last report: yesterday\./);
+  assert.doesNotMatch(ask(null), /Last report/);
+  assert.match(ask('2026-12-09T05:58:00.000Z', 'আমার ডিভাইসের অবস্থা দেখুন'), /শেষ রিপোর্ট: ২ মিনিট আগে।/);
+});
+
 test('agent:dev refuses production and enterprise before attempting local enrollment', t => {
   const script = path.resolve('scripts/enroll-local-agent.ts');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aiit-dev-agent-mode-'));

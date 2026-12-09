@@ -116,7 +116,7 @@ const plain: Record<string, Record<SupportLanguage, string>> = {
   UNKNOWN: { en: 'not reporting fresh health data yet', bn: 'এখনো নতুন স্বাস্থ্য তথ্য পাঠায়নি', banglish: 'ekhono notun health data pathay ni' },
 };
 
-export function composeDeviceStatusAnswer(message: string, devices: DeviceStatusView[], focus: DeviceMetricFocus = 'all') {
+export function composeDeviceStatusAnswer(message: string, devices: DeviceStatusView[], focus: DeviceMetricFocus = 'all', now: number = Date.now()) {
   const language = detectSupportLanguage(message);
   const t = (en: string, bn: string, bl: string) => language === 'bn' ? bn : language === 'banglish' ? bl : en;
   if (!devices.length) {
@@ -133,6 +133,17 @@ export function composeDeviceStatusAnswer(message: string, devices: DeviceStatus
   const gib = (bytes: number) => `${number(bytes / 2 ** 30, 2)} GB`;
   const gb = (bytes: number) => `${number(bytes / 1e9, 1)} GB`;
   const ms = (value: number) => `${new Intl.NumberFormat(language === 'bn' ? 'bn-BD' : 'en', { maximumFractionDigits: 1 }).format(value)} ms`;
+  // "12 s ago" / "2 min ago" for a valid ISO time; anything unparseable, or more than a minute in the future, is shown as given.
+  const reportAge = (iso: string) => {
+    const at = Date.parse(iso);
+    const seconds = Math.floor((now - at) / 1000);
+    if (!/^\d{4}-\d{2}-\d{2}T/.test(iso) || !Number.isFinite(at) || seconds < -60) return iso;
+    const n = (value: number) => number(value, 0);
+    if (seconds < 60) return t(`${n(Math.max(0, seconds))} s ago`, `${n(Math.max(0, seconds))} সেকেন্ড আগে`, `${n(Math.max(0, seconds))} second age`);
+    if (seconds < 3600) return t(`${n(Math.floor(seconds / 60))} min ago`, `${n(Math.floor(seconds / 60))} মিনিট আগে`, `${n(Math.floor(seconds / 60))} minute age`);
+    if (seconds < 86_400) return t(`${n(Math.floor(seconds / 3600))} h ago`, `${n(Math.floor(seconds / 3600))} ঘণ্টা আগে`, `${n(Math.floor(seconds / 3600))} ghonta age`);
+    return t(`${n(Math.floor(seconds / 86_400))} d ago`, `${n(Math.floor(seconds / 86_400))} দিন আগে`, `${n(Math.floor(seconds / 86_400))} din age`);
+  };
   const noReading = t('no fresh reading right now', 'এই মুহূর্তে নতুন তথ্য নেই', 'ekhon notun reading nei');
 
   const memoryLine = (m: DeviceStatusView['metrics']) => {
@@ -173,7 +184,8 @@ export function composeDeviceStatusAnswer(message: string, devices: DeviceStatus
     : device.openIncidents.filter(item => item.signal === focusSignal[focus]);
   const lines = devices.map(device => {
     const state = plain[device.status]?.[language] ?? plain.UNKNOWN[language];
-    const seen = device.lastObservedAt ? t(` Last report: ${device.lastObservedAt}.`, ` শেষ রিপোর্ট: ${device.lastObservedAt}।`, ` Last report: ${device.lastObservedAt}.`) : '';
+    const when = device.lastObservedAt ? reportAge(device.lastObservedAt) : '';
+    const seen = when ? t(` Last report: ${when}.`, ` শেষ রিপোর্ট: ${when}।`, ` Last report: ${when}.`) : '';
     const issues = relevant(device).slice(0, 3).map(item => `\n  • ${item.title}: ${item.summary}`).join('');
     const m = device.metrics;
     if (!m) return `${device.displayName}: ${state}.${seen}${issues}`;
