@@ -74,7 +74,7 @@ import { gatherDeviceScans, gatherPeerNetworks, isDeviceDiagnosisIntent } from '
 import { symptomOf } from '../../../packages/connectors/src/advisory-polish.ts';
 import { composeDns, composeMail, composePeripheral, composeSlowInternet, composeSpeedTest, planTier1, tier1Language, type Tier1Answer } from './tier1-ask.ts';
 import {
-  diagnosePrinterOrAudio, diagnoseSlowInternet, runDnsTroubleshoot, runInternetSpeedTest, runMailPortBottleneck, Tier1ProbeRefused,
+  diagnosePrinterOrAudio, diagnoseSlowInternet, MAIL_PORTS, MX_PORTS, runDnsTroubleshoot, runInternetSpeedTest, runMailPortBottleneck, Tier1ProbeRefused,
   type DnsResolverLike, type HostLookup, type PortProbe, type SpeedTestReport, type SpeedTestRunner,
 } from './tier1-diagnostics.ts';
 import { ownDeviceAlertEvidence, referencesDeviceAlert, withProactiveGuides } from './proactive-guides.ts';
@@ -1326,7 +1326,7 @@ export function createServer<Store extends RequestStore>(
             followUpQuestion: null, recommendedChecks: [], escalate: tier1.escalate, escalationTarget: tier1.escalate ? 'IT' : null,
             abstained: false, repairAuthorized: false, citations: [], intent: 'TIER1_DIAGNOSTIC', diagnosticReport: report, aiRuntime: runtime,
             verifyCommand: verifyCommandForTier1(report.probe, primaryDevicePlatform(currentUser),
-              tier1Target(report)),
+              tier1Target(report), tier1Ports(report)),
           });
           return;
         }
@@ -4592,8 +4592,11 @@ export function createServer<Store extends RequestStore>(
     const dns = plan.domain ? await runDnsTroubleshoot(plan.domain, { resolver: transports.resolver }).catch(() => null) : null;
     if (plan.topic === 'dns' && dns) return composeDns(dns, lang);
     const host = plan.mailHost ?? dns?.mx.values[0]?.exchange ?? null;
+    // An MX host only receives mail on 25; submission (465 / 587) and IMAP (993) live elsewhere (e.g. smtp.gmail.com),
+    // so probing them there would report ports as "blocked" that the host simply does not offer.
+    const ports = plan.mailHost ? MAIL_PORTS : MX_PORTS;
     let refused: string | null = host ? null : 'NO_MAIL_HOST';
-    const mail = host ? await runMailPortBottleneck(host, undefined, transports).catch(err => {
+    const mail = host ? await runMailPortBottleneck(host, ports, transports).catch(err => {
       refused = err instanceof Tier1ProbeRefused ? err.code : 'PROBE_FAILED';
       return null;
     }) : null;
@@ -4622,6 +4625,12 @@ export function createServer<Store extends RequestStore>(
     const data = (report.data && typeof report.data === 'object' ? report.data : {}) as Data;
     const value = data.mail?.host ?? data.domain ?? data.host ?? data.dns?.domain;
     return typeof value === 'string' ? value : null;
+  }
+
+  /** The mail ports a Tier 1 mail report actually probed, so Verify in Terminal tests the same ones. */
+  function tier1Ports(report: { data: unknown }): number[] | undefined {
+    const ports = (report.data as { mail?: { ports?: { port?: unknown }[] } | null } | null)?.mail?.ports;
+    return Array.isArray(ports) && ports.length ? ports.map(item => Number(item.port)) : undefined;
   }
 
   /** Platform of the requester's own enrolled device (same business unit); macOS when none is enrolled. */

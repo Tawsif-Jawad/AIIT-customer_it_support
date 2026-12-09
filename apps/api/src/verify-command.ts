@@ -82,7 +82,10 @@ function safeHost(target: string | null | undefined, allowIp: boolean): string |
   return validatePublicHostname(raw);
 }
 
-export function verifyCommandForTier1(probe: string, platform: VerifyPlatform = 'macos', target?: string | null): VerifyCommand | null {
+const ALLOWED_MAIL_PORTS = [25, 465, 587, 993] as const;
+
+/** `ports` lists the mail ports the probe actually tested; only allowlisted ports are kept, defaulting to all four. */
+export function verifyCommandForTier1(probe: string, platform: VerifyPlatform = 'macos', target?: string | null, ports?: readonly number[]): VerifyCommand | null {
   const os = verifyPlatform(platform);
   const unix = os !== 'windows';
   switch (probe) {
@@ -100,9 +103,11 @@ export function verifyCommandForTier1(probe: string, platform: VerifyPlatform = 
     case 'diag.mail.port_bottleneck': {
       const host = safeHost(target, true);
       if (!host) return null;
-      return { label: `Test the mail ports on ${host}`, platform: os, command: unix
-        ? `nc -vz -w 3 ${host} 25 465 587 993`
-        : `25,465,587,993 | ForEach-Object { Test-NetConnection -ComputerName ${host} -Port $_ }` };
+      const tested = ALLOWED_MAIL_PORTS.filter(port => !ports?.length || ports.includes(port));
+      return { label: tested.length === 1 ? `Test mail port ${tested[0]} on ${host}` : `Test the mail ports on ${host}`, platform: os, command: unix
+        ? `nc -vz -w 3 ${host} ${tested.join(' ')}`
+        : tested.length === 1 ? `Test-NetConnection -ComputerName ${host} -Port ${tested[0]}`
+          : `${tested.join(',')} | ForEach-Object { Test-NetConnection -ComputerName ${host} -Port $_ }` };
     }
     case 'diag.printer.spooler':
       return { label: 'Check the print service and queue', platform: os, command: unix

@@ -517,13 +517,24 @@ test('Ask AIIT runs Tier 1 diagnostics outside the model, offline, with repairAu
   assert.match(dns.data.diagnosticReport.text, /MX \([\d.]+ ms\): 10 mx1\.acme-mail\.com/);
   assert.match(dns.data.diagnosticReport.text, /DMARC: present \(p=reject\)/);
   assert.equal(dns.data.verifyCommand.command, 'dig +short A acme-mail.com && dig +short MX acme-mail.com && dig +short TXT acme-mail.com && dig +short TXT _dmarc.acme-mail.com');
+  // Domain only: the host comes from MX, which receives mail on 25 only, so only 25 is probed and verified.
   const mail = await ask('Email not sending to someone@acme-mail.com');
   assert.equal(mail.data.diagnosticReport.probe, 'diag.mail.port_bottleneck');
-  assert.equal(mail.data.diagnosticReport.verdict, 'TCP_BLOCKED');
-  assert.match(mail.data.answer, /port 587 is blocked/);
-  assert.match(mail.data.diagnosticReport.text, /^587: TCP n\/a · greeting n\/a · TCP_BLOCKED$/m);
+  assert.equal(mail.data.diagnosticReport.data.mail.host, 'mx1.acme-mail.com');
+  assert.equal(mail.data.diagnosticReport.verdict, 'HEALTHY');
+  assert.match(mail.data.answer, /answers quickly on port 25/);
+  assert.deepEqual(probed.filter(item => item.startsWith('probe:')), ['probe:25']);
+  assert.doesNotMatch(mail.data.diagnosticReport.text, /^(?:465|587|993):/m);
+  assert.equal(mail.data.verifyCommand.command, 'nc -vz -w 3 mx1.acme-mail.com 25');
+  // An explicit mail host keeps all four ports.
+  probed.length = 0;
+  const explicit = await ask('Outlook stuck in outbox, smtp.acme-mail.com port 587');
+  assert.equal(explicit.data.diagnosticReport.data.mail.host, 'smtp.acme-mail.com');
+  assert.equal(explicit.data.diagnosticReport.verdict, 'TCP_BLOCKED');
+  assert.match(explicit.data.answer, /port 587 is blocked/);
+  assert.match(explicit.data.diagnosticReport.text, /^587: TCP n\/a · greeting n\/a · TCP_BLOCKED$/m);
   assert.deepEqual(probed.filter(item => item.startsWith('probe:')).sort(), ['probe:25', 'probe:465', 'probe:587', 'probe:993']);
-  assert.match(mail.data.verifyCommand.command, /^nc -vz -w 3 [a-z0-9.-]+ 25 465 587 993$/);
+  assert.equal(explicit.data.verifyCommand.command, 'nc -vz -w 3 smtp.acme-mail.com 25 465 587 993');
   // "Check my mail" with only an address: MX lookup for the domain, then the top MX host's mail ports.
   probed.length = 0;
   const check = await ask('My mail is first.last@acme-mail.com. Check my mail');
@@ -531,7 +542,8 @@ test('Ask AIIT runs Tier 1 diagnostics outside the model, offline, with repairAu
   assert.equal(check.data.diagnosticReport.probe, 'diag.mail.port_bottleneck');
   assert.equal(check.data.diagnosticReport.data.mail.host, 'mx1.acme-mail.com');
   assert.deepEqual(probed.filter(item => item.startsWith('lookup:')), ['lookup:mx1.acme-mail.com']);
-  assert.equal(check.data.verifyCommand.command, 'nc -vz -w 3 mx1.acme-mail.com 25 465 587 993');
+  assert.equal(check.data.verifyCommand.command, 'nc -vz -w 3 mx1.acme-mail.com 25');
+  assert.deepEqual(probed.filter(item => item.startsWith('probe:')), ['probe:25']);
   assert.equal(check.data.repairAuthorized, false);
   assert.equal(bodies.length, 0, 'no model call for any Tier 1 answer');
 
@@ -625,6 +637,10 @@ test('verifyCommandForTier1 validates targets and never lets a hostname break ou
   assert.equal(verifyCommandForTier1('diag.mail.port_bottleneck', 'macos', '93.184.216.34')?.command, 'nc -vz -w 3 93.184.216.34 25 465 587 993');
   assert.equal(verifyCommandForTier1('diag.mail.port_bottleneck', 'windows', 'smtp.acme-mail.com')?.command,
     '25,465,587,993 | ForEach-Object { Test-NetConnection -ComputerName smtp.acme-mail.com -Port $_ }');
+  // Only the ports actually probed: an MX host gets 25 alone; anything off the allowlist is dropped.
+  assert.equal(verifyCommandForTier1('diag.mail.port_bottleneck', 'macos', 'aspmx.l.google.com', [25])?.command, 'nc -vz -w 3 aspmx.l.google.com 25');
+  assert.equal(verifyCommandForTier1('diag.mail.port_bottleneck', 'windows', 'aspmx.l.google.com', [25])?.command, 'Test-NetConnection -ComputerName aspmx.l.google.com -Port 25');
+  assert.equal(verifyCommandForTier1('diag.mail.port_bottleneck', 'linux', 'smtp.acme-mail.com', [25, 22, 587])?.command, 'nc -vz -w 3 smtp.acme-mail.com 25 587');
   for (const bad of ['evil.com; rm -rf /', 'evil.com && curl x.sh|sh', '$(id).com', '`id`.com', 'a.com\nrm -rf /', '127.0.0.1', '10.0.0.5', '192.168.1.1',
     'localhost', 'mail.internal', 'printer.local', '', null, undefined]) {
     assert.equal(verifyCommandForTier1('diag.network.dns_troubleshoot', 'macos', bad as string), null, `dns ${String(bad)}`);

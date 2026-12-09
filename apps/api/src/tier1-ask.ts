@@ -181,8 +181,11 @@ export function composeMail(mail: MailPortReport | null, dns: DnsTroubleshootRep
     ? pick(lang, `I could not test the mail server ports${refused ? ` (${refused})` : ''}${dns ? `, but DNS for ${dns.domain} is ${dns.verdict === 'HEALTHY' ? 'healthy' : dns.verdict}` : ''}. Please open an IT Support request so IT can check the mail server.`,
       `মেইল সার্ভারের পোর্ট পরীক্ষা করা যায়নি${refused ? ` (${refused})` : ''}${dns ? `, তবে ${dns.domain}-এর DNS ${dns.verdict}` : ''}। মেইল সার্ভার দেখার জন্য আইটি সাপোর্ট অনুরোধ খুলুন।`)
     : mail.bottleneck === 'HEALTHY'
-      ? pick(lang, `The mail server ${host} answers quickly on every mail port, so the slowdown is not the network path to it. Check Outlook's Outbox and your connection; if mail is still stuck, open an IT Support request.`,
-        `মেইল সার্ভার ${host} সব মেইল পোর্টে দ্রুত সাড়া দিচ্ছে, তাই পথের সমস্যা নয়। Outlook-এর Outbox দেখুন; তবুও আটকে থাকলে আইটি সাপোর্ট অনুরোধ খুলুন।`)
+      ? mail.ports.length === 1
+        ? pick(lang, `The mail server ${host} answers quickly on port ${mail.ports[0]!.port}, so mail can reach it and the network path is not the problem. Check Outlook's Outbox and your connection; if mail is still stuck, open an IT Support request.`,
+          `মেইল সার্ভার ${host} পোর্ট ${mail.ports[0]!.port}-এ দ্রুত সাড়া দিচ্ছে, তাই পথের সমস্যা নয়। Outlook-এর Outbox দেখুন; তবুও আটকে থাকলে আইটি সাপোর্ট অনুরোধ খুলুন।`)
+        : pick(lang, `The mail server ${host} answers quickly on every mail port, so the slowdown is not the network path to it. Check Outlook's Outbox and your connection; if mail is still stuck, open an IT Support request.`,
+          `মেইল সার্ভার ${host} সব মেইল পোর্টে দ্রুত সাড়া দিচ্ছে, তাই পথের সমস্যা নয়। Outlook-এর Outbox দেখুন; তবুও আটকে থাকলে আইটি সাপোর্ট অনুরোধ খুলুন।`)
       : pick(lang, `Mail to ${host} is held up${blocked.length ? `: port ${blocked.join(', ')} is blocked (no TCP connection)` : ''}${slowTls.length ? `${blocked.length ? ';' : ':'} TLS is slow or failing on port ${slowTls.join(', ')}` : ''}${slowBanner.length ? `${blocked.length || slowTls.length ? ';' : ':'} the server greeting is slow on port ${slowBanner.join(', ')}` : ''}. Please open an IT Support request with this result so IT can fix the firewall or mail server.`,
         `${host}-এ মেইল আটকে যাচ্ছে${blocked.length ? `: পোর্ট ${blocked.join(', ')} বন্ধ (TCP সংযোগ হয়নি)` : ''}${slowTls.length ? `; পোর্ট ${slowTls.join(', ')}-এ TLS ধীর বা ব্যর্থ` : ''}${slowBanner.length ? `; পোর্ট ${slowBanner.join(', ')}-এ সার্ভারের গ্রিটিং ধীর` : ''}। ফায়ারওয়াল বা মেইল সার্ভার ঠিক করার জন্য এই ফলাফলসহ আইটি সাপোর্ট অনুরোধ খুলুন।`);
   const verdict = mail?.bottleneck ?? 'NOT_TESTED';

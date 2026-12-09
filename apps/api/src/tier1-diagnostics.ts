@@ -279,6 +279,8 @@ async function dnsLookups(host: string, resolver: DnsResolverLike, now: () => nu
 // ---------------------------------------------------------------------------------------------------------------
 
 export const MAIL_PORTS = [25, 465, 587, 993] as const;
+/** A host found only through MX records receives mail on 25 and nothing else. */
+export const MX_PORTS = [25] as const;
 export type MailPort = typeof MAIL_PORTS[number];
 const implicitTls = new Set<number>([465, 993]);
 const PORT_BUDGET_MS = 3000;
