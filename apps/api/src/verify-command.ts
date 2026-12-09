@@ -1,0 +1,98 @@
+/**
+ * "Verify in Terminal": one fixed, read-only command per metric or Tier 1 probe that lets the employee (or IT)
+ * check AIIT's measured answer on their own machine.
+ *
+ * - Commands come only from the tables below, never from the model. Nothing here changes the device: they read
+ *   CPU, memory, disk, ping, DNS, port reachability, print queue and audio service state.
+ * - The only user-influenced value is a DNS name or mail host, and it is accepted only after
+ *   validatePublicHostname() (RFC 1123 labels, no IP literal, no internal names) or as a public IP literal.
+ *   Neither can carry a space, quote, `;`, `|`, `$` or backtick, so it cannot break out of the command.
+ * - This is display text for a Copy button. The API never runs it.
+ */
+import { isIP } from 'node:net';
+import type { DeviceMetricFocus } from './device-status-intent.ts';
+import { isPrivateAddress, validatePublicHostname } from './tier1-diagnostics.ts';
+
+export type VerifyPlatform = 'macos' | 'linux' | 'windows';
+export type VerifyCommand = { label: string; platform: VerifyPlatform; command: string };
+
+const networkCommands: Record<VerifyPlatform, string> = {
+  macos: 'GW=$(route -n get default | awk \'/gateway:/{print $2}\'); ping -c 5 -i 0.2 "$GW"; ping -c 5 -i 0.2 1.1.1.1; dig google.com | grep "Query time:"',
+  linux: 'GW=$(ip route show default | awk \'{print $3; exit}\'); ping -c 5 -i 0.2 "$GW"; ping -c 5 -i 0.2 1.1.1.1; dig google.com | grep "Query time:"',
+  windows: 'Test-Connection 1.1.1.1 -Count 5; Measure-Command { Resolve-DnsName google.com }',
+};
+
+const metricCommands: Record<DeviceMetricFocus, { label: string; commands: Record<VerifyPlatform, string> }> = {
+  cpu: { label: 'Check CPU usage and the busiest processes', commands: {
+    macos: 'top -l 2 -n 5 -o cpu -stats pid,command,cpu | tail -n 15',
+    linux: 'top -bn1 -o %CPU | head -n 15',
+    windows: 'Get-CimInstance Win32_Processor | Select-Object LoadPercentage',
+  } },
+  memory: { label: 'Check memory, swap and the largest processes', commands: {
+    macos: 'vm_stat && sysctl vm.swapusage && top -l 1 -n 5 -o mem -stats pid,command,mem | tail -n 10',
+    linux: 'free -h && ps -eo pid,comm,%mem --sort=-%mem | head -n 6',
+    windows: 'Get-CimInstance Win32_OperatingSystem | Select-Object FreePhysicalMemory,TotalVisibleMemorySize',
+  } },
+  disk: { label: 'Check free disk space', commands: {
+    macos: 'df -h /',
+    linux: 'df -h /',
+    windows: 'Get-PSDrive -PSProvider FileSystem',
+  } },
+  network: { label: 'Check gateway and internet ping and DNS time', commands: networkCommands },
+  all: { label: 'Check CPU, memory and disk', commands: {
+    macos: 'top -l 1 -n 3 -o cpu -stats pid,command,cpu,mem | head -n 15 && vm_stat | head -n 6 && df -h /',
+    linux: 'uptime && free -h && df -h /',
+    windows: 'Get-CimInstance Win32_Processor | Select-Object LoadPercentage; Get-PSDrive -PSProvider FileSystem',
+  } },
+};
+
+/** Normalises any platform string to one of the three; unknown platforms get the macOS command. */
+export function verifyPlatform(raw: string | null | undefined): VerifyPlatform {
+  return raw === 'linux' || raw === 'windows' ? raw : 'macos';
+}
+
+export function verifyCommandForMetric(focus: DeviceMetricFocus, platform: VerifyPlatform = 'macos'): VerifyCommand {
+  const entry = metricCommands[focus] ?? metricCommands.all;
+  const os = verifyPlatform(platform);
+  return { label: entry.label, platform: os, command: entry.commands[os] };
+}
+
+/** A public DNS name, or a public IP literal for mail hosts; null for anything else (internal, private, or with metacharacters). */
+function safeHost(target: string | null | undefined, allowIp: boolean): string | null {
+  if (typeof target !== 'string') return null;
+  const raw = target.trim();
+  if (allowIp && isIP(raw) !== 0) return isPrivateAddress(raw) ? null : raw;
+  return validatePublicHostname(raw);
+}
+
+export function verifyCommandForTier1(probe: string, platform: VerifyPlatform = 'macos', target?: string | null): VerifyCommand | null {
+  const os = verifyPlatform(platform);
+  const unix = os !== 'windows';
+  switch (probe) {
+    case 'diag.network.slow_internet':
+      return { label: metricCommands.network.label, platform: os, command: networkCommands[os] };
+    case 'diag.network.dns_troubleshoot': {
+      const host = safeHost(target, false);
+      if (!host) return null;
+      return { label: `Look up the DNS records for ${host}`, platform: os, command: unix
+        ? `dig +short A ${host} && dig +short MX ${host} && dig +short TXT ${host} && dig +short TXT _dmarc.${host}`
+        : `Resolve-DnsName ${host} -Type A; Resolve-DnsName ${host} -Type MX; Resolve-DnsName _dmarc.${host} -Type TXT` };
+    }
+    case 'diag.mail.port_bottleneck': {
+      const host = safeHost(target, true);
+      if (!host) return null;
+      return { label: `Test the mail ports on ${host}`, platform: os, command: unix
+        ? `nc -vz -w 3 ${host} 25 465 587 993`
+        : `25,465,587,993 | ForEach-Object { Test-NetConnection -ComputerName ${host} -Port $_ }` };
+    }
+    case 'diag.printer.spooler':
+      return { label: 'Check the print service and queue', platform: os, command: unix
+        ? 'lpstat -r && lpstat -o' : 'Get-Service Spooler; (Get-PrintJob -PrinterName *).Count' };
+    case 'diag.audio.service':
+      return { label: 'Check the audio service', platform: os, command: os === 'macos'
+        ? 'pgrep -x coreaudiod && echo "coreaudiod running"'
+        : os === 'linux' ? 'systemctl --user status pipewire pulseaudio --no-pager' : 'Get-Service Audiosrv' };
+    default:
+      return null;
+  }
+}

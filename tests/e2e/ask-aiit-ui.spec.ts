@@ -335,3 +335,26 @@ test('after a request is assigned to IT, new questions go to Ask AIIT instead of
   await expect(page.getByRole('button', { name: 'Open an IT Support request', exact: true })).toHaveCount(0);
   expect(comments).toBe(0);
 });
+
+test('a device reading shows a Verify in Terminal drawer with a read-only command and a Copy button', async ({ page, context, baseURL }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: baseURL });
+  await signIn(page);
+  const command = 'top -l 2 -n 5 -o cpu -stats pid,command,cpu | tail -n 15';
+  await page.route('**/api/ai/ask', route => route.fulfill({ json: {
+    answer: 'Work laptop: CPU 23%.', disposition: 'READ_ONLY_CHECKS', severity: 'LOW', confirmedFacts: [], hypotheses: [], followUpQuestion: null,
+    recommendedChecks: [], escalate: false, escalationTarget: null, abstained: false, repairAuthorized: false, citations: [], intent: 'DEVICE_STATUS',
+    metricFocus: 'cpu', deviceStatus: [], aiRuntime: { provider: 'device-telemetry', fallback: false },
+    verifyCommand: { label: 'Check CPU usage and the busiest processes', platform: 'macos', command: command + '<img src=x onerror=alert(1)>' },
+  } }));
+  await page.click('button[data-tab="assistant"]');
+  await page.fill('#assistant-input', 'What is my CPU usage now?');
+  await page.press('#assistant-input', 'Enter');
+  const drawer = page.locator('.ask-message.ask-ai .ask-verify-command');
+  await expect(drawer.locator('summary')).toHaveText('Verify in Terminal');
+  await drawer.locator('summary').click();
+  await expect(drawer.locator('pre.ask-verify-code code')).toHaveText(command + '<img src=x onerror=alert(1)>');
+  await expect(drawer.locator('img')).toHaveCount(0);
+  await drawer.getByRole('button', { name: 'Copy command' }).click();
+  await expect(drawer.getByRole('button', { name: 'Copied' })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(command + '<img src=x onerror=alert(1)>');
+});

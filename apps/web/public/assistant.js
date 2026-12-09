@@ -106,7 +106,38 @@
       // Measured by a read-only Tier 1 probe (network, DNS, mail ports, printer, audio).
       diagnostic: reply.intent === 'TIER1_DIAGNOSTIC' || runtime.provider === 'tier1-diagnostics',
       diagnosticReport: reportView(reply.diagnosticReport),
+      verifyCommand: verifyView(reply.verifyCommand),
     };
+  }
+
+  /** A server-generated, read-only command the user can run to check the answer: plain text only, capped. */
+  function verifyView(cmd) {
+    if (!cmd || typeof cmd !== 'object' || typeof cmd.command !== 'string' || !cmd.command.trim()) return null;
+    const platform = ['macos', 'linux', 'windows'].includes(cmd.platform) ? cmd.platform : 'macos';
+    return { label: String(cmd.label || '').slice(0, 120), platform, command: cmd.command.slice(0, 400) };
+  }
+
+  function verifyDrawer(cmd) {
+    const drawer = node('details', 'ask-source ask-verify-command');
+    const summaryEl = node('summary');
+    summaryEl.append(node('span', 'ask-source-title', say('Verify in Terminal', 'টার্মিনালে যাচাই করুন')));
+    drawer.append(summaryEl);
+    if (cmd.label) drawer.append(node('p', 'ask-note ask-verify-label', cmd.label + ' (' + ({ macos: 'macOS', linux: 'Linux', windows: 'Windows PowerShell' })[cmd.platform] + ')'));
+    const pre = node('pre', 'ask-verify-code');
+    pre.append(node('code', '', cmd.command));
+    const copy = node('button', 'ask-verify-copy', say('Copy command', 'কমান্ড কপি করুন'));
+    copy.type = 'button';
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(cmd.command);
+        copy.textContent = say('Copied', 'কপি হয়েছে');
+      } catch {
+        copy.textContent = say('Copy failed — select the text', 'কপি হয়নি, লেখাটি বেছে নিন');
+      }
+      setTimeout(() => { copy.textContent = say('Copy command', 'কমান্ড কপি করুন'); }, 1500);
+    };
+    drawer.append(pre, copy);
+    return drawer;
   }
 
   /** The Tier 1 measurements behind an answer: capped plain text, shown collapsed under the answer. */
@@ -153,6 +184,7 @@
     el.classList.add('ask-ai');
     if (ai.deviceSnapshot) el.append(snapshotDrawer(ai.deviceSnapshot));
     if (ai.diagnosticReport) el.append(reportDrawer(ai.diagnosticReport));
+    if (ai.verifyCommand) el.append(verifyDrawer(ai.verifyCommand));
     if (ai.checks.length) {
       el.append(node('p', 'ask-label', say('Safe checks you can do', 'নিরাপদে যা দেখে নিতে পারেন')));
       const list = node('ul', 'ask-checks');

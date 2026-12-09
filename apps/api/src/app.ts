@@ -79,6 +79,7 @@ import {
 } from './tier1-diagnostics.ts';
 import { ownDeviceAlertEvidence, referencesDeviceAlert, withProactiveGuides } from './proactive-guides.ts';
 import { composeDeviceStatusAnswer, detectDeviceMetricFocus, deviceStatusMetrics, type DeviceStatusView } from './device-status-intent.ts';
+import { verifyCommandForMetric, verifyCommandForTier1, verifyPlatform } from './verify-command.ts';
 import { aiReliabilityTotals, citedArticleTitles } from './ai-analytics.ts';
 import { TerminalExecutionService, verifyStorageEvidence } from './terminal-service.ts';
 import {
@@ -1299,6 +1300,8 @@ export function createServer<Store extends RequestStore>(
             answer: reply.answer, disposition: 'READ_ONLY_CHECKS', severity: 'LOW', confirmedFacts: reply.confirmedFacts, hypotheses: [],
             followUpQuestion: null, recommendedChecks: [], escalate: false, escalationTarget: null, abstained: false, repairAuthorized: false,
             citations: [], intent: 'DEVICE_STATUS', metricFocus, deviceStatus: views.map(({ displayName, status, lastObservedAt }) => ({ displayName, status, lastObservedAt })),
+            // Fixed, read-only, server-generated check (never model text); only when the user has an enrolled device.
+            verifyCommand: views.length ? verifyCommandForMetric(metricFocus, primaryDevicePlatform(currentUser)) : null,
             aiRuntime: runtime,
           });
           return;
@@ -1319,6 +1322,8 @@ export function createServer<Store extends RequestStore>(
             answer: tier1.answer, disposition, severity: tier1.severity, confirmedFacts: tier1.confirmedFacts, hypotheses: [],
             followUpQuestion: null, recommendedChecks: [], escalate: tier1.escalate, escalationTarget: tier1.escalate ? 'IT' : null,
             abstained: false, repairAuthorized: false, citations: [], intent: 'TIER1_DIAGNOSTIC', diagnosticReport: report, aiRuntime: runtime,
+            verifyCommand: verifyCommandForTier1(report.probe, primaryDevicePlatform(currentUser),
+              tier1Target(report)),
           });
           return;
         }
@@ -4594,6 +4599,22 @@ export function createServer<Store extends RequestStore>(
   const tier1Digest = (input: { message: string; history: { role: string; text: string }[] }) => inputDigest(['tier1', input.message, input.history]);
 
   /** A Tier 1 answer for this request, or null to let the model answer. Pure: no I/O, safe inside the transaction. */
+  /** The DNS name or mail host a Tier 1 report measured (only strings; verify-command validates them again). */
+  function tier1Target(report: { data: unknown }): string | null {
+    // DNS reports carry data.domain; mail reports carry data.mail.host (or only data.dns.domain when the ports were not tested).
+    type Data = { domain?: unknown; host?: unknown; mail?: { host?: unknown } | null; dns?: { domain?: unknown } | null };
+    const data = (report.data && typeof report.data === 'object' ? report.data : {}) as Data;
+    const value = data.mail?.host ?? data.domain ?? data.host ?? data.dns?.domain;
+    return typeof value === 'string' ? value : null;
+  }
+
+  /** Platform of the requester's own enrolled device (same business unit); macOS when none is enrolled. */
+  function primaryDevicePlatform(user: User) {
+    const device = (store.getState().managedDevices ?? [])
+      .find(item => item.assignedUserId === user.id && item.sbuId === user.sbuId && item.status !== 'REVOKED');
+    return verifyPlatform(device?.platform);
+  }
+
   function tier1AnswerFor(req: http.IncomingMessage, input: { message: string; history: { role: 'user' | 'assistant'; text: string }[] }, user: User): Tier1Answer | null {
     const plan = planTier1(input.message, input.history.filter(turn => turn.role === 'user').map(turn => turn.text));
     if (!plan) return null;
