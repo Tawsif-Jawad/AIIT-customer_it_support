@@ -16,12 +16,16 @@ export interface Tier1Plan { topic: Tier1Topic; domain: string | null; mailHost:
 
 const audioWords = /\b(?:sound|audio|speakers?|headphones?|headset|earphones?|mic|microphone|volume|awaz|awaj|shobdo|sobdo)\b|শব্দ|সাউন্ড|অডিও|স্পিকার|মাইক|হেডফোন/i;
 const mailProblem = /\b(?:not sending|can'?t send|cannot send|won'?t send|not going|not receiving|not arriving|slow|stuck|outbox|bounc\w*|port|smtp|imap|tls|ssl|delay\w*|timeout|time[sd]? out|jacche na|jay na|jaccena|ashe na|ashche na|asche na|pathano jacche na)\b|যাচ্ছে না|আসছে না|পাঠানো যাচ্ছে না|ধীর|স্লো/i;
+/** An explicit ask to check the mail service ("Check my mail"), not a how-to question. */
+const mailCheck = /\b(?:check|test|verify|diagnos\w*|status|health|probe|inspect)\b|পরীক্ষা|চেক/i;
 const accountWords = /\b(?:password|passcode|sign[- ]?in|log[- ]?in|account|permission|access|unlock|locked|mfa|otp)\b|পাসওয়ার্ড|অ্যাকাউন্ট/i;
 const fileExtension = /\.(?:pdf|docx?|xlsx?|pptx?|txt|csv|png|jpe?g|gif|zip|exe|msi|dmg|pkg|json|log|html?)$/i;
 
 /** Public domains named in the message: bare hostnames and the domain part of email addresses. */
 export function domainsIn(text: string): string[] {
-  const found = [...text.matchAll(/(?:[a-z0-9-]+\.)+[a-z]{2,63}\b/gi)].map(match => match[0])
+  // Blank out the local part of email addresses first: "tawsif.jawad@upstra.com" names upstra.com, not tawsif.jawad.
+  const withoutLocalParts = text.replace(/[a-z0-9._%+-]+@/gi, match => ' '.repeat(match.length));
+  const found = [...withoutLocalParts.matchAll(/(?:[a-z0-9-]+\.)+[a-z]{2,63}\b/gi)].map(match => match[0])
     .filter(candidate => !fileExtension.test(candidate))
     .map(candidate => validatePublicHostname(candidate)).filter((host): host is string => !!host);
   return [...new Set(found)].slice(0, 3);
@@ -40,7 +44,9 @@ export function planTier1(message: string, history: string[] = [], env: NodeJS.P
   const domain = domains.find(host => host !== mailHost) ?? (mailHost ? mailHost.split('.').slice(1).join('.') : null);
   if (/\bdns\b|ডিএনএস/i.test(text) && domain) return { topic: 'dns', domain, mailHost: null };
   if (speedTestAsk.test(text)) return { topic: 'speed', domain: null, mailHost: null };
-  if (symptom === 'email' && mailProblem.test(text)) {
+  // A problem or an explicit check runs the mail probe, but only with a domain or mail host to test; how-to questions
+  // ("how do I change my email signature?") name neither and go to the model.
+  if (symptom === 'email' && (mailProblem.test(text) || mailCheck.test(text))) {
     const corporateDomain = validatePublicHostname(env.AIIT_CORPORATE_MAIL_DOMAIN ?? '');
     const corporateHost = validatePublicHostname(env.AIIT_CORPORATE_MAIL_HOST ?? '');
     const target = domain ?? corporateDomain;

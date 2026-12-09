@@ -524,6 +524,15 @@ test('Ask AIIT runs Tier 1 diagnostics outside the model, offline, with repairAu
   assert.match(mail.data.diagnosticReport.text, /^587: TCP n\/a · greeting n\/a · TCP_BLOCKED$/m);
   assert.deepEqual(probed.filter(item => item.startsWith('probe:')).sort(), ['probe:25', 'probe:465', 'probe:587', 'probe:993']);
   assert.match(mail.data.verifyCommand.command, /^nc -vz -w 3 [a-z0-9.-]+ 25 465 587 993$/);
+  // "Check my mail" with only an address: MX lookup for the domain, then the top MX host's mail ports.
+  probed.length = 0;
+  const check = await ask('My mail is first.last@acme-mail.com. Check my mail');
+  assert.equal(check.data.intent, 'TIER1_DIAGNOSTIC');
+  assert.equal(check.data.diagnosticReport.probe, 'diag.mail.port_bottleneck');
+  assert.equal(check.data.diagnosticReport.data.mail.host, 'mx1.acme-mail.com');
+  assert.deepEqual(probed.filter(item => item.startsWith('lookup:')), ['lookup:mx1.acme-mail.com']);
+  assert.equal(check.data.verifyCommand.command, 'nc -vz -w 3 mx1.acme-mail.com 25 465 587 993');
+  assert.equal(check.data.repairAuthorized, false);
   assert.equal(bodies.length, 0, 'no model call for any Tier 1 answer');
 
   // On-demand speed test: Tier 1, not a DEVICE_STATUS reading; one run shared by repeated asks.
@@ -734,5 +743,17 @@ test('Verify in Terminal: speed, DNS and ping each get their own read-only comma
   assert.equal(verifyCommandForMetric('cpu', 'macos', 'dns cpu').command, verifyCommandForMetric('cpu', 'macos').command, 'only network focus is split');
   for (const command of [dns, ping, ...['macos', 'linux', 'windows'].map(os => verifyCommandForTier1('diag.network.speed_test', os as 'macos')!)].map(item => item.command)) {
     assert.doesNotMatch(command, /\b(?:rm|sudo|kill|chmod|chown|mv|dd|mkfs|shutdown|reboot|Stop-|Remove-|Set-|Restart-)\b/);
+  }
+});
+
+test('"Check my mail" with an address runs the email probe for its domain; how-to mail questions still go to the model', () => {
+  assert.deepEqual(planTier1('My mail is tawsif.jawad@upstra.com. Check my mail', [], {}), { topic: 'email', domain: 'upstra.com', mailHost: null });
+  assert.deepEqual(domainsIn('Write to first.last@acme-mail.com or ops@smtp.acme-mail.com'), ['acme-mail.com', 'smtp.acme-mail.com'], 'never the local part');
+  assert.deepEqual(planTier1('Please test email for acme-mail.com', [], {}), { topic: 'email', domain: 'acme-mail.com', mailHost: null });
+  assert.deepEqual(planTier1('আমার মেইল চেক করুন: someone@acme-mail.com', [], {})?.topic, 'email');
+  assert.deepEqual(planTier1('check my mail', [], { AIIT_CORPORATE_MAIL_DOMAIN: 'acme-mail.com' }), { topic: 'email', domain: 'acme-mail.com', mailHost: null },
+    'no address: the corporate domain');
+  for (const message of ['How do I change my email signature?', 'how do I add a mail signature?', 'check my mail']) {
+    assert.equal(planTier1(message, [], {}), null, message);
   }
 });
