@@ -7,7 +7,7 @@ import { symptomOf } from '../../../packages/connectors/src/advisory-polish.ts';
 import { detectSupportLanguage } from '../../../packages/shared/src/ai-orchestrator-contract.ts';
 import { speedTestAsk } from './device-status-intent.ts';
 import {
-  NETWORK_THRESHOLDS, SPEED_THRESHOLDS, validatePublicHostname,
+  NETWORK_THRESHOLDS, PUBLIC_DNS_FALLBACK, SPEED_THRESHOLDS, validatePublicHostname,
   type DnsTroubleshootReport, type MailPortReport, type PeripheralReport, type SlowInternetReport, type SpeedTestReport,
 } from './tier1-diagnostics.ts';
 
@@ -128,14 +128,20 @@ export function composeSlowInternet(report: SlowInternetReport, lang: Lang): Tie
 }
 
 function dnsLines(report: DnsTroubleshootReport, lang: Lang): string[] {
-  const list = (values: string[]) => values.length ? values.slice(0, 3).join(', ') : pick(lang, 'none', 'নেই');
+  // A failed lookup shows its error code ("none (ESERVFAIL)") so a failure is never opaque.
+  const failure = (item: { ok: boolean; error: string | null }) => !item.ok && item.error ? ` (${item.error})` : '';
+  const list = (values: string[], item: { ok: boolean; error: string | null }) =>
+    values.length ? values.slice(0, 3).join(', ') : `${pick(lang, 'none', 'নেই')}${failure(item)}`;
   return [
-    `A (${ms(report.a.ms)}): ${list(report.a.values)}`,
-    `AAAA (${ms(report.aaaa.ms)}): ${list(report.aaaa.values)}`,
-    `MX (${ms(report.mx.ms)}): ${list(report.mx.values.map(item => `${item.priority} ${item.exchange}`))}`,
-    `TXT (${ms(report.txt.ms)}): ${report.txt.values.length} ${pick(lang, 'records', 'টি রেকর্ড')}`,
+    `A (${ms(report.a.ms)}): ${list(report.a.values, report.a)}`,
+    `AAAA (${ms(report.aaaa.ms)}): ${list(report.aaaa.values, report.aaaa)}`,
+    `MX (${ms(report.mx.ms)}): ${list(report.mx.values.map(item => `${item.priority} ${item.exchange}`), report.mx)}`,
+    `TXT (${ms(report.txt.ms)}): ${report.txt.values.length} ${pick(lang, 'records', 'টি রেকর্ড')}${failure(report.txt)}`,
     `SPF: ${report.spf.present ? pick(lang, 'present', 'আছে') : pick(lang, 'missing', 'নেই')}`,
     `DMARC: ${report.dmarc.present ? `${pick(lang, 'present', 'আছে')}${report.dmarc.policy ? ` (p=${report.dmarc.policy})` : ''}` : pick(lang, 'missing', 'নেই')}`,
+    ...(report.resolvedVia === 'public-fallback' ? [pick(lang,
+      `Resolver: public DNS (${PUBLIC_DNS_FALLBACK.join(', ')}); the system DNS failed (${report.systemError ?? 'ERROR'})`,
+      `রিজলভার: পাবলিক DNS (${PUBLIC_DNS_FALLBACK.join(', ')}); সিস্টেম DNS ব্যর্থ (${report.systemError ?? 'ERROR'})`)] : []),
   ];
 }
 
@@ -153,8 +159,11 @@ export function composeDns(report: DnsTroubleshootReport, lang: Lang): Tier1Answ
     LOOKUP_FAILED: pick(lang, `DNS lookups for ${report.domain} failed from the AIIT server. Open an IT Support request so IT can check DNS.`,
       `AIIT সার্ভার থেকে ${report.domain}-এর DNS lookup ব্যর্থ হয়েছে। DNS দেখার জন্য আইটি সাপোর্ট অনুরোধ খুলুন।`),
   }[report.verdict];
+  const viaPublic = report.resolvedVia === 'public-fallback';
+  const note = viaPublic ? pick(lang, ' Your network\'s DNS server did not answer, so I checked with public DNS instead; if websites fail to open for you, open an IT Support request.',
+    ' আপনার নেটওয়ার্কের DNS সার্ভার সাড়া দেয়নি, তাই পাবলিক DNS দিয়ে পরীক্ষা করেছি; ওয়েবসাইট না খুললে আইটি সাপোর্ট অনুরোধ খুলুন।') : '';
   return {
-    answer, escalate: report.verdict === 'SLOW_LOOKUP' || report.verdict === 'LOOKUP_FAILED',
+    answer: `${answer}${note}`, escalate: report.verdict === 'SLOW_LOOKUP' || report.verdict === 'LOOKUP_FAILED',
     severity: report.verdict === 'HEALTHY' ? 'LOW' : 'MEDIUM', confirmedFacts: [`DNS ${report.domain}: ${report.verdict}`],
     diagnosticReport: { probe: report.probe, verdict: report.verdict, title: pick(lang, `DNS check: ${report.domain}`, `DNS পরীক্ষা: ${report.domain}`),
       text: dnsLines(report, lang).join('\n'), suggestedRepair: null, data: report },

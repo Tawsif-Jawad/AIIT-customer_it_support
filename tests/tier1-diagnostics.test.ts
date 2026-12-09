@@ -15,7 +15,7 @@ import {
   runInternetSpeedTest, runMailPortBottleneck, socketPortProbe, SPEED_TEST_TIMEOUT_MS, Tier1ProbeRefused, validatePublicHostname,
   type DnsResolverLike, type NetworkSummary, type PortProbe, type SpeedTestRunner,
 } from '../apps/api/src/tier1-diagnostics.ts';
-import { composeSpeedTest, domainsIn, planTier1 } from '../apps/api/src/tier1-ask.ts';
+import { composeDns, composeSpeedTest, domainsIn, planTier1 } from '../apps/api/src/tier1-ask.ts';
 import { verifyCommandForMetric, verifyCommandForTier1 } from '../apps/api/src/verify-command.ts';
 import { composeDeviceStatusAnswer, detectDeviceMetricFocus, type DeviceStatusView } from '../apps/api/src/device-status-intent.ts';
 import { rootCauseDetailsSchema, type RootCauseDetails } from '../packages/shared/src/root-cause-telemetry.ts';
@@ -756,4 +756,46 @@ test('"Check my mail" with an address runs the email probe for its domain; how-t
   for (const message of ['How do I change my email signature?', 'how do I add a mail signature?', 'check my mail']) {
     assert.equal(planTier1(message, [], {}), null, message);
   }
+});
+
+test('runDnsTroubleshoot retries once on public DNS when the system resolver fails every lookup; errors are shown', async () => {
+  const refused = () => Object.assign(new Error('queryA EREFUSED upstra.com'), { code: 'EREFUSED' });
+  const isp = resolver({ a: refused(), aaaa: refused(), mx: refused(), txt: refused(), dmarc: refused() });
+  const calls: string[] = [];
+  const publicDns: DnsResolverLike = { ...resolver({ a: ['34.126.106.66'], mx: [{ exchange: 'redwolf.shebanet.net', priority: 20 }, { exchange: 'ASPMX.L.GOOGLE.com', priority: 1 }],
+    txt: [['v=spf1 include:_spf.google.com ~all']] }), resolve4: async () => { calls.push('public:A'); return ['34.126.106.66']; } };
+
+  // Without a fallback (an injected resolver alone), the failure stands and every code is visible.
+  const failed = await runDnsTroubleshoot('upstra.com', { resolver: isp });
+  assert.deepEqual([failed.verdict, failed.resolvedVia, failed.systemError, failed.a.error, failed.mx.error], ['LOOKUP_FAILED', 'system', null, 'EREFUSED', 'EREFUSED']);
+  const failedText = composeDns(failed, 'en').diagnosticReport.text;
+  assert.match(failedText, /^A \([\d.]+ ms\): none \(EREFUSED\)$/m);
+  assert.match(failedText, /^MX \([\d.]+ ms\): none \(EREFUSED\)$/m);
+  assert.match(failedText, /^TXT \([\d.]+ ms\): 0 records \(EREFUSED\)$/m);
+  assert.deepEqual(calls, [], 'no fallback was injected, so nothing else is asked');
+
+  // With the fallback: public DNS answers, the MX list is sorted, and the drawer says which resolver answered and why.
+  const recovered = await runDnsTroubleshoot('upstra.com', { resolver: isp, fallbackResolver: publicDns });
+  assert.deepEqual([recovered.verdict, recovered.resolvedVia, recovered.systemError], ['HEALTHY', 'public-fallback', 'EREFUSED']);
+  assert.equal(recovered.mx.values[0]?.exchange, 'ASPMX.L.GOOGLE.com');
+  assert.deepEqual(calls, ['public:A']);
+  const answer = composeDns(recovered, 'en');
+  assert.match(answer.diagnosticReport.text, /^Resolver: public DNS \(1\.1\.1\.1, 8\.8\.8\.8\); the system DNS failed \(EREFUSED\)$/m);
+  assert.match(answer.answer, /DNS for upstra\.com looks healthy.*Your network's DNS server did not answer, so I checked with public DNS instead/);
+  assert.match(answer.diagnosticReport.text, /^AAAA \([\d.]+ ms\): none$/m, 'NODATA is an answer, not a failure: no code');
+
+  // A working system resolver never touches the fallback.
+  calls.length = 0;
+  const direct = await runDnsTroubleshoot('upstra.com', { resolver: resolver({ a: ['34.126.106.66'], mx: [{ exchange: 'mx.upstra.com', priority: 10 }] }), fallbackResolver: publicDns });
+  assert.deepEqual([direct.resolvedVia, direct.systemError, calls], ['system', null, []]);
+  assert.doesNotMatch(composeDns(direct, 'en').diagnosticReport.text, /Resolver:/);
+
+  // When public DNS fails too, the report still says what the system resolver did.
+  const both = await runDnsTroubleshoot('upstra.com', { resolver: isp, fallbackResolver: resolver({ a: Object.assign(new Error('x'), { code: 'ESERVFAIL' }),
+    aaaa: Object.assign(new Error('x'), { code: 'ESERVFAIL' }), mx: Object.assign(new Error('x'), { code: 'ESERVFAIL' }), txt: Object.assign(new Error('x'), { code: 'ESERVFAIL' }) }) });
+  assert.deepEqual([both.verdict, both.systemError, both.mx.error], ['LOOKUP_FAILED', 'EREFUSED', 'ESERVFAIL']);
+  assert.match(composeDns(both, 'bn').diagnosticReport.text, /^MX \([\d.]+ ms\): নেই \(ESERVFAIL\)$/m);
+
+  // Offline under test: no injected resolver means a refusal, never a real query.
+  await assert.rejects(runDnsTroubleshoot('upstra.com', { fallbackResolver: publicDns }), (err: unknown) => err instanceof Tier1ProbeRefused && err.code === 'OFFLINE_TEST_MODE');
 });

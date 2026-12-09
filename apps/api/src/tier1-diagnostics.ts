@@ -194,9 +194,20 @@ export interface DnsTroubleshootReport {
   spf: { present: boolean; record: string | null };
   dmarc: { present: boolean; policy: string | null; ms: number | null };
   verdict: 'HEALTHY' | 'NO_ADDRESS' | 'NO_MX' | 'SLOW_LOOKUP' | 'LOOKUP_FAILED';
+  /** 'public-fallback' when the system resolver failed every lookup and the public resolvers answered instead. */
+  resolvedVia: 'system' | 'public-fallback';
+  /** The system resolver's error (e.g. EREFUSED) when the fallback was used. */
+  systemError: string | null;
 }
 
 const DNS_TIMEOUT_MS = 3000;
+/** Used only when the system resolver fails every lookup (e.g. an ISP resolver that answers REFUSED). */
+export const PUBLIC_DNS_FALLBACK = ['1.1.1.1', '8.8.8.8'] as const;
+const newResolver = (servers?: readonly string[]): DnsResolverLike => {
+  const resolver = new dnsPromises.Resolver({ timeout: DNS_TIMEOUT_MS, tries: 1 });
+  if (servers) resolver.setServers([...servers]);
+  return resolver;
+};
 const dnsError = (err: unknown) => {
   const code = (err as { code?: string })?.code ?? (err as Error)?.message ?? 'ERROR';
   return /^[A-Z_]{2,32}$/.test(code) ? code : 'ERROR';
@@ -220,12 +231,25 @@ export class Tier1ProbeRefused extends Error {
   constructor(code: Tier1RefusalCode) { super(code); this.code = code; }
 }
 
-export async function runDnsTroubleshoot(domain: string, deps: { resolver?: DnsResolverLike; now?: () => number } = {}): Promise<DnsTroubleshootReport> {
+/**
+ * DNS checks for a public name. The system resolver goes first. c-ares stops at the first server's answer, so when
+ * that server refuses or fails every lookup (seen live: an ISP resolver answering EREFUSED to everything while the
+ * later servers in the list work), the lookups run once more against 1.1.1.1 / 8.8.8.8. An injected resolver gets
+ * the fallback only when one is injected too, so tests never leave the machine.
+ */
+export async function runDnsTroubleshoot(domain: string, deps: { resolver?: DnsResolverLike; fallbackResolver?: DnsResolverLike; now?: () => number } = {}): Promise<DnsTroubleshootReport> {
   const host = validatePublicHostname(domain);
   if (!host) throw new Tier1ProbeRefused('INVALID_HOSTNAME');
   if (!deps.resolver && offlineTest()) throw new Tier1ProbeRefused('OFFLINE_TEST_MODE');
-  const resolver: DnsResolverLike = deps.resolver ?? new dnsPromises.Resolver({ timeout: DNS_TIMEOUT_MS, tries: 1 });
   const now = deps.now ?? (() => performance.now());
+  const system = await dnsLookups(host, deps.resolver ?? newResolver(), now);
+  const fallback = deps.fallbackResolver ?? (deps.resolver ? null : newResolver(PUBLIC_DNS_FALLBACK));
+  if (system.verdict !== 'LOOKUP_FAILED' || !fallback) return system;
+  const viaPublic = await dnsLookups(host, fallback, now);
+  return { ...viaPublic, resolvedVia: 'public-fallback', systemError: system.a.error ?? system.mx.error ?? 'ERROR' };
+}
+
+async function dnsLookups(host: string, resolver: DnsResolverLike, now: () => number): Promise<DnsTroubleshootReport> {
   const [a, aaaa, mx, txtRaw, dmarcRaw] = await Promise.all([
     timed(now, () => resolver.resolve4(host)),
     timed(now, () => resolver.resolve6(host)),
@@ -246,7 +270,7 @@ export async function runDnsTroubleshoot(domain: string, deps: { resolver?: DnsR
     probe: 'diag.network.dns_troubleshoot', domain: host, a, aaaa, mx, txt,
     spf: { present: !!spf, record: spf ? spf.slice(0, 255) : null },
     dmarc: { present: !!dmarc, policy: dmarc ? /\bp=(none|quarantine|reject)\b/i.exec(dmarc)?.[1]?.toLowerCase() ?? null : null, ms: dmarcRaw.ms },
-    verdict,
+    verdict, resolvedVia: 'system', systemError: null,
   };
 }
 
