@@ -7,8 +7,15 @@
 //   event already present at launch).
 // - Touches "<status>.companion" each poll so the agent knows not to send its own fallback notification.
 //
+// - Local autostart (dev only): with --autostart <repoRoot> (or AIIT_AUTOSTART_ROOT) and a portal on 127.0.0.1 or
+//   localhost, "Open Ask AIIT" / "View Device Health" first run <repoRoot>/scripts/ensure-aiit-live.sh when the
+//   local stack is down. A remote corporate portal never triggers anything: the companion stays read-only.
+//
 // Arguments: --status <path> --portal <url>   (defaults: ~/Library/Application Support/AIIT/agent-status.json)
+//            --autostart <repoRoot>            (optional; or AIIT_AUTOSTART_ROOT)
+//            --node-bin <path>                 (optional; passed to the script as AIIT_NODE_BIN)
 //            --render-icon <dir>               (build step: writes the app icon PNGs, then exits)
+//            --check                           (build step: parse the status file once, print posture, exit)
 import AppKit
 import UserNotifications
 
@@ -85,6 +92,9 @@ func renderIcons(to dir: String) {
 final class Companion: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
   let statusPath: String
   let defaultPortal: String
+  let autostartRoot: String?
+  let nodeBin: String?
+  var startingServer = false
   var item: NSStatusItem!
   var timer: Timer?
   var lastEventId: String?
@@ -92,8 +102,9 @@ final class Companion: NSObject, NSApplicationDelegate, UNUserNotificationCenter
   var current: AgentStatus?
   let iso = ISO8601DateFormatter()
 
-  init(statusPath: String, portal: String) {
+  init(statusPath: String, portal: String, autostartRoot: String? = nil, nodeBin: String? = nil) {
     self.statusPath = statusPath; self.defaultPortal = portal
+    self.autostartRoot = autostartRoot.flatMap { $0.isEmpty ? nil : $0 }; self.nodeBin = nodeBin.flatMap { $0.isEmpty ? nil : $0 }
     iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
   }
 
@@ -137,10 +148,10 @@ final class Companion: NSObject, NSApplicationDelegate, UNUserNotificationCenter
 
     current = readStatus()
     let p = posture(current)
-    let image = drawMark(size: 18, dot: p.color, template: false)
+    let image = drawMark(size: 18, dot: startingServer ? NSColor.systemOrange : p.color, template: false)
     image.isTemplate = false
     item.button?.image = image
-    item.button?.toolTip = "AIIT • \(p.label)"
+    item.button?.toolTip = startingServer ? "AIIT • Starting server…" : "AIIT • \(p.label)"
     item.menu = buildMenu(p)
 
     if let event = current?.latestEvent {
@@ -151,6 +162,7 @@ final class Companion: NSObject, NSApplicationDelegate, UNUserNotificationCenter
   }
 
   func headline(_ p: Posture) -> String {
+    if startingServer { return "AIIT • Starting server…" }
     guard p != .offline, let s = current else { return "AIIT • Offline" }
     if let alert = s.activeAlerts.first {
       var text = "AIIT • \(alert.title)"
@@ -165,12 +177,13 @@ final class Companion: NSObject, NSApplicationDelegate, UNUserNotificationCenter
 
   func buildMenu(_ p: Posture) -> NSMenu {
     let menu = NSMenu()
+    menu.autoenablesItems = false
     let head = NSMenuItem(title: headline(p), action: nil, keyEquivalent: "")
     head.attributedTitle = NSAttributedString(string: headline(p), attributes: [.font: NSFont.boldSystemFont(ofSize: 13)])
     menu.addItem(head)
     let fmt: (Double?) -> String = { $0.map { "\(Int($0.rounded()))%" } ?? "—" }
     let m = current?.metrics
-    let metrics = p == .offline ? "Waiting for the AIIT agent…" : "CPU \(fmt(m?.cpuPercent)) • Memory \(fmt(m?.memoryPercent)) • Disk \(fmt(m?.diskPercent))"
+    let metrics = startingServer ? "Bringing the local AIIT server live…" : p == .offline ? "Waiting for the AIIT agent…" : "CPU \(fmt(m?.cpuPercent)) • Memory \(fmt(m?.memoryPercent)) • Disk \(fmt(m?.diskPercent))"
     menu.addItem(NSMenuItem(title: metrics, action: nil, keyEquivalent: ""))
     for alert in (current?.activeAlerts ?? []).prefix(3) where p != .offline {
       let row = NSMenuItem(title: "• \(alert.title)", action: nil, keyEquivalent: "")
@@ -180,7 +193,12 @@ final class Companion: NSObject, NSApplicationDelegate, UNUserNotificationCenter
     menu.addItem(.separator())
     let ask = NSMenuItem(title: "Open Ask AIIT", action: #selector(openPortal(_:)), keyEquivalent: "o"); ask.target = self; menu.addItem(ask)
     let health = NSMenuItem(title: "View Device Health", action: #selector(openHealth(_:)), keyEquivalent: "h"); health.target = self; menu.addItem(health)
+    ask.isEnabled = !startingServer; health.isEnabled = !startingServer
     menu.addItem(.separator())
+    if autostartRoot != nil {
+      let stop = NSMenuItem(title: "Stop Local Server", action: #selector(stopLocalServer(_:)), keyEquivalent: "")
+      stop.target = self; stop.isEnabled = !startingServer; menu.addItem(stop)
+    }
     let quit = NSMenuItem(title: "Quit AIIT Companion", action: #selector(quit(_:)), keyEquivalent: "q"); quit.target = self; menu.addItem(quit)
     return menu
   }
@@ -191,15 +209,88 @@ final class Companion: NSObject, NSApplicationDelegate, UNUserNotificationCenter
     return URL(string: "http://127.0.0.1:3000/app")!
   }
 
-  @objc func openPortal(_ sender: Any?) { NSWorkspace.shared.open(portal()) }
+  @objc func openPortal(_ sender: Any?) { openWithAutostart(url: portal()) }
   @objc func openHealth(_ sender: Any?) {
     var c = URLComponents(url: portal(), resolvingAgainstBaseURL: false)
     c?.fragment = "dashboard"
-    NSWorkspace.shared.open(c?.url ?? portal())
+    openWithAutostart(url: c?.url ?? portal())
+  }
+
+  /// Autostart only for a local portal and only when a repo root was given; a remote portal is never touched.
+  var autostartEnabled: Bool {
+    guard autostartRoot != nil, let host = portal().host?.lowercased() else { return false }
+    return host == "127.0.0.1" || host == "localhost"
+  }
+
+  /// One GET with a short timeout; true on HTTP 200 (redirects followed).
+  static func reachable(_ raw: String, timeout: TimeInterval = 0.5) -> Bool {
+    guard let url = URL(string: raw) else { return false }
+    var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
+    request.httpMethod = "GET"
+    let done = DispatchSemaphore(value: 0)
+    var ok = false
+    let task = URLSession.shared.dataTask(with: request) { _, response, _ in
+      ok = (response as? HTTPURLResponse)?.statusCode == 200; done.signal()
+    }
+    task.resume()
+    if done.wait(timeout: .now() + timeout + 0.2) == .timedOut { task.cancel(); return false }
+    return ok
+  }
+
+  /// Runs scripts/ensure-aiit-live.sh with an argument array (never a shell string). Returns the exit status.
+  func runEnsureScript(_ extra: [String]) -> Int32 {
+    guard let root = autostartRoot else { return -1 }
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/bin/bash")
+    process.arguments = [root + "/scripts/ensure-aiit-live.sh"] + extra
+    process.currentDirectoryURL = URL(fileURLWithPath: root)
+    var env = ProcessInfo.processInfo.environment
+    if let nodeBin = nodeBin { env["AIIT_NODE_BIN"] = nodeBin }
+    process.environment = env
+    process.standardInput = FileHandle.nullDevice
+    process.standardOutput = FileHandle.nullDevice
+    process.standardError = FileHandle.nullDevice
+    do { try process.run() } catch { return -1 }
+    process.waitUntilExit()
+    return process.terminationStatus
+  }
+
+  func openWithAutostart(url: URL) {
+    if startingServer { return }
+    let autostart = autostartEnabled
+    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+      guard let self = self else { return }
+      let live = Companion.reachable("http://127.0.0.1:3000") && Companion.reachable("http://127.0.0.1:4000/api/health")
+      if live || !autostart {
+        DispatchQueue.main.async { NSWorkspace.shared.open(url) }
+        return
+      }
+      DispatchQueue.main.async { self.startingServer = true; self.refresh() }
+      let status = self.runEnsureScript([])
+      DispatchQueue.main.async {
+        self.startingServer = false
+        self.refresh()
+        if status == 0 { NSWorkspace.shared.open(url) }
+        else { self.notifyText(id: "aiit-autostart-failed-\(Date().timeIntervalSince1970)", title: "AIIT", body: "AIIT server failed to start — check .data/logs/server.log") }
+      }
+    }
+  }
+
+  @objc func stopLocalServer(_ sender: Any?) {
+    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+      _ = self?.runEnsureScript(["--stop"])
+      DispatchQueue.main.async { self?.refresh() }
+    }
   }
   @objc func quit(_ sender: Any?) {
     try? FileManager.default.removeItem(atPath: statusPath + ".companion")
     NSApp.terminate(nil)
+  }
+
+  func notifyText(id: String, title: String, body: String) {
+    let content = UNMutableNotificationContent()
+    content.title = title; content.body = body; content.sound = .default
+    UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil)) { _ in }
   }
 
   func notify(_ event: Event) {
@@ -223,8 +314,10 @@ if argument("--check") != nil || CommandLine.arguments.contains("--check") {
   print("AIIT companion check: posture=\(c.posture(c.current).rawValue) status=\(statusPath)")
   exit(0)
 }
+let autostartRoot = argument("--autostart") ?? ProcessInfo.processInfo.environment["AIIT_AUTOSTART_ROOT"]
+let nodeBin = argument("--node-bin")
 let app = NSApplication.shared
-let delegate = Companion(statusPath: statusPath, portal: portal)
+let delegate = Companion(statusPath: statusPath, portal: portal, autostartRoot: autostartRoot, nodeBin: nodeBin)
 app.delegate = delegate
 app.setActivationPolicy(.accessory)
 app.run()
