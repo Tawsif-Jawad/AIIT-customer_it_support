@@ -293,3 +293,45 @@ test('CTO creates and approves a help guide, Ask AIIT cites it, employees see no
   await expect(page.locator('#kb-manage')).toBeHidden();
   await expect(page.locator('#kb-new-btn')).toHaveCount(0);
 });
+
+test('after a request is assigned to IT, new questions go to Ask AIIT instead of becoming ticket comments', async ({ page, baseURL }) => {
+  await signIn(page);
+  const created = await page.request.post(baseURL + '/api/tickets', { headers: { origin: baseURL! }, data: {
+    title: 'Outlook keeps disconnecting', description: 'Outlook keeps disconnecting from the mail server on my laptop.',
+    serviceCategoryId: 'cat-outlook-config', customFormPayload: { osPlatform: 'macOS' }, severity: 'LOW' } });
+  expect(created.status()).toBe(201);
+  const ticket = (await created.json()).ticket;
+  // The request is now with a person: serve its detail as ASSIGNED_TO_IT.
+  await page.route(`**/api/tickets/${ticket.id}`, async route => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const response = await route.fetch();
+    const detail = await response.json();
+    detail.ticket = { ...detail.ticket, status: 'ASSIGNED_TO_IT' };
+    return route.fulfill({ response, json: detail });
+  });
+  await page.evaluate(({ owner, id }) => sessionStorage.setItem('aiit-ask:' + owner, JSON.stringify({
+    messages: [{ text: 'Outlook keeps disconnecting from the mail server on my laptop.', user: true }], draft: '', fields: {},
+    category: 'cat-outlook-config', problem: 'Outlook keeps disconnecting from the mail server on my laptop.', id, stage: 0,
+    submitting: false, clarifying: null, offer: null,
+  })), { owner: ticket.requesterId, id: ticket.id });
+  await page.reload();
+  await expect(page.locator('#workspace-section')).toBeVisible();
+  await page.click('button[data-tab="assistant"]');
+  const log = page.locator('#assistant-messages');
+  await expect(log).toContainText('Your request is with our human IT Support team.');
+  await expect(page.locator('#assistant-context')).toBeVisible();
+
+  let comments = 0;
+  page.on('request', request => { if (request.url().endsWith('/comments') && request.method() === 'POST') comments++; });
+  const asked = page.waitForRequest(request => request.url().endsWith('/api/ai/ask') && request.method() === 'POST');
+  await page.fill('#assistant-input', 'Meanwhile my Wi-Fi feels slow, can you check my internet?');
+  await page.press('#assistant-input', 'Enter');
+  expect((await asked).postDataJSON().message).toBe('Meanwhile my Wi-Fi feels slow, can you check my internet?');
+  await expect(page.locator('.ask-message.ask-ai')).toHaveCount(1);
+  await expect(log).not.toContainText('Your message was added to this request');
+  // The status bubble is not repeated under the AI answer; the request banner stays.
+  await expect(page.locator('#assistant-messages > .ask-message').last()).toHaveClass(/ask-ai/);
+  await expect(page.locator('#assistant-context')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Open an IT Support request', exact: true })).toHaveCount(0);
+  expect(comments).toBe(0);
+});

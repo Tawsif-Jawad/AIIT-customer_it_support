@@ -416,7 +416,8 @@
          : enterprise ? say('We are checking the service. IT Support will review any repair.', 'আমরা সেবা পরীক্ষা করছি। আইটি সাপোর্ট সমাধান পর্যালোচনা করবে।')
         : say('AIIT is checking your request. You do not need to do anything yet.', 'AIIT অনুরোধটি দেখছে। এখন আপনার কিছু করার দরকার নেই।')),
         [[say('Check for an update', 'নতুন খবর দেখুন'), open]]);
-    } else {
+    } else if (!state.messages.at(-1)?.ai) {
+      // After an AIIT answer the banner above (#assistant-context) already shows the request; do not repeat it.
       message(officeReview && ticket.status === 'ASSIGNED_TO_IT' && ticket.aiSuggestedFix
         ? ticket.aiSuggestedFix : L().statusInfo(ticket.status).happening);
     }
@@ -591,6 +592,9 @@
       .filter(turn => turn.text.trim());
     add(text, true);
     save();
+    // Inside an open request the conversation continues with AIIT; it never starts a second request.
+    const inRequest = Boolean(state.id);
+    if (inRequest && (embedded() || text.length < 2)) { render(); input.focus(); return; }
     if (embedded() || text.length < 2) return begin(combined, undefined, true);
     const seq = ++askSeq;
     const account = owner;
@@ -614,7 +618,12 @@
       // An answer is never a request: even when AIIT recommends IT (escalate or abstain), offer next steps.
       // The ticket questions start only from "Open an IT Support request" or "Contact IT Support".
       state.clarifying = null;
-      state.offer = combined.slice(0, 2000);
+      state.offer = inRequest ? null : combined.slice(0, 2000);
+      save(); render(); input.focus();
+      return;
+    } else if (inRequest) {
+      feedback.textContent = say('AI guidance is unavailable right now. Your request is still with IT Support.', 'এখন AI পরামর্শ পাওয়া যাচ্ছে না। আপনার অনুরোধ আইটি সাপোর্টের কাছেই আছে।');
+      state.clarifying = null;
       save(); render(); input.focus();
       return;
     } else {
@@ -636,11 +645,15 @@
     }
     input.value = state.draft = '';
     save();
-    if (state.id) {
+    // Only the resolution check ("is it working now?") turns a reply into a ticket comment or a reopen.
+    // Otherwise, with a request open (assigned, in progress, escalated or closed), keep chatting with AIIT;
+    // comments to IT stay available through "View request" in Request options.
+    if (state.id && ticket?.status === 'RESOLVED_PENDING_CONFIRMATION') {
       add(text, true);
       if (confused.test(text)) return help(false);
       return help(failed.test(text), text);
     }
+    if (state.id) return askAiit(text);
     if (question) {
       const { options } = fieldPrompt(question);
       const match = options.find(([label, value]) =>
