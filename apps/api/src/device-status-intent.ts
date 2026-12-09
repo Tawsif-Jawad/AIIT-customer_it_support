@@ -43,6 +43,8 @@ const metricWords: [Exclude<DeviceMetricFocus, 'all'>, RegExp][] = [
   ['disk', /\b(?:disk|storage|drive|ssd|hdd|disk space|free space)\b|ডিস্ক|স্টোরেজ|জায়গা|জায়গা/i],
   ['network', /\b(?:network|wi-?fi|internet|gateway|dns|latency|ping)\b|নেটওয়ার্ক|ইন্টারনেট|ওয়াইফাই/i],
 ];
+/** An explicit internet speed test ask: Tier 1 diag.network.speed_test measures it, not the telemetry reading. */
+export const speedTestAsk = /\b(?:internet|net|wifi|wi-fi|download|upload|connection)\s+speed\b|\bspeed\s*test\b|স্পিড|speed koto/i;
 /** A request for a reading: "what is", "how much", "usage now", "koto", "কত". */
 const readingAsk = /\b(?:what(?:'s| is| are)?|how much|how many|current\w*|now|right now|usage|used|use|in use|free|left|available|remaining|level|percent\w*|status|reading|show|tell|check|koto|kot|ekhon|baki|khali)\b|কত|এখন|ব্যবহার|খালি|বাকি|অবস্থা/i;
 const deviceDetails = /\b(?:device|computer|laptop|pc|mac|machine)\b[^.?!]{0,20}\b(?:details|info|information|specs?|stats|summary|metrics)\b/i;
@@ -53,7 +55,7 @@ const deviceDetails = /\b(?:device|computer|laptop|pc|mac|machine)\b[^.?!]{0,20}
  */
 export function detectDeviceMetricFocus(message: string): DeviceMetricFocus | null {
   const text = message.normalize('NFC').trim();
-  if (!text || text.length > 200 || troubleshooting.test(text)) return null;
+  if (!text || text.length > 200 || troubleshooting.test(text) || speedTestAsk.test(text)) return null;
   const foci = metricWords.filter(([, pattern]) => pattern.test(text)).map(([focus]) => focus);
   if (foci.length && readingAsk.test(text)) return foci.length === 1 ? foci[0]! : 'all';
   if (deviceDetails.test(text) || (isDeviceStatusIntent(text) && !isDeviceDiagnosisIntent(text))) return 'all';

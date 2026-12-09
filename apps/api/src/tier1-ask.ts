@@ -5,12 +5,13 @@
  */
 import { symptomOf } from '../../../packages/connectors/src/advisory-polish.ts';
 import { detectSupportLanguage } from '../../../packages/shared/src/ai-orchestrator-contract.ts';
+import { speedTestAsk } from './device-status-intent.ts';
 import {
-  NETWORK_THRESHOLDS, validatePublicHostname,
-  type DnsTroubleshootReport, type MailPortReport, type PeripheralReport, type SlowInternetReport,
+  NETWORK_THRESHOLDS, SPEED_THRESHOLDS, validatePublicHostname,
+  type DnsTroubleshootReport, type MailPortReport, type PeripheralReport, type SlowInternetReport, type SpeedTestReport,
 } from './tier1-diagnostics.ts';
 
-export type Tier1Topic = 'network' | 'dns' | 'email' | 'printer' | 'audio';
+export type Tier1Topic = 'network' | 'speed' | 'dns' | 'email' | 'printer' | 'audio';
 export interface Tier1Plan { topic: Tier1Topic; domain: string | null; mailHost: string | null }
 
 const audioWords = /\b(?:sound|audio|speakers?|headphones?|headset|earphones?|mic|microphone|volume|awaz|awaj|shobdo|sobdo)\b|শব্দ|সাউন্ড|অডিও|স্পিকার|মাইক|হেডফোন/i;
@@ -38,6 +39,7 @@ export function planTier1(message: string, history: string[] = [], env: NodeJS.P
   const mailHost = domains.find(host => /^(?:smtp|mail|imap|outlook|exchange|mx\d*)\./.test(host)) ?? null;
   const domain = domains.find(host => host !== mailHost) ?? (mailHost ? mailHost.split('.').slice(1).join('.') : null);
   if (/\bdns\b|ডিএনএস/i.test(text) && domain) return { topic: 'dns', domain, mailHost: null };
+  if (speedTestAsk.test(text)) return { topic: 'speed', domain: null, mailHost: null };
   if (symptom === 'email' && mailProblem.test(text)) {
     const corporateDomain = validatePublicHostname(env.AIIT_CORPORATE_MAIL_DOMAIN ?? '');
     const corporateHost = validatePublicHostname(env.AIIT_CORPORATE_MAIL_HOST ?? '');
@@ -205,5 +207,37 @@ export function composePeripheral(report: PeripheralReport, lang: Lang): Tier1An
     confirmedFacts: lines,
     diagnosticReport: { probe: report.probe, verdict: report.verdict, title: pick(lang, printer ? 'Printer diagnosis' : 'Audio diagnosis', printer ? 'প্রিন্টার বিশ্লেষণ' : 'অডিও বিশ্লেষণ'),
       text: lines.join('\n'), suggestedRepair: repair, data: report },
+  };
+}
+
+const mbpsText = (value: number | null) => typeof value === 'number' ? `${value} Mbps` : 'n/a';
+const rpmText = (value: number | null) => typeof value === 'number' ? `${value} RPM` : 'n/a';
+
+/** Download, upload and responsiveness from an on-demand speed test, in plain English or Bangla. */
+export function composeSpeedTest(report: SpeedTestReport, lang: Lang): Tier1Answer {
+  const down = mbpsText(report.downloadMbps); const up = mbpsText(report.uploadMbps); const rpm = rpmText(report.responsivenessRpm);
+  const measured = pick(lang, `Download ${down}, upload ${up}, responsiveness ${rpm}`, `ডাউনলোড ${down}, আপলোড ${up}, রেসপন্সিভনেস ${rpm}`);
+  const answer = {
+    HEALTHY: pick(lang, `Your internet speed looks good. ${measured}. That is enough for video calls and normal work.`,
+      `আপনার ইন্টারনেট স্পিড ভালো। ${measured}। ভিডিও কল ও সাধারণ কাজের জন্য এটি যথেষ্ট।`),
+    SLOW: pick(lang, `Your internet speed is low right now. ${measured}. IT expects at least ${SPEED_THRESHOLDS.downloadMbps} Mbps download and ${SPEED_THRESHOLDS.uploadMbps} Mbps upload. Try moving closer to the Wi-Fi or using a cable; if it stays low, open an IT Support request.`,
+      `এই মুহূর্তে আপনার ইন্টারনেট স্পিড কম। ${measured}। আইটি অন্তত ${SPEED_THRESHOLDS.downloadMbps} Mbps ডাউনলোড ও ${SPEED_THRESHOLDS.uploadMbps} Mbps আপলোড আশা করে। Wi-Fi-এর কাছে যান বা কেবল ব্যবহার করুন; তবুও কম থাকলে আইটি সাপোর্ট অনুরোধ খুলুন।`),
+    UNSUPPORTED_PLATFORM: pick(lang, 'I cannot run a speed test from this AIIT server. You can check your own speed with the read-only command in Verify in Terminal.',
+      'এই AIIT সার্ভার থেকে স্পিড টেস্ট চালানো যাচ্ছে না। Verify in Terminal-এর read-only কমান্ড দিয়ে নিজে স্পিড দেখতে পারেন।'),
+    FAILED: pick(lang, 'The speed test did not finish, so I have no reading. Please try again in a minute; if your connection keeps dropping, open an IT Support request.',
+      'স্পিড টেস্ট শেষ হয়নি, তাই কোনো রিডিং নেই। এক মিনিট পরে আবার চেষ্টা করুন; সংযোগ বারবার বিচ্ছিন্ন হলে আইটি সাপোর্ট অনুরোধ খুলুন।'),
+  }[report.verdict];
+  const lines = report.verdict === 'HEALTHY' || report.verdict === 'SLOW' ? [
+    pick(lang, `Download: ${down}`, `ডাউনলোড: ${down}`), pick(lang, `Upload: ${up}`, `আপলোড: ${up}`),
+    pick(lang, `Responsiveness: ${rpm}`, `রেসপন্সিভনেস: ${rpm}`),
+    ...(report.interfaceName ? [pick(lang, `Interface: ${report.interfaceName}`, `ইন্টারফেস: ${report.interfaceName}`)] : []),
+    pick(lang, `IT thresholds: download ≥ ${SPEED_THRESHOLDS.downloadMbps} Mbps, upload ≥ ${SPEED_THRESHOLDS.uploadMbps} Mbps.`,
+      `আইটি সীমা: ডাউনলোড ≥ ${SPEED_THRESHOLDS.downloadMbps} Mbps, আপলোড ≥ ${SPEED_THRESHOLDS.uploadMbps} Mbps।`),
+  ] : [pick(lang, `Result: ${report.verdict === 'FAILED' ? 'no reading' : 'not available on this server'}`, `ফলাফল: কোনো রিডিং নেই`)];
+  return {
+    answer, escalate: false, severity: report.verdict === 'SLOW' ? 'MEDIUM' : 'LOW',
+    confirmedFacts: report.verdict === 'HEALTHY' || report.verdict === 'SLOW' ? [`Download ${down}`, `Upload ${up}`, `Responsiveness ${rpm}`] : [],
+    diagnosticReport: { probe: report.probe, verdict: report.verdict, title: pick(lang, 'Internet speed test', 'ইন্টারনেট স্পিড টেস্ট'),
+      text: lines.join('\n'), suggestedRepair: null, data: report },
   };
 }

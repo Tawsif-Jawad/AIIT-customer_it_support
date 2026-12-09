@@ -72,10 +72,10 @@ import { NotificationQueueProcessor } from './queue.ts';
 import { authDiagnostic, integrationDiagnostics } from './integration-diagnostics.ts';
 import { gatherDeviceScans, gatherPeerNetworks, isDeviceDiagnosisIntent } from './device-root-cause.ts';
 import { symptomOf } from '../../../packages/connectors/src/advisory-polish.ts';
-import { composeDns, composeMail, composePeripheral, composeSlowInternet, planTier1, tier1Language, type Tier1Answer } from './tier1-ask.ts';
+import { composeDns, composeMail, composePeripheral, composeSlowInternet, composeSpeedTest, planTier1, tier1Language, type Tier1Answer } from './tier1-ask.ts';
 import {
-  diagnosePrinterOrAudio, diagnoseSlowInternet, runDnsTroubleshoot, runMailPortBottleneck, Tier1ProbeRefused,
-  type DnsResolverLike, type HostLookup, type PortProbe,
+  diagnosePrinterOrAudio, diagnoseSlowInternet, runDnsTroubleshoot, runInternetSpeedTest, runMailPortBottleneck, Tier1ProbeRefused,
+  type DnsResolverLike, type HostLookup, type PortProbe, type SpeedTestReport, type SpeedTestRunner,
 } from './tier1-diagnostics.ts';
 import { ownDeviceAlertEvidence, referencesDeviceAlert, withProactiveGuides } from './proactive-guides.ts';
 import { composeDeviceStatusAnswer, detectDeviceMetricFocus, deviceStatusMetrics, type DeviceStatusView } from './device-status-intent.ts';
@@ -140,7 +140,8 @@ export function createServer<Store extends RequestStore>(
   automation?: { repository: AutomationRepository; transaction(): Prisma.TransactionClient; admit(input: AutomationAdmission): void },
   aiOptions?: { aiRuntime?: RuntimeAIOrchestrator; aiState?: AIRuntimeStateStore;
     /** Injected Tier 1 probe transports (tests stay offline; production uses node:dns / node:net). */
-    tier1?: { resolver?: DnsResolverLike; probe?: PortProbe; lookup?: HostLookup; allowPrivateForTests?: boolean };
+    tier1?: { resolver?: DnsResolverLike; probe?: PortProbe; lookup?: HostLookup; allowPrivateForTests?: boolean;
+      speed?: { runner?: SpeedTestRunner; platform?: NodeJS.Platform; available?: () => boolean } };
     /** Tier 2 server operations: an injected service, or options (repository / adapters) for the built-in one. */
     infra?: InfraOperationsService | Omit<InfraOpsOptions, 'audit'> },
 ): AppInstance<Store> {
@@ -178,6 +179,8 @@ export function createServer<Store extends RequestStore>(
   }
   const aiPreflights = new WeakMap<http.IncomingMessage, AIPreflight>();
   /** DNS / mail probe results, measured before the request transaction opens (never inside it). */
+  /** Tier 1 topics probed by the server before the request transaction (DNS, mail ports, speed test). */
+  const serverProbeTopics = new Set(['dns', 'email', 'speed']);
   const tier1Probes = new WeakMap<http.IncomingMessage, { userId: string; digest: string; answer: Tier1Answer }>();
   const adAdapter = new MockActiveDirectoryAdapter();
   const emailTransport = new DevelopmentEmailTransport({
@@ -1301,7 +1304,7 @@ export function createServer<Store extends RequestStore>(
             followUpQuestion: null, recommendedChecks: [], escalate: false, escalationTarget: null, abstained: false, repairAuthorized: false,
             citations: [], intent: 'DEVICE_STATUS', metricFocus, deviceStatus: views.map(({ displayName, status, lastObservedAt }) => ({ displayName, status, lastObservedAt })),
             // Fixed, read-only, server-generated check (never model text); only when the user has an enrolled device.
-            verifyCommand: views.length ? verifyCommandForMetric(metricFocus, primaryDevicePlatform(currentUser)) : null,
+            verifyCommand: views.length ? verifyCommandForMetric(metricFocus, primaryDevicePlatform(currentUser), input.message) : null,
             aiRuntime: runtime,
           });
           return;
@@ -4560,7 +4563,7 @@ export function createServer<Store extends RequestStore>(
   /** A pure device reading question, unless it names a domain to check ("check DNS for acme.com" is a DNS probe). */
   function readingFocus(message: string) {
     const topic = planTier1(message)?.topic;
-    return topic === 'dns' || topic === 'email' ? null : detectDeviceMetricFocus(message);
+    return topic === 'dns' || topic === 'email' || topic === 'speed' ? null : detectDeviceMetricFocus(message);
   }
 
   type Tier1Planned = { userId: string; digest: string; plan: NonNullable<ReturnType<typeof planTier1>>; lang: 'en' | 'bn' };
@@ -4571,7 +4574,7 @@ export function createServer<Store extends RequestStore>(
       const parsed = conversationRequestBodySchema.safeParse(await readBody(req));
       if (!parsed.success || readingFocus(parsed.data.message)) return null;
       const plan = planTier1(parsed.data.message, parsed.data.history.filter(turn => turn.role === 'user').map(turn => turn.text));
-      if (!plan || (plan.topic !== 'dns' && plan.topic !== 'email') || !preflightOriginAllowed(req)) return null;
+      if (!plan || !serverProbeTopics.has(plan.topic) || !preflightOriginAllowed(req)) return null;
       await store.transaction(async () => {
         const user = await extractAuthenticatedUser(req);
         if (!user || !AI_ROLES.has(user.roleName) || !matchesWorkstation(user, req)) return false;
@@ -4582,9 +4585,10 @@ export function createServer<Store extends RequestStore>(
     return planned;
   }
 
-  /** Runs outside every transaction. Probes are bounded (3 s per lookup / port) and refuse private targets. */
+  /** Runs outside every transaction. Probes are bounded (3 s per lookup / port, 18 s speed test) and refuse private targets. */
   async function runTier1Probes(plan: NonNullable<ReturnType<typeof planTier1>>, lang: 'en' | 'bn'): Promise<Tier1Answer> {
     const transports = aiOptions?.tier1 ?? {};
+    if (plan.topic === 'speed') return composeSpeedTest(await sharedSpeedTest(), lang);
     const dns = plan.domain ? await runDnsTroubleshoot(plan.domain, { resolver: transports.resolver }).catch(() => null) : null;
     if (plan.topic === 'dns' && dns) return composeDns(dns, lang);
     const host = plan.mailHost ?? dns?.mx.values[0]?.exchange ?? null;
@@ -4594,6 +4598,18 @@ export function createServer<Store extends RequestStore>(
       return null;
     }) : null;
     return composeMail(mail, dns, lang, refused);
+  }
+
+  // One speed test at a time, reused for 60 s: each run moves real traffic, so repeated asks must not stack up.
+  let speedTest: { at: number; result: Promise<SpeedTestReport> } | null = null;
+  function sharedSpeedTest(): Promise<SpeedTestReport> {
+    if (speedTest && Date.now() - speedTest.at < 60_000) return speedTest.result;
+    const result = runInternetSpeedTest(aiOptions?.tier1?.speed ?? {}).catch((err): SpeedTestReport => ({ probe: 'diag.network.speed_test',
+      verdict: 'FAILED', downloadMbps: null, uploadMbps: null, responsivenessRpm: null, interfaceName: null,
+      error: err instanceof Tier1ProbeRefused ? err.code : 'PROBE_FAILED' }));
+    speedTest = { at: Date.now(), result };
+    void result.then(report => { if (report.verdict === 'FAILED' && speedTest?.result === result) speedTest = null; });
+    return result;
   }
 
   const tier1Digest = (input: { message: string; history: { role: string; text: string }[] }) => inputDigest(['tier1', input.message, input.history]);
@@ -4619,7 +4635,7 @@ export function createServer<Store extends RequestStore>(
     const plan = planTier1(input.message, input.history.filter(turn => turn.role === 'user').map(turn => turn.text));
     if (!plan) return null;
     const lang = tier1Language(input.message);
-    if (plan.topic === 'dns' || plan.topic === 'email') {
+    if (serverProbeTopics.has(plan.topic)) {
       const probed = tier1Probes.get(req);
       return probed && probed.userId === user.id && probed.digest === tier1Digest(input) ? probed.answer : null;
     }

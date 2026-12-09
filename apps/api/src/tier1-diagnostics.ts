@@ -9,12 +9,16 @@
  * - runMailPortBottleneck (diag.mail.port_bottleneck): TCP connect, TLS handshake and SMTP/IMAP greeting timings on
  *   the allowlisted mail ports only, to public addresses only (SSRF guard), pinned to the resolved address.
  * - diagnosePrinterOrAudio: spooler, queue and audio service state from signed telemetry.
+ * - runInternetSpeedTest (diag.network.speed_test): on demand only, macOS `/usr/bin/networkQuality -c` run directly
+ *   (fixed argument array, no shell), capped at 18 s; other hosts get a clean UNSUPPORTED_PLATFORM verdict.
  *
  * Nothing here runs a shell, executes a repair or touches a database transaction. Network probes take injected
  * transports so NODE_ENV=test stays fully offline; without an injected transport they refuse to run under test.
  * Every result is advice: repairs still go through the existing consent / approval flow.
  */
+import { execFile } from 'node:child_process';
 import { promises as dnsPromises } from 'node:dns';
+import { existsSync } from 'node:fs';
 import { BlockList, isIP, Socket } from 'node:net';
 import { connect as tlsConnect, type TLSSocket } from 'node:tls';
 import { corporateRunbooks } from '../../../packages/shared/src/corporate-runbooks.ts';
@@ -372,4 +376,65 @@ export function diagnosePrinterOrAudio(details: Pick<RootCauseDetails, 'printerS
   if (printer.spoolerRunning === false) return { probe: 'diag.printer.spooler', verdict: 'SPOOLER_STOPPED', ...base, nextStep: spooler };
   if ((printer.queuedJobs ?? 0) > 0) return { probe: 'diag.printer.spooler', verdict: 'QUEUE_STUCK', ...base, nextStep: spooler };
   return { probe: 'diag.printer.spooler', verdict: 'PRINTER_SERVICE_HEALTHY', ...base, nextStep: { kind: 'SELF_CHECK' } };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// 5. Internet speed test (diag.network.speed_test)
+// ---------------------------------------------------------------------------------------------------------------
+
+export const NETWORK_QUALITY_PATH = '/usr/bin/networkQuality';
+export const NETWORK_QUALITY_ARGS = ['-c'] as const;
+export const SPEED_TEST_TIMEOUT_MS = 18_000;
+/** Below these, video calls and large downloads suffer. */
+export const SPEED_THRESHOLDS = { downloadMbps: 10, uploadMbps: 3 } as const;
+
+/** Runs one fixed executable with fixed arguments (never a shell) and resolves with its stdout. */
+export type SpeedTestRunner = (file: string, args: readonly string[], timeoutMs: number) => Promise<string>;
+
+export interface SpeedTestReport {
+  probe: 'diag.network.speed_test';
+  verdict: 'HEALTHY' | 'SLOW' | 'UNSUPPORTED_PLATFORM' | 'FAILED';
+  downloadMbps: number | null;
+  uploadMbps: number | null;
+  responsivenessRpm: number | null;
+  interfaceName: string | null;
+  error: string | null;
+}
+
+export const execFileSpeedRunner: SpeedTestRunner = (file, args, timeoutMs) => new Promise((resolve, reject) => {
+  execFile(file, [...args], { timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 256 * 1024, windowsHide: true, shell: false },
+    (err, stdout) => err ? reject(err) : resolve(String(stdout)));
+});
+
+const finite = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+const mbps = (bitsPerSecond: unknown) => { const bps = finite(bitsPerSecond); return bps === null ? null : round(bps / 1_000_000); };
+
+/** Parses `networkQuality -c` JSON: throughput in bits/s becomes Mbps (1 decimal); responsiveness is round-trips per minute. */
+export function parseNetworkQuality(stdout: string): Pick<SpeedTestReport, 'downloadMbps' | 'uploadMbps' | 'responsivenessRpm' | 'interfaceName'> {
+  const json = JSON.parse(stdout.slice(stdout.indexOf('{'))) as Record<string, unknown>;
+  const rpm = finite(json.responsiveness) ?? finite(json.dl_responsiveness);
+  const iface = typeof json.interface_name === 'string' && /^[A-Za-z0-9._-]{1,32}$/.test(json.interface_name) ? json.interface_name : null;
+  return { downloadMbps: mbps(json.dl_throughput), uploadMbps: mbps(json.ul_throughput), responsivenessRpm: rpm === null ? null : Math.round(rpm), interfaceName: iface };
+}
+
+/**
+ * On-demand internet speed test of the machine AIIT runs on. Read-only and bounded: one fixed binary, fixed arguments,
+ * no shell, killed after 18 s. Refuses under NODE_ENV=test unless a runner is injected.
+ */
+export async function runInternetSpeedTest(deps: { runner?: SpeedTestRunner; platform?: NodeJS.Platform; available?: () => boolean } = {}): Promise<SpeedTestReport> {
+  if (!deps.runner && offlineTest()) throw new Tier1ProbeRefused('OFFLINE_TEST_MODE');
+  const empty = { probe: 'diag.network.speed_test' as const, downloadMbps: null, uploadMbps: null, responsivenessRpm: null, interfaceName: null };
+  const platform = deps.platform ?? process.platform;
+  const available = deps.available ?? (() => existsSync(NETWORK_QUALITY_PATH));
+  if (platform !== 'darwin' || !available()) return { ...empty, verdict: 'UNSUPPORTED_PLATFORM', error: null };
+  try {
+    const stdout = await (deps.runner ?? execFileSpeedRunner)(NETWORK_QUALITY_PATH, NETWORK_QUALITY_ARGS, SPEED_TEST_TIMEOUT_MS);
+    const measured = parseNetworkQuality(stdout);
+    if (measured.downloadMbps === null && measured.uploadMbps === null) return { ...empty, verdict: 'FAILED', error: 'NO_MEASUREMENT' };
+    const slow = (measured.downloadMbps ?? Infinity) < SPEED_THRESHOLDS.downloadMbps || (measured.uploadMbps ?? Infinity) < SPEED_THRESHOLDS.uploadMbps;
+    return { ...empty, ...measured, verdict: slow ? 'SLOW' : 'HEALTHY', error: null };
+  } catch (err) {
+    const killed = (err as { killed?: boolean; signal?: string })?.killed || (err as { signal?: string })?.signal === 'SIGKILL';
+    return { ...empty, verdict: 'FAILED', error: killed ? 'TIMEOUT' : err instanceof SyntaxError ? 'UNPARSEABLE' : 'ERROR' };
+  }
 }

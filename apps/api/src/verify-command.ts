@@ -3,7 +3,7 @@
  * check AIIT's measured answer on their own machine.
  *
  * - Commands come only from the tables below, never from the model. Nothing here changes the device: they read
- *   CPU, memory, disk, ping, DNS, port reachability, print queue and audio service state.
+ *   CPU, memory, disk, ping, DNS, port reachability, print queue and audio service state, or time a download.
  * - The only user-influenced value is a DNS name or mail host, and it is accepted only after
  *   validatePublicHostname() (RFC 1123 labels, no IP literal, no internal names) or as a public IP literal.
  *   Neither can carry a space, quote, `;`, `|`, `$` or backtick, so it cannot break out of the command.
@@ -21,6 +21,21 @@ const networkCommands: Record<VerifyPlatform, string> = {
   linux: 'GW=$(ip route show default | awk \'{print $3; exit}\'); ping -c 5 -i 0.2 "$GW"; ping -c 5 -i 0.2 1.1.1.1; dig google.com | grep "Query time:"',
   windows: 'Test-Connection 1.1.1.1 -Count 5; Measure-Command { Resolve-DnsName google.com }',
 };
+
+/** DNS-focused network reading ("what is my DNS?"): which resolvers are in use and how long a lookup takes. */
+const dnsCommands: Record<VerifyPlatform, string> = {
+  macos: 'scutil --dns | grep nameserver | head -n 4 && dig google.com | grep -E "SERVER:|Query time:"',
+  linux: 'grep nameserver /etc/resolv.conf | head -n 4 && dig google.com | grep -E "SERVER:|Query time:"',
+  windows: 'Get-DnsClientServerAddress -AddressFamily IPv4; Measure-Command { Resolve-DnsName google.com }',
+};
+
+/** On-demand speed test. Downloads 10 MB from a public test endpoint and discards it; nothing on the device changes. */
+const speedCommands: Record<VerifyPlatform, string> = {
+  macos: 'networkQuality',
+  linux: "curl -o /dev/null -s -w 'Download: %{speed_download} B/s\\n' https://speed.cloudflare.com/__down?bytes=10000000",
+  windows: "Measure-Command { Invoke-WebRequest 'https://speed.cloudflare.com/__down?bytes=10000000' -UseBasicParsing | Out-Null }",
+};
+const dnsAsk = /\bdns\b|ডিএনএস/i;
 
 const metricCommands: Record<DeviceMetricFocus, { label: string; commands: Record<VerifyPlatform, string> }> = {
   cpu: { label: 'Check CPU usage and the busiest processes', commands: {
@@ -51,9 +66,11 @@ export function verifyPlatform(raw: string | null | undefined): VerifyPlatform {
   return raw === 'linux' || raw === 'windows' ? raw : 'macos';
 }
 
-export function verifyCommandForMetric(focus: DeviceMetricFocus, platform: VerifyPlatform = 'macos'): VerifyCommand {
+/** The message picks the network command: DNS asks get the resolver check, ping and other network asks the ping check. */
+export function verifyCommandForMetric(focus: DeviceMetricFocus, platform: VerifyPlatform = 'macos', message = ''): VerifyCommand {
   const entry = metricCommands[focus] ?? metricCommands.all;
   const os = verifyPlatform(platform);
+  if (focus === 'network' && dnsAsk.test(message.normalize('NFC'))) return { label: 'Check which DNS servers you use and the lookup time', platform: os, command: dnsCommands[os] };
   return { label: entry.label, platform: os, command: entry.commands[os] };
 }
 
@@ -69,6 +86,8 @@ export function verifyCommandForTier1(probe: string, platform: VerifyPlatform = 
   const os = verifyPlatform(platform);
   const unix = os !== 'windows';
   switch (probe) {
+    case 'diag.network.speed_test':
+      return { label: 'Run an internet speed test', platform: os, command: speedCommands[os] };
     case 'diag.network.slow_internet':
       return { label: metricCommands.network.label, platform: os, command: networkCommands[os] };
     case 'diag.network.dns_troubleshoot': {

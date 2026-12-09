@@ -11,12 +11,13 @@ import {
 import { collectPeripheralHealth, countLpstatJobs, parseLpstatScheduler } from '../apps/worker/src/telemetry/peripheral-collector.ts';
 import { windowsPowerShell, windowsSystem32 } from '../apps/worker/src/telemetry/windows.ts';
 import {
-  diagnosePrinterOrAudio, diagnoseSlowInternet, isPrivateAddress, MAIL_PORTS, runDnsTroubleshoot, runMailPortBottleneck,
-  socketPortProbe, validatePublicHostname, type DnsResolverLike, type NetworkSummary, type PortProbe,
+  diagnosePrinterOrAudio, diagnoseSlowInternet, isPrivateAddress, MAIL_PORTS, NETWORK_QUALITY_PATH, parseNetworkQuality, runDnsTroubleshoot,
+  runInternetSpeedTest, runMailPortBottleneck, socketPortProbe, SPEED_TEST_TIMEOUT_MS, Tier1ProbeRefused, validatePublicHostname,
+  type DnsResolverLike, type NetworkSummary, type PortProbe, type SpeedTestRunner,
 } from '../apps/api/src/tier1-diagnostics.ts';
-import { domainsIn, planTier1 } from '../apps/api/src/tier1-ask.ts';
+import { composeSpeedTest, domainsIn, planTier1 } from '../apps/api/src/tier1-ask.ts';
 import { verifyCommandForMetric, verifyCommandForTier1 } from '../apps/api/src/verify-command.ts';
-import { composeDeviceStatusAnswer, type DeviceStatusView } from '../apps/api/src/device-status-intent.ts';
+import { composeDeviceStatusAnswer, detectDeviceMetricFocus, type DeviceStatusView } from '../apps/api/src/device-status-intent.ts';
 import { rootCauseDetailsSchema, type RootCauseDetails } from '../packages/shared/src/root-cause-telemetry.ts';
 import { signAgentTelemetryEnvelope } from '../packages/shared/src/agent-envelope.ts';
 import { createServer } from '../apps/api/src/app.ts';
@@ -433,6 +434,7 @@ test('Ask AIIT runs Tier 1 diagnostics outside the model, offline, with repairAu
         answer: 'Reconnect to the office Wi-Fi.', confirmedFacts: [], hypotheses: [], clarifyingQuestion: null, readOnlyChecks: [], citedEvidence: [], confidence: 0.8 }) }] } }] });
   } });
   const probed: string[] = [];
+  const speedRuns: string[][] = [];
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aiit-tier1-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'db.json');
@@ -445,6 +447,7 @@ test('Ask AIIT runs Tier 1 diagnostics outside the model, offline, with repairAu
       probe: async target => { probed.push(`probe:${target.port}`); return target.port === 587
         ? { tcpMs: null, tlsMs: null, bannerMs: null, bannerOk: false, error: 'TIMEOUT' }
         : { tcpMs: 25, tlsMs: target.tls ? 40 : null, bannerMs: 90, bannerOk: true, error: null }; },
+      speed: { platform: 'darwin', available: () => true, runner: async (file, args) => { speedRuns.push([file, ...args]); return networkQualityJson; } },
     },
   });
   const login = async (email: string) => (await app.inject({ method: 'POST', url: '/api/auth/login', body: { email } })).data.token as string;
@@ -523,6 +526,23 @@ test('Ask AIIT runs Tier 1 diagnostics outside the model, offline, with repairAu
   assert.match(mail.data.verifyCommand.command, /^nc -vz -w 3 [a-z0-9.-]+ 25 465 587 993$/);
   assert.equal(bodies.length, 0, 'no model call for any Tier 1 answer');
 
+  // On-demand speed test: Tier 1, not a DEVICE_STATUS reading; one run shared by repeated asks.
+  const speed = await ask('Check my internet speed');
+  assert.equal(speed.status, 200);
+  assert.equal(speed.data.intent, 'TIER1_DIAGNOSTIC');
+  assert.equal(speed.data.diagnosticReport.probe, 'diag.network.speed_test');
+  assert.equal(speed.data.diagnosticReport.verdict, 'HEALTHY');
+  assert.match(speed.data.answer, /Download 245\.3 Mbps, upload 38\.7 Mbps, responsiveness 1234 RPM/);
+  assert.equal(speed.data.repairAuthorized, false);
+  assert.equal(speed.data.escalate, false);
+  assert.equal(speed.data.verifyCommand.command, 'networkQuality');
+  assert.doesNotMatch(speed.data.answer, /networkQuality|CHECK_|RESTART_|\bK[1-5]\b/);
+  const speedBn = await ask('আমার ইন্টারনেট স্পিড কত?');
+  assert.equal(speedBn.data.diagnosticReport.probe, 'diag.network.speed_test');
+  assert.match(speedBn.data.answer, /ডাউনলোড 245\.3 Mbps/);
+  assert.deepEqual(speedRuns, [[NETWORK_QUALITY_PATH, '-c']], 'fixed binary and arguments, run once for both asks');
+  assert.equal(bodies.length, 0, 'no model call for the speed test');
+
   // Printer: spooler stopped.
   await mine.send(rootCause(null, { printerSummary: { spoolerRunning: false, queuedJobs: null } }), 3);
   const printer = await ask('My printer is not printing');
@@ -543,6 +563,11 @@ test('Ask AIIT runs Tier 1 diagnostics outside the model, offline, with repairAu
   assert.equal(ping.data.metricFocus, 'network');
   assert.match(ping.data.answer, /Network: gateway 4\.2 ms · DNS 11\.5 ms/);
   assert.deepEqual(ping.data.verifyCommand, verifyCommandForMetric('network', 'macos'));
+  assert.match(ping.data.verifyCommand.command, /ping -c 5 -i 0\.2 1\.1\.1\.1/);
+  const dnsReading = await ask('What is my DNS now?');
+  assert.equal(dnsReading.data.intent, 'DEVICE_STATUS');
+  assert.equal(dnsReading.data.metricFocus, 'network');
+  assert.equal(dnsReading.data.verifyCommand.command, 'scutil --dns | grep nameserver | head -n 4 && dig google.com | grep -E "SERVER:|Query time:"');
   const cpu = await ask('What is my CPU usage now?');
   assert.equal(cpu.data.intent, 'DEVICE_STATUS');
   assert.equal(cpu.data.verifyCommand.command, 'top -l 2 -n 5 -o cpu -stats pid,command,cpu | tail -n 15');
@@ -603,4 +628,101 @@ test('verifyCommandForTier1 validates targets and never lets a hostname break ou
   assert.equal(verifyCommandForTier1('diag.audio.service', 'linux')?.command, 'systemctl --user status pipewire pulseaudio --no-pager');
   assert.equal(verifyCommandForTier1('diag.audio.service', 'windows')?.command, 'Get-Service Audiosrv');
   assert.equal(verifyCommandForTier1('diag.unknown', 'macos'), null);
+});
+
+// --- 5. Internet speed test ---------------------------------------------------------------------------------------------
+
+const networkQualityJson = JSON.stringify({
+  base_rtt: 18.2, dl_flows: 12, dl_throughput: 245_312_456, ul_flows: 12, ul_throughput: 38_654_321,
+  responsiveness: 1234.4, interface_name: 'en0', start_date: '12/9/26, 3:00:00 PM', end_date: '12/9/26, 3:00:14 PM', os_version: 'Version 26.0',
+});
+
+test('runInternetSpeedTest: networkQuality -c JSON to Mbps and RPM, fixed arguments, bounded, offline under test', async () => {
+  const calls: { file: string; args: readonly string[]; timeoutMs: number }[] = [];
+  const runner: SpeedTestRunner = async (file, args, timeoutMs) => { calls.push({ file, args, timeoutMs }); return networkQualityJson; };
+  const report = await runInternetSpeedTest({ runner, platform: 'darwin', available: () => true });
+  assert.deepEqual(calls, [{ file: '/usr/bin/networkQuality', args: ['-c'], timeoutMs: 18_000 }]);
+  assert.equal(SPEED_TEST_TIMEOUT_MS, 18_000);
+  assert.deepEqual(report, { probe: 'diag.network.speed_test', verdict: 'HEALTHY', downloadMbps: 245.3, uploadMbps: 38.7,
+    responsivenessRpm: 1234, interfaceName: 'en0', error: null });
+
+  const slow = await runInternetSpeedTest({ platform: 'darwin', available: () => true,
+    runner: async () => JSON.stringify({ dl_throughput: 4_260_000, ul_throughput: 950_000, responsiveness: 180 }) });
+  assert.equal(slow.verdict, 'SLOW');
+  assert.equal(slow.downloadMbps, 4.3);
+  assert.equal(slow.uploadMbps, 1);
+
+  // Older macOS names the field dl_responsiveness; junk interface names are dropped.
+  assert.deepEqual(parseNetworkQuality(JSON.stringify({ dl_throughput: 1e8, ul_throughput: 2e7, dl_responsiveness: 999.6, interface_name: 'en0; rm -rf /' })),
+    { downloadMbps: 100, uploadMbps: 20, responsivenessRpm: 1000, interfaceName: null });
+
+  // Failures are verdicts, never throws.
+  const timedOut = await runInternetSpeedTest({ platform: 'darwin', available: () => true,
+    runner: async () => { throw Object.assign(new Error('killed'), { killed: true, signal: 'SIGKILL' }); } });
+  assert.deepEqual([timedOut.verdict, timedOut.error], ['FAILED', 'TIMEOUT']);
+  assert.deepEqual([(await runInternetSpeedTest({ platform: 'darwin', available: () => true, runner: async () => 'not json' })).error], ['UNPARSEABLE']);
+  assert.equal((await runInternetSpeedTest({ platform: 'darwin', available: () => true, runner: async () => '{}' })).verdict, 'FAILED');
+
+  // Non-macOS hosts, or a Mac without the binary: a clean UNSUPPORTED_PLATFORM verdict and the runner is never called.
+  for (const deps of [{ platform: 'linux' as const }, { platform: 'win32' as const }, { platform: 'darwin' as const, available: () => false }]) {
+    const unsupported = await runInternetSpeedTest({ ...deps, runner: async () => { throw new Error('must not run'); } });
+    assert.equal(unsupported.verdict, 'UNSUPPORTED_PLATFORM');
+    assert.equal(unsupported.downloadMbps, null);
+  }
+
+  // NODE_ENV=test without an injected runner refuses before anything runs.
+  assert.equal(process.env.NODE_ENV, 'test');
+  await assert.rejects(runInternetSpeedTest({ platform: 'darwin', available: () => true }),
+    (err: unknown) => err instanceof Tier1ProbeRefused && err.code === 'OFFLINE_TEST_MODE');
+});
+
+test('speed-test asks route to Tier 1 diag.network.speed_test, not the device reading', () => {
+  for (const message of ['Check my internet speed', 'run a speed test', 'What is my wifi speed?', 'how fast is my download speed now',
+    'amar net speed koto', 'আমার ইন্টারনেট স্পিড কত?', 'speedtest please']) {
+    assert.equal(planTier1(message)?.topic, 'speed', message);
+    assert.equal(detectDeviceMetricFocus(message), null, message);
+  }
+  assert.equal(detectDeviceMetricFocus('What is my ping now?'), 'network', 'ping readings stay DEVICE_STATUS');
+  assert.equal(detectDeviceMetricFocus('What is my DNS now?'), 'network');
+  assert.equal(planTier1('Why is my internet so slow?')?.topic, 'network', 'a slow-internet complaint is still the telemetry diagnosis');
+  assert.equal(planTier1('Check DNS for acme-mail.com')?.topic, 'dns');
+  assert.equal(verifyCommandForTier1('diag.network.speed_test', 'macos')?.command, 'networkQuality');
+});
+
+test('composeSpeedTest: plain English and Bangla, never authorizes a repair or leaks commands', () => {
+  const base = { probe: 'diag.network.speed_test' as const, interfaceName: 'en0', error: null };
+  const good = composeSpeedTest({ ...base, verdict: 'HEALTHY', downloadMbps: 245.3, uploadMbps: 38.7, responsivenessRpm: 1234 }, 'en');
+  assert.match(good.answer, /^Your internet speed looks good\. Download 245\.3 Mbps, upload 38\.7 Mbps, responsiveness 1234 RPM\./);
+  assert.match(good.diagnosticReport.text, /^Download: 245\.3 Mbps\nUpload: 38\.7 Mbps\nResponsiveness: 1234 RPM\nInterface: en0/);
+  assert.deepEqual([good.escalate, good.severity, good.diagnosticReport.suggestedRepair], [false, 'LOW', null]);
+  const slow = composeSpeedTest({ ...base, verdict: 'SLOW', downloadMbps: 4.3, uploadMbps: 1, responsivenessRpm: 180 }, 'bn');
+  assert.match(slow.answer, /ডাউনলোড 4\.3 Mbps, আপলোড 1 Mbps, রেসপন্সিভনেস 180 RPM/);
+  assert.equal(slow.severity, 'MEDIUM');
+  const unsupported = composeSpeedTest({ ...base, verdict: 'UNSUPPORTED_PLATFORM', downloadMbps: null, uploadMbps: null, responsivenessRpm: null }, 'en');
+  assert.match(unsupported.answer, /cannot run a speed test from this AIIT server/);
+  for (const answer of [good, slow, unsupported].map(item => item.answer)) {
+    assert.doesNotMatch(answer, /networkQuality|curl|Invoke-WebRequest|CHECK_|RESTART_|\bK[1-5]\b/);
+  }
+});
+
+test('Verify in Terminal: speed, DNS and ping each get their own read-only command', () => {
+  assert.deepEqual(['macos', 'linux', 'windows'].map(os => verifyCommandForTier1('diag.network.speed_test', os as 'macos')?.command), [
+    'networkQuality',
+    "curl -o /dev/null -s -w 'Download: %{speed_download} B/s\\n' https://speed.cloudflare.com/__down?bytes=10000000",
+    "Measure-Command { Invoke-WebRequest 'https://speed.cloudflare.com/__down?bytes=10000000' -UseBasicParsing | Out-Null }",
+  ]);
+  const dns = verifyCommandForMetric('network', 'macos', 'What DNS server am I using?');
+  const dnsBn = verifyCommandForMetric('network', 'macos', 'আমার ডিএনএস কত?');
+  const ping = verifyCommandForMetric('network', 'macos', 'What is my ping now?');
+  assert.equal(dns.command, 'scutil --dns | grep nameserver | head -n 4 && dig google.com | grep -E "SERVER:|Query time:"');
+  assert.deepEqual(dnsBn, dns);
+  assert.match(ping.command, /^GW=\$\(route -n get default .*ping -c 5 -i 0\.2 1\.1\.1\.1/);
+  assert.notEqual(dns.command, ping.command);
+  assert.notEqual(dns.label, ping.label);
+  assert.match(verifyCommandForMetric('network', 'linux', 'check dns').command, /^grep nameserver \/etc\/resolv\.conf/);
+  assert.match(verifyCommandForMetric('network', 'windows', 'check dns').command, /^Get-DnsClientServerAddress/);
+  assert.equal(verifyCommandForMetric('cpu', 'macos', 'dns cpu').command, verifyCommandForMetric('cpu', 'macos').command, 'only network focus is split');
+  for (const command of [dns, ping, ...['macos', 'linux', 'windows'].map(os => verifyCommandForTier1('diag.network.speed_test', os as 'macos')!)].map(item => item.command)) {
+    assert.doesNotMatch(command, /\b(?:rm|sudo|kill|chmod|chown|mv|dd|mkfs|shutdown|reboot|Stop-|Remove-|Set-|Restart-)\b/);
+  }
 });
