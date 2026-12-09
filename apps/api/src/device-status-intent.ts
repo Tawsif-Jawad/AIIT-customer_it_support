@@ -47,7 +47,8 @@ const metricWords: [Exclude<DeviceMetricFocus, 'all'>, RegExp][] = [
 export const speedTestAsk = /\b(?:internet|net|wifi|wi-fi|download|upload|connection)\s+speed\b|\bspeed\s*test\b|স্পিড|speed koto/i;
 /** A request for a reading: "what is", "how much", "usage now", "koto", "কত". */
 const readingAsk = /\b(?:what(?:'s| is| are)?|how much|how many|current\w*|now|right now|usage|used|use|in use|free|left|available|remaining|level|percent\w*|status|reading|show|tell|check|koto|kot|ekhon|baki|khali)\b|কত|এখন|ব্যবহার|খালি|বাকি|অবস্থা/i;
-const deviceDetails = /\b(?:device|computer|laptop|pc|mac|machine)\b[^.?!]{0,20}\b(?:details|info|information|specs?|stats|summary|metrics)\b/i;
+/** "device details" / "laptop specs", and the reversed "full details of my device" / "info about my computer". */
+const deviceDetails = /\b(?:device|computer|laptop|pc|mac|machine)\b[^.?!]{0,20}\b(?:details|info|information|specs?|stats|summary|metrics)\b|\b(?:details|info|information|specs?|stats|summary|metrics)\s+(?:of|about|on|for)\s+(?:my|this|the)?\s*(?:device|computer|laptop|pc|mac|machine)\b/i;
 
 /**
  * What live reading a read-only question asks for, or null when it is not a pure reading question.

@@ -184,6 +184,7 @@ test('detectDeviceMetricFocus routes pure reading questions to telemetry and adv
     ['How much disk space is free?', 'disk'], ['storage koto khali?', 'disk'], ['What is my network latency?', 'network'],
     ['Check my device status', 'all'], ['What is my device details?', 'all'], ['Please check my device status', 'all'],
     ['আমার ডিভাইসের অবস্থা দেখুন', 'all'], ['How much CPU and RAM is used right now?', 'all'],
+    ['Give me full details of my device', 'all'], ['details of my laptop', 'all'], ['info about my computer', 'all'],
   ];
   for (const [message, focus] of reading) assert.equal(detectDeviceMetricFocus(message), focus, message);
   for (const message of ['Ram usage komabo kivabe?', 'Why is my RAM high?', 'Why is my Mac slow?', 'How do I free disk space?',
