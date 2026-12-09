@@ -233,7 +233,9 @@ export function composeSpeedTest(report: SpeedTestReport, lang: Lang): Tier1Answ
     ...(report.interfaceName ? [pick(lang, `Interface: ${report.interfaceName}`, `ইন্টারফেস: ${report.interfaceName}`)] : []),
     pick(lang, `IT thresholds: download ≥ ${SPEED_THRESHOLDS.downloadMbps} Mbps, upload ≥ ${SPEED_THRESHOLDS.uploadMbps} Mbps.`,
       `আইটি সীমা: ডাউনলোড ≥ ${SPEED_THRESHOLDS.downloadMbps} Mbps, আপলোড ≥ ${SPEED_THRESHOLDS.uploadMbps} Mbps।`),
-  ] : [pick(lang, `Result: ${report.verdict === 'FAILED' ? 'no reading' : 'not available on this server'}`, `ফলাফল: কোনো রিডিং নেই`)];
+  ] : report.verdict === 'FAILED'
+    ? [pick(lang, `Result: no reading (${report.error ?? 'ERROR'})`, `ফলাফল: কোনো রিডিং নেই (${report.error ?? 'ERROR'})`)]
+    : [pick(lang, 'Result: not available on this server', 'ফলাফল: এই সার্ভারে পাওয়া যায় না')];
   return {
     answer, escalate: false, severity: report.verdict === 'SLOW' ? 'MEDIUM' : 'LOW',
     confirmedFacts: report.verdict === 'HEALTHY' || report.verdict === 'SLOW' ? [`Download ${down}`, `Upload ${up}`, `Responsiveness ${rpm}`] : [],

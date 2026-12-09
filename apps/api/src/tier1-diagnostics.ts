@@ -10,7 +10,8 @@
  *   the allowlisted mail ports only, to public addresses only (SSRF guard), pinned to the resolved address.
  * - diagnosePrinterOrAudio: spooler, queue and audio service state from signed telemetry.
  * - runInternetSpeedTest (diag.network.speed_test): on demand only, macOS `/usr/bin/networkQuality -c` run directly
- *   (fixed argument array, no shell), capped at 35 s; other hosts get a clean UNSUPPORTED_PLATFORM verdict.
+ *   (fixed argument array, no shell), told to finish in 20 s (-M 20) and killed at 35 s; other hosts get a clean
+ *   UNSUPPORTED_PLATFORM verdict.
  *
  * Nothing here runs a shell, executes a repair or touches a database transaction. Network probes take injected
  * transports so NODE_ENV=test stays fully offline; without an injected transport they refuse to run under test.
@@ -383,8 +384,14 @@ export function diagnosePrinterOrAudio(details: Pick<RootCauseDetails, 'printerS
 // ---------------------------------------------------------------------------------------------------------------
 
 export const NETWORK_QUALITY_PATH = '/usr/bin/networkQuality';
-export const NETWORK_QUALITY_ARGS = ['-c'] as const;
-export const SPEED_TEST_TIMEOUT_MS = 35_000; // under the 43 s web proxy timeout for /api/ai/ask
+/**
+ * `-M 20` caps networkQuality's own runtime. Without it a run lasts until responsiveness settles, which took about
+ * 46 s on a high-latency link (download phase alone ~44 s), so the 35 s kill fired before any JSON was printed.
+ */
+export const NETWORK_QUALITY_MAX_RUNTIME_S = 20;
+export const NETWORK_QUALITY_ARGS = ['-c', '-M', String(NETWORK_QUALITY_MAX_RUNTIME_S)] as const;
+/** Hard backstop if networkQuality ignores -M; still under the 43 s web proxy timeout for /api/ai/ask. */
+export const SPEED_TEST_TIMEOUT_MS = 35_000;
 /** Below these, video calls and large downloads suffer. */
 export const SPEED_THRESHOLDS = { downloadMbps: 10, uploadMbps: 3 } as const;
 
@@ -406,35 +413,55 @@ export const execFileSpeedRunner: SpeedTestRunner = (file, args, timeoutMs) => n
     (err, stdout) => err ? reject(err) : resolve(String(stdout)));
 });
 
+/** Short, log- and UI-safe reason for a failed run: TIMEOUT, EXIT_<code>, SIGNAL_<name>, NQ_ERROR_<code>, UNPARSEABLE, ERROR. */
+function speedFailure(err: unknown): string {
+  const e = err as { killed?: boolean; signal?: string | null; code?: unknown } | null;
+  if (e?.killed || e?.signal === 'SIGKILL') return 'TIMEOUT';
+  if (err instanceof SyntaxError) return 'UNPARSEABLE';
+  if (typeof e?.code === 'number') return `EXIT_${e.code}`;
+  if (typeof e?.signal === 'string' && /^SIG[A-Z0-9]{1,10}$/.test(e.signal)) return `SIGNAL_${e.signal}`;
+  if (typeof e?.code === 'string' && /^[A-Z_]{2,32}$/.test(e.code)) return e.code;
+  return 'ERROR';
+}
+
 const finite = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
 const mbps = (bitsPerSecond: unknown) => { const bps = finite(bitsPerSecond); return bps === null ? null : round(bps / 1_000_000); };
 
 /** Parses `networkQuality -c` JSON: throughput in bits/s becomes Mbps (1 decimal); responsiveness is round-trips per minute. */
-export function parseNetworkQuality(stdout: string): Pick<SpeedTestReport, 'downloadMbps' | 'uploadMbps' | 'responsivenessRpm' | 'interfaceName'> {
+export function parseNetworkQuality(stdout: string): Pick<SpeedTestReport, 'downloadMbps' | 'uploadMbps' | 'responsivenessRpm' | 'interfaceName'> & { errorCode: number | null } {
   const json = JSON.parse(stdout.slice(stdout.indexOf('{'))) as Record<string, unknown>;
+  // A run that could not reach Apple's test servers prints error_code / error_domain instead of throughput.
+  const errorCode = typeof json.error_code === 'number' && Number.isInteger(json.error_code) ? json.error_code : null;
   const rpm = finite(json.responsiveness) ?? finite(json.dl_responsiveness);
   const iface = typeof json.interface_name === 'string' && /^[A-Za-z0-9._-]{1,32}$/.test(json.interface_name) ? json.interface_name : null;
-  return { downloadMbps: mbps(json.dl_throughput), uploadMbps: mbps(json.ul_throughput), responsivenessRpm: rpm === null ? null : Math.round(rpm), interfaceName: iface };
+  return { downloadMbps: mbps(json.dl_throughput), uploadMbps: mbps(json.ul_throughput), responsivenessRpm: rpm === null ? null : Math.round(rpm),
+    interfaceName: iface, errorCode };
 }
 
 /**
  * On-demand internet speed test of the machine AIIT runs on. Read-only and bounded: one fixed binary, fixed arguments,
- * no shell, killed after 35 s. Refuses under NODE_ENV=test unless a runner is injected.
+ * no shell, -M 20 and a 35 s kill. Refuses under NODE_ENV=test unless a runner is injected. A FAILED result logs one
+ * warning line with the reason.
  */
-export async function runInternetSpeedTest(deps: { runner?: SpeedTestRunner; platform?: NodeJS.Platform; available?: () => boolean } = {}): Promise<SpeedTestReport> {
+export async function runInternetSpeedTest(deps: { runner?: SpeedTestRunner; platform?: NodeJS.Platform; available?: () => boolean;
+  warn?: (line: string) => void } = {}): Promise<SpeedTestReport> {
   if (!deps.runner && offlineTest()) throw new Tier1ProbeRefused('OFFLINE_TEST_MODE');
   const empty = { probe: 'diag.network.speed_test' as const, downloadMbps: null, uploadMbps: null, responsivenessRpm: null, interfaceName: null };
   const platform = deps.platform ?? process.platform;
   const available = deps.available ?? (() => existsSync(NETWORK_QUALITY_PATH));
   if (platform !== 'darwin' || !available()) return { ...empty, verdict: 'UNSUPPORTED_PLATFORM', error: null };
+  const started = Date.now();
+  const failed = (error: string): SpeedTestReport => {
+    (deps.warn ?? console.warn)(`[aiit] speed test FAILED: ${error} after ${Date.now() - started} ms (${NETWORK_QUALITY_PATH} ${NETWORK_QUALITY_ARGS.join(' ')})`);
+    return { ...empty, verdict: 'FAILED', error };
+  };
   try {
     const stdout = await (deps.runner ?? execFileSpeedRunner)(NETWORK_QUALITY_PATH, NETWORK_QUALITY_ARGS, SPEED_TEST_TIMEOUT_MS);
-    const measured = parseNetworkQuality(stdout);
-    if (measured.downloadMbps === null && measured.uploadMbps === null) return { ...empty, verdict: 'FAILED', error: 'NO_MEASUREMENT' };
+    const { errorCode, ...measured } = parseNetworkQuality(stdout);
+    if (measured.downloadMbps === null && measured.uploadMbps === null) return failed(errorCode !== null ? `NQ_ERROR_${errorCode}` : 'NO_MEASUREMENT');
     const slow = (measured.downloadMbps ?? Infinity) < SPEED_THRESHOLDS.downloadMbps || (measured.uploadMbps ?? Infinity) < SPEED_THRESHOLDS.uploadMbps;
     return { ...empty, ...measured, verdict: slow ? 'SLOW' : 'HEALTHY', error: null };
   } catch (err) {
-    const killed = (err as { killed?: boolean; signal?: string })?.killed || (err as { signal?: string })?.signal === 'SIGKILL';
-    return { ...empty, verdict: 'FAILED', error: killed ? 'TIMEOUT' : err instanceof SyntaxError ? 'UNPARSEABLE' : 'ERROR' };
+    return failed(speedFailure(err));
   }
 }

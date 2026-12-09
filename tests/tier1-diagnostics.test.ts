@@ -540,7 +540,7 @@ test('Ask AIIT runs Tier 1 diagnostics outside the model, offline, with repairAu
   const speedBn = await ask('আমার ইন্টারনেট স্পিড কত?');
   assert.equal(speedBn.data.diagnosticReport.probe, 'diag.network.speed_test');
   assert.match(speedBn.data.answer, /ডাউনলোড 245\.3 Mbps/);
-  assert.deepEqual(speedRuns, [[NETWORK_QUALITY_PATH, '-c']], 'fixed binary and arguments, run once for both asks');
+  assert.deepEqual(speedRuns, [[NETWORK_QUALITY_PATH, '-c', '-M', '20']], 'fixed binary and arguments, run once for both asks');
   assert.equal(bodies.length, 0, 'no model call for the speed test');
 
   // Printer: spooler stopped.
@@ -641,7 +641,7 @@ test('runInternetSpeedTest: networkQuality -c JSON to Mbps and RPM, fixed argume
   const calls: { file: string; args: readonly string[]; timeoutMs: number }[] = [];
   const runner: SpeedTestRunner = async (file, args, timeoutMs) => { calls.push({ file, args, timeoutMs }); return networkQualityJson; };
   const report = await runInternetSpeedTest({ runner, platform: 'darwin', available: () => true });
-  assert.deepEqual(calls, [{ file: '/usr/bin/networkQuality', args: ['-c'], timeoutMs: 35_000 }]);
+  assert.deepEqual(calls, [{ file: '/usr/bin/networkQuality', args: ['-c', '-M', '20'], timeoutMs: 35_000 }]);
   assert.equal(SPEED_TEST_TIMEOUT_MS, 35_000);
   assert.deepEqual(report, { probe: 'diag.network.speed_test', verdict: 'HEALTHY', downloadMbps: 245.3, uploadMbps: 38.7,
     responsivenessRpm: 1234, interfaceName: 'en0', error: null });
@@ -654,14 +654,20 @@ test('runInternetSpeedTest: networkQuality -c JSON to Mbps and RPM, fixed argume
 
   // Older macOS names the field dl_responsiveness; junk interface names are dropped.
   assert.deepEqual(parseNetworkQuality(JSON.stringify({ dl_throughput: 1e8, ul_throughput: 2e7, dl_responsiveness: 999.6, interface_name: 'en0; rm -rf /' })),
-    { downloadMbps: 100, uploadMbps: 20, responsivenessRpm: 1000, interfaceName: null });
+    { downloadMbps: 100, uploadMbps: 20, responsivenessRpm: 1000, interfaceName: null, errorCode: null });
 
-  // Failures are verdicts, never throws.
-  const timedOut = await runInternetSpeedTest({ platform: 'darwin', available: () => true,
-    runner: async () => { throw Object.assign(new Error('killed'), { killed: true, signal: 'SIGKILL' }); } });
+  // Failures are verdicts with a reason, never throws, and each logs exactly one warning line.
+  const warnings: string[] = [];
+  const failing = (runner: SpeedTestRunner) => runInternetSpeedTest({ platform: 'darwin', available: () => true, runner, warn: line => warnings.push(line) });
+  const timedOut = await failing(async () => { throw Object.assign(new Error('killed'), { killed: true, signal: 'SIGKILL' }); });
   assert.deepEqual([timedOut.verdict, timedOut.error], ['FAILED', 'TIMEOUT']);
-  assert.deepEqual([(await runInternetSpeedTest({ platform: 'darwin', available: () => true, runner: async () => 'not json' })).error], ['UNPARSEABLE']);
-  assert.equal((await runInternetSpeedTest({ platform: 'darwin', available: () => true, runner: async () => '{}' })).verdict, 'FAILED');
+  assert.equal((await failing(async () => 'not json')).error, 'UNPARSEABLE');
+  assert.equal((await failing(async () => '{}')).error, 'NO_MEASUREMENT');
+  assert.equal((await failing(async () => { throw Object.assign(new Error('Command failed'), { code: 1, signal: null }); })).error, 'EXIT_1');
+  assert.equal((await failing(async () => JSON.stringify({ error_code: -1009, error_domain: 'NSURLErrorDomain' }))).error, 'NQ_ERROR_-1009');
+  assert.equal(warnings.length, 5);
+  assert.match(warnings[0]!, /^\[aiit\] speed test FAILED: TIMEOUT after \d+ ms \(\/usr\/bin\/networkQuality -c -M 20\)$/);
+  assert.equal(warnings.filter(line => line.includes('\n')).length, 0, 'one line each');
 
   // Non-macOS hosts, or a Mac without the binary: a clean UNSUPPORTED_PLATFORM verdict and the runner is never called.
   for (const deps of [{ platform: 'linux' as const }, { platform: 'win32' as const }, { platform: 'darwin' as const, available: () => false }]) {
@@ -700,6 +706,10 @@ test('composeSpeedTest: plain English and Bangla, never authorizes a repair or l
   assert.equal(slow.severity, 'MEDIUM');
   const unsupported = composeSpeedTest({ ...base, verdict: 'UNSUPPORTED_PLATFORM', downloadMbps: null, uploadMbps: null, responsivenessRpm: null }, 'en');
   assert.match(unsupported.answer, /cannot run a speed test from this AIIT server/);
+  assert.equal(unsupported.diagnosticReport.text, 'Result: not available on this server');
+  const failed = composeSpeedTest({ ...base, verdict: 'FAILED', downloadMbps: null, uploadMbps: null, responsivenessRpm: null, error: 'TIMEOUT' }, 'en');
+  assert.equal(failed.diagnosticReport.text, 'Result: no reading (TIMEOUT)');
+  assert.doesNotMatch(failed.answer, /TIMEOUT/, 'the reason is in the drawer, not the answer');
   for (const answer of [good, slow, unsupported].map(item => item.answer)) {
     assert.doesNotMatch(answer, /networkQuality|curl|Invoke-WebRequest|CHECK_|RESTART_|\bK[1-5]\b/);
   }
