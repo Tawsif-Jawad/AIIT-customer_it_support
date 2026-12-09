@@ -4585,7 +4585,7 @@ export function createServer<Store extends RequestStore>(
     return planned;
   }
 
-  /** Runs outside every transaction. Probes are bounded (3 s per lookup / port, 18 s speed test) and refuse private targets. */
+  /** Runs outside every transaction. Probes are bounded (3 s per lookup / port, 35 s speed test) and refuse private targets. */
   async function runTier1Probes(plan: NonNullable<ReturnType<typeof planTier1>>, lang: 'en' | 'bn'): Promise<Tier1Answer> {
     const transports = aiOptions?.tier1 ?? {};
     if (plan.topic === 'speed') return composeSpeedTest(await sharedSpeedTest(), lang);

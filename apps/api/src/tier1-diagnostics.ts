@@ -10,7 +10,7 @@
  *   the allowlisted mail ports only, to public addresses only (SSRF guard), pinned to the resolved address.
  * - diagnosePrinterOrAudio: spooler, queue and audio service state from signed telemetry.
  * - runInternetSpeedTest (diag.network.speed_test): on demand only, macOS `/usr/bin/networkQuality -c` run directly
- *   (fixed argument array, no shell), capped at 18 s; other hosts get a clean UNSUPPORTED_PLATFORM verdict.
+ *   (fixed argument array, no shell), capped at 35 s; other hosts get a clean UNSUPPORTED_PLATFORM verdict.
  *
  * Nothing here runs a shell, executes a repair or touches a database transaction. Network probes take injected
  * transports so NODE_ENV=test stays fully offline; without an injected transport they refuse to run under test.
@@ -384,7 +384,7 @@ export function diagnosePrinterOrAudio(details: Pick<RootCauseDetails, 'printerS
 
 export const NETWORK_QUALITY_PATH = '/usr/bin/networkQuality';
 export const NETWORK_QUALITY_ARGS = ['-c'] as const;
-export const SPEED_TEST_TIMEOUT_MS = 18_000;
+export const SPEED_TEST_TIMEOUT_MS = 35_000; // under the 43 s web proxy timeout for /api/ai/ask
 /** Below these, video calls and large downloads suffer. */
 export const SPEED_THRESHOLDS = { downloadMbps: 10, uploadMbps: 3 } as const;
 
@@ -419,7 +419,7 @@ export function parseNetworkQuality(stdout: string): Pick<SpeedTestReport, 'down
 
 /**
  * On-demand internet speed test of the machine AIIT runs on. Read-only and bounded: one fixed binary, fixed arguments,
- * no shell, killed after 18 s. Refuses under NODE_ENV=test unless a runner is injected.
+ * no shell, killed after 35 s. Refuses under NODE_ENV=test unless a runner is injected.
  */
 export async function runInternetSpeedTest(deps: { runner?: SpeedTestRunner; platform?: NodeJS.Platform; available?: () => boolean } = {}): Promise<SpeedTestReport> {
   if (!deps.runner && offlineTest()) throw new Tier1ProbeRefused('OFFLINE_TEST_MODE');

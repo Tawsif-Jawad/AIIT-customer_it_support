@@ -641,8 +641,8 @@ test('runInternetSpeedTest: networkQuality -c JSON to Mbps and RPM, fixed argume
   const calls: { file: string; args: readonly string[]; timeoutMs: number }[] = [];
   const runner: SpeedTestRunner = async (file, args, timeoutMs) => { calls.push({ file, args, timeoutMs }); return networkQualityJson; };
   const report = await runInternetSpeedTest({ runner, platform: 'darwin', available: () => true });
-  assert.deepEqual(calls, [{ file: '/usr/bin/networkQuality', args: ['-c'], timeoutMs: 18_000 }]);
-  assert.equal(SPEED_TEST_TIMEOUT_MS, 18_000);
+  assert.deepEqual(calls, [{ file: '/usr/bin/networkQuality', args: ['-c'], timeoutMs: 35_000 }]);
+  assert.equal(SPEED_TEST_TIMEOUT_MS, 35_000);
   assert.deepEqual(report, { probe: 'diag.network.speed_test', verdict: 'HEALTHY', downloadMbps: 245.3, uploadMbps: 38.7,
     responsivenessRpm: 1234, interfaceName: 'en0', error: null });
 
