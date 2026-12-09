@@ -71,36 +71,9 @@ export interface Tier1Answer {
   diagnosticReport: { probe: string; verdict: string; title: string; text: string; suggestedRepair: { id: string; label: string } | null; data: unknown };
 }
 
-// Good / Moderate / Needs fix. The Needs fix boundary is always the IT threshold that drives the diagnosis.
-type Rating = 0 | 1 | 2;
-const ratingNames: Record<Lang, [string, string, string]> = { en: ['Good', 'Moderate', 'Needs fix'], bn: ['ভালো', 'মাঝারি', 'সমাধান দরকার'] };
-/** Lower is better: below `good` is Good, below `fix` Moderate, otherwise Needs fix. */
-const lowBand = (value: number | null | undefined, good: number, fix: number): Rating | null =>
-  typeof value !== 'number' ? null : value < good ? 0 : value < fix ? 1 : 2;
-/** Higher is better: at least `good` is Good, at least `fix` Moderate, otherwise Needs fix. */
-const highBand = (value: number | null | undefined, good: number, fix: number): Rating | null =>
-  typeof value !== 'number' ? null : value >= good ? 0 : value >= fix ? 1 : 2;
-const worst = (...ratings: (Rating | null)[]): Rating | null => {
-  const known = ratings.filter((rating): rating is Rating => rating !== null);
-  return known.length ? Math.max(...known) as Rating : null;
-};
-const rated = (line: string, rating: Rating | null, lang: Lang) => rating === null ? line : `${line} — ${ratingNames[lang][rating]}`;
-
-export const NETWORK_BANDS = { pingGoodMs: 20, jitterGoodMs: 5, dnsGoodMs: 50, wifiGoodPercent: 70 } as const;
-export const SPEED_BANDS = { downloadGoodMbps: 25, uploadGoodMbps: 10, rpmGood: 200, rpmFix: 50 } as const;
-
-function networkRanges(lang: Lang): string[] {
-  const [good, moderate, fix] = ratingNames[lang];
-  const t = NETWORK_THRESHOLDS; const b = NETWORK_BANDS;
-  return [
-    pick(lang, 'Ranges:', 'পরিসীমা:'),
-    `  ${pick(lang, 'Ping', 'পিং')}: ${good} < ${b.pingGoodMs} ms · ${moderate} ${b.pingGoodMs}–${t.latencyMs - 1} ms · ${fix} ≥ ${t.latencyMs} ms`,
-    `  ${pick(lang, 'Jitter', 'জিটার')}: ${good} < ${b.jitterGoodMs} ms · ${moderate} ${b.jitterGoodMs}–${t.jitterMs - 1} ms · ${fix} ≥ ${t.jitterMs} ms`,
-    `  ${pick(lang, 'Packet loss', 'প্যাকেট লস')}: ${good} ${t.lossPercent}% · ${fix} > ${t.lossPercent}%`,
-    `  DNS: ${good} < ${b.dnsGoodMs} ms · ${moderate} ${b.dnsGoodMs}–${t.dnsMs - 1} ms · ${fix} ≥ ${t.dnsMs} ms`,
-    `  Wi-Fi: ${good} ≥ ${b.wifiGoodPercent}% · ${moderate} ${t.wifiSignalPercent}–${b.wifiGoodPercent - 1}% · ${fix} < ${t.wifiSignalPercent}%`,
-  ];
-}
+const thresholdLine = (lang: Lang) => pick(lang,
+  `IT thresholds: ping < ${NETWORK_THRESHOLDS.latencyMs} ms, jitter < ${NETWORK_THRESHOLDS.jitterMs} ms, packet loss 0%.`,
+  `আইটি সীমা: ping < ${NETWORK_THRESHOLDS.latencyMs} ms, jitter < ${NETWORK_THRESHOLDS.jitterMs} ms, packet loss 0%।`);
 
 export function composeSlowInternet(report: SlowInternetReport, lang: Lang): Tier1Answer {
   const m = report.measured;
@@ -127,26 +100,15 @@ export function composeSlowInternet(report: SlowInternetReport, lang: Lang): Tie
       `Your network looks healthy right now: gateway ${gw}, internet ${ext}, no packet loss, DNS ${ms(m.dnsLatencyMs)}. If one website or app is slow, it is probably that service; tell me which one.`,
       `এই মুহূর্তে নেটওয়ার্ক ঠিক আছে: gateway ${gw}, internet ${ext}, packet loss নেই, DNS ${ms(m.dnsLatencyMs)}। কোনো নির্দিষ্ট ওয়েবসাইট বা অ্যাপ ধীর হলে সেটির নাম জানান।`],
   };
-  const t = NETWORK_THRESHOLDS;
-  const ping = (value: number | null) => lowBand(value, NETWORK_BANDS.pingGoodMs, t.latencyMs);
-  const jitter = (value: number | null) => lowBand(value, NETWORK_BANDS.jitterGoodMs, t.jitterMs);
-  const loss = (value: number | null): Rating | null => typeof value !== 'number' ? null : value > t.lossPercent ? 2 : 0;
-  // A router that answers only some pings is not a local fault (see gatewayIcmpRateLimited): its loss is not rated.
-  const rateLimited = report.findings.some(finding => finding.startsWith('gateway ICMP rate-limited'));
-  const gatewayDown = report.findings.includes('gateway did not reply');
-  const gatewayRating = gatewayDown ? 2 : worst(ping(m.gatewayLatencyMs), jitter(m.gatewayJitterMs), rateLimited ? null : loss(m.gatewayLossPercent));
-  const internetRating = worst(ping(m.externalLatencyMs), jitter(m.externalJitterMs), loss(m.externalLossPercent));
-  const dnsRating = m.dnsReachable ? lowBand(m.dnsLatencyMs, NETWORK_BANDS.dnsGoodMs, t.dnsMs) : 2;
   const lines = [
-    rated(`${pick(lang, 'Gateway', 'গেটওয়ে')}: ${ms(m.gatewayLatencyMs)} · jitter ${ms(m.gatewayJitterMs)} · loss ${pct(m.gatewayLossPercent)}`, gatewayRating, lang),
-    rated(`${pick(lang, 'Internet', 'ইন্টারনেট')}: ${ms(m.externalLatencyMs)} · jitter ${ms(m.externalJitterMs)} · loss ${pct(m.externalLossPercent)}`, internetRating, lang),
-    rated(`DNS: ${m.dnsReachable ? ms(m.dnsLatencyMs) : pick(lang, 'no answer', 'সাড়া নেই')}`, dnsRating, lang),
-    ...(m.interfaceType === 'wifi' ? [rated(`Wi-Fi: ${pick(lang, 'signal', 'সিগন্যাল')} ${pct(m.wifiSignalPercent)}`,
-      highBand(m.wifiSignalPercent, NETWORK_BANDS.wifiGoodPercent, t.wifiSignalPercent), lang)] : []),
+    `${pick(lang, 'Gateway', 'গেটওয়ে')}: ${ms(m.gatewayLatencyMs)} · jitter ${ms(m.gatewayJitterMs)} · loss ${pct(m.gatewayLossPercent)}`,
+    `${pick(lang, 'Internet', 'ইন্টারনেট')}: ${ms(m.externalLatencyMs)} · jitter ${ms(m.externalJitterMs)} · loss ${pct(m.externalLossPercent)}`,
+    `DNS: ${m.dnsReachable ? ms(m.dnsLatencyMs) : pick(lang, 'no answer', 'সাড়া নেই')}`,
+    ...(m.interfaceType === 'wifi' ? [`Wi-Fi: ${pick(lang, 'signal', 'সিগন্যাল')} ${pct(m.wifiSignalPercent)}`] : []),
     `VPN: ${m.vpnActive === true ? pick(lang, 'connected', 'চালু') : m.vpnActive === false ? pick(lang, 'off', 'বন্ধ') : 'n/a'}`,
     pick(lang, `Other devices in your unit checked: ${report.peers.checked} (${report.peers.degraded} degraded)`,
       `আপনার ইউনিটের অন্য ডিভাইস পরীক্ষা: ${report.peers.checked}টি (${report.peers.degraded}টি ধীর)`),
-    ...networkRanges(lang),
+    thresholdLine(lang),
   ];
   const repair = report.nextStep.kind === 'SAFE_FIX' ? { id: report.nextStep.repairId, label: report.nextStep.label } : null;
   return {
@@ -265,17 +227,12 @@ export function composeSpeedTest(report: SpeedTestReport, lang: Lang): Tier1Answ
     FAILED: pick(lang, 'The speed test did not finish, so I have no reading. Please try again in a minute; if your connection keeps dropping, open an IT Support request.',
       'স্পিড টেস্ট শেষ হয়নি, তাই কোনো রিডিং নেই। এক মিনিট পরে আবার চেষ্টা করুন; সংযোগ বারবার বিচ্ছিন্ন হলে আইটি সাপোর্ট অনুরোধ খুলুন।'),
   }[report.verdict];
-  const [good, moderate, fix] = ratingNames[lang];
-  const b = SPEED_BANDS; const t = SPEED_THRESHOLDS;
   const lines = report.verdict === 'HEALTHY' || report.verdict === 'SLOW' ? [
-    rated(pick(lang, `Download: ${down}`, `ডাউনলোড: ${down}`), highBand(report.downloadMbps, b.downloadGoodMbps, t.downloadMbps), lang),
-    rated(pick(lang, `Upload: ${up}`, `আপলোড: ${up}`), highBand(report.uploadMbps, b.uploadGoodMbps, t.uploadMbps), lang),
-    rated(pick(lang, `Responsiveness: ${rpm}`, `রেসপন্সিভনেস: ${rpm}`), highBand(report.responsivenessRpm, b.rpmGood, b.rpmFix), lang),
+    pick(lang, `Download: ${down}`, `ডাউনলোড: ${down}`), pick(lang, `Upload: ${up}`, `আপলোড: ${up}`),
+    pick(lang, `Responsiveness: ${rpm}`, `রেসপন্সিভনেস: ${rpm}`),
     ...(report.interfaceName ? [pick(lang, `Interface: ${report.interfaceName}`, `ইন্টারফেস: ${report.interfaceName}`)] : []),
-    pick(lang, 'Ranges:', 'পরিসীমা:'),
-    `  ${pick(lang, 'Download', 'ডাউনলোড')}: ${good} ≥ ${b.downloadGoodMbps} Mbps · ${moderate} ${t.downloadMbps}–${b.downloadGoodMbps - 0.1} Mbps · ${fix} < ${t.downloadMbps} Mbps`,
-    `  ${pick(lang, 'Upload', 'আপলোড')}: ${good} ≥ ${b.uploadGoodMbps} Mbps · ${moderate} ${t.uploadMbps}–${b.uploadGoodMbps - 0.1} Mbps · ${fix} < ${t.uploadMbps} Mbps`,
-    `  ${pick(lang, 'Responsiveness', 'রেসপন্সিভনেস')}: ${good} ≥ ${b.rpmGood} RPM · ${moderate} ${b.rpmFix}–${b.rpmGood - 1} RPM · ${fix} < ${b.rpmFix} RPM`,
+    pick(lang, `IT thresholds: download ≥ ${SPEED_THRESHOLDS.downloadMbps} Mbps, upload ≥ ${SPEED_THRESHOLDS.uploadMbps} Mbps.`,
+      `আইটি সীমা: ডাউনলোড ≥ ${SPEED_THRESHOLDS.downloadMbps} Mbps, আপলোড ≥ ${SPEED_THRESHOLDS.uploadMbps} Mbps।`),
   ] : report.verdict === 'FAILED'
     ? [pick(lang, `Result: no reading (${report.error ?? 'ERROR'})`, `ফলাফল: কোনো রিডিং নেই (${report.error ?? 'ERROR'})`)]
     : [pick(lang, 'Result: not available on this server', 'ফলাফল: এই সার্ভারে পাওয়া যায় না')];

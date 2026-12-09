@@ -15,7 +15,7 @@ import {
   runInternetSpeedTest, runMailPortBottleneck, socketPortProbe, SPEED_TEST_TIMEOUT_MS, Tier1ProbeRefused, validatePublicHostname,
   type DnsResolverLike, type NetworkSummary, type PortProbe, type SpeedTestRunner,
 } from '../apps/api/src/tier1-diagnostics.ts';
-import { composeSlowInternet, composeSpeedTest, domainsIn, planTier1 } from '../apps/api/src/tier1-ask.ts';
+import { composeSpeedTest, domainsIn, planTier1 } from '../apps/api/src/tier1-ask.ts';
 import { verifyCommandForMetric, verifyCommandForTier1 } from '../apps/api/src/verify-command.ts';
 import { composeDeviceStatusAnswer, detectDeviceMetricFocus, type DeviceStatusView } from '../apps/api/src/device-status-intent.ts';
 import { rootCauseDetailsSchema, type RootCauseDetails } from '../packages/shared/src/root-cause-telemetry.ts';
@@ -699,7 +699,7 @@ test('composeSpeedTest: plain English and Bangla, never authorizes a repair or l
   const base = { probe: 'diag.network.speed_test' as const, interfaceName: 'en0', error: null };
   const good = composeSpeedTest({ ...base, verdict: 'HEALTHY', downloadMbps: 245.3, uploadMbps: 38.7, responsivenessRpm: 1234 }, 'en');
   assert.match(good.answer, /^Your internet speed looks good\. Download 245\.3 Mbps, upload 38\.7 Mbps, responsiveness 1234 RPM\./);
-  assert.match(good.diagnosticReport.text, /^Download: 245\.3 Mbps — Good\nUpload: 38\.7 Mbps — Good\nResponsiveness: 1234 RPM — Good\nInterface: en0/);
+  assert.match(good.diagnosticReport.text, /^Download: 245\.3 Mbps\nUpload: 38\.7 Mbps\nResponsiveness: 1234 RPM\nInterface: en0/);
   assert.deepEqual([good.escalate, good.severity, good.diagnosticReport.suggestedRepair], [false, 'LOW', null]);
   const slow = composeSpeedTest({ ...base, verdict: 'SLOW', downloadMbps: 4.3, uploadMbps: 1, responsivenessRpm: 180 }, 'bn');
   assert.match(slow.answer, /ডাউনলোড 4\.3 Mbps, আপলোড 1 Mbps, রেসপন্সিভনেস 180 RPM/);
@@ -735,79 +735,4 @@ test('Verify in Terminal: speed, DNS and ping each get their own read-only comma
   for (const command of [dns, ping, ...['macos', 'linux', 'windows'].map(os => verifyCommandForTier1('diag.network.speed_test', os as 'macos')!)].map(item => item.command)) {
     assert.doesNotMatch(command, /\b(?:rm|sudo|kill|chmod|chown|mv|dd|mkfs|shutdown|reboot|Stop-|Remove-|Set-|Restart-)\b/);
   }
-});
-
-// --- 6. Good / Moderate / Needs fix ratings and ranges in the drawers ---------------------------------------------------
-
-test('composeSlowInternet rates each drawer line Good / Moderate / Needs fix and lists the ranges', () => {
-  const good = composeSlowInternet(diagnoseSlowInternet(view({ gatewayLatencyMs: 3.7, gatewayJitterMs: 1.4, externalLatencyMs: 7.3, externalJitterMs: 1,
-    dnsLatencyMs: 1.6, wifiSignalPercent: 100 }), []), 'en');
-  assert.equal(good.diagnosticReport.text, [
-    'Gateway: 3.7 ms · jitter 1.4 ms · loss 0% — Good',
-    'Internet: 7.3 ms · jitter 1 ms · loss 0% — Good',
-    'DNS: 1.6 ms — Good',
-    'Wi-Fi: signal 100% — Good',
-    'VPN: off',
-    'Other devices in your unit checked: 0 (0 degraded)',
-    'Ranges:',
-    '  Ping: Good < 20 ms · Moderate 20–49 ms · Needs fix ≥ 50 ms',
-    '  Jitter: Good < 5 ms · Moderate 5–9 ms · Needs fix ≥ 10 ms',
-    '  Packet loss: Good 0% · Needs fix > 0%',
-    '  DNS: Good < 50 ms · Moderate 50–199 ms · Needs fix ≥ 200 ms',
-    '  Wi-Fi: Good ≥ 70% · Moderate 40–69% · Needs fix < 40%',
-  ].join('\n'));
-
-  // Each line takes the worst of its own values; the IT thresholds are the exact Needs fix boundaries.
-  const mixed = composeSlowInternet(diagnoseSlowInternet(view({ gatewayLatencyMs: 19.9, gatewayJitterMs: 5, externalLatencyMs: 50, externalJitterMs: 1,
-    dnsLatencyMs: 199, wifiSignalPercent: 40 }), []), 'en').diagnosticReport.text;
-  assert.match(mixed, /^Gateway: 19\.9 ms · jitter 5 ms · loss 0% — Moderate$/m);
-  assert.match(mixed, /^Internet: 50 ms · jitter 1 ms · loss 0% — Needs fix$/m);
-  assert.match(mixed, /^DNS: 199 ms — Moderate$/m);
-  assert.match(mixed, /^Wi-Fi: signal 40% — Moderate$/m);
-  const bad = composeSlowInternet(diagnoseSlowInternet(view({ externalPacketLossPercent: 5, dnsLatencyMs: 200, wifiSignalPercent: 39 }), []), 'en').diagnosticReport.text;
-  assert.match(bad, /^Internet: 25 ms · jitter 2 ms · loss 5% — Needs fix$/m);
-  assert.match(bad, /^DNS: 200 ms — Needs fix$/m);
-  assert.match(bad, /^Wi-Fi: signal 39% — Needs fix$/m);
-  assert.match(composeSlowInternet(diagnoseSlowInternet(view({ dnsReachable: false }), []), 'en').diagnosticReport.text, /^DNS: no answer — Needs fix$/m);
-  assert.match(composeSlowInternet(diagnoseSlowInternet(view({ gatewayReachable: false, gatewayLatencyMs: null, gatewayJitterMs: null, packetLossPercent: null }), []), 'en')
-    .diagnosticReport.text, /^Gateway: n\/a · jitter n\/a · loss n\/a — Needs fix$/m, 'unreachable gateway');
-  assert.match(composeSlowInternet(diagnoseSlowInternet(view({ externalLatencyMs: null, externalJitterMs: null, externalPacketLossPercent: null }), []), 'en')
-    .diagnosticReport.text, /^Internet: n\/a · jitter n\/a · loss n\/a$/m, 'no rating when nothing was measured');
-
-  // ICMP rate-limited gateway: its loss is not a fault, so the line stays Good.
-  const icmpReport = diagnoseSlowInternet(view({ gatewayLatencyMs: 3.71, gatewayJitterMs: null, packetLossPercent: 80, externalLatencyMs: 7.3, externalPacketLossPercent: 0 }), []);
-  assert.ok(icmpReport.findings.some(finding => finding.startsWith('gateway ICMP rate-limited')));
-  assert.match(composeSlowInternet(icmpReport, 'en').diagnosticReport.text, /^Gateway: 3\.7 ms · jitter n\/a · loss 80% — Good$/m);
-  assert.match(composeSlowInternet(diagnoseSlowInternet(view({ packetLossPercent: 20, gatewayJitterMs: 25 }), []), 'en').diagnosticReport.text,
-    /^Gateway: 3 ms · jitter 25 ms · loss 20% — Needs fix$/m, 'real gateway loss is still Needs fix');
-
-  const bn = composeSlowInternet(diagnoseSlowInternet(view({ gatewayLatencyMs: 30 }), []), 'bn').diagnosticReport.text;
-  assert.match(bn, /^গেটওয়ে: 30 ms · jitter 1 ms · loss 0% — মাঝারি$/m);
-  assert.match(bn, /^DNS: 12 ms — ভালো$/m);
-  assert.match(bn, /^পরিসীমা:\n {2}পিং: ভালো < 20 ms · মাঝারি 20–49 ms · সমাধান দরকার ≥ 50 ms\n {2}জিটার: ভালো < 5 ms · মাঝারি 5–9 ms · সমাধান দরকার ≥ 10 ms\n {2}প্যাকেট লস: ভালো 0% · সমাধান দরকার > 0%\n {2}DNS: ভালো < 50 ms · মাঝারি 50–199 ms · সমাধান দরকার ≥ 200 ms\n {2}Wi-Fi: ভালো ≥ 70% · মাঝারি 40–69% · সমাধান দরকার < 40%$/m);
-  assert.doesNotMatch(good.answer, /Good|Moderate|Needs fix|Ranges/, 'ratings live in the drawer, not the answer');
-});
-
-test('composeSpeedTest rates download, upload and responsiveness and lists the ranges', () => {
-  const base = { probe: 'diag.network.speed_test' as const, interfaceName: 'en0', error: null };
-  const live = composeSpeedTest({ ...base, verdict: 'HEALTHY', downloadMbps: 16.6, uploadMbps: 30.3, responsivenessRpm: 54 }, 'en').diagnosticReport.text;
-  assert.equal(live, [
-    'Download: 16.6 Mbps — Moderate',
-    'Upload: 30.3 Mbps — Good',
-    'Responsiveness: 54 RPM — Moderate',
-    'Interface: en0',
-    'Ranges:',
-    '  Download: Good ≥ 25 Mbps · Moderate 10–24.9 Mbps · Needs fix < 10 Mbps',
-    '  Upload: Good ≥ 10 Mbps · Moderate 3–9.9 Mbps · Needs fix < 3 Mbps',
-    '  Responsiveness: Good ≥ 200 RPM · Moderate 50–199 RPM · Needs fix < 50 RPM',
-  ].join('\n'));
-  const edges = composeSpeedTest({ ...base, verdict: 'SLOW', downloadMbps: 9.9, uploadMbps: 3, responsivenessRpm: 200 }, 'en').diagnosticReport.text;
-  assert.match(edges, /^Download: 9\.9 Mbps — Needs fix$/m);
-  assert.match(edges, /^Upload: 3 Mbps — Moderate$/m);
-  assert.match(edges, /^Responsiveness: 200 RPM — Good$/m);
-  assert.match(composeSpeedTest({ ...base, verdict: 'HEALTHY', downloadMbps: 25, uploadMbps: 10, responsivenessRpm: 49 }, 'en').diagnosticReport.text,
-    /^Download: 25 Mbps — Good\nUpload: 10 Mbps — Good\nResponsiveness: 49 RPM — Needs fix$/m);
-  const bn = composeSpeedTest({ ...base, verdict: 'HEALTHY', downloadMbps: 16.6, uploadMbps: 30.3, responsivenessRpm: 54 }, 'bn').diagnosticReport.text;
-  assert.match(bn, /^ডাউনলোড: 16\.6 Mbps — মাঝারি$/m);
-  assert.match(bn, /^পরিসীমা:\n {2}ডাউনলোড: ভালো ≥ 25 Mbps · মাঝারি 10–24\.9 Mbps · সমাধান দরকার < 10 Mbps/m);
 });
