@@ -29,6 +29,7 @@ test-results/
 
 # OS & Editor
 .DS_Store
+Icon?
 .idea/
 .vscode/
 *.swp
@@ -37,3 +38,7 @@ test-results/
 # aiit-brain generated training data (regenerate with npm run ml:dataset; the manifest is committed)
 ml/aiit-brain/data/*.jsonl
 ml/aiit-brain/models/
+
+# Local Claude Code settings and stray aiit-brain eval runs at the repo root (keep curated copies in docs/ai/)
+.claude/
+/aiit-brain-eval*.json
