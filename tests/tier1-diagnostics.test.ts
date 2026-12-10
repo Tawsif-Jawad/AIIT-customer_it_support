@@ -15,7 +15,7 @@ import {
   runInternetSpeedTest, runMailPortBottleneck, socketPortProbe, SPEED_TEST_TIMEOUT_MS, Tier1ProbeRefused, validatePublicHostname,
   type DnsResolverLike, type NetworkSummary, type PortProbe, type SpeedTestRunner,
 } from '../apps/api/src/tier1-diagnostics.ts';
-import { composeDns, composePeripheral, composeSlowInternet, composeSpeedTest, domainsIn, planTier1 } from '../apps/api/src/tier1-ask.ts';
+import { composeDns, composePeripheral, composeSlowInternet, composeSpeedTest, domainsIn, isExplanatoryAsk, planTier1 } from '../apps/api/src/tier1-ask.ts';
 import { verifyCommandForMetric, verifyCommandForTier1 } from '../apps/api/src/verify-command.ts';
 import { composeDeviceStatusAnswer, detectDeviceMetricFocus, type DeviceStatusView } from '../apps/api/src/device-status-intent.ts';
 import { rootCauseDetailsSchema, type RootCauseDetails } from '../packages/shared/src/root-cause-telemetry.ts';
@@ -606,6 +606,19 @@ test('Ask AIIT runs Tier 1 diagnostics outside the model, offline, with repairAu
   assert.doesNotMatch(ping.data.answer, /disk|memory/i);
   const status = await ask('Check my device status');
   assert.match(status.data.answer, /disk|storage/i, 'the full status still lists every open alert');
+
+  // Concept and "why did it fail" follow-ups reach the model with history; an explicit re-test re-runs the probe.
+  const dnsHistory = [{ role: 'user', text: 'Please check DNS for acme-mail.com' }, { role: 'assistant', text: 'DNS for acme-mail.com looks healthy.' }];
+  const concept = await ask('What is DNS?', { history: dnsHistory });
+  assert.equal(concept.data.aiRuntime.provider, 'gemini-runtime');
+  assert.notEqual(concept.data.intent, 'DEVICE_STATUS');
+  const why = await ask('Why my network dns did not answer?', { history: dnsHistory });
+  assert.equal(why.data.aiRuntime.provider, 'gemini-runtime');
+  assert.equal(why.data.diagnosticReport, undefined);
+  const again = await ask('Check again', { history: dnsHistory });
+  assert.equal(again.data.intent, 'TIER1_DIAGNOSTIC');
+  assert.equal(again.data.diagnosticReport.probe, 'diag.network.dns_troubleshoot');
+  assert.equal(again.data.diagnosticReport.data.domain, 'acme-mail.com');
 });
 
 // --- 4. Verify in Terminal commands -----------------------------------------------------------------------------------
@@ -895,4 +908,59 @@ test('Network, printer and audio drawers carry the verdict, interface and findin
   assert.match(audio.diagnosticReport.text, /^Verdict: AUDIO_SERVICE_FAILED\nAudio service: coreaudiod stopped$/);
   assert.doesNotMatch(printer.answer + audio.answer, /Verdict:|SPOOLER_STOPPED|AUDIO_SERVICE_FAILED/);
   assert.equal(printer.diagnosticReport.suggestedRepair?.id, 'repair.printer.restart_spooler');
+});
+
+test('explanatory, how-to and "why did it fail" follow-ups go to the AI brain for every topic; symptoms and re-tests still probe', () => {
+  const dnsTurn = ['Investigate the system DNS failure for upstra.com'];
+  const mailTurn = ['My mail is tawsif.jawad@upstra.com. Check my mail'];
+  const networkTurn = ['Why is my internet slow?'];
+  const speedTurn = ['Check my internet speed'];
+  const toModel: [string, string[]][] = [
+    ['Why my network dns did not answer?', dnsTurn],
+    ['What does EREFUSED mean?', dnsTurn],
+    ['What is jitter?', networkTurn],
+    ['How do I change my DNS server?', dnsTurn],
+    ['Why was port 587 blocked?', mailTurn],
+    ['How do I fix high jitter on Wi-Fi?', networkTurn],
+    ['Why did the speed test time out?', speedTurn],
+    ['How do I add a printer on Mac?', ['My printer is not printing']],
+    ['How do I switch my audio output?', ['No sound']],
+    ['Explain the difference between SPF and DMARC', mailTurn],
+    ['RPM মানে কী?', speedTurn],
+    ['DNS ব্যাখ্যা করুন', dnsTurn],
+    ['net slow kivabe thik korbo', networkTurn],
+    ['ইন্টারনেট কিভাবে দ্রুত করব?', networkTurn],
+  ];
+  for (const [message, history] of toModel) {
+    assert.equal(planTier1(message, history, {}), null, `${message} (after: ${history[0]})`);
+    assert.equal(planTier1(message, [], {}), null, `${message} (first turn)`);
+    assert.ok(isExplanatoryAsk(message), message);
+  }
+
+  const toProbe: [string, string[], string][] = [
+    ['Investigate the system dns failure', [], 'dns'],
+    ['Why is my internet slow?', [], 'network'],
+    ['What is my internet speed now?', [], 'speed'],
+    ['Check my internet speed', [], 'speed'],
+    ['My mail is tawsif.jawad@upstra.com. Check my mail', [], 'email'],
+    ['Email not sending to someone@acme-mail.com', [], 'email'],
+    ['Printer not printing', [], 'printer'],
+    ['My printer is not printing', [], 'printer'],
+    ['No sound', [], 'audio'],
+    ['amar net khub slow keno', [], 'network'],
+  ];
+  for (const [message, history, topic] of toProbe) {
+    assert.equal(planTier1(message, history, {})?.topic, topic, message);
+    assert.ok(!isExplanatoryAsk(message), message);
+  }
+
+  // "Check again" re-runs the last check, with that turn's own target.
+  assert.deepEqual(planTier1('Check again', dnsTurn, {}), { topic: 'dns', domain: 'upstra.com', mailHost: null });
+  assert.deepEqual(planTier1('check again', ['What is jitter?', ...networkTurn], {})?.topic, 'network');
+  assert.deepEqual(planTier1('run it again', [...networkTurn, 'How do I fix high jitter on Wi-Fi?'], {})?.topic, 'network', 'skips explanatory turns');
+  assert.deepEqual(planTier1('retest', mailTurn, {}), { topic: 'email', domain: 'upstra.com', mailHost: null });
+  assert.equal(planTier1('test again', speedTurn, {})?.topic, 'speed');
+  assert.equal(planTier1('Check again', [], {}), null, 'nothing to re-run');
+  assert.ok(!isExplanatoryAsk('Why did it fail? check again'), 'an explicit re-test wins');
+  assert.equal(planTier1('Why did it fail? check again', dnsTurn, {})?.topic, 'dns');
 });

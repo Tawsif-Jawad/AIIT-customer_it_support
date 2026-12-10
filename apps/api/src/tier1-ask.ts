@@ -21,6 +21,23 @@ const mailCheck = /\b(?:check|test|verify|diagnos\w*|status|health|probe|inspect
 const accountWords = /\b(?:password|passcode|sign[- ]?in|log[- ]?in|account|permission|access|unlock|locked|mfa|otp)\b|পাসওয়ার্ড|অ্যাকাউন্ট/i;
 const fileExtension = /\.(?:pdf|docx?|xlsx?|pptx?|txt|csv|png|jpe?g|gif|zip|exe|msi|dmg|pkg|json|log|html?)$/i;
 
+// Questions about a result or a concept go to the local model with the conversation, never to a repeat probe.
+const conceptTerms = 'jitter|latency|ping|packet loss|dns|rpm|responsiveness|bandwidth|throughput|spf|dkim|dmarc|mx|ttl|smtp|imap|tls|ssl|starttls|spooler|print spooler|gateway|vpn|nxdomain|servfail|erefused|refused|enodata|timeout|base rtt|idle latency';
+/** "What does EREFUSED mean?", "What is jitter?", "explain ...", "difference between ...", মানে কী, ব্যাখ্যা কর. */
+const conceptAsk = new RegExp(`\\bwhat\\s+does\\b[^?]*\\bmean\\b|^\\s*what(?:'s|\\s+is|\\s+are)\\s+(?:an?\\s+|the\\s+)?(?:${conceptTerms})\\s*\\??\\s*$|\\bexplain\\b|\\bdifference\\s+between\\b|\\bmeaning\\s+of\\b|মানে\\s*(?:কী|কি)|অর্থ\\s*(?:কী|কি)|ব্যাখ্যা\\s*কর`, 'i');
+/** "How do I / how can I / how to <fix|change|...>", কিভাবে, kivabe. */
+const howToAsk = /\bhow\s+(?:do|can|could|should|would)\s+(?:i|we|you)\b[^?]*\b(?:fix|change|configure|set|setup|switch|add|install|reduce|improve|restart|enable|disable|remove|connect|reset|update|use|lower)\b|\bhow\s+to\s+(?:fix|change|configure|set|setup|switch|add|install|reduce|improve|restart|enable|disable|remove|connect|reset|update|use|lower)\b|কিভাবে|কীভাবে|\b(?:kivabe|kibhabe|kibabe|kemne)\b/i;
+/** A "why" about a result already shown ("why did / why was / why my ... fail"), not a first report ("why is my internet slow?"). */
+const whyFollowUp = /\bwhy\s+(?:did|does|do|was|were|my|the|it|this|that)\b[^?]*?\b(?:not\s+answer\w*|answer\w*|fail\w*|refus\w*|block\w*|time[sd]?\s*out|timeout|stop\w*|say\w*|show\w*|drop\w*|slow\w*|high|low)\b/i;
+/** An explicit re-run of the last check. */
+const retestAsk = /\b(?:check|test|run|try|scan|probe)\s+(?:it\s+|that\s+|this\s+)?again\b|\bre-?(?:test|run|check)\b|আবার\s*(?:চেক|পরীক্ষা)/i;
+
+/** True for conceptual, how-to and "why did that fail" questions: the model answers those with the conversation. */
+export function isExplanatoryAsk(message: string): boolean {
+  const text = message.normalize('NFC');
+  return !retestAsk.test(text) && (conceptAsk.test(text) || howToAsk.test(text) || whyFollowUp.test(text));
+}
+
 /** The standard public name for a DNS check when the employee named none. */
 export const DEFAULT_DNS_PROBE_DOMAIN = 'google.com';
 
@@ -41,6 +58,16 @@ export function domainsIn(text: string): string[] {
 export function planTier1(message: string, history: string[] = [], env: NodeJS.ProcessEnv = process.env): Tier1Plan | null {
   const text = message.normalize('NFC');
   if (!text.trim() || text.length > 600 || accountWords.test(text)) return null;
+  // Explanations and how-tos go to the model for every topic, and earlier turns never turn them into a probe.
+  if (isExplanatoryAsk(text)) return null;
+  // "Check again" re-runs the most recent check the employee asked for, with that turn's own context.
+  if (retestAsk.test(text) && !symptomOf(text) && !domainsIn(text).length) {
+    for (let index = history.length - 1; index >= 0; index -= 1) {
+      const earlier = planTier1(history[index]!, history.slice(0, index), env);
+      if (earlier) return earlier;
+    }
+    return null;
+  }
   const symptom = symptomOf(text) ?? (audioWords.test(text) ? null : symptomOf(history.join('\n')));
   const domains = domainsIn(text);
   const mailHost = domains.find(host => /^(?:smtp|mail|imap|outlook|exchange|mx\d*)\./.test(host)) ?? null;
