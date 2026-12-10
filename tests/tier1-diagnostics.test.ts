@@ -579,7 +579,7 @@ test('Ask AIIT runs Tier 1 diagnostics outside the model, offline, with repairAu
   const printer = await ask('My printer is not printing');
   assert.equal(printer.data.diagnosticReport.verdict, 'SPOOLER_STOPPED');
   assert.equal(printer.data.diagnosticReport.suggestedRepair.id, 'repair.printer.restart_spooler');
-  assert.equal(printer.data.verifyCommand.command, 'lpstat -r && lpstat -p -d && lpstat -o');
+  assert.equal(printer.data.verifyCommand.command, 'lpstat -r; lpstat -p -d; lpstat -o');
 
   // Bug A: a network question that reaches the model never brings in the disk alert guide (disk is 95.5% full).
   const viaModel = await ask('amar net khub slow keno');
@@ -660,7 +660,7 @@ test('verifyCommandForTier1 validates targets and never lets a hostname break ou
     assert.equal(verifyCommandForTier1('diag.mail.port_bottleneck', 'macos', bad as string), null, `mail ${String(bad)}`);
   }
   assert.equal(verifyCommandForTier1('diag.network.dns_troubleshoot', 'macos', '93.184.216.34'), null, 'DNS lookups need a name');
-  assert.equal(verifyCommandForTier1('diag.printer.spooler', 'macos')?.command, 'lpstat -r && lpstat -p -d && lpstat -o');
+  assert.equal(verifyCommandForTier1('diag.printer.spooler', 'macos')?.command, 'lpstat -r; lpstat -p -d; lpstat -o');
   assert.equal(verifyCommandForTier1('diag.printer.spooler', 'windows')?.command, 'Get-Service Spooler; (Get-PrintJob -PrinterName *).Count');
   assert.equal(verifyCommandForTier1('diag.audio.service', 'macos')?.command, 'pgrep -x coreaudiod && echo "coreaudiod running"');
   assert.equal(verifyCommandForTier1('diag.audio.service', 'linux')?.command, 'systemctl --user status pipewire pulseaudio --no-pager');

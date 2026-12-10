@@ -114,7 +114,7 @@ export function verifyCommandForTier1(probe: string, platform: VerifyPlatform = 
     }
     case 'diag.printer.spooler':
       return { label: 'Check the print service and queue', platform: os, command: unix
-        ? 'lpstat -r && lpstat -p -d && lpstat -o' : 'Get-Service Spooler; (Get-PrintJob -PrinterName *).Count' };
+        ? 'lpstat -r; lpstat -p -d; lpstat -o' : 'Get-Service Spooler; (Get-PrintJob -PrinterName *).Count' };
     case 'diag.audio.service':
       return { label: 'Check the audio service', platform: os, command: os === 'macos'
         ? 'pgrep -x coreaudiod && echo "coreaudiod running"'
