@@ -4,7 +4,7 @@
  * understood and answered in clear English so readings are never garbled.
  */
 import { symptomOf } from '../../../packages/connectors/src/advisory-polish.ts';
-import { detectSupportLanguage } from '../../../packages/shared/src/ai-orchestrator-contract.ts';
+import { detectSupportLanguage, type ConversationTurn, type PriorDiagnosticReport } from '../../../packages/shared/src/ai-orchestrator-contract.ts';
 import { speedTestAsk } from './device-status-intent.ts';
 import {
   NETWORK_THRESHOLDS, PUBLIC_DNS_FALLBACK, SPEED_THRESHOLDS, validatePublicHostname,
@@ -113,6 +113,58 @@ type Lang = 'en' | 'bn';
 const ms = (value: number | null | undefined) => typeof value === 'number' ? `${Math.round(value * 10) / 10} ms` : 'n/a';
 const pct = (value: number | null | undefined) => typeof value === 'number' ? `${Math.round(value * 10) / 10}%` : 'n/a';
 const pick = (lang: Lang, en: string, bn: string) => lang === 'bn' ? bn : en;
+
+export function isDnsRefusalDefinition(message: string) {
+  return conceptAsk.test(message) && /\bEREFUSED\b/i.test(message) && !retestAsk.test(message);
+}
+
+/** Match an explanation to the latest displayed probe. History is client-supplied, so its facts stay attributed to the report. */
+export function dnsExplanationReport(message: string, history: ConversationTurn[]) {
+  const asksAboutDnsResult = /\bdns\b|ডিএনএস/i.test(message) &&
+    (whyFollowUp.test(message) || (conceptAsk.test(message) && /\bE?TIMEOUT\b/i.test(message)));
+  if ((!asksAboutDnsResult && !isDnsRefusalDefinition(message)) || !isExplanatoryAsk(message, history.length > 0)) return null;
+  const report = history.findLast(turn => turn.role === 'assistant' && turn.report)?.report;
+  const namedDomain = report?.title.match(/^(?:DNS check|DNS পরীক্ষা): (.+)$/)?.[1];
+  const domain = namedDomain && validatePublicHostname(namedDomain);
+  const askedDomains = domainsIn(message);
+  return report && domain && (!askedDomains.length || askedDomains.includes(domain)) ? report : null;
+}
+
+function successfulDnsFallbackError(report: PriorDiagnosticReport | null) {
+  if (!report) return null;
+  const [system, fallback] = report.text.split('\n');
+  const publicResolvers = PUBLIC_DNS_FALLBACK.join(', ');
+  if (fallback !== `Public DNS (${publicResolvers}): OK` && fallback !== `পাবলিক DNS (${publicResolvers}): OK`) return null;
+  return /^(?:System DNS|সিস্টেম DNS)(?: \([^\r\n]*\))?: (?:FAILED|ব্যর্থ) \((EREFUSED|ETIMEOUT|TIMEOUT)\)$/.exec(system ?? '')?.[1] ?? null;
+}
+
+/** Keep protocol definitions and measured resolver outcomes separate from guessed causes. */
+export function explainDnsResult(message: string, report: PriorDiagnosticReport | null, lang: Lang) {
+  const systemError = successfulDnsFallbackError(report);
+  const confirmedFacts: string[] = [];
+  if (isDnsRefusalDefinition(message) && systemError !== 'EREFUSED') {
+    confirmedFacts.push(pick(lang, 'EREFUSED means the DNS resolver replied and refused to perform the lookup.',
+      'EREFUSED মানে DNS সার্ভার সাড়া দিয়ে নাম খোঁজার অনুরোধ প্রত্যাখ্যান করেছে।'));
+  }
+  if (systemError) {
+    confirmedFacts.push(systemError === 'EREFUSED'
+      ? pick(lang, 'The earlier DNS report shows that the system resolver refused the query (EREFUSED).',
+        'আগের DNS রিপোর্টে দেখা গেছে, সিস্টেম DNS সার্ভার কোয়েরিটি প্রত্যাখ্যান করেছে (EREFUSED)।')
+      : pick(lang, `The earlier DNS report shows that AIIT received no response from the system resolver before the deadline (${systemError}).`,
+        `আগের DNS রিপোর্টে দেখা গেছে, নির্ধারিত সময়ের মধ্যে AIIT সিস্টেম DNS সার্ভার থেকে কোনো সাড়া পায়নি (${systemError})।`));
+    confirmedFacts.push(pick(lang, 'The same report shows that AIIT’s fallback lookup through public DNS succeeded.',
+      'একই রিপোর্টে দেখা গেছে, AIIT পাবলিক DNS দিয়ে আবার পরীক্ষা করে সফল হয়েছে।'));
+  }
+  if (!confirmedFacts.length) return null;
+  const causeUnknown = systemError && pick(lang, 'The report does not establish the cause of the system resolver failure.',
+    'সিস্টেম DNS সার্ভারের ব্যর্থতার কারণ এই রিপোর্ট থেকে জানা যায়নি।');
+  return {
+    answer: [...confirmedFacts, ...(causeUnknown ? [causeUnknown] : [])].join(' '),
+    confirmedFacts,
+    hypotheses: [],
+    followUpQuestion: null,
+  };
+}
 
 export interface Tier1Answer {
   answer: string;

@@ -72,7 +72,7 @@ import { NotificationQueueProcessor } from './queue.ts';
 import { authDiagnostic, integrationDiagnostics } from './integration-diagnostics.ts';
 import { gatherDeviceScans, gatherPeerNetworks, isDeviceDiagnosisIntent } from './device-root-cause.ts';
 import { symptomOf } from '../../../packages/connectors/src/advisory-polish.ts';
-import { composeDns, composeMail, domainsIn, isExplanatoryAsk, composePeripheral, composeSlowInternet, composeSpeedTest, planTier1, tier1Language, type Tier1Answer } from './tier1-ask.ts';
+import { composeDns, composeMail, domainsIn, isExplanatoryAsk, composePeripheral, composeSlowInternet, composeSpeedTest, dnsExplanationReport, explainDnsResult, isDnsRefusalDefinition, planTier1, tier1Language, type Tier1Answer } from './tier1-ask.ts';
 import {
   diagnosePrinterOrAudio, diagnoseSlowInternet, MAIL_PORTS, MX_PORTS, runDnsTroubleshoot, runInternetSpeedTest, runMailPortBottleneck, Tier1ProbeRefused,
   type DnsResolverLike, type HostLookup, type PortProbe, type SpeedTestReport, type SpeedTestRunner,
@@ -140,7 +140,7 @@ export function createServer<Store extends RequestStore>(
   automation?: { repository: AutomationRepository; transaction(): Prisma.TransactionClient; admit(input: AutomationAdmission): void },
   aiOptions?: { aiRuntime?: RuntimeAIOrchestrator; aiState?: AIRuntimeStateStore;
     /** Injected Tier 1 probe transports (tests stay offline; production uses node:dns / node:net). */
-    tier1?: { resolver?: DnsResolverLike; probe?: PortProbe; lookup?: HostLookup; allowPrivateForTests?: boolean;
+    tier1?: { resolver?: DnsResolverLike; fallbackResolver?: DnsResolverLike; probe?: PortProbe; lookup?: HostLookup; allowPrivateForTests?: boolean;
       speed?: { runner?: SpeedTestRunner; platform?: NodeJS.Platform; available?: () => boolean } };
     /** Tier 2 server operations: an injected service, or options (repository / adapters) for the built-in one. */
     infra?: InfraOperationsService | Omit<InfraOpsOptions, 'audit'> },
@@ -1343,6 +1343,11 @@ export function createServer<Store extends RequestStore>(
           if (aiRuntime.external) {
             outcome.runtime = { ...outcome.runtime, fallback: true, fallbackReason: verified === 'SCOPE_CHANGED' ? 'SCOPE_CHANGED' : 'PREFLIGHT_UNAVAILABLE' };
           }
+        }
+        if (outcome.runtime.fallbackReason !== 'POLICY_SHORT_CIRCUIT') {
+          const dnsReport = dnsExplanationReport(input.message, input.history);
+          const explanation = explainDnsResult(input.message, dnsReport, outcome.runtime.language === 'bn' ? 'bn' : 'en');
+          if (explanation) outcome = { ...outcome, ...explanation };
         }
         recordAudit({
           actor: currentUser,
@@ -4593,7 +4598,9 @@ export function createServer<Store extends RequestStore>(
   async function runTier1Probes(plan: NonNullable<ReturnType<typeof planTier1>>, lang: 'en' | 'bn'): Promise<Tier1Answer> {
     const transports = aiOptions?.tier1 ?? {};
     if (plan.topic === 'speed') return composeSpeedTest(await sharedSpeedTest(), lang);
-    const dns = plan.domain ? await runDnsTroubleshoot(plan.domain, { resolver: transports.resolver }).catch(() => null) : null;
+    const dns = plan.domain ? await runDnsTroubleshoot(plan.domain, {
+      resolver: transports.resolver, fallbackResolver: transports.fallbackResolver,
+    }).catch(() => null) : null;
     if (plan.topic === 'dns' && dns) return composeDns(dns, lang);
     const host = plan.mailHost ?? dns?.mx.values[0]?.exchange ?? null;
     // An MX host only receives mail on 25; submission (465 / 587) and IMAP (993) live elsewhere (e.g. smtp.gmail.com),
@@ -4684,7 +4691,9 @@ export function createServer<Store extends RequestStore>(
 
   async function prepareConversation(input: Pick<ConversationRequest, 'message' | 'history' | 'categoryHint' | 'uiLanguage'> & { ticketId?: string }, user: User, knowledge: ScopedKnowledgeArticle[]) {
     const state = store.getState();
-    const diagnosis = isDeviceDiagnosisIntent(input.message) || referencesDeviceAlert(input.message);
+    const dnsReport = dnsExplanationReport(input.message, input.history);
+    const dnsExplanation = Boolean(dnsReport) || isDnsRefusalDefinition(input.message);
+    const diagnosis = !dnsExplanation && (isDeviceDiagnosisIntent(input.message) || referencesDeviceAlert(input.message));
     const { scans, bindings } = diagnosis && !terminalService.getPolicy(state).emergencyStopActive
       ? gatherDeviceScans(state.managedDevices ?? [], user) : { scans: [], bindings: [] };
     const transcript = [...input.history.filter(turn => turn.role === 'user').map(turn => turn.text), input.message].join('\n');
@@ -4700,11 +4709,12 @@ export function createServer<Store extends RequestStore>(
       : '';
     const retrieval = await retrieveKnowledge(user, transcript + (scanTopic ? '\n' + scanTopic : ''), pool);
     // Diagnosis carries only the identifier-free live snapshot. Legacy ticket diagnostics can include mount paths.
-    const diagnostics = diagnosis
+    const diagnostics = dnsExplanation ? [] : diagnosis
       ? scans.length ? [] : ownDeviceAlertEvidence(state.managedDevices ?? [], user, Date.now(), 120_000)
       : endpointDiagnostics(state, user, input.ticketId, id => terminalService.assessStorageEvidence(state, id));
-    // Earlier Tier 1 drawers survive even when AIIT turns are dropped below, so the model cannot contradict them.
-    const priorDiagnostics = input.history.flatMap(turn => turn.role === 'assistant' && turn.report ? [turn.report] : []).slice(-2);
+    // For a DNS explanation, send only the report the employee is asking about.
+    const priorDiagnostics = dnsReport ? [dnsReport]
+      : input.history.flatMap(turn => turn.role === 'assistant' && turn.report ? [turn.report] : []).slice(-2);
     const request: ConversationRequest = {
       requestId: newAIRequestId(), sbuCode: user.sbuCode, message: input.message, history: diagnosis ? input.history.filter(turn => turn.role === 'user') : input.history,
       categoryHint: input.categoryHint ?? null, evidence: retrieval.evidence, diagnostics,

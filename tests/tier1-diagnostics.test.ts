@@ -425,16 +425,41 @@ test('Ask AIIT runs Tier 1 diagnostics outside the model, offline, with repairAu
   // Colleagues in the same business unit own the peer devices.
   for (const id of ['user-peer-0', 'user-peer-1', 'user-gone']) seed.users.push({ ...structuredClone(employee), id, email: `${id}@example.test` });
   const bodies: string[] = [];
+  const dnsWhy = "Why my network's DNS server did not answer?";
+  const refusalDefinition = 'What does EREFUSED mean?';
+  const timeoutDefinition = 'What does DNS TIMEOUT mean?';
   const runtime = new GeminiRuntimeOrchestrator(readAIRuntimeConfig({
     AIIT_AI_PROVIDER: 'gemini-with-fallback', GEMINI_API_KEY: 'fixture-key', AIIT_GEMINI_MODEL_VERSION: 'gemini-test-pinned', AIIT_AI_MAX_RETRIES: '0', AIIT_AI_CACHE_TTL_MS: '0',
   }), new DeterministicMockAIOrchestrator(), { fetch: async (_url, init) => {
-    bodies.push(String(init?.body));
+    const body = String(init?.body);
+    bodies.push(body);
+    let answer = 'Reconnect to the office Wi-Fi.';
+    let confirmedFacts: string[] = [];
+    if (body.includes(dnsWhy)) {
+      answer = 'The gateway has 20% packet loss, so DNS is not reachable.';
+      confirmedFacts = ['DNS did not answer.'];
+    } else if (body.includes(refusalDefinition) || body.includes(timeoutDefinition)) {
+      answer = body.includes('(TIMEOUT)') ? 'Your home router is blocking the system DNS server.'
+        : 'The computer refused the request because it could not reach the office gateway.';
+      confirmedFacts = [answer];
+    }
     return Response.json({ modelVersion: 'gemini-test-pinned', usageMetadata: { promptTokenCount: 700, candidatesTokenCount: 100 },
       candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({ category: null, severity: 'LOW', disposition: 'READ_ONLY_CHECKS', language: 'en',
-        answer: 'Reconnect to the office Wi-Fi.', confirmedFacts: [], hypotheses: [], clarifyingQuestion: null, readOnlyChecks: [], citedEvidence: [], confidence: 0.8 }) }] } }] });
+        answer, confirmedFacts, hypotheses: [], clarifyingQuestion: null, readOnlyChecks: [], citedEvidence: [], confidence: 0.8 }) }] } }] });
   } });
   const probed: string[] = [];
+  const dnsQueries: string[] = [];
   const speedRuns: string[][] = [];
+  const successfulDns = resolver({ a: ['93.184.216.34'], mx: [{ exchange: 'mx1.acme-mail.com', priority: 10 }], txt: [['v=spf1 -all']], dmarc: [['v=DMARC1; p=reject']] });
+  const failedResolver = (code: string) => {
+    const error = Object.assign(new Error(code), { code });
+    return resolver({ a: error, aaaa: error, mx: error, txt: error, dmarc: error });
+  };
+  const failures = new Map([
+    ['google.com', failedResolver('EREFUSED')],
+    ['upstra.com', failedResolver('TIMEOUT')],
+  ]);
+  const systemDns = (host: string) => failures.get(host.replace(/^_dmarc\./, '')) ?? successfulDns;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aiit-tier1-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'db.json');
@@ -442,7 +467,16 @@ test('Ask AIIT runs Tier 1 diagnostics outside the model, offline, with repairAu
   const app = createServer(() => new EnterpriseDataStore(file), undefined, undefined, undefined, undefined, {
     aiRuntime: runtime,
     tier1: {
-      resolver: resolver({ a: ['93.184.216.34'], mx: [{ exchange: 'mx1.acme-mail.com', priority: 10 }], txt: [['v=spf1 -all']], dmarc: [['v=DMARC1; p=reject']] }),
+      resolver: {
+        resolve4: host => { dnsQueries.push(`system:${host}`); return systemDns(host).resolve4(host); },
+        resolve6: host => systemDns(host).resolve6(host),
+        resolveMx: host => systemDns(host).resolveMx(host),
+        resolveTxt: host => systemDns(host).resolveTxt(host),
+      },
+      fallbackResolver: {
+        ...successfulDns,
+        resolve4: host => { dnsQueries.push(`public:${host}`); return successfulDns.resolve4(host); },
+      },
       lookup: async host => { probed.push(`lookup:${host}`); return ['93.184.216.34']; },
       probe: async target => { probed.push(`probe:${target.port}`); return target.port === 587
         ? { tcpMs: null, tlsMs: null, bannerMs: null, bannerOk: false, error: 'TIMEOUT' }
@@ -623,6 +657,95 @@ test('Ask AIIT runs Tier 1 diagnostics outside the model, offline, with repairAu
   assert.equal(again.data.intent, 'TIER1_DIAGNOSTIC');
   assert.equal(again.data.diagnosticReport.probe, 'diag.network.dns_troubleshoot');
   assert.equal(again.data.diagnosticReport.data.domain, 'acme-mail.com');
+
+  // A signed gateway ping sample is separate from the resolver outcomes in the earlier DNS probe.
+  await mine.send(rootCause({ gatewayLatencyMs: 16.5, dnsLatencyMs: 9.93, packetLossPercent: 20 }), 4);
+  const dnsQuestion = 'Investigate the system DNS failure for google.com';
+  const refusedWithFallback = await ask(dnsQuestion);
+  const { title, text } = refusedWithFallback.data.diagnosticReport;
+  assert.deepEqual(dnsQueries.slice(-2), ['system:google.com', 'public:google.com']);
+  assert.equal(refusedWithFallback.data.diagnosticReport.data.resolvedVia, 'public-fallback');
+  assert.match(text, /System DNS: FAILED \(EREFUSED\)\nPublic DNS .*: OK/);
+  const probesBeforeExplanation = dnsQueries.length;
+  const modelCallsBeforeExplanation = bodies.length;
+  const explanation = await ask(dnsWhy, { history: [
+    { role: 'user', text: dnsQuestion },
+    { role: 'assistant', text: refusedWithFallback.data.answer, report: { title, text } },
+  ] });
+  assert.equal(explanation.status, 200);
+  assert.equal(explanation.data.aiRuntime.provider, 'gemini-runtime');
+  assert.equal(explanation.data.aiRuntime.fallback, false);
+  assert.equal(bodies.length, modelCallsBeforeExplanation + 1);
+  assert.equal(dnsQueries.length, probesBeforeExplanation);
+  assert.equal(explanation.data.diagnosticReport, undefined);
+  assert.equal(explanation.data.verifyCommand, undefined);
+  assert.equal(explanation.data.repairAuthorized, false);
+  const modelInput = JSON.parse(bodies.at(-1)!).contents[0].parts[0].text;
+  const prompt = JSON.parse(modelInput.slice(modelInput.indexOf('{')));
+  assert.equal(prompt.latestEmployeeMessage, dnsWhy);
+  assert.deepEqual(prompt.earlierDiagnostics, [{ title, lines: text.split('\n') }]);
+  assert.equal(prompt.deviceScans, undefined);
+  assert.deepEqual(prompt.diagnostics, []);
+  assert.match(explanation.data.answer, /resolver refused the query \(EREFUSED\).*public DNS succeeded/);
+  assert.match(explanation.data.confirmedFacts.join(' '), /refused.*public DNS succeeded/);
+  assert.doesNotMatch(JSON.stringify(explanation.data), /20% packet loss|DNS is not reachable|DNS did not answer/i);
+
+  await t.test('standalone EREFUSED defines a DNS refusal without probing or citing the gateway guide', async () => {
+    const probeCount = dnsQueries.length;
+    const modelCount = bodies.length;
+    const result = await ask(refusalDefinition);
+    assert.equal(result.status, 200);
+    assert.equal(result.data.aiRuntime.provider, 'gemini-runtime');
+    assert.equal(result.data.aiRuntime.fallback, false);
+    assert.equal(bodies.length, modelCount + 1);
+    assert.equal(dnsQueries.length, probeCount);
+    assert.equal(result.data.diagnosticReport, undefined);
+    assert.equal(result.data.verifyCommand, undefined);
+    assert.equal(result.data.repairAuthorized, false);
+    const promptBody = JSON.parse(bodies.at(-1)!).contents[0].parts[0].text;
+    const definitionPrompt = JSON.parse(promptBody.slice(promptBody.indexOf('{')));
+    assert.equal(definitionPrompt.latestEmployeeMessage, refusalDefinition);
+    assert.deepEqual(definitionPrompt.knowledge, []);
+    assert.deepEqual(definitionPrompt.diagnostics, []);
+    assert.equal(definitionPrompt.deviceScans, undefined);
+    assert.match(result.data.answer, /EREFUSED means the DNS resolver replied and refused to perform the lookup/);
+    assert.match(result.data.confirmedFacts.join(' '), /DNS resolver replied and refused/);
+    assert.doesNotMatch(JSON.stringify(result.data), /office gateway|computer refused/i);
+  });
+
+  await t.test('an EREFUSED explanation after a TIMEOUT preserves the earlier successful fallback without probing', async () => {
+    const dnsQuestion = 'Check DNS for upstra.com';
+    const first = await ask(dnsQuestion);
+    assert.equal(first.status, 200);
+    const { title, text, data } = first.data.diagnosticReport;
+    assert.equal(data.systemError, 'TIMEOUT');
+    assert.equal(data.resolvedVia, 'public-fallback');
+    assert.match(text, /Public DNS .*: OK/);
+    assert.deepEqual(dnsQueries.slice(-2), ['system:upstra.com', 'public:upstra.com']);
+
+    const history = [
+      { role: 'user', text: dnsQuestion },
+      { role: 'assistant', text: first.data.answer, report: { title, text } },
+    ];
+    const probeCount = dnsQueries.length;
+    const modelCount = bodies.length;
+    const refusedMeaning = await ask(refusalDefinition, { history });
+    assert.match(refusedMeaning.data.answer, /EREFUSED means the DNS resolver replied/);
+    const timeoutMeaning = await ask(timeoutDefinition, { history });
+    for (const result of [refusedMeaning, timeoutMeaning]) {
+      assert.equal(result.status, 200);
+      assert.equal(result.data.aiRuntime.provider, 'gemini-runtime');
+      assert.equal(result.data.aiRuntime.fallback, false);
+      assert.equal(result.data.diagnosticReport, undefined);
+      assert.equal(result.data.verifyCommand, undefined);
+      assert.equal(result.data.repairAuthorized, false);
+      assert.match(result.data.answer, /no response from the system resolver before the deadline \(TIMEOUT\).*public DNS succeeded/);
+      assert.match(result.data.confirmedFacts.join(' '), /\(TIMEOUT\).*public DNS succeeded/);
+      assert.doesNotMatch(JSON.stringify(result.data), /home router|blocking the system DNS/i);
+    }
+    assert.equal(bodies.length, modelCount + 2);
+    assert.equal(dnsQueries.length, probeCount);
+  });
 });
 
 // --- 4. Verify in Terminal commands -----------------------------------------------------------------------------------

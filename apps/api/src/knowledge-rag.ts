@@ -57,7 +57,7 @@ const stopwords = new Set(['the', 'a', 'an', 'and', 'or', 'to', 'of', 'in', 'on'
  * Words that say what the employee wants done, not what is broken. A chunk matched ONLY on these
  * ("reset", "how", "team") is noise: "reset the Finance ledger token" must not pull in an Outlook reset guide.
  */
-const genericQueryTerms = new Set(['reset', 'fix', 'how', 'what', 'why', 'when', 'where', 'which', 'who', 'team', 'system',
+const genericQueryTerms = new Set(['reset', 'fix', 'how', 'what', 'mean', 'why', 'when', 'where', 'which', 'who', 'team', 'system',
   'work', 'working', 'use', 'using', 'need', 'get', 'check', 'next', 'try', 'update', 'change', 'set', 'open', 'new', 'still',
   'again', 'keep', 'keeps', 'show', 'say', 'says', 'should', 'will', 'would', 'could', 'now', 'today', 'tomorrow', 'time',
   'there', 'here', 'also', 'just', 'all', 'any', 'some', 'one', 'have', 'has', 'had', 'been', 'was', 'were', 'so', 'if', 'then',
