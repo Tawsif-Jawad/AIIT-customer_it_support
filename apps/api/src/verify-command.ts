@@ -17,15 +17,16 @@ export type VerifyPlatform = 'macos' | 'linux' | 'windows';
 export type VerifyCommand = { label: string; platform: VerifyPlatform; command: string };
 
 const networkCommands: Record<VerifyPlatform, string> = {
-  macos: 'GW=$(route -n get default | awk \'/gateway:/{print $2}\'); ping -c 5 -i 0.2 "$GW"; ping -c 5 -i 0.2 1.1.1.1; dig google.com | grep "Query time:"',
-  linux: 'GW=$(ip route show default | awk \'{print $3; exit}\'); ping -c 5 -i 0.2 "$GW"; ping -c 5 -i 0.2 1.1.1.1; dig google.com | grep "Query time:"',
+  macos: 'GW=$(route -n get default | awk \'/gateway:/{print $2}\'); ping -c 5 -i 0.2 "$GW"; ping -c 5 -i 0.2 1.1.1.1; dig google.com | grep -E "status:|SERVER:|Query time:"',
+  linux: 'GW=$(ip route show default | awk \'{print $3; exit}\'); ping -c 5 -i 0.2 "$GW"; ping -c 5 -i 0.2 1.1.1.1; dig google.com | grep -E "status:|SERVER:|Query time:"',
   windows: 'Test-Connection 1.1.1.1 -Count 5; Measure-Command { Resolve-DnsName google.com }',
 };
 
 /** DNS-focused network reading ("what is my DNS?"): which resolvers are in use and how long a lookup takes. */
 const dnsCommands: Record<VerifyPlatform, string> = {
-  macos: 'scutil --dns | grep nameserver | head -n 4 && dig google.com | grep -E "SERVER:|Query time:"',
-  linux: 'grep nameserver /etc/resolv.conf | head -n 4 && dig google.com | grep -E "SERVER:|Query time:"',
+  // status: first, so REFUSED / SERVFAIL is never hidden behind a fast query time.
+  macos: 'scutil --dns | grep nameserver | head -n 4 && dig google.com | grep -E "status:|SERVER:|Query time:"',
+  linux: 'grep nameserver /etc/resolv.conf | head -n 4 && dig google.com | grep -E "status:|SERVER:|Query time:"',
   windows: 'Get-DnsClientServerAddress -AddressFamily IPv4; Measure-Command { Resolve-DnsName google.com }',
 };
 
@@ -49,13 +50,14 @@ const metricCommands: Record<DeviceMetricFocus, { label: string; commands: Recor
     windows: 'Get-CimInstance Win32_OperatingSystem | Select-Object FreePhysicalMemory,TotalVisibleMemorySize',
   } },
   disk: { label: 'Check free disk space', commands: {
-    macos: 'df -h /',
+    // The APFS Data volume in decimal GB: the same figure AIIT and macOS Storage settings report ("/" is the sealed system snapshot).
+    macos: 'df -H /System/Volumes/Data',
     linux: 'df -h /',
     windows: 'Get-PSDrive -PSProvider FileSystem',
   } },
   network: { label: 'Check gateway and internet ping and DNS time', commands: networkCommands },
   all: { label: 'Check CPU, memory and disk', commands: {
-    macos: 'top -l 1 -n 3 -o cpu -stats pid,command,cpu,mem | head -n 15 && vm_stat | head -n 6 && df -h /',
+    macos: 'top -l 1 -n 3 -o cpu -stats pid,command,cpu,mem | head -n 15 && vm_stat | head -n 6 && df -H /System/Volumes/Data',
     linux: 'uptime && free -h && df -h /',
     windows: 'Get-CimInstance Win32_Processor | Select-Object LoadPercentage; Get-PSDrive -PSProvider FileSystem',
   } },
@@ -112,7 +114,7 @@ export function verifyCommandForTier1(probe: string, platform: VerifyPlatform = 
     }
     case 'diag.printer.spooler':
       return { label: 'Check the print service and queue', platform: os, command: unix
-        ? 'lpstat -r && lpstat -o' : 'Get-Service Spooler; (Get-PrintJob -PrinterName *).Count' };
+        ? 'lpstat -r && lpstat -p -d && lpstat -o' : 'Get-Service Spooler; (Get-PrintJob -PrinterName *).Count' };
     case 'diag.audio.service':
       return { label: 'Check the audio service', platform: os, command: os === 'macos'
         ? 'pgrep -x coreaudiod && echo "coreaudiod running"'

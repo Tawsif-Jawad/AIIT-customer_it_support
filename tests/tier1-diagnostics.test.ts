@@ -15,7 +15,7 @@ import {
   runInternetSpeedTest, runMailPortBottleneck, socketPortProbe, SPEED_TEST_TIMEOUT_MS, Tier1ProbeRefused, validatePublicHostname,
   type DnsResolverLike, type NetworkSummary, type PortProbe, type SpeedTestRunner,
 } from '../apps/api/src/tier1-diagnostics.ts';
-import { composeDns, composeSpeedTest, domainsIn, planTier1 } from '../apps/api/src/tier1-ask.ts';
+import { composeDns, composePeripheral, composeSlowInternet, composeSpeedTest, domainsIn, planTier1 } from '../apps/api/src/tier1-ask.ts';
 import { verifyCommandForMetric, verifyCommandForTier1 } from '../apps/api/src/verify-command.ts';
 import { composeDeviceStatusAnswer, detectDeviceMetricFocus, type DeviceStatusView } from '../apps/api/src/device-status-intent.ts';
 import { rootCauseDetailsSchema, type RootCauseDetails } from '../packages/shared/src/root-cause-telemetry.ts';
@@ -531,6 +531,7 @@ test('Ask AIIT runs Tier 1 diagnostics outside the model, offline, with repairAu
   assert.match(mail.data.answer, /answers quickly on port 25/);
   assert.deepEqual(probed.filter(item => item.startsWith('probe:')), ['probe:25']);
   assert.doesNotMatch(mail.data.diagnosticReport.text, /^(?:465|587|993):/m);
+  assert.match(mail.data.diagnosticReport.text, /^Target: mx1\.acme-mail\.com \(93\.184\.216\.34\)\nScope: MX inbound \(port 25\)\n/);
   assert.equal(mail.data.verifyCommand.command, 'nc -vz -w 3 mx1.acme-mail.com 25');
   // An explicit mail host keeps all four ports.
   probed.length = 0;
@@ -538,7 +539,10 @@ test('Ask AIIT runs Tier 1 diagnostics outside the model, offline, with repairAu
   assert.equal(explicit.data.diagnosticReport.data.mail.host, 'smtp.acme-mail.com');
   assert.equal(explicit.data.diagnosticReport.verdict, 'TCP_BLOCKED');
   assert.match(explicit.data.answer, /port 587 is blocked/);
-  assert.match(explicit.data.diagnosticReport.text, /^587: TCP n\/a · greeting n\/a · TCP_BLOCKED$/m);
+  assert.match(explicit.data.diagnosticReport.text, /^587: TCP n\/a · greeting n\/a · TCP_BLOCKED \(TIMEOUT\)$/m, 'the probe\'s reason');
+  assert.match(explicit.data.diagnosticReport.text, /^Target: smtp\.acme-mail\.com \(93\.184\.216\.34\)\nScope: Mail server \(ports 25, 465, 587, 993\)\n/);
+  assert.match(explicit.data.diagnosticReport.text, /^25: TCP 25 ms · greeting 90 ms · HEALTHY$/m, 'no reason on a healthy port');
+  assert.equal(explicit.data.diagnosticReport.data.mail.address, '93.184.216.34');
   assert.deepEqual(probed.filter(item => item.startsWith('probe:')).sort(), ['probe:25', 'probe:465', 'probe:587', 'probe:993']);
   assert.equal(explicit.data.verifyCommand.command, 'nc -vz -w 3 smtp.acme-mail.com 25 465 587 993');
   // "Check my mail" with only an address: MX lookup for the domain, then the top MX host's mail ports.
@@ -575,7 +579,7 @@ test('Ask AIIT runs Tier 1 diagnostics outside the model, offline, with repairAu
   const printer = await ask('My printer is not printing');
   assert.equal(printer.data.diagnosticReport.verdict, 'SPOOLER_STOPPED');
   assert.equal(printer.data.diagnosticReport.suggestedRepair.id, 'repair.printer.restart_spooler');
-  assert.equal(printer.data.verifyCommand.command, 'lpstat -r && lpstat -o');
+  assert.equal(printer.data.verifyCommand.command, 'lpstat -r && lpstat -p -d && lpstat -o');
 
   // Bug A: a network question that reaches the model never brings in the disk alert guide (disk is 95.5% full).
   const viaModel = await ask('amar net khub slow keno');
@@ -594,7 +598,7 @@ test('Ask AIIT runs Tier 1 diagnostics outside the model, offline, with repairAu
   const dnsReading = await ask('What is my DNS now?');
   assert.equal(dnsReading.data.intent, 'DEVICE_STATUS');
   assert.equal(dnsReading.data.metricFocus, 'network');
-  assert.equal(dnsReading.data.verifyCommand.command, 'scutil --dns | grep nameserver | head -n 4 && dig google.com | grep -E "SERVER:|Query time:"');
+  assert.equal(dnsReading.data.verifyCommand.command, 'scutil --dns | grep nameserver | head -n 4 && dig google.com | grep -E "status:|SERVER:|Query time:"');
   const cpu = await ask('What is my CPU usage now?');
   assert.equal(cpu.data.intent, 'DEVICE_STATUS');
   assert.equal(cpu.data.verifyCommand.command, 'top -l 2 -n 5 -o cpu -stats pid,command,cpu | tail -n 15');
@@ -613,12 +617,12 @@ test('verifyCommandForMetric returns the fixed read-only command for every metri
     memory: { macos: 'vm_stat && sysctl vm.swapusage && top -l 1 -n 5 -o mem -stats pid,command,mem | tail -n 10',
       linux: 'free -h && ps -eo pid,comm,%mem --sort=-%mem | head -n 6',
       windows: 'Get-CimInstance Win32_OperatingSystem | Select-Object FreePhysicalMemory,TotalVisibleMemorySize' },
-    disk: { macos: 'df -h /', linux: 'df -h /', windows: 'Get-PSDrive -PSProvider FileSystem' },
+    disk: { macos: 'df -H /System/Volumes/Data', linux: 'df -h /', windows: 'Get-PSDrive -PSProvider FileSystem' },
     network: {
-      macos: 'GW=$(route -n get default | awk \'/gateway:/{print $2}\'); ping -c 5 -i 0.2 "$GW"; ping -c 5 -i 0.2 1.1.1.1; dig google.com | grep "Query time:"',
-      linux: 'GW=$(ip route show default | awk \'{print $3; exit}\'); ping -c 5 -i 0.2 "$GW"; ping -c 5 -i 0.2 1.1.1.1; dig google.com | grep "Query time:"',
+      macos: 'GW=$(route -n get default | awk \'/gateway:/{print $2}\'); ping -c 5 -i 0.2 "$GW"; ping -c 5 -i 0.2 1.1.1.1; dig google.com | grep -E "status:|SERVER:|Query time:"',
+      linux: 'GW=$(ip route show default | awk \'{print $3; exit}\'); ping -c 5 -i 0.2 "$GW"; ping -c 5 -i 0.2 1.1.1.1; dig google.com | grep -E "status:|SERVER:|Query time:"',
       windows: 'Test-Connection 1.1.1.1 -Count 5; Measure-Command { Resolve-DnsName google.com }' },
-    all: { macos: 'top -l 1 -n 3 -o cpu -stats pid,command,cpu,mem | head -n 15 && vm_stat | head -n 6 && df -h /',
+    all: { macos: 'top -l 1 -n 3 -o cpu -stats pid,command,cpu,mem | head -n 15 && vm_stat | head -n 6 && df -H /System/Volumes/Data',
       linux: 'uptime && free -h && df -h /', windows: 'Get-CimInstance Win32_Processor | Select-Object LoadPercentage; Get-PSDrive -PSProvider FileSystem' },
   };
   for (const [focus, byOs] of Object.entries(expected)) {
@@ -656,7 +660,7 @@ test('verifyCommandForTier1 validates targets and never lets a hostname break ou
     assert.equal(verifyCommandForTier1('diag.mail.port_bottleneck', 'macos', bad as string), null, `mail ${String(bad)}`);
   }
   assert.equal(verifyCommandForTier1('diag.network.dns_troubleshoot', 'macos', '93.184.216.34'), null, 'DNS lookups need a name');
-  assert.equal(verifyCommandForTier1('diag.printer.spooler', 'macos')?.command, 'lpstat -r && lpstat -o');
+  assert.equal(verifyCommandForTier1('diag.printer.spooler', 'macos')?.command, 'lpstat -r && lpstat -p -d && lpstat -o');
   assert.equal(verifyCommandForTier1('diag.printer.spooler', 'windows')?.command, 'Get-Service Spooler; (Get-PrintJob -PrinterName *).Count');
   assert.equal(verifyCommandForTier1('diag.audio.service', 'macos')?.command, 'pgrep -x coreaudiod && echo "coreaudiod running"');
   assert.equal(verifyCommandForTier1('diag.audio.service', 'linux')?.command, 'systemctl --user status pipewire pulseaudio --no-pager');
@@ -674,11 +678,12 @@ const networkQualityJson = JSON.stringify({
 test('runInternetSpeedTest: networkQuality -c JSON to Mbps and RPM, fixed arguments, bounded, offline under test', async () => {
   const calls: { file: string; args: readonly string[]; timeoutMs: number }[] = [];
   const runner: SpeedTestRunner = async (file, args, timeoutMs) => { calls.push({ file, args, timeoutMs }); return networkQualityJson; };
-  const report = await runInternetSpeedTest({ runner, platform: 'darwin', available: () => true });
+  const clock = [1_000, 21_600];
+  const report = await runInternetSpeedTest({ runner, platform: 'darwin', available: () => true, now: () => clock.shift() ?? 21_600 });
   assert.deepEqual(calls, [{ file: '/usr/bin/networkQuality', args: ['-c', '-M', '20'], timeoutMs: 35_000 }]);
   assert.equal(SPEED_TEST_TIMEOUT_MS, 35_000);
   assert.deepEqual(report, { probe: 'diag.network.speed_test', verdict: 'HEALTHY', downloadMbps: 245.3, uploadMbps: 38.7,
-    responsivenessRpm: 1234, interfaceName: 'en0', error: null });
+    responsivenessRpm: 1234, interfaceName: 'en0', idleLatencyMs: 18.2, durationMs: 20_600, error: null });
 
   const slow = await runInternetSpeedTest({ platform: 'darwin', available: () => true,
     runner: async () => JSON.stringify({ dl_throughput: 4_260_000, ul_throughput: 950_000, responsiveness: 180 }) });
@@ -688,7 +693,7 @@ test('runInternetSpeedTest: networkQuality -c JSON to Mbps and RPM, fixed argume
 
   // Older macOS names the field dl_responsiveness; junk interface names are dropped.
   assert.deepEqual(parseNetworkQuality(JSON.stringify({ dl_throughput: 1e8, ul_throughput: 2e7, dl_responsiveness: 999.6, interface_name: 'en0; rm -rf /' })),
-    { downloadMbps: 100, uploadMbps: 20, responsivenessRpm: 1000, interfaceName: null, errorCode: null });
+    { downloadMbps: 100, uploadMbps: 20, responsivenessRpm: 1000, interfaceName: null, idleLatencyMs: null, errorCode: null });
 
   // Failures are verdicts with a reason, never throws, and each logs exactly one warning line.
   const warnings: string[] = [];
@@ -730,10 +735,15 @@ test('speed-test asks route to Tier 1 diag.network.speed_test, not the device re
 });
 
 test('composeSpeedTest: plain English and Bangla, never authorizes a repair or leaks commands', () => {
-  const base = { probe: 'diag.network.speed_test' as const, interfaceName: 'en0', error: null };
+  const base = { probe: 'diag.network.speed_test' as const, interfaceName: 'en0', error: null, idleLatencyMs: 18.2, durationMs: 20_586 };
   const good = composeSpeedTest({ ...base, verdict: 'HEALTHY', downloadMbps: 245.3, uploadMbps: 38.7, responsivenessRpm: 1234 }, 'en');
   assert.match(good.answer, /^Your internet speed looks good\. Download 245\.3 Mbps, upload 38\.7 Mbps, responsiveness 1234 RPM\./);
-  assert.match(good.diagnosticReport.text, /^Download: 245\.3 Mbps\nUpload: 38\.7 Mbps\nResponsiveness: 1234 RPM\nInterface: en0/);
+  assert.equal(good.diagnosticReport.text, ['Download: 245.3 Mbps', 'Upload: 38.7 Mbps', 'Responsiveness: 1234 RPM', 'Idle latency: 18.2 ms',
+    'Interface: en0', 'Duration: 20.6 s', 'IT thresholds: download ≥ 10 Mbps, upload ≥ 3 Mbps.'].join('\n'));
+  const noExtras = composeSpeedTest({ ...base, verdict: 'HEALTHY', downloadMbps: 50, uploadMbps: 20, responsivenessRpm: 300, idleLatencyMs: null, durationMs: null }, 'en');
+  assert.doesNotMatch(noExtras.diagnosticReport.text, /Idle latency|Duration/, 'omitted when not measured');
+  assert.equal(composeSpeedTest({ ...base, verdict: 'FAILED', downloadMbps: null, uploadMbps: null, responsivenessRpm: null, idleLatencyMs: null,
+    durationMs: 35_012, error: 'TIMEOUT' }, 'en').diagnosticReport.text, 'Result: no reading (TIMEOUT)\nDuration: 35 s');
   assert.deepEqual([good.escalate, good.severity, good.diagnosticReport.suggestedRepair], [false, 'LOW', null]);
   const slow = composeSpeedTest({ ...base, verdict: 'SLOW', downloadMbps: 4.3, uploadMbps: 1, responsivenessRpm: 180 }, 'bn');
   assert.match(slow.answer, /ডাউনলোড 4\.3 Mbps, আপলোড 1 Mbps, রেসপন্সিভনেস 180 RPM/);
@@ -741,7 +751,7 @@ test('composeSpeedTest: plain English and Bangla, never authorizes a repair or l
   const unsupported = composeSpeedTest({ ...base, verdict: 'UNSUPPORTED_PLATFORM', downloadMbps: null, uploadMbps: null, responsivenessRpm: null }, 'en');
   assert.match(unsupported.answer, /cannot run a speed test from this AIIT server/);
   assert.equal(unsupported.diagnosticReport.text, 'Result: not available on this server');
-  const failed = composeSpeedTest({ ...base, verdict: 'FAILED', downloadMbps: null, uploadMbps: null, responsivenessRpm: null, error: 'TIMEOUT' }, 'en');
+  const failed = composeSpeedTest({ ...base, verdict: 'FAILED', downloadMbps: null, uploadMbps: null, responsivenessRpm: null, durationMs: null, error: 'TIMEOUT' }, 'en');
   assert.equal(failed.diagnosticReport.text, 'Result: no reading (TIMEOUT)');
   assert.doesNotMatch(failed.answer, /TIMEOUT/, 'the reason is in the drawer, not the answer');
   for (const answer of [good, slow, unsupported].map(item => item.answer)) {
@@ -758,7 +768,7 @@ test('Verify in Terminal: speed, DNS and ping each get their own read-only comma
   const dns = verifyCommandForMetric('network', 'macos', 'What DNS server am I using?');
   const dnsBn = verifyCommandForMetric('network', 'macos', 'আমার ডিএনএস কত?');
   const ping = verifyCommandForMetric('network', 'macos', 'What is my ping now?');
-  assert.equal(dns.command, 'scutil --dns | grep nameserver | head -n 4 && dig google.com | grep -E "SERVER:|Query time:"');
+  assert.equal(dns.command, 'scutil --dns | grep nameserver | head -n 4 && dig google.com | grep -E "status:|SERVER:|Query time:"');
   assert.deepEqual(dnsBn, dns);
   assert.match(ping.command, /^GW=\$\(route -n get default .*ping -c 5 -i 0\.2 1\.1\.1\.1/);
   assert.notEqual(dns.command, ping.command);
@@ -863,4 +873,26 @@ test('composeDns shows the system DNS servers and status next to the public fall
   // No fallback available: the system line carries the failure code itself.
   const alone = await runDnsTroubleshoot('upstra.com', { resolver: isp });
   assert.match(composeDns(alone, 'bn').diagnosticReport.text, /^সিস্টেম DNS \(103\.248\.12\.62, .*\): ব্যর্থ \(EREFUSED\)$/m);
+});
+
+test('Network, printer and audio drawers carry the verdict, interface and findings', () => {
+  const healthy = composeSlowInternet(diagnoseSlowInternet(view({}), []), 'en').diagnosticReport.text.split('\n');
+  assert.equal(healthy[0], 'Verdict: HEALTHY_NETWORK');
+  assert.ok(healthy.includes('Interface: wifi'));
+  assert.ok(!healthy.some(line => line.startsWith('Findings:')), 'no Findings line when there are none');
+  assert.equal(healthy.filter(line => line.startsWith('IT thresholds:')).length, 1, 'still the single thresholds line');
+  assert.equal(healthy.at(-1), 'IT thresholds: ping < 50 ms, jitter < 10 ms, packet loss 0%.');
+  const wifi = composeSlowInternet(diagnoseSlowInternet(view({ packetLossPercent: 20, gatewayJitterMs: 25, interfaceType: 'ethernet' }), []), 'en').diagnosticReport.text;
+  assert.match(wifi, /^Verdict: LOCAL_WIFI_OR_GATEWAY$/m);
+  assert.match(wifi, /^Interface: ethernet$/m);
+  assert.match(wifi, /^Findings: gateway packet loss 20%; gateway jitter 25 ms$/m);
+  assert.match(composeSlowInternet(diagnoseSlowInternet(view({}), []), 'bn').diagnosticReport.text, /^ফলাফল: HEALTHY_NETWORK$/m);
+  assert.doesNotMatch(composeSlowInternet(diagnoseSlowInternet(view({ packetLossPercent: 20 }), []), 'en').answer, /Verdict:|LOCAL_WIFI_OR_GATEWAY/, 'codes stay in the drawer');
+
+  const printer = composePeripheral(diagnosePrinterOrAudio({ printerSummary: { spoolerRunning: false, queuedJobs: 3 }, degradedServices: null }, 'printer'), 'en');
+  assert.equal(printer.diagnosticReport.text, 'Verdict: SPOOLER_STOPPED\nPrint spooler: stopped\nQueued jobs: 3');
+  const audio = composePeripheral(diagnosePrinterOrAudio({ degradedServices: [{ name: 'coreaudiod', state: 'STOPPED' }] }, 'audio'), 'en');
+  assert.match(audio.diagnosticReport.text, /^Verdict: AUDIO_SERVICE_FAILED\nAudio service: coreaudiod stopped$/);
+  assert.doesNotMatch(printer.answer + audio.answer, /Verdict:|SPOOLER_STOPPED|AUDIO_SERVICE_FAILED/);
+  assert.equal(printer.diagnosticReport.suggestedRepair?.id, 'repair.printer.restart_spooler');
 });

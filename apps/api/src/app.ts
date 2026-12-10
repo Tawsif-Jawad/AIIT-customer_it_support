@@ -4611,7 +4611,7 @@ export function createServer<Store extends RequestStore>(
   function sharedSpeedTest(): Promise<SpeedTestReport> {
     if (speedTest && Date.now() - speedTest.at < 60_000) return speedTest.result;
     const result = runInternetSpeedTest(aiOptions?.tier1?.speed ?? {}).catch((err): SpeedTestReport => ({ probe: 'diag.network.speed_test',
-      verdict: 'FAILED', downloadMbps: null, uploadMbps: null, responsivenessRpm: null, interfaceName: null,
+      verdict: 'FAILED', downloadMbps: null, uploadMbps: null, responsivenessRpm: null, interfaceName: null, idleLatencyMs: null, durationMs: null,
       error: err instanceof Tier1ProbeRefused ? err.code : 'PROBE_FAILED' }));
     speedTest = { at: Date.now(), result };
     void result.then(report => { if (report.verdict === 'FAILED' && speedTest?.result === result) speedTest = null; });

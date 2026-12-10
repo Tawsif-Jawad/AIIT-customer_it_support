@@ -117,13 +117,16 @@ export function composeSlowInternet(report: SlowInternetReport, lang: Lang): Tie
       `এই মুহূর্তে নেটওয়ার্ক ঠিক আছে: gateway ${gw}, internet ${ext}, packet loss নেই, DNS ${ms(m.dnsLatencyMs)}। কোনো নির্দিষ্ট ওয়েবসাইট বা অ্যাপ ধীর হলে সেটির নাম জানান।`],
   };
   const lines = [
+    `${pick(lang, 'Verdict', 'ফলাফল')}: ${report.cause}`,
     `${pick(lang, 'Gateway', 'গেটওয়ে')}: ${ms(m.gatewayLatencyMs)} · jitter ${ms(m.gatewayJitterMs)} · loss ${pct(m.gatewayLossPercent)}`,
     `${pick(lang, 'Internet', 'ইন্টারনেট')}: ${ms(m.externalLatencyMs)} · jitter ${ms(m.externalJitterMs)} · loss ${pct(m.externalLossPercent)}`,
     `DNS: ${m.dnsReachable ? ms(m.dnsLatencyMs) : pick(lang, 'no answer', 'সাড়া নেই')}`,
     ...(m.interfaceType === 'wifi' ? [`Wi-Fi: ${pick(lang, 'signal', 'সিগন্যাল')} ${pct(m.wifiSignalPercent)}`] : []),
     `VPN: ${m.vpnActive === true ? pick(lang, 'connected', 'চালু') : m.vpnActive === false ? pick(lang, 'off', 'বন্ধ') : 'n/a'}`,
+    `${pick(lang, 'Interface', 'ইন্টারফেস')}: ${m.interfaceType ?? 'unknown'}`,
     pick(lang, `Other devices in your unit checked: ${report.peers.checked} (${report.peers.degraded} degraded)`,
       `আপনার ইউনিটের অন্য ডিভাইস পরীক্ষা: ${report.peers.checked}টি (${report.peers.degraded}টি ধীর)`),
+    ...(report.findings.length ? [`${pick(lang, 'Findings', 'পর্যবেক্ষণ')}: ${report.findings.join('; ')}`] : []),
     thresholdLine(lang),
   ];
   const repair = report.nextStep.kind === 'SAFE_FIX' ? { id: report.nextStep.repairId, label: report.nextStep.label } : null;
@@ -186,8 +189,16 @@ export function composeDns(report: DnsTroubleshootReport, lang: Lang): Tier1Answ
 }
 
 export function composeMail(mail: MailPortReport | null, dns: DnsTroubleshootReport | null, lang: Lang, refused: string | null): Tier1Answer {
+  const probedPorts = (mail?.ports ?? []).map(item => item.port);
+  const headerLines = mail ? [
+    `${pick(lang, 'Target', 'লক্ষ্য')}: ${mail.host}${mail.address && mail.address !== mail.host ? ` (${mail.address})` : ''}`,
+    `${pick(lang, 'Scope', 'পরিসর')}: ${probedPorts.length === 1 && probedPorts[0] === 25
+      ? pick(lang, 'MX inbound (port 25)', 'MX ইনবাউন্ড (পোর্ট 25)')
+      : pick(lang, `Mail server (ports ${probedPorts.join(', ')})`, `মেইল সার্ভার (পোর্ট ${probedPorts.join(', ')})`)}`,
+  ] : [];
+  // A failing port shows the probe's own reason (TIMEOUT, ECONNREFUSED, ...), so "blocked" is never opaque.
   const portLines = (mail?.ports ?? []).map(item =>
-    `${item.port}: TCP ${ms(item.tcpMs)}${item.tlsMs !== null || [465, 993].includes(item.port) ? ` · TLS ${ms(item.tlsMs)}` : ''} · ${pick(lang, 'greeting', 'গ্রিটিং')} ${ms(item.bannerMs)} · ${item.verdict}`);
+    `${item.port}: TCP ${ms(item.tcpMs)}${item.tlsMs !== null || [465, 993].includes(item.port) ? ` · TLS ${ms(item.tlsMs)}` : ''} · ${pick(lang, 'greeting', 'গ্রিটিং')} ${ms(item.bannerMs)} · ${item.verdict}${item.verdict !== 'HEALTHY' && item.error ? ` (${item.error})` : ''}`);
   const blocked = mail?.ports.filter(item => item.verdict === 'TCP_BLOCKED').map(item => item.port) ?? [];
   const slowTls = mail?.ports.filter(item => item.verdict === 'TLS_SLOW' || item.verdict === 'TLS_FAILED').map(item => item.port) ?? [];
   const slowBanner = mail?.ports.filter(item => item.verdict === 'BANNER_SLOW' || item.verdict === 'BANNER_INVALID').map(item => item.port) ?? [];
@@ -208,7 +219,7 @@ export function composeMail(mail: MailPortReport | null, dns: DnsTroubleshootRep
     answer, escalate: verdict !== 'HEALTHY', severity: verdict === 'HEALTHY' ? 'LOW' : 'MEDIUM',
     confirmedFacts: [...(mail ? [`Mail ports on ${host}: ${verdict}`] : []), ...(dns ? [`DNS ${dns.domain}: ${dns.verdict}`] : [])],
     diagnosticReport: { probe: 'diag.mail.port_bottleneck', verdict, title: pick(lang, `Mail check: ${host}`, `মেইল পরীক্ষা: ${host}`),
-      text: [...portLines, ...(dns ? dnsLines(dns, lang) : [])].join('\n') || pick(lang, 'No measurements.', 'কোনো পরিমাপ নেই।'),
+      text: [...headerLines, ...portLines, ...(dns ? dnsLines(dns, lang) : [])].join('\n') || pick(lang, 'No measurements.', 'কোনো পরিমাপ নেই।'),
       suggestedRepair: null, data: { mail, dns } },
   };
 }
@@ -239,7 +250,7 @@ export function composePeripheral(report: PeripheralReport, lang: Lang): Tier1An
     severity: ['SPOOLER_STOPPED', 'AUDIO_SERVICE_FAILED', 'QUEUE_STUCK'].includes(report.verdict) ? 'MEDIUM' : 'LOW',
     confirmedFacts: lines,
     diagnosticReport: { probe: report.probe, verdict: report.verdict, title: pick(lang, printer ? 'Printer diagnosis' : 'Audio diagnosis', printer ? 'প্রিন্টার বিশ্লেষণ' : 'অডিও বিশ্লেষণ'),
-      text: lines.join('\n'), suggestedRepair: repair, data: report },
+      text: [`${pick(lang, 'Verdict', 'ফলাফল')}: ${report.verdict}`, ...lines].join('\n'), suggestedRepair: repair, data: report },
   };
 }
 
@@ -260,14 +271,18 @@ export function composeSpeedTest(report: SpeedTestReport, lang: Lang): Tier1Answ
     FAILED: pick(lang, 'The speed test did not finish, so I have no reading. Please try again in a minute; if your connection keeps dropping, open an IT Support request.',
       'স্পিড টেস্ট শেষ হয়নি, তাই কোনো রিডিং নেই। এক মিনিট পরে আবার চেষ্টা করুন; সংযোগ বারবার বিচ্ছিন্ন হলে আইটি সাপোর্ট অনুরোধ খুলুন।'),
   }[report.verdict];
+  const duration = typeof report.durationMs === 'number'
+    ? [pick(lang, `Duration: ${Math.round(report.durationMs / 100) / 10} s`, `সময়: ${Math.round(report.durationMs / 100) / 10} s`)] : [];
   const lines = report.verdict === 'HEALTHY' || report.verdict === 'SLOW' ? [
     pick(lang, `Download: ${down}`, `ডাউনলোড: ${down}`), pick(lang, `Upload: ${up}`, `আপলোড: ${up}`),
     pick(lang, `Responsiveness: ${rpm}`, `রেসপন্সিভনেস: ${rpm}`),
+    ...(typeof report.idleLatencyMs === 'number' ? [pick(lang, `Idle latency: ${ms(report.idleLatencyMs)}`, `আইডল লেটেন্সি: ${ms(report.idleLatencyMs)}`)] : []),
     ...(report.interfaceName ? [pick(lang, `Interface: ${report.interfaceName}`, `ইন্টারফেস: ${report.interfaceName}`)] : []),
+    ...duration,
     pick(lang, `IT thresholds: download ≥ ${SPEED_THRESHOLDS.downloadMbps} Mbps, upload ≥ ${SPEED_THRESHOLDS.uploadMbps} Mbps.`,
       `আইটি সীমা: ডাউনলোড ≥ ${SPEED_THRESHOLDS.downloadMbps} Mbps, আপলোড ≥ ${SPEED_THRESHOLDS.uploadMbps} Mbps।`),
   ] : report.verdict === 'FAILED'
-    ? [pick(lang, `Result: no reading (${report.error ?? 'ERROR'})`, `ফলাফল: কোনো রিডিং নেই (${report.error ?? 'ERROR'})`)]
+    ? [pick(lang, `Result: no reading (${report.error ?? 'ERROR'})`, `ফলাফল: কোনো রিডিং নেই (${report.error ?? 'ERROR'})`), ...duration]
     : [pick(lang, 'Result: not available on this server', 'ফলাফল: এই সার্ভারে পাওয়া যায় না')];
   return {
     answer, escalate: false, severity: report.verdict === 'SLOW' ? 'MEDIUM' : 'LOW',

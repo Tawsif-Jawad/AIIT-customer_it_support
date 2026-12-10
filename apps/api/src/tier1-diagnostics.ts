@@ -301,6 +301,8 @@ export type HostLookup = (host: string) => Promise<string[]>;
 export interface MailPortReport {
   probe: 'diag.mail.port_bottleneck';
   host: string;
+  /** The public address every port was probed on (pinned; the name is never re-resolved). */
+  address: string;
   ports: (PortProbeResult & { port: MailPort; verdict: 'HEALTHY' | 'TCP_BLOCKED' | 'TLS_FAILED' | 'TLS_SLOW' | 'BANNER_SLOW' | 'BANNER_INVALID' })[];
   bottleneck: 'HEALTHY' | 'TCP_BLOCKED' | 'TLS_SLOW' | 'BANNER_SLOW' | 'MIXED';
 }
@@ -379,7 +381,7 @@ export async function runMailPortBottleneck(host: string, ports: readonly number
   const bad = results.filter(item => item.verdict !== 'HEALTHY');
   const kinds = new Set(bad.map(item => item.verdict === 'TLS_FAILED' ? 'TLS_SLOW' : item.verdict === 'BANNER_INVALID' ? 'BANNER_SLOW' : item.verdict));
   return {
-    probe: 'diag.mail.port_bottleneck', host: name ?? address, ports: results,
+    probe: 'diag.mail.port_bottleneck', host: name ?? address, address, ports: results,
     bottleneck: !bad.length ? 'HEALTHY' : kinds.size === 1 ? [...kinds][0] as MailPortReport['bottleneck'] : 'MIXED',
   };
 }
@@ -439,6 +441,10 @@ export interface SpeedTestReport {
   uploadMbps: number | null;
   responsivenessRpm: number | null;
   interfaceName: string | null;
+  /** networkQuality's base_rtt: round-trip time on an idle connection, in ms. */
+  idleLatencyMs: number | null;
+  /** How long the run took, including a timeout. */
+  durationMs: number | null;
   error: string | null;
 }
 
@@ -462,14 +468,14 @@ const finite = (value: unknown) => typeof value === 'number' && Number.isFinite(
 const mbps = (bitsPerSecond: unknown) => { const bps = finite(bitsPerSecond); return bps === null ? null : round(bps / 1_000_000); };
 
 /** Parses `networkQuality -c` JSON: throughput in bits/s becomes Mbps (1 decimal); responsiveness is round-trips per minute. */
-export function parseNetworkQuality(stdout: string): Pick<SpeedTestReport, 'downloadMbps' | 'uploadMbps' | 'responsivenessRpm' | 'interfaceName'> & { errorCode: number | null } {
+export function parseNetworkQuality(stdout: string): Pick<SpeedTestReport, 'downloadMbps' | 'uploadMbps' | 'responsivenessRpm' | 'interfaceName' | 'idleLatencyMs'> & { errorCode: number | null } {
   const json = JSON.parse(stdout.slice(stdout.indexOf('{'))) as Record<string, unknown>;
   // A run that could not reach Apple's test servers prints error_code / error_domain instead of throughput.
   const errorCode = typeof json.error_code === 'number' && Number.isInteger(json.error_code) ? json.error_code : null;
   const rpm = finite(json.responsiveness) ?? finite(json.dl_responsiveness);
   const iface = typeof json.interface_name === 'string' && /^[A-Za-z0-9._-]{1,32}$/.test(json.interface_name) ? json.interface_name : null;
   return { downloadMbps: mbps(json.dl_throughput), uploadMbps: mbps(json.ul_throughput), responsivenessRpm: rpm === null ? null : Math.round(rpm),
-    interfaceName: iface, errorCode };
+    interfaceName: iface, idleLatencyMs: finite(json.base_rtt) === null ? null : round(json.base_rtt as number), errorCode };
 }
 
 /**
@@ -478,23 +484,26 @@ export function parseNetworkQuality(stdout: string): Pick<SpeedTestReport, 'down
  * warning line with the reason.
  */
 export async function runInternetSpeedTest(deps: { runner?: SpeedTestRunner; platform?: NodeJS.Platform; available?: () => boolean;
-  warn?: (line: string) => void } = {}): Promise<SpeedTestReport> {
+  warn?: (line: string) => void; now?: () => number } = {}): Promise<SpeedTestReport> {
   if (!deps.runner && offlineTest()) throw new Tier1ProbeRefused('OFFLINE_TEST_MODE');
-  const empty = { probe: 'diag.network.speed_test' as const, downloadMbps: null, uploadMbps: null, responsivenessRpm: null, interfaceName: null };
+  const empty = { probe: 'diag.network.speed_test' as const, downloadMbps: null, uploadMbps: null, responsivenessRpm: null, interfaceName: null,
+    idleLatencyMs: null, durationMs: null };
+  const now = deps.now ?? Date.now;
   const platform = deps.platform ?? process.platform;
   const available = deps.available ?? (() => existsSync(NETWORK_QUALITY_PATH));
   if (platform !== 'darwin' || !available()) return { ...empty, verdict: 'UNSUPPORTED_PLATFORM', error: null };
-  const started = Date.now();
+  const started = now();
   const failed = (error: string): SpeedTestReport => {
-    (deps.warn ?? console.warn)(`[aiit] speed test FAILED: ${error} after ${Date.now() - started} ms (${NETWORK_QUALITY_PATH} ${NETWORK_QUALITY_ARGS.join(' ')})`);
-    return { ...empty, verdict: 'FAILED', error };
+    const durationMs = Math.round(now() - started);
+    (deps.warn ?? console.warn)(`[aiit] speed test FAILED: ${error} after ${durationMs} ms (${NETWORK_QUALITY_PATH} ${NETWORK_QUALITY_ARGS.join(' ')})`);
+    return { ...empty, verdict: 'FAILED', error, durationMs };
   };
   try {
     const stdout = await (deps.runner ?? execFileSpeedRunner)(NETWORK_QUALITY_PATH, NETWORK_QUALITY_ARGS, SPEED_TEST_TIMEOUT_MS);
     const { errorCode, ...measured } = parseNetworkQuality(stdout);
     if (measured.downloadMbps === null && measured.uploadMbps === null) return failed(errorCode !== null ? `NQ_ERROR_${errorCode}` : 'NO_MEASUREMENT');
     const slow = (measured.downloadMbps ?? Infinity) < SPEED_THRESHOLDS.downloadMbps || (measured.uploadMbps ?? Infinity) < SPEED_THRESHOLDS.uploadMbps;
-    return { ...empty, ...measured, verdict: slow ? 'SLOW' : 'HEALTHY', error: null };
+    return { ...empty, ...measured, durationMs: Math.round(now() - started), verdict: slow ? 'SLOW' : 'HEALTHY', error: null };
   } catch (err) {
     return failed(speedFailure(err));
   }
