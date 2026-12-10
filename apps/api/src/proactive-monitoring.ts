@@ -1118,7 +1118,7 @@ export function sanitizeSignalsForViewer(
 }
 
 export function canUserViewDeviceHealth(user: User, device: ManagedDevice): boolean {
-  if (user.roleName === 'EMPLOYEE') {
+  if (user.roleName === 'EMPLOYEE' || user.roleName === 'CUSTOMER') {
     return device.assignedUserId === user.id && device.sbuId === user.sbuId;
   }
   if (user.roleName === 'IT_ADMIN') {

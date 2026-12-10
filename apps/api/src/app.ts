@@ -3802,7 +3802,7 @@ export function createServer<Store extends RequestStore>(
           const issued = terminalService.issueEnrollmentToken(state, currentUser, {
             expectedHostname: String(body.expectedHostname || ''),
             platform: body.platform as 'windows' | 'linux' | 'macos',
-            sbuId: typeof body.sbuId === 'string' ? body.sbuId : currentUser.sbuId,
+            sbuId: typeof body.sbuId === 'string' && body.sbuId ? body.sbuId : undefined,
             assignedUserId: typeof body.assignedUserId === 'string' && body.assignedUserId ? body.assignedUserId : null,
             assetId: typeof body.assetId === 'string' && body.assetId ? body.assetId : null,
             ttlMinutes: body.ttlMinutes !== undefined ? Number(body.ttlMinutes) : 30,

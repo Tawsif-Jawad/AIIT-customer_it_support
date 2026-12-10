@@ -78,6 +78,12 @@
                     '<option value="linux">Linux (Bash / systemd)</option>' +
                   '</select>' +
                 '</div>' +
+                '<div class="form-group">' +
+                  '<label for="term-enroll-user">Person who uses this computer</label>' +
+                  '<select id="term-enroll-user">' +
+                    '<option value="">Unassigned — IT can manage it, the person will not see its status</option>' +
+                  '</select>' +
+                '</div>' +
                 '<button type="submit" class="btn-secondary">Generate One-Time Enrollment Token</button>' +
               '</form>' +
               '<div id="term-enroll-token-output" style="margin-top:0.65rem;"></div>' +
@@ -213,14 +219,30 @@
       }
     };
 
+    const assigneeSelect = document.getElementById('term-enroll-user');
+    apiFetch('/api/auth/identities').then(data => {
+      for (const person of data.identities || []) {
+        if (person.roleName === 'SYSTEM_SERVICE') continue;
+        const option = document.createElement('option');
+        option.value = person.id;
+        option.textContent = person.displayName + ' · ' + person.roleName + ' · ' + person.sbuCode;
+        assigneeSelect.append(option);
+      }
+    }).catch(() => {});
+
     document.getElementById('term-enroll-form').onsubmit = async e => {
       e.preventDefault();
       const hostname = document.getElementById('term-enroll-hostname').value.trim();
       const platform = document.getElementById('term-enroll-platform').value;
+      const assignedUserId = document.getElementById('term-enroll-user').value;
       try {
         const res = await apiFetch('/api/terminal/devices/enrollment-tokens', {
           method: 'POST',
-          body: JSON.stringify({ expectedHostname: hostname, platform }),
+          body: JSON.stringify({
+            expectedHostname: hostname,
+            platform,
+            ...(assignedUserId ? { assignedUserId } : {}),
+          }),
         });
         const box = document.getElementById('term-enroll-token-output');
         box.replaceChildren();

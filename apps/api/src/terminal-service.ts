@@ -251,8 +251,18 @@ export class TerminalExecutionService {
     if (!['windows', 'linux', 'macos'].includes(input.platform)) {
       throw new ValidationError(['platform must be windows, linux, or macos.']);
     }
-    const targetSbuId = input.sbuId || actor.sbuId;
-    this.verifyEnrollmentScope(state,hostname,{...input,sbuId:targetSbuId});
+    const assignedUserId = input.assignedUserId || null;
+    let targetSbuId = input.sbuId || actor.sbuId;
+    if (assignedUserId) {
+      const assignee = state.users.find(user => user.id === assignedUserId && user.isActive && user.roleName !== 'SYSTEM_SERVICE');
+      if (!assignee) throw new ValidationError(['Assigned user must be an active office account.']);
+      if (input.sbuId && input.sbuId !== assignee.sbuId) {
+        throw new ValidationError(['Assigned user must be active in the target SBU.']);
+      }
+      // IT often works from a corporate unit. The device belongs to the person's own unit.
+      if (!input.sbuId) targetSbuId = assignee.sbuId;
+    }
+    this.verifyEnrollmentScope(state, hostname, { ...input, assignedUserId, sbuId: targetSbuId });
 
     const { tokens } = this.ensureCollections(state);
     const rawToken = `enr_${crypto.randomBytes(24).toString('hex')}`;
@@ -264,7 +274,7 @@ export class TerminalExecutionService {
       expectedHostname: hostname,
       platform: input.platform,
       sbuId: targetSbuId,
-      assignedUserId: input.assignedUserId || null,
+      assignedUserId,
       assetId: input.assetId || null,
       issuedById: actor.id,
       expiresAt: new Date(now.getTime() + ttl * 60_000).toISOString(),
