@@ -9,6 +9,8 @@ import http from 'node:http';
 import { isLoopbackDestination } from '../../../packages/shared/src/isolation.ts';
 import https from 'node:https';
 import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { authenticatedForwarders, configuredOrigin, proxyTokenHeader, validateProxyToken } from '../../../packages/shared/src/ingress.ts';
 import { issueWorkstationContext, verifyWorkstationContext, workstationCookie, workstationKey } from '../../../packages/shared/src/workstation-context.ts';
 import { getLandingHtml } from './landing.ts';
@@ -1252,8 +1254,31 @@ export function createWebServer(apiTargetUrl = API_URL, synthetic = false): http
   });
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+/** True when this file was started directly, including project paths that contain spaces. */
+export function isDirectWebEntry(
+  moduleUrl: string,
+  argv1: string | undefined,
+  io: { resolve: (value: string) => string; realpath: (value: string) => string } = {
+    resolve: value => path.resolve(value),
+    realpath: value => fs.realpathSync(value),
+  },
+): boolean {
+  if (!argv1) return false;
+  try {
+    const resolved = pathToFileURL(io.resolve(argv1)).href;
+    const real = pathToFileURL(io.realpath(argv1)).href;
+    return moduleUrl === resolved || moduleUrl === real;
+  } catch {
+    return false;
+  }
+}
+
+if (isDirectWebEntry(import.meta.url, process.argv[1])) {
   const server = createWebServer();
+  server.once('error', (error: NodeJS.ErrnoException) => {
+    console.error(JSON.stringify({ event: 'WEB_LISTEN_FAILED', code: error.code || 'LISTEN_FAILED', port: WEB_PORT }));
+    process.exit(1);
+  });
   server.listen(WEB_PORT, '127.0.0.1', () => {
     console.log(
       JSON.stringify({

@@ -21,6 +21,7 @@ import { runSummary, type AutomationAdmission, type AutomationRepository } from 
 
 import http from 'node:http';
 import { authenticatedForwarders, configuredOrigin, directOrigin } from '../../../packages/shared/src/ingress.ts';
+import { agentApiBaseUrl, enrollmentLaunchCommand } from '../../../packages/shared/src/device-onboarding.ts';
 import { LocalAbuseCounter, abusePolicy, checkAbuse, type AbuseCounter } from './abuse-control.ts';
 import crypto from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -3797,6 +3798,7 @@ export function createServer<Store extends RequestStore>(
 
         if (method === 'POST' && pathname === '/api/terminal/devices/enrollment-tokens') {
           const body = await readBody(req);
+          const apiBaseUrl = agentApiBaseUrl(process.env);
           const issued = terminalService.issueEnrollmentToken(state, currentUser, {
             expectedHostname: String(body.expectedHostname || ''),
             platform: body.platform as 'windows' | 'linux' | 'macos',
@@ -3814,6 +3816,12 @@ export function createServer<Store extends RequestStore>(
             ipAddress: clientIp,
             details: { expectedHostname: issued.record.expectedHostname, platform: issued.record.platform, sbuId: issued.record.sbuId },
           });
+          const launch = enrollmentLaunchCommand({
+            platform: issued.record.platform,
+            apiBaseUrl,
+            hostname: issued.record.expectedHostname,
+            enrollmentToken: issued.enrollmentToken,
+          });
           sendJson(res, 201, {
             enrollmentToken: issued.enrollmentToken,
             tokenRecord: {
@@ -3823,6 +3831,7 @@ export function createServer<Store extends RequestStore>(
               sbuId: issued.record.sbuId,
               expiresAt: issued.record.expiresAt,
             },
+            launch,
           });
           return;
         }

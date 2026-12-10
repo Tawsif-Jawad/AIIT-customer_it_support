@@ -65,11 +65,15 @@ Wait for `"event":"WEB_SERVER_LISTENING","url":"http://localhost:3000"`.
 3. Click the **Terminal & Automation** tab in the navigation bar.
 4. Expand **Enroll New Managed Device Agent** under `1. Managed Target Device`.
 5. Enter `local-mac-test.local` as **Expected Device Hostname**, choose **macOS (Zsh / Darwin)**, and click **Generate One-Time Enrollment Token**.
-6. Copy the generated command and run it in **Terminal 3**:
+6. Copy the generated command. It is PowerShell on Windows and a POSIX shell command on macOS and Linux. Run it from the project directory on that device:
    ```bash
-   cd /Users/tawsifjawad/Documents/Work/Cutomer_IT_Support_System
-   AIIT_API_URL=http://127.0.0.1:4000 AIIT_AGENT_HOSTNAME=local-mac-test.local AIIT_ENROLLMENT_TOKEN=enr_... npm run start:agent
+   cd /path/to/AI-Based-Customer-IT-Support
+   AIIT_API_URL='http://127.0.0.1:4000' \
+   AIIT_AGENT_HOSTNAME='local-mac-test.local' \
+   AIIT_ENROLLMENT_TOKEN='enr_...' \
+   npm run start:agent
    ```
+   For a device that is not this computer, set `AIIT_PUBLIC_API_URL` to an address that device can reach before issuing the token. Linux login startup is `apps/desktop/linux/install-aiit.sh`. Windows logon startup is `apps/desktop/windows/install-aiit.ps1`.
 7. Wait for `"event":"DEVICE_AGENT_RUNNING"`.
 
 ### Step 6 & Step 7: Verify Device Online in Terminal & Automation

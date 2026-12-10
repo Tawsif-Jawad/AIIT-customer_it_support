@@ -68,7 +68,7 @@
               '<form id="term-enroll-form" style="margin-top:0.75rem;">' +
                 '<div class="form-group">' +
                   '<label for="term-enroll-hostname">Expected Device Hostname</label>' +
-                  '<input id="term-enroll-hostname" required placeholder="e.g. macbook-it-test.local" />' +
+                  '<input id="term-enroll-hostname" required placeholder="e.g. macbook-01.local, DESKTOP-01, or lab-linux-01" />' +
                 '</div>' +
                 '<div class="form-group">' +
                   '<label for="term-enroll-platform">Operating System</label>' +
@@ -233,13 +233,11 @@
         cmdPre.style.marginTop = '6px';
         cmdPre.style.whiteSpace = 'pre-wrap';
         cmdPre.style.wordBreak = 'break-all';
-        cmdPre.textContent =
-          'AIIT_API_URL=http://127.0.0.1:4000 AIIT_AGENT_HOSTNAME=' +
-          res.tokenRecord.expectedHostname +
-          ' AIIT_ENROLLMENT_TOKEN=' +
-          res.enrollmentToken +
-          ' npm run start:agent';
-        alert.append(title, cmdPre);
+        cmdPre.textContent = res.launch?.command || '';
+        const note = document.createElement('p');
+        note.style.marginTop = '6px';
+        note.textContent = res.launch?.note || '';
+        alert.append(title, cmdPre, note);
         box.append(alert);
         document.getElementById('term-enroll-hostname').value = '';
       } catch (err) {
