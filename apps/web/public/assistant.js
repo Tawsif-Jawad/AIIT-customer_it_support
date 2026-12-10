@@ -620,8 +620,15 @@
     if (busy || !owner || state.submitting) return;
     state.offer = null;
     const combined = state.clarifying ? state.clarifying + '\n' + text : text;
-    const history = state.messages.slice(-12).map(item => ({ role: item.user ? 'user' : 'assistant', text: String(item.text).slice(0, 2000) }))
-      .filter(turn => turn.text.trim());
+    // An AIIT turn carries the Tier 1 drawer it showed, so a follow-up is answered consistently with that measurement.
+    const history = state.messages.slice(-12).map(item => {
+      const turn = { role: item.user ? 'user' : 'assistant', text: String(item.text).slice(0, 2000) };
+      const report = !item.user && item.ai && item.ai.diagnosticReport;
+      if (report && typeof report.text === 'string' && report.text.trim()) {
+        turn.report = { title: String(report.title || '').slice(0, 160), text: report.text.slice(0, 1600) };
+      }
+      return turn;
+    }).filter(turn => turn.text.trim());
     add(text, true);
     save();
     // Inside an open request the conversation continues with AIIT; it never starts a second request.

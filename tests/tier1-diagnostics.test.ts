@@ -615,6 +615,10 @@ test('Ask AIIT runs Tier 1 diagnostics outside the model, offline, with repairAu
   const why = await ask('Why my network dns did not answer?', { history: dnsHistory });
   assert.equal(why.data.aiRuntime.provider, 'gemini-runtime');
   assert.equal(why.data.diagnosticReport, undefined);
+  // The AIIT turn may carry the drawer it showed; the API accepts it and still answers through the model.
+  const withReport = await ask('Why my network dns did not answer?', { history: [dnsHistory[0], { ...dnsHistory[1], report: { title: 'DNS check: acme-mail.com', text: 'System DNS (103.248.12.62): FAILED (EREFUSED)\nPublic DNS (1.1.1.1, 8.8.8.8): OK' } }] });
+  assert.equal(withReport.status, 200);
+  assert.equal(withReport.data.aiRuntime.provider, 'gemini-runtime');
   const again = await ask('Check again', { history: dnsHistory });
   assert.equal(again.data.intent, 'TIER1_DIAGNOSTIC');
   assert.equal(again.data.diagnosticReport.probe, 'diag.network.dns_troubleshoot');
@@ -829,7 +833,14 @@ test('runDnsTroubleshoot retries once on public DNS when the system resolver fai
   assert.deepEqual(calls, ['public:A']);
   const answer = composeDns(recovered, 'en');
   assert.match(answer.diagnosticReport.text, /^System DNS: FAILED \(EREFUSED\)\nPublic DNS \(1\.1\.1\.1, 8\.8\.8\.8\): OK\n/);
-  assert.match(answer.answer, /DNS for upstra\.com looks healthy.*Your network's DNS server did not answer, so I checked with public DNS instead/);
+  assert.match(answer.answer, /DNS for upstra\.com looks healthy.*Your network's DNS server refused the query \(EREFUSED\), so I checked with public DNS instead/);
+  // With the system servers known, the answer names the exact primary server and its code.
+  const named = composeDns({ ...recovered, systemServers: ['103.248.12.62', '8.8.8.8', '1.1.1.1'] }, 'en');
+  assert.match(named.answer, /Your primary network DNS server \(103\.248\.12\.62\) refused the query \(EREFUSED\), so I checked with public DNS instead/);
+  assert.match(named.diagnosticReport.text, /^System DNS \(103\.248\.12\.62, 8\.8\.8\.8, 1\.1\.1\.1\): FAILED \(EREFUSED\)$/m);
+  assert.match(composeDns({ ...recovered, systemServers: ['103.248.12.62'] }, 'bn').answer, /প্রধান নেটওয়ার্ক DNS সার্ভার \(103\.248\.12\.62\).*\(EREFUSED\)/);
+  const servfail = composeDns({ ...recovered, systemError: 'ESERVFAIL', systemServers: ['10.0.0.1'] }, 'en');
+  assert.match(servfail.answer, /primary network DNS server \(10\.0\.0\.1\) failed \(ESERVFAIL\)/);
   assert.match(answer.diagnosticReport.text, /^AAAA \([\d.]+ ms\): none$/m, 'NODATA is an answer, not a failure: no code');
 
   // A working system resolver never touches the fallback.

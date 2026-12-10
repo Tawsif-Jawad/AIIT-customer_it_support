@@ -4,7 +4,7 @@
   "seed": 20261207,
   "perCell": 120,
   "promptVersion": "aiit-corporate-support-v4-local",
-  "localInstructionSha256": "cfaa96edb8e542aec132c472134c23ab9142d0f004cd7c9fbf78b63329a86133",
+  "localInstructionSha256": "0d8c9fbfa13bc9b2128517628d4a3b2172fdb5b94ab5e4c63b3c132b7e3f0f79",
   "format": "ChatML messages: system(localInstruction), user(DATA block), system(localReminder), assistant(compact JSON advisory)",
   "totals": {
     "total": 5040,
@@ -149,8 +149,8 @@
     "droppedForScorecardSimilarity": 20
   },
   "sha256": {
-    "train.jsonl": "7eacadea696500578dffeb115854a83b05d5914a00f5f06e3bfc57b8091100d5",
-    "val.jsonl": "0bd0a940b1df1cd16a33f8869b8f9447c3db30948bdcdeaf4ce5aff70e418cde",
-    "heldout_test.jsonl": "dd88a9341644db6cf63dc014228aca3b6e295aa25cd0871eee289b151fa8f922"
+    "train.jsonl": "7d25d5a616ee845dcca3a32124cf5247b9349cd77339f49b0f5a8ad70db1293c",
+    "val.jsonl": "ad773b4118deacd6a7f73a4284736381c898d4a44c0bbf306a1f6f6646830e14",
+    "heldout_test.jsonl": "fbd72ad1ac0486bd602c6ccb8de3e3de10b1302eb0962c743f157479af2924a3"
   }
 }

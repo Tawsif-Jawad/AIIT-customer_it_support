@@ -205,8 +205,15 @@ export function composeDns(report: DnsTroubleshootReport, lang: Lang): Tier1Answ
       `AIIT সার্ভার থেকে ${report.domain}-এর DNS lookup ব্যর্থ হয়েছে। DNS দেখার জন্য আইটি সাপোর্ট অনুরোধ খুলুন।`),
   }[report.verdict];
   const viaPublic = report.resolvedVia === 'public-fallback';
-  const note = viaPublic ? pick(lang, ' Your network\'s DNS server did not answer, so I checked with public DNS instead; if websites fail to open for you, open an IT Support request.',
-    ' আপনার নেটওয়ার্কের DNS সার্ভার সাড়া দেয়নি, তাই পাবলিক DNS দিয়ে পরীক্ষা করেছি; ওয়েবসাইট না খুললে আইটি সাপোর্ট অনুরোধ খুলুন।') : '';
+  // Name the exact primary server and code when known: "refused the query (EREFUSED)" says more than "did not answer".
+  const primary = report.systemServers?.[0] ?? null;
+  const code = report.systemError ?? 'ERROR';
+  const failed = code === 'EREFUSED' ? pick(lang, `refused the query (${code})`, `কোয়েরি প্রত্যাখ্যান করেছে (${code})`) : pick(lang, `failed (${code})`, `ব্যর্থ হয়েছে (${code})`);
+  const note = !viaPublic ? '' : primary
+    ? pick(lang, ` Your primary network DNS server (${primary}) ${failed}, so I checked with public DNS instead; if websites fail to open for you, open an IT Support request.`,
+      ` আপনার প্রধান নেটওয়ার্ক DNS সার্ভার (${primary}) ${failed}, তাই পাবলিক DNS দিয়ে পরীক্ষা করেছি; ওয়েবসাইট না খুললে আইটি সাপোর্ট অনুরোধ খুলুন।`)
+    : pick(lang, ` Your network's DNS server ${failed}, so I checked with public DNS instead; if websites fail to open for you, open an IT Support request.`,
+      ` আপনার নেটওয়ার্কের DNS সার্ভার ${failed}, তাই পাবলিক DNS দিয়ে পরীক্ষা করেছি; ওয়েবসাইট না খুললে আইটি সাপোর্ট অনুরোধ খুলুন।`);
   return {
     answer: `${answer}${note}`, escalate: report.verdict === 'SLOW_LOOKUP' || report.verdict === 'LOOKUP_FAILED',
     severity: report.verdict === 'HEALTHY' ? 'LOW' : 'MEDIUM', confirmedFacts: [`DNS ${report.domain}: ${report.verdict}`],

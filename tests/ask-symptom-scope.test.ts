@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { emptyQuestion, polishAdvisory } from '../packages/connectors/src/advisory-polish.ts';
+import { localInstruction } from '../packages/connectors/src/local-llm-http.ts';
 import { conversationPayload, scopeScanToSymptom, supportSystemInstruction } from '../packages/connectors/src/support-prompt.ts';
 import type { SupportAdvisory } from '../packages/shared/src/ai-orchestrator-contract.ts';
 import type { DeviceRootCauseSnapshot } from '../packages/shared/src/root-cause-telemetry.ts';
@@ -90,4 +91,21 @@ test('polishAdvisory drops the generic clarifying banner under a complete SELF_H
 test('NEEDS_CLARIFICATION still falls back to the neutral question when stripping empties it', () => {
   const polished = polishAdvisory(advisory('NEEDS_CLARIFICATION', 'CHECK_DISK_SPACE'), context);
   assert.equal(polished.clarifyingQuestion, emptyQuestion.banglish);
+});
+
+test('a follow-up carries the earlier Tier 1 report into the prompt, with the do-not-contradict rule', () => {
+  const report = { title: 'DNS check: google.com', text: 'Verdict: HEALTHY\nSystem DNS (103.248.12.62, 8.8.8.8): FAILED (EREFUSED)\nPublic DNS (1.1.1.1, 8.8.8.8): OK\nA (12.1 ms): 142.250.1.1' };
+  const text = conversationPayload({
+    requestId: 'req-follow', sbuCode: 'SBU-TECH', message: 'Why my network dns did not answer?', evidence: [], deviceScans: [scan()],
+    history: [{ role: 'user', text: 'Investigate the system DNS failure' }], priorDiagnostics: [report],
+  } as Parameters<typeof conversationPayload>[0], 'en', 600, { maxPromptChars: 60_000 });
+  assert.ok(text);
+  const body = (JSON.parse(text) as { contents: { parts: { text: string }[] }[] }).contents[0]!.parts[0]!.text;
+  const data = JSON.parse(body.slice(body.indexOf('{'))) as { earlierDiagnostics: { title: string; lines: string[] }[] };
+  assert.deepEqual(data.earlierDiagnostics, [{ title: 'DNS check: google.com', lines: report.text.split('\n') }]);
+  assert.match(supportSystemInstruction, /EARLIER DIAGNOSTICS:.*never contradict a specific failure/);
+  assert.match(localInstruction, /earlierDiagnostics.*never contradict/);
+
+  const none = conversationPayload({ requestId: 'req-none', sbuCode: 'SBU-TECH', message: 'What is DNS?', evidence: [], history: [] } as Parameters<typeof conversationPayload>[0], 'en', 600, { maxPromptChars: 60_000 });
+  assert.ok(none && !none.includes('earlierDiagnostics\\":'), 'no report, no field');
 });

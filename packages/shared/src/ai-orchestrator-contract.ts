@@ -95,7 +95,9 @@ export const supportAdvisoryProviderSchema = {
   },
 } as const;
 
-export interface ConversationTurn { role: 'user' | 'assistant'; text: string }
+/** A Tier 1 drawer shown with an earlier AIIT turn (title + plain lines), so a follow-up is answered consistently with it. */
+export interface PriorDiagnosticReport { title: string; text: string }
+export interface ConversationTurn { role: 'user' | 'assistant'; text: string; report?: PriorDiagnosticReport }
 
 /** One retrieved passage, already filtered to the requester's business unit. */
 export interface KnowledgeEvidence {
@@ -142,6 +144,8 @@ export interface ConversationRequest {
   diagnostics?: EndpointDiagnosticEvidence[];
   /** The employee's app language, used to answer romanized Bangla in a clear script on small local models. */
   uiLanguage?: 'en' | 'bn';
+  /** Tier 1 reports shown earlier in this conversation (newest last, at most 2), kept even when AIIT turns are dropped. */
+  priorDiagnostics?: PriorDiagnosticReport[];
 }
 
 export const aiFailureCodes = [
@@ -299,6 +303,8 @@ export function sanitizeForModel(input: string, limit: number): string {
 export const conversationTurnSchema = z.strictObject({
   role: z.enum(['user', 'assistant']),
   text: z.string().trim().min(1).max(2000),
+  /** The Tier 1 drawer shown with an AIIT turn (ignored on employee turns). Untrusted like all history. */
+  report: z.strictObject({ title: z.string().trim().max(160), text: z.string().trim().min(1).max(1600) }).optional(),
 });
 export const conversationRequestBodySchema = z.strictObject({
   message: z.string().trim().min(2).max(2000),

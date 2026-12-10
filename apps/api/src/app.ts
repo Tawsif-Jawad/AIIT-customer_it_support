@@ -4703,11 +4703,14 @@ export function createServer<Store extends RequestStore>(
     const diagnostics = diagnosis
       ? scans.length ? [] : ownDeviceAlertEvidence(state.managedDevices ?? [], user, Date.now(), 120_000)
       : endpointDiagnostics(state, user, input.ticketId, id => terminalService.assessStorageEvidence(state, id));
+    // Earlier Tier 1 drawers survive even when AIIT turns are dropped below, so the model cannot contradict them.
+    const priorDiagnostics = input.history.flatMap(turn => turn.role === 'assistant' && turn.report ? [turn.report] : []).slice(-2);
     const request: ConversationRequest = {
       requestId: newAIRequestId(), sbuCode: user.sbuCode, message: input.message, history: diagnosis ? input.history.filter(turn => turn.role === 'user') : input.history,
       categoryHint: input.categoryHint ?? null, evidence: retrieval.evidence, diagnostics,
       ...(diagnosis ? { deviceScans: scans } : {}),
       ...(input.uiLanguage ? { uiLanguage: input.uiLanguage } : {}),
+      ...(priorDiagnostics.length ? { priorDiagnostics } : {}),
     };
     return { request, deviceScanBindings: bindings };
   }
