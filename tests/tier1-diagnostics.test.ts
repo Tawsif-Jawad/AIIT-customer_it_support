@@ -942,10 +942,12 @@ test('explanatory, how-to and "why did it fail" follow-ups go to the AI brain fo
     ['net slow kivabe thik korbo', networkTurn],
     ['ইন্টারনেট কিভাবে দ্রুত করব?', networkTurn],
   ];
+  const whyAboutResult = new Set(['Why my network dns did not answer?', 'Why was port 587 blocked?', 'Why did the speed test time out?']);
   for (const [message, history] of toModel) {
     assert.equal(planTier1(message, history, {}), null, `${message} (after: ${history[0]})`);
-    assert.equal(planTier1(message, [], {}), null, `${message} (first turn)`);
-    assert.ok(isExplanatoryAsk(message), message);
+    assert.ok(isExplanatoryAsk(message, true), message);
+    // Concept and how-to questions go to the model on any turn; a "why" about a result needs an earlier turn.
+    if (!whyAboutResult.has(message)) assert.equal(planTier1(message, [], {}), null, `${message} (first turn)`);
   }
 
   const toProbe: [string, string[], string][] = [
@@ -974,4 +976,20 @@ test('explanatory, how-to and "why did it fail" follow-ups go to the AI brain fo
   assert.equal(planTier1('Check again', [], {}), null, 'nothing to re-run');
   assert.ok(!isExplanatoryAsk('Why did it fail? check again'), 'an explicit re-test wins');
   assert.equal(planTier1('Why did it fail? check again', dnsTurn, {})?.topic, 'dns');
+});
+
+test('"why" follow-ups need an earlier turn and no check ask; symptom "why" questions still probe', () => {
+  const network = { topic: 'network', domain: null, mailHost: null };
+  assert.deepEqual(planTier1('Check why my internet is slow?'), network);
+  assert.deepEqual(planTier1('Why my internet is slow?'), network);
+  assert.deepEqual(planTier1('Why my Wi-Fi drops?'), network);
+  assert.deepEqual(planTier1('Why my Wi-Fi drops?', ['Why is my internet slow?']), network, 'a symptom word is not a result question');
+  assert.deepEqual(planTier1('Check why my internet is slow?', ['What is jitter?']), network);
+  assert.equal(planTier1("Why my network's DNS server did not answer?", ['Investigate the system dns failure']), null);
+  assert.equal(planTier1('Why was port 587 blocked?', ['Check mail smtp.acme-mail.com']), null);
+  assert.equal(planTier1('Why did the speed test time out?', ['Check my internet speed']), null);
+  assert.equal(planTier1('Why did the DNS check fail?', ['Investigate the system dns failure']), null, '"the DNS check" is a noun, not an ask');
+  assert.equal(planTier1('Investigate why my DNS server did not answer', ['Investigate the system dns failure'])?.topic, 'dns', 'an explicit check ask runs the probe');
+  assert.ok(!isExplanatoryAsk('Why did the speed test time out?'), 'no earlier turn: not a follow-up');
+  assert.ok(isExplanatoryAsk('What does EREFUSED mean?') && isExplanatoryAsk('How do I change my DNS server?'), 'concept and how-to on any turn');
 });

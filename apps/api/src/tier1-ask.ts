@@ -28,14 +28,22 @@ const conceptAsk = new RegExp(`\\bwhat\\s+does\\b[^?]*\\bmean\\b|^\\s*what(?:'s|
 /** "How do I / how can I / how to <fix|change|...>", কিভাবে, kivabe. */
 const howToAsk = /\bhow\s+(?:do|can|could|should|would)\s+(?:i|we|you)\b[^?]*\b(?:fix|change|configure|set|setup|switch|add|install|reduce|improve|restart|enable|disable|remove|connect|reset|update|use|lower)\b|\bhow\s+to\s+(?:fix|change|configure|set|setup|switch|add|install|reduce|improve|restart|enable|disable|remove|connect|reset|update|use|lower)\b|কিভাবে|কীভাবে|\b(?:kivabe|kibhabe|kibabe|kemne)\b/i;
 /** A "why" about a result already shown ("why did / why was / why my ... fail"), not a first report ("why is my internet slow?"). */
-const whyFollowUp = /\bwhy\s+(?:did|does|do|was|were|my|the|it|this|that)\b[^?]*?\b(?:not\s+answer\w*|answer\w*|fail\w*|refus\w*|block\w*|time[sd]?\s*out|timeout|stop\w*|say\w*|show\w*|drop\w*|slow\w*|high|low)\b/i;
+// Only result words: "why my Wi-Fi drops / internet is slow" is a symptom report and still runs the probe.
+const whyFollowUp = /\bwhy\s+(?:did|does|do|was|were|my|the|it|this|that)\b[^?]*?\b(?:not\s+answer\w*|answer\w*|fail\w*|refus\w*|block\w*|time[sd]?\s*out|timeout|say\w*|show\w*)\b/i;
+/** The employee asks to run a check ("check why ...", "investigate ..."). "the speed test" / "the DNS check" are nouns, not asks. */
+const runCheckAsk = /(?<!\b(?:the|that|this|a|speed|dns|mail|email|network|printer|audio|ping)\s)\b(?:check|investigate|diagnos\w*|test|probe|measure)\b|চেক|পরীক্ষা/i;
 /** An explicit re-run of the last check. */
 const retestAsk = /\b(?:check|test|run|try|scan|probe)\s+(?:it\s+|that\s+|this\s+)?again\b|\bre-?(?:test|run|check)\b|আবার\s*(?:চেক|পরীক্ষা)/i;
 
-/** True for conceptual, how-to and "why did that fail" questions: the model answers those with the conversation. */
-export function isExplanatoryAsk(message: string): boolean {
+/**
+ * True for conceptual and how-to questions on any turn, and for "why did that fail" questions about a result
+ * already shown (only with an earlier turn, and not when the employee asks to run a check). The model answers these.
+ */
+export function isExplanatoryAsk(message: string, hasHistory = false): boolean {
   const text = message.normalize('NFC');
-  return !retestAsk.test(text) && (conceptAsk.test(text) || howToAsk.test(text) || whyFollowUp.test(text));
+  if (retestAsk.test(text)) return false;
+  if (conceptAsk.test(text) || howToAsk.test(text)) return true;
+  return hasHistory && !runCheckAsk.test(text) && whyFollowUp.test(text);
 }
 
 /** The standard public name for a DNS check when the employee named none. */
@@ -59,7 +67,7 @@ export function planTier1(message: string, history: string[] = [], env: NodeJS.P
   const text = message.normalize('NFC');
   if (!text.trim() || text.length > 600 || accountWords.test(text)) return null;
   // Explanations and how-tos go to the model for every topic, and earlier turns never turn them into a probe.
-  if (isExplanatoryAsk(text)) return null;
+  if (isExplanatoryAsk(text, history.length > 0)) return null;
   // "Check again" re-runs the most recent check the employee asked for, with that turn's own context.
   if (retestAsk.test(text) && !symptomOf(text) && !domainsIn(text).length) {
     for (let index = history.length - 1; index >= 0; index -= 1) {
