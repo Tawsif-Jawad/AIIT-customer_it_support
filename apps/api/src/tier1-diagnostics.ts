@@ -184,6 +184,8 @@ export interface DnsResolverLike {
   resolve6(host: string): Promise<string[]>;
   resolveMx(host: string): Promise<{ exchange: string; priority: number }[]>;
   resolveTxt(host: string): Promise<string[][]>;
+  /** The configured nameservers (node:dns Resolver has it; injected test resolvers may not). */
+  getServers?(): string[];
 }
 
 type Lookup<T> = { ok: boolean; ms: number | null; values: T[]; error: string | null };
@@ -198,6 +200,8 @@ export interface DnsTroubleshootReport {
   resolvedVia: 'system' | 'public-fallback';
   /** The system resolver's error (e.g. EREFUSED) when the fallback was used. */
   systemError: string | null;
+  /** The system resolver's configured nameservers (IP literals only, at most 6), or [] when unknown. */
+  systemServers: string[];
 }
 
 const DNS_TIMEOUT_MS = 3000;
@@ -242,11 +246,15 @@ export async function runDnsTroubleshoot(domain: string, deps: { resolver?: DnsR
   if (!host) throw new Tier1ProbeRefused('INVALID_HOSTNAME');
   if (!deps.resolver && offlineTest()) throw new Tier1ProbeRefused('OFFLINE_TEST_MODE');
   const now = deps.now ?? (() => performance.now());
-  const system = await dnsLookups(host, deps.resolver ?? newResolver(), now);
+  const primary = deps.resolver ?? newResolver();
+  let systemServers: string[] = [];
+  try { systemServers = (primary.getServers?.() ?? []).map(server => server.replace(/^\[(.+)\](?::\d+)?$/, '$1').replace(/^([\d.]+):\d+$/, '$1'))
+    .filter(server => isIP(server) !== 0).slice(0, 6); } catch { systemServers = []; }
+  const system = { ...await dnsLookups(host, primary, now), systemServers };
   const fallback = deps.fallbackResolver ?? (deps.resolver ? null : newResolver(PUBLIC_DNS_FALLBACK));
   if (system.verdict !== 'LOOKUP_FAILED' || !fallback) return system;
   const viaPublic = await dnsLookups(host, fallback, now);
-  return { ...viaPublic, resolvedVia: 'public-fallback', systemError: system.a.error ?? system.mx.error ?? 'ERROR' };
+  return { ...viaPublic, resolvedVia: 'public-fallback', systemError: system.a.error ?? system.mx.error ?? 'ERROR', systemServers };
 }
 
 async function dnsLookups(host: string, resolver: DnsResolverLike, now: () => number): Promise<DnsTroubleshootReport> {
@@ -270,7 +278,7 @@ async function dnsLookups(host: string, resolver: DnsResolverLike, now: () => nu
     probe: 'diag.network.dns_troubleshoot', domain: host, a, aaaa, mx, txt,
     spf: { present: !!spf, record: spf ? spf.slice(0, 255) : null },
     dmarc: { present: !!dmarc, policy: dmarc ? /\bp=(none|quarantine|reject)\b/i.exec(dmarc)?.[1]?.toLowerCase() ?? null : null, ms: dmarcRaw.ms },
-    verdict, resolvedVia: 'system', systemError: null,
+    verdict, resolvedVia: 'system', systemError: null, systemServers: [],
   };
 }
 

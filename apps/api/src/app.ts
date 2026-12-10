@@ -72,7 +72,7 @@ import { NotificationQueueProcessor } from './queue.ts';
 import { authDiagnostic, integrationDiagnostics } from './integration-diagnostics.ts';
 import { gatherDeviceScans, gatherPeerNetworks, isDeviceDiagnosisIntent } from './device-root-cause.ts';
 import { symptomOf } from '../../../packages/connectors/src/advisory-polish.ts';
-import { composeDns, composeMail, composePeripheral, composeSlowInternet, composeSpeedTest, planTier1, tier1Language, type Tier1Answer } from './tier1-ask.ts';
+import { composeDns, composeMail, domainsIn, composePeripheral, composeSlowInternet, composeSpeedTest, planTier1, tier1Language, type Tier1Answer } from './tier1-ask.ts';
 import {
   diagnosePrinterOrAudio, diagnoseSlowInternet, MAIL_PORTS, MX_PORTS, runDnsTroubleshoot, runInternetSpeedTest, runMailPortBottleneck, Tier1ProbeRefused,
   type DnsResolverLike, type HostLookup, type PortProbe, type SpeedTestReport, type SpeedTestRunner,
@@ -4563,7 +4563,10 @@ export function createServer<Store extends RequestStore>(
   /** A pure device reading question, unless it names a domain to check ("check DNS for acme.com" is a DNS probe). */
   function readingFocus(message: string) {
     const topic = planTier1(message)?.topic;
-    return topic === 'dns' || topic === 'email' || topic === 'speed' ? null : detectDeviceMetricFocus(message);
+    if (topic === 'email' || topic === 'speed') return null;
+    // "What is my DNS now?" stays a device reading; "check DNS for acme.com" or "investigate the DNS failure" is a probe.
+    if (topic === 'dns') return domainsIn(message).length ? null : detectDeviceMetricFocus(message);
+    return detectDeviceMetricFocus(message);
   }
 
   type Tier1Planned = { userId: string; digest: string; plan: NonNullable<ReturnType<typeof planTier1>>; lang: 'en' | 'bn' };

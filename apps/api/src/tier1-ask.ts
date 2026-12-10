@@ -21,6 +21,9 @@ const mailCheck = /\b(?:check|test|verify|diagnos\w*|status|health|probe|inspect
 const accountWords = /\b(?:password|passcode|sign[- ]?in|log[- ]?in|account|permission|access|unlock|locked|mfa|otp)\b|পাসওয়ার্ড|অ্যাকাউন্ট/i;
 const fileExtension = /\.(?:pdf|docx?|xlsx?|pptx?|txt|csv|png|jpe?g|gif|zip|exe|msi|dmg|pkg|json|log|html?)$/i;
 
+/** The standard public name for a DNS check when the employee named none. */
+export const DEFAULT_DNS_PROBE_DOMAIN = 'google.com';
+
 /** Public domains named in the message: bare hostnames and the domain part of email addresses. */
 export function domainsIn(text: string): string[] {
   // Blank out the local part of email addresses first: "tawsif.jawad@upstra.com" names upstra.com, not tawsif.jawad.
@@ -42,7 +45,14 @@ export function planTier1(message: string, history: string[] = [], env: NodeJS.P
   const domains = domainsIn(text);
   const mailHost = domains.find(host => /^(?:smtp|mail|imap|outlook|exchange|mx\d*)\./.test(host)) ?? null;
   const domain = domains.find(host => host !== mailHost) ?? (mailHost ? mailHost.split('.').slice(1).join('.') : null);
-  if (/\bdns\b|ডিএনএস/i.test(text) && domain) return { topic: 'dns', domain, mailHost: null };
+  // An explicit DNS ask always runs the DNS check (never the Wi-Fi / gateway diagnosis). The name to test is the one in
+  // this message, else the most recent one the employee named earlier ("investigate the system DNS failure" right after
+  // checking upstra.com), else the corporate mail domain, else google.com as a standard public probe.
+  if (/\bdns\b|ডিএনএস/i.test(text)) {
+    const earlier = [...history].reverse().map(turn => domainsIn(turn)[0]).find(Boolean) ?? null;
+    const target = domain ?? earlier ?? validatePublicHostname(env.AIIT_CORPORATE_MAIL_DOMAIN ?? '') ?? DEFAULT_DNS_PROBE_DOMAIN;
+    return { topic: 'dns', domain: target, mailHost: null };
+  }
   if (speedTestAsk.test(text)) return { topic: 'speed', domain: null, mailHost: null };
   // A problem or an explicit check runs the mail probe, but only with a domain or mail host to test; how-to questions
   // ("how do I change my email signature?") name neither and go to the model.
@@ -132,16 +142,21 @@ function dnsLines(report: DnsTroubleshootReport, lang: Lang): string[] {
   const failure = (item: { ok: boolean; error: string | null }) => !item.ok && item.error ? ` (${item.error})` : '';
   const list = (values: string[], item: { ok: boolean; error: string | null }) =>
     values.length ? values.slice(0, 3).join(', ') : `${pick(lang, 'none', 'নেই')}${failure(item)}`;
+  const viaPublic = report.resolvedVia === 'public-fallback';
+  const servers = (report.systemServers ?? []).length ? ` (${report.systemServers.join(', ')})` : '';
+  // Without the fallback, the lookups below are the system resolver's own result.
+  const systemFailed = viaPublic || report.verdict === 'LOOKUP_FAILED';
+  const systemCode = viaPublic ? report.systemError : report.a.error ?? report.mx.error;
+  const status = (failed: boolean, code: string | null) => failed ? `${pick(lang, 'FAILED', 'ব্যর্থ')} (${code ?? 'ERROR'})` : 'OK';
   return [
+    `${pick(lang, 'System DNS', 'সিস্টেম DNS')}${servers}: ${status(systemFailed, systemCode)}`,
+    ...(viaPublic ? [`${pick(lang, 'Public DNS', 'পাবলিক DNS')} (${PUBLIC_DNS_FALLBACK.join(', ')}): ${status(report.verdict === 'LOOKUP_FAILED', report.a.error ?? report.mx.error)}`] : []),
     `A (${ms(report.a.ms)}): ${list(report.a.values, report.a)}`,
     `AAAA (${ms(report.aaaa.ms)}): ${list(report.aaaa.values, report.aaaa)}`,
     `MX (${ms(report.mx.ms)}): ${list(report.mx.values.map(item => `${item.priority} ${item.exchange}`), report.mx)}`,
     `TXT (${ms(report.txt.ms)}): ${report.txt.values.length} ${pick(lang, 'records', 'টি রেকর্ড')}${failure(report.txt)}`,
     `SPF: ${report.spf.present ? pick(lang, 'present', 'আছে') : pick(lang, 'missing', 'নেই')}`,
     `DMARC: ${report.dmarc.present ? `${pick(lang, 'present', 'আছে')}${report.dmarc.policy ? ` (p=${report.dmarc.policy})` : ''}` : pick(lang, 'missing', 'নেই')}`,
-    ...(report.resolvedVia === 'public-fallback' ? [pick(lang,
-      `Resolver: public DNS (${PUBLIC_DNS_FALLBACK.join(', ')}); the system DNS failed (${report.systemError ?? 'ERROR'})`,
-      `রিজলভার: পাবলিক DNS (${PUBLIC_DNS_FALLBACK.join(', ')}); সিস্টেম DNS ব্যর্থ (${report.systemError ?? 'ERROR'})`)] : []),
   ];
 }
 

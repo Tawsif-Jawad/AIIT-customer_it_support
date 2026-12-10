@@ -516,7 +516,13 @@ test('Ask AIIT runs Tier 1 diagnostics outside the model, offline, with repairAu
   assert.equal(dns.data.diagnosticReport.probe, 'diag.network.dns_troubleshoot');
   assert.match(dns.data.diagnosticReport.text, /MX \([\d.]+ ms\): 10 mx1\.acme-mail\.com/);
   assert.match(dns.data.diagnosticReport.text, /DMARC: present \(p=reject\)/);
-  assert.equal(dns.data.verifyCommand.command, 'dig +short A acme-mail.com && dig +short MX acme-mail.com && dig +short TXT acme-mail.com && dig +short TXT _dmarc.acme-mail.com');
+  assert.equal(dns.data.verifyCommand.command, 'scutil --dns | grep nameserver | head -n 5; nslookup acme-mail.com; nslookup acme-mail.com 8.8.8.8; nslookup acme-mail.com 1.1.1.1; nslookup -type=MX acme-mail.com 8.8.8.8');
+  assert.match(dns.data.diagnosticReport.text, /^System DNS: OK$/m);
+  // A DNS follow-up that names no domain checks the one named earlier in the conversation, not the Wi-Fi.
+  const followUp = await ask('investigate the system DNS failure', { history: [{ role: 'user', text: 'Please check DNS for acme-mail.com' }, { role: 'assistant', text: 'DNS for acme-mail.com looks healthy.' }] });
+  assert.equal(followUp.data.intent, 'TIER1_DIAGNOSTIC');
+  assert.equal(followUp.data.diagnosticReport.probe, 'diag.network.dns_troubleshoot');
+  assert.equal(followUp.data.diagnosticReport.data.domain, 'acme-mail.com');
   // Domain only: the host comes from MX, which receives mail on 25 only, so only 25 is probed and verified.
   const mail = await ask('Email not sending to someone@acme-mail.com');
   assert.equal(mail.data.diagnosticReport.probe, 'diag.mail.port_bottleneck');
@@ -629,10 +635,13 @@ test('verifyCommandForMetric returns the fixed read-only command for every metri
 
 test('verifyCommandForTier1 validates targets and never lets a hostname break out of the command', () => {
   assert.deepEqual(verifyCommandForTier1('diag.network.slow_internet', 'linux')?.command, verifyCommandForMetric('network', 'linux').command);
-  assert.equal(verifyCommandForTier1('diag.network.dns_troubleshoot', 'macos', 'acme-mail.com')?.command,
-    'dig +short A acme-mail.com && dig +short MX acme-mail.com && dig +short TXT acme-mail.com && dig +short TXT _dmarc.acme-mail.com');
+  // DNS: configured servers, then the system DNS vs 8.8.8.8 / 1.1.1.1 for the tested name.
+  assert.equal(verifyCommandForTier1('diag.network.dns_troubleshoot', 'macos', 'upstra.com')?.command,
+    'scutil --dns | grep nameserver | head -n 5; nslookup upstra.com; nslookup upstra.com 8.8.8.8; nslookup upstra.com 1.1.1.1; nslookup -type=MX upstra.com 8.8.8.8');
+  assert.equal(verifyCommandForTier1('diag.network.dns_troubleshoot', 'linux', 'upstra.com')?.command,
+    "grep '^nameserver' /etc/resolv.conf | head -n 5; nslookup upstra.com; nslookup upstra.com 8.8.8.8; nslookup upstra.com 1.1.1.1; nslookup -type=MX upstra.com 8.8.8.8");
   assert.equal(verifyCommandForTier1('diag.network.dns_troubleshoot', 'windows', 'Acme-Mail.com.')?.command,
-    'Resolve-DnsName acme-mail.com -Type A; Resolve-DnsName acme-mail.com -Type MX; Resolve-DnsName _dmarc.acme-mail.com -Type TXT');
+    'nslookup acme-mail.com; nslookup acme-mail.com 8.8.8.8; nslookup acme-mail.com 1.1.1.1; nslookup -type=MX acme-mail.com 8.8.8.8');
   assert.equal(verifyCommandForTier1('diag.mail.port_bottleneck', 'linux', 'smtp.acme-mail.com')?.command, 'nc -vz -w 3 smtp.acme-mail.com 25 465 587 993');
   assert.equal(verifyCommandForTier1('diag.mail.port_bottleneck', 'macos', '93.184.216.34')?.command, 'nc -vz -w 3 93.184.216.34 25 465 587 993');
   assert.equal(verifyCommandForTier1('diag.mail.port_bottleneck', 'windows', 'smtp.acme-mail.com')?.command,
@@ -796,7 +805,7 @@ test('runDnsTroubleshoot retries once on public DNS when the system resolver fai
   assert.equal(recovered.mx.values[0]?.exchange, 'ASPMX.L.GOOGLE.com');
   assert.deepEqual(calls, ['public:A']);
   const answer = composeDns(recovered, 'en');
-  assert.match(answer.diagnosticReport.text, /^Resolver: public DNS \(1\.1\.1\.1, 8\.8\.8\.8\); the system DNS failed \(EREFUSED\)$/m);
+  assert.match(answer.diagnosticReport.text, /^System DNS: FAILED \(EREFUSED\)\nPublic DNS \(1\.1\.1\.1, 8\.8\.8\.8\): OK\n/);
   assert.match(answer.answer, /DNS for upstra\.com looks healthy.*Your network's DNS server did not answer, so I checked with public DNS instead/);
   assert.match(answer.diagnosticReport.text, /^AAAA \([\d.]+ ms\): none$/m, 'NODATA is an answer, not a failure: no code');
 
@@ -804,7 +813,7 @@ test('runDnsTroubleshoot retries once on public DNS when the system resolver fai
   calls.length = 0;
   const direct = await runDnsTroubleshoot('upstra.com', { resolver: resolver({ a: ['34.126.106.66'], mx: [{ exchange: 'mx.upstra.com', priority: 10 }] }), fallbackResolver: publicDns });
   assert.deepEqual([direct.resolvedVia, direct.systemError, calls], ['system', null, []]);
-  assert.doesNotMatch(composeDns(direct, 'en').diagnosticReport.text, /Resolver:/);
+  assert.doesNotMatch(composeDns(direct, 'en').diagnosticReport.text, /Public DNS/);
 
   // When public DNS fails too, the report still says what the system resolver did.
   const both = await runDnsTroubleshoot('upstra.com', { resolver: isp, fallbackResolver: resolver({ a: Object.assign(new Error('x'), { code: 'ESERVFAIL' }),
@@ -814,4 +823,44 @@ test('runDnsTroubleshoot retries once on public DNS when the system resolver fai
 
   // Offline under test: no injected resolver means a refusal, never a real query.
   await assert.rejects(runDnsTroubleshoot('upstra.com', { fallbackResolver: publicDns }), (err: unknown) => err instanceof Tier1ProbeRefused && err.code === 'OFFLINE_TEST_MODE');
+});
+
+test('DNS asks without a domain still run the DNS check: earlier domain, corporate domain, then google.com', () => {
+  assert.deepEqual(planTier1('investigate the system DNS failure', ['My mail is tawsif.jawad@upstra.com. Check my mail'], {}),
+    { topic: 'dns', domain: 'upstra.com', mailHost: null });
+  assert.deepEqual(planTier1('investigate the system DNS failure', [], {}), { topic: 'dns', domain: 'google.com', mailHost: null });
+  assert.deepEqual(planTier1('DNS is failing', [], { AIIT_CORPORATE_MAIL_DOMAIN: 'acme-mail.com' }), { topic: 'dns', domain: 'acme-mail.com', mailHost: null });
+  assert.deepEqual(planTier1('check DNS again', ['check DNS for acme-mail.com', 'now check upstra.com'], {})?.domain, 'upstra.com', 'the most recent domain wins');
+  assert.deepEqual(planTier1('DNS for acme-mail.com please', ['upstra.com'], {})?.domain, 'acme-mail.com', 'this message wins');
+  assert.equal(planTier1('আমার ডিএনএস কাজ করছে না', [], {})?.topic, 'dns');
+  // Never the Wi-Fi / gateway diagnosis, even when the message also sounds like a network complaint.
+  assert.equal(planTier1('internet slow, DNS failing', [], {})?.topic, 'dns');
+  // A plain reading ("what is my DNS now?") is still a device reading, not a probe.
+  assert.equal(detectDeviceMetricFocus('What is my DNS now?'), 'network');
+  assert.equal(detectDeviceMetricFocus('investigate the system DNS failure'), null);
+});
+
+test('composeDns shows the system DNS servers and status next to the public fallback', async () => {
+  const refused = () => Object.assign(new Error('x'), { code: 'EREFUSED' });
+  const isp: DnsResolverLike = { ...resolver({ a: refused(), aaaa: refused(), mx: refused(), txt: refused(), dmarc: refused() }),
+    getServers: () => ['103.248.12.62', '192.168.3.211', '8.8.8.8', '1.1.1.1', '103.248.12.61', '[2001:4860:4860::8888]:53', 'not-an-ip', '9.9.9.9'] };
+  const publicDns = resolver({ a: ['34.126.106.66'], mx: [{ exchange: 'aspmx.l.google.com', priority: 1 }] });
+  const report = await runDnsTroubleshoot('upstra.com', { resolver: isp, fallbackResolver: publicDns });
+  assert.deepEqual(report.systemServers, ['103.248.12.62', '192.168.3.211', '8.8.8.8', '1.1.1.1', '103.248.12.61', '2001:4860:4860::8888'], 'IP literals only, at most 6');
+  const text = composeDns(report, 'en').diagnosticReport.text.split('\n');
+  assert.deepEqual(text.slice(0, 2), [
+    'System DNS (103.248.12.62, 192.168.3.211, 8.8.8.8, 1.1.1.1, 103.248.12.61, 2001:4860:4860::8888): FAILED (EREFUSED)',
+    'Public DNS (1.1.1.1, 8.8.8.8): OK',
+  ]);
+  assert.match(text[2]!, /^A \([\d.]+ ms\): 34\.126\.106\.66$/);
+  assert.ok(text.some(line => /^MX \([\d.]+ ms\): 1 aspmx\.l\.google\.com$/.test(line)));
+  assert.ok(text.some(line => /^SPF: /.test(line)) && text.some(line => /^DMARC: /.test(line)));
+
+  // Healthy system DNS: OK, and no public line.
+  const ok = await runDnsTroubleshoot('upstra.com', { resolver: { ...publicDns, getServers: () => ['192.168.1.1'] }, fallbackResolver: publicDns });
+  assert.deepEqual(composeDns(ok, 'en').diagnosticReport.text.split('\n').slice(0, 2)[0], 'System DNS (192.168.1.1): OK');
+  assert.doesNotMatch(composeDns(ok, 'en').diagnosticReport.text, /Public DNS/);
+  // No fallback available: the system line carries the failure code itself.
+  const alone = await runDnsTroubleshoot('upstra.com', { resolver: isp });
+  assert.match(composeDns(alone, 'bn').diagnosticReport.text, /^সিস্টেম DNS \(103\.248\.12\.62, .*\): ব্যর্থ \(EREFUSED\)$/m);
 });

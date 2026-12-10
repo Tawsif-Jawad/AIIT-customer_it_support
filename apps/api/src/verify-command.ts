@@ -96,9 +96,10 @@ export function verifyCommandForTier1(probe: string, platform: VerifyPlatform = 
     case 'diag.network.dns_troubleshoot': {
       const host = safeHost(target, false);
       if (!host) return null;
-      return { label: `Look up the DNS records for ${host}`, platform: os, command: unix
-        ? `dig +short A ${host} && dig +short MX ${host} && dig +short TXT ${host} && dig +short TXT _dmarc.${host}`
-        : `Resolve-DnsName ${host} -Type A; Resolve-DnsName ${host} -Type MX; Resolve-DnsName _dmarc.${host} -Type TXT` };
+      // Configured servers first, then the same name through the system DNS and through 8.8.8.8 / 1.1.1.1 side by side.
+      const compare = `nslookup ${host}; nslookup ${host} 8.8.8.8; nslookup ${host} 1.1.1.1; nslookup -type=MX ${host} 8.8.8.8`;
+      const servers = os === 'macos' ? 'scutil --dns | grep nameserver | head -n 5; ' : os === 'linux' ? "grep '^nameserver' /etc/resolv.conf | head -n 5; " : '';
+      return { label: `Compare your DNS servers with public DNS for ${host}`, platform: os, command: `${servers}${compare}` };
     }
     case 'diag.mail.port_bottleneck': {
       const host = safeHost(target, true);
