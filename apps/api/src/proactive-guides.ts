@@ -6,7 +6,8 @@
  * same id in the store wins), so existing JSON and PostgreSQL data get them without a data migration.
  * Guidance is read-only and plain-language: no command runs, nothing is deleted, repairAuthorized stays false.
  */
-import type { KnowledgeArticle, ManagedDevice, User } from '../../../packages/shared/src/index.ts';
+import type { KnowledgeArticle, ManagedDevice } from '../../../packages/shared/src/index.ts';
+import { telemetryOwner, type DeviceViewer } from './diagnostic-device.ts';
 import type { EndpointMultiSignalHealthState } from '../../../packages/shared/src/terminal-contracts.ts';
 import type { EndpointDiagnosticEvidence } from '../../../packages/shared/src/ai-orchestrator-contract.ts';
 
@@ -67,12 +68,14 @@ const pct = (value: number | undefined) => typeof value === 'number' && Number.i
  * Fresh metrics from the requester's own enrolled devices (same owner and business unit, not revoked).
  * Only numbers and short states; no hostnames, IPs, process paths or service names.
  */
-export function ownDeviceAlertEvidence(devices: ManagedDevice[], user: Pick<User, 'id' | 'sbuId'>, now = Date.now(), maxAgeMs = 30 * 60 * 1000): EndpointDiagnosticEvidence[] {
+export function ownDeviceAlertEvidence(devices: ManagedDevice[], user: DeviceViewer, now = Date.now(), maxAgeMs = 30 * 60 * 1000): EndpointDiagnosticEvidence[] {
   const out: EndpointDiagnosticEvidence[] = [];
   for (const device of devices) {
-    if (device.assignedUserId !== user.id || device.sbuId !== user.sbuId || device.status === 'REVOKED') continue;
+    // The viewer's own devices, or the computer in focus (pinned / this computer) whoever it is assigned to.
+    const owner = telemetryOwner(device, user);
+    if (!owner || device.status === 'REVOKED') continue;
     const health = device.capabilities?.endpointHealth as EndpointMultiSignalHealthState | undefined;
-    if (!health || health.assignedEmployeeId !== user.id || now - health.lastReceivedAtMs > maxAgeMs) continue;
+    if (!health || (health.assignedEmployeeId ?? null) !== owner.id || now - health.lastReceivedAtMs > maxAgeMs) continue;
     const s = health.latestSignals ?? {};
     const open = (health.incidents ?? []).filter(item => item.status === 'OPEN').map(item => item.title).slice(0, 3);
     out.push({

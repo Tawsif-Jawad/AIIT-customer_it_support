@@ -329,7 +329,8 @@ function evaluateNetwork(signal: NetworkHealthSignal, policy: EndpointMonitoring
     employeeSummaryBn:
       'আপনার কম্পিউটারে নেটওয়ার্ক বা ডিএনএস সংযোগে সমস্যা দেখা দিয়েছে। আইটি টিম বিষয়টি দেখছে।',
     technicalSummary: `Network health degraded: ${parts.join(', ') || 'check failed'}.`,
-    metricsSnapshot: { ...signal },
+    // Nearby network names and Outlook's servers stay out of incidents, which IT can read and which are kept.
+    metricsSnapshot: { ...signal, nearbyWifi: undefined, outlookMail: undefined },
     recommendedDiagnostics: ['diag.network.gateway_connectivity', 'diag.network.dns_resolution', 'diag.network.ip_config'],
   };
 }
@@ -1109,7 +1110,8 @@ export function sanitizeSignalsForViewer(
             summary: st.summary,
             cooldownUntil: st.cooldownUntil,
             suppressedByCooldownCount: st.suppressedByCooldownCount,
-            latest: health.latestSignals[kind] ?? null,
+            // Nearby Wi-Fi names can reveal where someone is, and Outlook's servers which mail they use: only the device's owner sees them.
+            latest: kind === 'network' && health.latestSignals.network ? { ...health.latestSignals.network, nearbyWifi: undefined, outlookMail: undefined } : health.latestSignals[kind] ?? null,
           }
         : {}),
     };

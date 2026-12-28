@@ -1,0 +1,485 @@
+{
+  "schema": "aiit.9d-phase-2d2b.native-interruptions/v1",
+  "executedAt": "2026-12-06T06:49:23.725Z",
+  "sourceCommit": "d461658f69ea4677c8455915334b0dd0d0b79b62",
+  "disposableLab": {
+    "labDir": "/tmp/aiit-2d2b-int.iEgbZU",
+    "port": 13972,
+    "protectedPortsUntouched": [
+      13961,
+      13962,
+      13964,
+      13970,
+      13971
+    ],
+    "bootId": "802e646c6235e1c6b49f33150d565aaa",
+    "deviceId": "device-ebd149f0-2fae-45d4-81e9-2a1a807ae72a",
+    "incidentId": "cc1f0b50-16bd-49f5-8156-334db2bdb1ec",
+    "imageManifest": {
+      "kernelSha256": "4eb5c87867473f20f5ce5084c23f3dff587c84327f3fbba0cfe3157133c20c29",
+      "initramfsSha256": "d811f5357ba6baed4be11213962003c21810fd7a98cd4864121da1d0f2c9ec7b",
+      "agentBundleTreeSha256": "3a18fa0faf8b100051b600887d02195f3a40dc7c1cc03de48fac2fe200f9405b",
+      "aiitCommit": "d461658f69ea4677c8455915334b0dd0d0b79b62"
+    },
+    "repairPolicy": {
+      "scopedActivations": [],
+      "highSeverityRepairAllowlist": []
+    }
+  },
+  "tests": {
+    "apiInterruption": {
+      "test": "api_interruption",
+      "verdict": "PASS",
+      "killedAiitPid": 21407,
+      "resumedAiitPid": 21575,
+      "guestAgentPidUnchanged": true,
+      "guestAgentPid": 386,
+      "inFlightDiagnosticJobId": "exec-3082f65c-50d9-4716-aa9d-24e19fd632a8",
+      "inFlightReconciledStatus": "INTERRUPTED_NEEDS_REVIEW",
+      "inFlightAttemptCount": 1,
+      "apiKilledAt": "2026-12-06T06:47:37.034Z",
+      "apiReadyAt": "2026-12-06T06:47:47.618Z",
+      "apiOutageDurationMs": 10055,
+      "resumeStartupMs": 529,
+      "heartbeatRecoveryAfterReadyMs": 1373,
+      "gatewayUpstreamUnavailableCount": 7,
+      "postRecoveryManifest": {
+        "jobId": "exec-9c03c3d1-5968-4456-8350-d0a5c5663b06",
+        "status": "SUCCEEDED",
+        "verified": true,
+        "envelopeSigned": true,
+        "roundTripMs": 2269,
+        "outcome": "NO_ELIGIBLE_FILES",
+        "excluded": {
+          "otherNames": 0,
+          "notRegular": 0,
+          "multiLink": 0,
+          "foreignOwner": 0,
+          "otherDevice": 0,
+          "tooRecent": 8,
+          "overLimit": 0,
+          "unreadable": 0
+        },
+        "manifestDigest": "8d9bd6b52f7bc3179637e753f9e04b803011cb4bd3abce20b3c4c1fc03501fa7"
+      },
+      "reconciliationCounts": {
+        "lastHeartbeatAt": "2026-12-06T12:47:50.96+06:00",
+        "incidentOpenedAudits": 1,
+        "proactiveRoutedAudits": 1,
+        "employeeNotifications": 1,
+        "itNotifications": 1,
+        "totalNotifications": 2,
+        "notificationJobs": 0,
+        "tickets": 2,
+        "repairJobs": 0,
+        "repairDispatches": 0,
+        "interruptedJobs": 1,
+        "runningOrDispatchedJobs": 0,
+        "terminalApprovals": 0
+      }
+    },
+    "networkRelayInterruption": {
+      "test": "network_relay_interruption",
+      "verdict": "PASS",
+      "relaySeveredAt": "2026-12-06T06:47:51.333Z",
+      "relayRestoredAt": "2026-12-06T06:48:36.397Z",
+      "relayOutageDurationMs": 45064,
+      "offlineTransitionMs": 44967,
+      "reconnectRecoveryMs": 6745,
+      "severedActiveStreams": 1,
+      "droppedVsockAttemptsDuringOutage": 22,
+      "gatewayMtlsAcceptedDuringOutage": 0,
+      "gatewayMtlsAcceptedAfterRestore": 1,
+      "offlineExecutionRefusal": {
+        "status": 409,
+        "code": "DEVICE_OFFLINE"
+      },
+      "guestAgentPidUnchanged": true,
+      "incidentIdPreserved": true,
+      "postRecoveryManifest": {
+        "jobId": "exec-00ad97a1-caca-47ce-97da-1f62e77d0175",
+        "status": "SUCCEEDED",
+        "verified": true,
+        "envelopeSigned": true,
+        "roundTripMs": 2222,
+        "outcome": "NO_ELIGIBLE_FILES",
+        "excluded": {
+          "otherNames": 0,
+          "notRegular": 0,
+          "multiLink": 0,
+          "foreignOwner": 0,
+          "otherDevice": 0,
+          "tooRecent": 8,
+          "overLimit": 0,
+          "unreadable": 0
+        },
+        "manifestDigest": "8d9bd6b52f7bc3179637e753f9e04b803011cb4bd3abce20b3c4c1fc03501fa7"
+      },
+      "reconciliationCounts": {
+        "lastHeartbeatAt": "2026-12-06T12:48:55.155+06:00",
+        "incidentOpenedAudits": 1,
+        "proactiveRoutedAudits": 1,
+        "employeeNotifications": 1,
+        "itNotifications": 1,
+        "totalNotifications": 2,
+        "notificationJobs": 0,
+        "tickets": 2,
+        "repairJobs": 0,
+        "repairDispatches": 0,
+        "interruptedJobs": 1,
+        "runningOrDispatchedJobs": 0,
+        "terminalApprovals": 0
+      }
+    },
+    "postgresqlInterruption": {
+      "test": "postgresql_interruption",
+      "verdict": "PASS",
+      "pgStoppedAt": "2026-12-06T06:48:56.473Z",
+      "pgRestartedAt": "2026-12-06T06:49:08.595Z",
+      "pgOutageDurationMs": 12122,
+      "apiHealthRecoveryMs": 382,
+      "heartbeatRecoveryMs": 708,
+      "aiitProcessSurvivedWithoutRestart": true,
+      "aiitPid": 21575,
+      "guestAgentPidUnchanged": true,
+      "pgSystemIdentifierVerified": "7716078935612236711",
+      "duringOutageResponses": {
+        "healthStatus": 503,
+        "healthCode": "PERSISTENCE_FAILURE",
+        "deviceHealthStatus": 503,
+        "executionWriteStatus": 503,
+        "executionWriteCode": "PERSISTENCE_FAILURE",
+        "gatewayForwardedDelta": 17
+      },
+      "incidentIdPreserved": true,
+      "controlFileSha256Verified": "b8fd0cfb4251a24b8a85549a004428e7f650b6faacba0c86c3e7b176528b1474",
+      "postRecoveryManifest": {
+        "jobId": "exec-8535cb08-97c5-4e84-a55b-7fdffd75813b",
+        "status": "SUCCEEDED",
+        "verified": true,
+        "envelopeSigned": true,
+        "roundTripMs": 2223,
+        "outcome": "NO_ELIGIBLE_FILES",
+        "excluded": {
+          "otherNames": 0,
+          "notRegular": 0,
+          "multiLink": 0,
+          "foreignOwner": 0,
+          "otherDevice": 0,
+          "tooRecent": 8,
+          "overLimit": 0,
+          "unreadable": 0
+        },
+        "manifestDigest": "8d9bd6b52f7bc3179637e753f9e04b803011cb4bd3abce20b3c4c1fc03501fa7"
+      },
+      "reconciliationCounts": {
+        "lastHeartbeatAt": "2026-12-06T12:49:23.224+06:00",
+        "incidentOpenedAudits": 1,
+        "proactiveRoutedAudits": 1,
+        "employeeNotifications": 1,
+        "itNotifications": 1,
+        "totalNotifications": 2,
+        "notificationJobs": 0,
+        "tickets": 2,
+        "repairJobs": 0,
+        "repairDispatches": 0,
+        "interruptedJobs": 1,
+        "runningOrDispatchedJobs": 0,
+        "terminalApprovals": 0
+      }
+    }
+  },
+  "authorizationBoundary": {
+    "repairJobsCreated": 0,
+    "repairDispatchesExecuted": 0,
+    "terminalApprovalsCreated": 0,
+    "controlFileSha256Before": "b8fd0cfb4251a24b8a85549a004428e7f650b6faacba0c86c3e7b176528b1474",
+    "controlFileSha256After": "b8fd0cfb4251a24b8a85549a004428e7f650b6faacba0c86c3e7b176528b1474",
+    "controlFileIntact": true
+  },
+  "teardown": {
+    "teardownAt": "2026-12-06T06:49:26.425Z",
+    "labDirRemoved": true,
+    "pgDirRemoved": true,
+    "sockDirRemoved": true,
+    "disposablePortClosed": true,
+    "sysvShmBeforeCount": 1,
+    "sysvShmAfterCount": 1,
+    "sysvShmLeakedCount": 0,
+    "sysvBeforeSegments": [
+      {
+        "id": 65536,
+        "key": "0x08e40faa",
+        "mode": "--rw-------",
+        "owner": "tawsifjawad",
+        "group": "staff"
+      }
+    ],
+    "sysvAfterSegments": [
+      {
+        "id": 65536,
+        "key": "0x08e40faa",
+        "mode": "--rw-------",
+        "owner": "tawsifjawad",
+        "group": "staff"
+      }
+    ],
+    "teardownErrors": []
+  },
+  "timeline": [
+    {
+      "at": "2026-12-06T06:46:56.805Z",
+      "stage": "preflight",
+      "lab": "/tmp/aiit-2d2b-int.iEgbZU",
+      "disposablePort": 13972,
+      "protectedPortsUntouched": [
+        13961,
+        13962,
+        13964,
+        13970,
+        13971
+      ],
+      "sysvBeforeCount": 1
+    },
+    {
+      "at": "2026-12-06T06:47:04.738Z",
+      "stage": "image-built",
+      "buildMs": 5478,
+      "aiitCommit": "d461658f69ea4677c8455915334b0dd0d0b79b62",
+      "treeSha256": "3a18fa0faf8b100051b600887d02195f3a40dc7c1cc03de48fac2fe200f9405b",
+      "kernelSha256": "4eb5c87867473f20f5ce5084c23f3dff587c84327f3fbba0cfe3157133c20c29",
+      "initramfsSha256": "d811f5357ba6baed4be11213962003c21810fd7a98cd4864121da1d0f2c9ec7b"
+    },
+    {
+      "at": "2026-12-06T06:47:06.989Z",
+      "stage": "aiit-started",
+      "publicUrl": "http://127.0.0.1:13972",
+      "aiitPid": 21407,
+      "pgDir": "/tmp/aiit-day5-Uu9xbB",
+      "pgPort": 64813,
+      "pgSystemId": "7716078935612236711",
+      "startupMs": 2250
+    },
+    {
+      "at": "2026-12-06T06:47:35.927Z",
+      "stage": "baseline-ready",
+      "bootId": "802e646c6235e1c6b49f33150d565aaa",
+      "deviceId": "device-ebd149f0-2fae-45d4-81e9-2a1a807ae72a",
+      "incidentId": "cc1f0b50-16bd-49f5-8156-334db2bdb1ec",
+      "controlSha256": "b8fd0cfb4251a24b8a85549a004428e7f650b6faacba0c86c3e7b176528b1474",
+      "baselineCounts": {
+        "lastHeartbeatAt": "2026-12-06T12:47:34.924+06:00",
+        "incidentOpenedAudits": 1,
+        "proactiveRoutedAudits": 1,
+        "employeeNotifications": 1,
+        "itNotifications": 1,
+        "totalNotifications": 2,
+        "notificationJobs": 0,
+        "tickets": 2,
+        "repairJobs": 0,
+        "repairDispatches": 0,
+        "interruptedJobs": 0,
+        "runningOrDispatchedJobs": 0,
+        "terminalApprovals": 0
+      }
+    },
+    {
+      "at": "2026-12-06T06:47:51.306Z",
+      "stage": "test-a-api-interruption",
+      "test": "api_interruption",
+      "verdict": "PASS",
+      "killedAiitPid": 21407,
+      "resumedAiitPid": 21575,
+      "guestAgentPidUnchanged": true,
+      "guestAgentPid": 386,
+      "inFlightDiagnosticJobId": "exec-3082f65c-50d9-4716-aa9d-24e19fd632a8",
+      "inFlightReconciledStatus": "INTERRUPTED_NEEDS_REVIEW",
+      "inFlightAttemptCount": 1,
+      "apiKilledAt": "2026-12-06T06:47:37.034Z",
+      "apiReadyAt": "2026-12-06T06:47:47.618Z",
+      "apiOutageDurationMs": 10055,
+      "resumeStartupMs": 529,
+      "heartbeatRecoveryAfterReadyMs": 1373,
+      "gatewayUpstreamUnavailableCount": 7,
+      "postRecoveryManifest": {
+        "jobId": "exec-9c03c3d1-5968-4456-8350-d0a5c5663b06",
+        "status": "SUCCEEDED",
+        "verified": true,
+        "envelopeSigned": true,
+        "roundTripMs": 2269,
+        "outcome": "NO_ELIGIBLE_FILES",
+        "excluded": {
+          "otherNames": 0,
+          "notRegular": 0,
+          "multiLink": 0,
+          "foreignOwner": 0,
+          "otherDevice": 0,
+          "tooRecent": 8,
+          "overLimit": 0,
+          "unreadable": 0
+        },
+        "manifestDigest": "8d9bd6b52f7bc3179637e753f9e04b803011cb4bd3abce20b3c4c1fc03501fa7"
+      },
+      "reconciliationCounts": {
+        "lastHeartbeatAt": "2026-12-06T12:47:50.96+06:00",
+        "incidentOpenedAudits": 1,
+        "proactiveRoutedAudits": 1,
+        "employeeNotifications": 1,
+        "itNotifications": 1,
+        "totalNotifications": 2,
+        "notificationJobs": 0,
+        "tickets": 2,
+        "repairJobs": 0,
+        "repairDispatches": 0,
+        "interruptedJobs": 1,
+        "runningOrDispatchedJobs": 0,
+        "terminalApprovals": 0
+      }
+    },
+    {
+      "at": "2026-12-06T06:48:56.427Z",
+      "stage": "test-b-relay-interruption",
+      "test": "network_relay_interruption",
+      "verdict": "PASS",
+      "relaySeveredAt": "2026-12-06T06:47:51.333Z",
+      "relayRestoredAt": "2026-12-06T06:48:36.397Z",
+      "relayOutageDurationMs": 45064,
+      "offlineTransitionMs": 44967,
+      "reconnectRecoveryMs": 6745,
+      "severedActiveStreams": 1,
+      "droppedVsockAttemptsDuringOutage": 22,
+      "gatewayMtlsAcceptedDuringOutage": 0,
+      "gatewayMtlsAcceptedAfterRestore": 1,
+      "offlineExecutionRefusal": {
+        "status": 409,
+        "code": "DEVICE_OFFLINE"
+      },
+      "guestAgentPidUnchanged": true,
+      "incidentIdPreserved": true,
+      "postRecoveryManifest": {
+        "jobId": "exec-00ad97a1-caca-47ce-97da-1f62e77d0175",
+        "status": "SUCCEEDED",
+        "verified": true,
+        "envelopeSigned": true,
+        "roundTripMs": 2222,
+        "outcome": "NO_ELIGIBLE_FILES",
+        "excluded": {
+          "otherNames": 0,
+          "notRegular": 0,
+          "multiLink": 0,
+          "foreignOwner": 0,
+          "otherDevice": 0,
+          "tooRecent": 8,
+          "overLimit": 0,
+          "unreadable": 0
+        },
+        "manifestDigest": "8d9bd6b52f7bc3179637e753f9e04b803011cb4bd3abce20b3c4c1fc03501fa7"
+      },
+      "reconciliationCounts": {
+        "lastHeartbeatAt": "2026-12-06T12:48:55.155+06:00",
+        "incidentOpenedAudits": 1,
+        "proactiveRoutedAudits": 1,
+        "employeeNotifications": 1,
+        "itNotifications": 1,
+        "totalNotifications": 2,
+        "notificationJobs": 0,
+        "tickets": 2,
+        "repairJobs": 0,
+        "repairDispatches": 0,
+        "interruptedJobs": 1,
+        "runningOrDispatchedJobs": 0,
+        "terminalApprovals": 0
+      }
+    },
+    {
+      "at": "2026-12-06T06:49:23.725Z",
+      "stage": "test-c-postgresql-interruption",
+      "test": "postgresql_interruption",
+      "verdict": "PASS",
+      "pgStoppedAt": "2026-12-06T06:48:56.473Z",
+      "pgRestartedAt": "2026-12-06T06:49:08.595Z",
+      "pgOutageDurationMs": 12122,
+      "apiHealthRecoveryMs": 382,
+      "heartbeatRecoveryMs": 708,
+      "aiitProcessSurvivedWithoutRestart": true,
+      "aiitPid": 21575,
+      "guestAgentPidUnchanged": true,
+      "pgSystemIdentifierVerified": "7716078935612236711",
+      "duringOutageResponses": {
+        "healthStatus": 503,
+        "healthCode": "PERSISTENCE_FAILURE",
+        "deviceHealthStatus": 503,
+        "executionWriteStatus": 503,
+        "executionWriteCode": "PERSISTENCE_FAILURE",
+        "gatewayForwardedDelta": 17
+      },
+      "incidentIdPreserved": true,
+      "controlFileSha256Verified": "b8fd0cfb4251a24b8a85549a004428e7f650b6faacba0c86c3e7b176528b1474",
+      "postRecoveryManifest": {
+        "jobId": "exec-8535cb08-97c5-4e84-a55b-7fdffd75813b",
+        "status": "SUCCEEDED",
+        "verified": true,
+        "envelopeSigned": true,
+        "roundTripMs": 2223,
+        "outcome": "NO_ELIGIBLE_FILES",
+        "excluded": {
+          "otherNames": 0,
+          "notRegular": 0,
+          "multiLink": 0,
+          "foreignOwner": 0,
+          "otherDevice": 0,
+          "tooRecent": 8,
+          "overLimit": 0,
+          "unreadable": 0
+        },
+        "manifestDigest": "8d9bd6b52f7bc3179637e753f9e04b803011cb4bd3abce20b3c4c1fc03501fa7"
+      },
+      "reconciliationCounts": {
+        "lastHeartbeatAt": "2026-12-06T12:49:23.224+06:00",
+        "incidentOpenedAudits": 1,
+        "proactiveRoutedAudits": 1,
+        "employeeNotifications": 1,
+        "itNotifications": 1,
+        "totalNotifications": 2,
+        "notificationJobs": 0,
+        "tickets": 2,
+        "repairJobs": 0,
+        "repairDispatches": 0,
+        "interruptedJobs": 1,
+        "runningOrDispatchedJobs": 0,
+        "terminalApprovals": 0
+      }
+    },
+    {
+      "at": "2026-12-06T06:49:26.425Z",
+      "stage": "teardown",
+      "teardownAt": "2026-12-06T06:49:26.425Z",
+      "labDirRemoved": true,
+      "pgDirRemoved": true,
+      "sockDirRemoved": true,
+      "disposablePortClosed": true,
+      "sysvShmBeforeCount": 1,
+      "sysvShmAfterCount": 1,
+      "sysvShmLeakedCount": 0,
+      "sysvBeforeSegments": [
+        {
+          "id": 65536,
+          "key": "0x08e40faa",
+          "mode": "--rw-------",
+          "owner": "tawsifjawad",
+          "group": "staff"
+        }
+      ],
+      "sysvAfterSegments": [
+        {
+          "id": 65536,
+          "key": "0x08e40faa",
+          "mode": "--rw-------",
+          "owner": "tawsifjawad",
+          "group": "staff"
+        }
+      ],
+      "teardownErrors": []
+    }
+  ]
+}

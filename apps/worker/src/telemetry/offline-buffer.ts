@@ -9,6 +9,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { replaceFile } from '../replace-file.ts';
 import type { AgentTelemetryReport } from '../../../../packages/shared/src/index.ts';
 
 export interface OfflineTelemetryBufferOptions {
@@ -69,7 +70,14 @@ export class OfflineTelemetryBuffer {
     }
   }
 
+  /** Readings stay in memory when the disk is full or the file is busy: monitoring must go on exactly then. */
   private saveToDisk(): void {
+    try { this.writeFile(); } catch (error) {
+      if (error instanceof Error && error.message.startsWith('TELEMETRY_BUFFER_SYMLINK_DENIED')) throw error;
+    }
+  }
+
+  private writeFile(): void {
     if (!this.filePath) return;
     const dir = path.dirname(this.filePath);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -86,11 +94,14 @@ export class OfflineTelemetryBuffer {
     try {
       fs.writeFileSync(fd, JSON.stringify(payload), 'utf8');
       fs.fsyncSync(fd);
+    } catch (error) {
+      fs.rmSync(tmpPath, { force: true });
+      throw error;
     } finally {
       fs.closeSync(fd);
     }
     fs.chmodSync(tmpPath, 0o600);
-    fs.renameSync(tmpPath, this.filePath);
+    replaceFile(tmpPath, this.filePath);
   }
 
   public pruneExpired(nowMs = this.now()): number {

@@ -18,6 +18,7 @@ import {
   type CommandRegistryEntry,
   DEFAULT_TERMINAL_POLICY,
   ValidationError,
+  cleanDeviceIdentity,
   frameUntrustedTerminalOutputForAI,
   getRegistryCommand,
   listRegistryCommands,
@@ -211,6 +212,7 @@ export class TerminalExecutionService {
     state: DatabaseState,
     hostname: string,
     scope: {sbuId: string; assignedUserId?: string | null; assetId?: string | null},
+    options: { allowExistingHostname?: boolean } = {},
   ): void {
     if (!state.sbus.some(sbu => sbu.id === scope.sbuId)) {
       throw new ValidationError(['Target SBU does not exist.']);
@@ -222,7 +224,7 @@ export class TerminalExecutionService {
     if (scope.assetId && !state.assets.some(asset => asset.id === scope.assetId && asset.sbuId === scope.sbuId)) {
       throw new ValidationError(['Assigned asset must belong to the target SBU.']);
     }
-    if (this.ensureCollections(state).devices.some(device =>
+    if (!options.allowExistingHostname && this.ensureCollections(state).devices.some(device =>
       device.sbuId === scope.sbuId && device.hostname.toLowerCase() === hostname.toLowerCase() &&
       device.status !== 'REVOKED' && !device.revokedAt)) {
       throw new ValidationError(['An active enrollment already exists for this hostname in the target SBU. Revoke it before replacing the agent.']);
@@ -239,8 +241,10 @@ export class TerminalExecutionService {
       assignedUserId?: string | null;
       assetId?: string | null;
       ttlMinutes?: number;
+      /** Revoke any active computer with this hostname in the target SBU first (a reinstall or replacement). */
+      replaceExisting?: boolean;
     }
-  ): { enrollmentToken: string; record: DeviceEnrollmentToken } {
+  ): { enrollmentToken: string; record: DeviceEnrollmentToken; replacedDevices: ManagedDevice[] } {
     if (!['IT_ADMIN', 'CTO'].includes(actor.roleName)) {
       throw new ValidationError(['Only IT Administrators or the CTO may issue device enrollment tokens.']);
     }
@@ -262,7 +266,15 @@ export class TerminalExecutionService {
       // IT often works from a corporate unit. The device belongs to the person's own unit.
       if (!input.sbuId) targetSbuId = assignee.sbuId;
     }
-    this.verifyEnrollmentScope(state, hostname, { ...input, assignedUserId, sbuId: targetSbuId });
+    const replaceExisting = input.replaceExisting === true;
+    this.verifyEnrollmentScope(state, hostname, { ...input, assignedUserId, sbuId: targetSbuId }, { allowExistingHostname: replaceExisting });
+    // Only after every other check passed, so a refused request never revokes anything.
+    const replacedDevices = replaceExisting
+      ? this.ensureCollections(state).devices
+        .filter(device => device.sbuId === targetSbuId && device.hostname.toLowerCase() === hostname.toLowerCase() &&
+          device.status !== 'REVOKED' && !device.revokedAt)
+        .map(device => this.revokeDevice(state, device.id, `Replaced by a new enrollment for ${hostname}`))
+      : [];
 
     const { tokens } = this.ensureCollections(state);
     const rawToken = `enr_${crypto.randomBytes(24).toString('hex')}`;
@@ -283,7 +295,29 @@ export class TerminalExecutionService {
       createdAt: now.toISOString(),
     };
     tokens.unshift(record);
-    return { enrollmentToken: rawToken, record };
+    return { enrollmentToken: rawToken, record, replacedDevices };
+  }
+
+  /**
+   * IT names (or changes) the person a connected computer belongs to, without revoking it. The owner must be an active office
+   * account in the computer's own SBU. Sessions opened from this computer end, because they were the old owner's (PostgreSQL
+   * does the same with a trigger on assignedUserId).
+   */
+  public assignDeviceOwner(state: DatabaseState, actor: User, deviceId: string, userId: string): { device: ManagedDevice; previousUserId: string | null } {
+    if (!['IT_ADMIN', 'CTO'].includes(actor.roleName)) {
+      throw new ValidationError(['Only IT Administrators or the CTO may change who a computer belongs to.']);
+    }
+    const device = this.ensureCollections(state).devices.find(item => item.id === deviceId);
+    if (!device || device.status === 'REVOKED' || device.revokedAt) throw new ValidationError(['Device not found or revoked.']);
+    const owner = state.users.find(user => user.id === userId && user.isActive && ['EMPLOYEE', 'IT_ADMIN', 'CTO'].includes(user.roleName) && !user.autoJoinPending);
+    if (!owner) throw new ValidationError(['The new owner must be an active employee, IT administrator or CTO account.']);
+    if (owner.sbuId !== device.sbuId) throw new ValidationError(['The new owner must be active in the same SBU as the computer.']);
+    const previousUserId = device.assignedUserId ?? null;
+    if (previousUserId === owner.id) return { device, previousUserId };
+    device.assignedUserId = owner.id;
+    device.updatedAt = new Date().toISOString();
+    if (state.authSessions) state.authSessions = state.authSessions.filter(session => session.activeDeviceId !== device.id);
+    return { device, previousUserId };
   }
 
   public enrollDeviceWithToken(
@@ -332,7 +366,41 @@ export class TerminalExecutionService {
     }
 
     this.verifyEnrollmentScope(state,hostname,tokenRecord);
+    const enrolled = this.createEnrolledDevice(state, { ...input, hostname }, {
+      sbuId: tokenRecord.sbuId, assignedUserId: tokenRecord.assignedUserId, assetId: tokenRecord.assetId,
+      enrolledById: tokenRecord.issuedById, approvalStatus: 'APPROVED',
+    });
+    tokenRecord.consumedAt = enrolled.device.enrolledAt;
+    tokenRecord.consumedByDeviceId = enrolled.device.id;
+    return enrolled;
+  }
 
+  /**
+   * A device that joined by itself (plug-and-play), owned by a new account made for it, waiting for the CTO. The caller
+   * has checked that auto-join is allowed and made the owner; the same hostname rules as a token enrollment apply.
+   */
+  public autoEnrollDevice(
+    state: DatabaseState,
+    owner: User,
+    input: Omit<Parameters<TerminalExecutionService['enrollDeviceWithToken']>[1], 'enrollmentToken'>
+  ) {
+    const { policy } = this.ensureCollections(state);
+    if (policy.emergencyStopActive) {
+      throw new ValidationError(['Emergency stop is active; new device enrollments are suspended.']);
+    }
+    this.verifyEnrollmentScope(state, input.hostname, { sbuId: owner.sbuId, assignedUserId: owner.id, assetId: null });
+    return this.createEnrolledDevice(state, input, {
+      sbuId: owner.sbuId, assignedUserId: owner.id, assetId: null, enrolledById: owner.id, approvalStatus: 'PENDING',
+    });
+  }
+
+  private createEnrolledDevice(
+    state: DatabaseState,
+    input: Omit<Parameters<TerminalExecutionService['enrollDeviceWithToken']>[1], 'enrollmentToken'>,
+    grant: { sbuId: string; assignedUserId: string | null; assetId: string | null; enrolledById: string; approvalStatus: 'PENDING' | 'APPROVED' }
+  ) {
+    const { devices, policy } = this.ensureCollections(state);
+    const hostname = input.hostname;
     const nowMs = Date.now();
     const now = new Date(nowMs).toISOString();
     const credentialId = `agcred_${crypto.randomUUID()}`;
@@ -352,6 +420,7 @@ export class TerminalExecutionService {
       agentVersion: String(input.agentVersion || '1.0.0').slice(0, 32),
       arch: String(input.arch || 'unknown').slice(0, 32),
       osRelease: String(input.osVersion || 'unknown').slice(0, 128),
+      ...cleanDeviceIdentity(input.capabilities),
     };
 
     const device: ManagedDevice = {
@@ -361,9 +430,9 @@ export class TerminalExecutionService {
       platform: input.platform,
       osVersion: String(input.osVersion || 'unknown').slice(0, 128),
       arch: String(input.arch || 'unknown').slice(0, 32),
-      sbuId: tokenRecord.sbuId,
-      assignedUserId: tokenRecord.assignedUserId,
-      assetId: tokenRecord.assetId,
+      sbuId: grant.sbuId,
+      assignedUserId: grant.assignedUserId,
+      assetId: grant.assetId,
       status: 'ONLINE',
       capabilities,
       agentVersion: String(input.agentVersion || '1.0.0').slice(0, 32),
@@ -373,17 +442,15 @@ export class TerminalExecutionService {
       signingKeyId: 'hmac-sha256-v1',
       lastHeartbeatAt: now,
       lastIpAddress: input.ipAddress,
-      enrolledById: tokenRecord.issuedById,
+      enrolledById: grant.enrolledById,
       enrolledAt: now,
       revokedAt: null,
       revokedReason: null,
       emergencyStopped: false,
+      approvalStatus: grant.approvalStatus,
       createdAt: now,
       updatedAt: now,
     };
-
-    tokenRecord.consumedAt = now;
-    tokenRecord.consumedByDeviceId = device.id;
     devices.push(device);
 
     const verificationKey = deriveDeviceVerificationKey(device.id, credentialSecret);
@@ -416,10 +483,17 @@ export class TerminalExecutionService {
   public rotateAgentCredential(
     state: DatabaseState,
     device: ManagedDevice,
-    ttlMs = 30 * 24 * 3600_000
+    ttlMs = 30 * 24 * 3600_000,
+    chosen: { credentialId?: unknown; credentialSecret?: unknown } = {}
   ): { credentialId: string; credentialSecret: string; credentialExpiresAt: string; jobVerificationKeyHex: string } {
-    const credentialId = `agcred_${crypto.randomUUID()}`;
-    const credentialSecret = `agsec_${crypto.randomBytes(32).toString('hex')}`;
+    // The agent may choose the new credential itself, so it can finish a renewal whose answer was lost.
+    const own = chosen.credentialId !== undefined || chosen.credentialSecret !== undefined;
+    if (own && (!/^agcred_[0-9a-f-]{36}$/.test(String(chosen.credentialId)) || !/^agsec_[0-9a-f]{64}$/.test(String(chosen.credentialSecret)) ||
+        this.ensureCollections(state).devices.some(other => other.id !== device.id && other.credentialId === chosen.credentialId))) {
+      throw new ValidationError(['The new device credential is not valid.']);
+    }
+    const credentialId = own ? String(chosen.credentialId) : `agcred_${crypto.randomUUID()}`;
+    const credentialSecret = own ? String(chosen.credentialSecret) : `agsec_${crypto.randomBytes(32).toString('hex')}`;
     const credentialExpiresAt = new Date(Date.now() + ttlMs).toISOString();
     device.credentialId = credentialId;
     device.credentialHash = hashAgentSecret(credentialSecret);
@@ -443,6 +517,8 @@ export class TerminalExecutionService {
     device.revokedAt = now;
     device.revokedReason = redactSensitiveData(reason.trim() || 'Revoked by administrator');
     device.updatedAt = now;
+    // Sessions this device opened end with it (PostgreSQL does the same with a trigger).
+    if (state.authSessions) state.authSessions = state.authSessions.filter(session => session.activeDeviceId !== device.id);
 
     // Cancel any pending/queued/dispatched jobs targeting this revoked device
     for (const job of jobs) {
@@ -486,6 +562,8 @@ export class TerminalExecutionService {
       if (typeof payload.capabilities.elevatedHelperConfigured === 'boolean') {
         device.capabilities.elevatedHelperConfigured = payload.capabilities.elevatedHelperConfigured;
       }
+      // Absent fields (older agent, or a reading that failed) keep the last known value.
+      Object.assign(device.capabilities, cleanDeviceIdentity(payload.capabilities));
     }
     device.updatedAt = now;
 

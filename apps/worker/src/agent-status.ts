@@ -10,6 +10,7 @@ import { randomBytes } from 'node:crypto';
 import {
   AGENT_STATUS_VERSION, agentStatusSchema, derivePosture, type AgentStatus,
 } from '../../../packages/shared/src/agent-status.ts';
+import { replaceFile } from './replace-file.ts';
 import { formatAlert, safeText, type DeviceAlert } from './desktop-notifier.ts';
 
 type Signals = { cpu?: { utilizationPercent?: number }; memory?: { usedPercent?: number }; storage?: { worstUsedPercent?: number } };
@@ -33,7 +34,7 @@ export function writeStatusAtomic(file: string, status: AgentStatus) {
     fs.writeFileSync(fd, JSON.stringify(parsed, null, 2) + '\n');
     fs.fsyncSync(fd);
   } finally { fs.closeSync(fd); }
-  try { fs.renameSync(temp, file); } catch (error) { fs.rmSync(temp, { force: true }); throw error; }
+  replaceFile(temp, file);
   fs.chmodSync(file, 0o600);
 }
 
@@ -89,6 +90,12 @@ export class AgentStatusTracker {
     }
     while (this.active.size > 5) this.active.delete(this.active.keys().next().value!);
     if (alerts.length) this.write();
+  }
+
+  /** A message about the agent itself. The companion shows it once, because its id stays the same. */
+  recordNotice(id: string, title: string, body: string) {
+    this.latestEvent = { id: safeText(id, 120), kind: 'opened', title: safeText(title, 120), body: safeText(body, 240), at: iso(this.now()) };
+    this.write();
   }
 
   snapshot(): AgentStatus {

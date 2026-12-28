@@ -1,0 +1,70 @@
+diff --git a/docs/socc-3.0/ui-simplification/evidence/aiit-workstation.json b/docs/socc-3.0/ui-simplification/evidence/aiit-workstation.json
+index 7652a0e..926fac3 100644
+--- a/docs/socc-3.0/ui-simplification/evidence/aiit-workstation.json
++++ b/docs/socc-3.0/ui-simplification/evidence/aiit-workstation.json
+@@ -7,8 +7,28 @@
+         "My Requests",
+         "Notifications"
+       ]
++    },
++    {
++      "n": "Minimize, maximize/restore and close all work; the conversation and draft survive switching, minimizing and closing"
++    },
++    {
++      "n": "Browser refresh reuses the existing AIIT employee session"
++    },
++    {
++      "n": "My Requests and Notifications show the signed-in employee's real AIIT data"
++    },
++    {
++      "n": "AIIT refuses another employee's request and staff APIs for the employee session",
++      "otherTicket": "none available",
++      "staffApiStatus": 404
++    },
++    {
++      "n": "An IT Admin session in the same browser is not shown inside the employee workstation"
++    },
++    {
++      "n": "AIIT pages do not render when framed by any other page (frame-ancestors)"
+     }
+   ],
+   "verdict": "FAIL",
+-  "error": "AssertionError [ERR_ASSERTION]: dock shows IT Support still running\n    at file:///Users/tawsifjawad/Documents/Work/synthetic-office-control-center/scripts/ui/verify-aiit-workstation.mjs:62:10"
++  "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n\n'FAILED' !== 'ACTIVE'\n\n    at file:///Users/tawsifjawad/Documents/Work/synthetic-office-control-center/scripts/ui/verify-aiit-workstation.mjs:130:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)"
+ }
+\ No newline at end of file
+diff --git a/public/workstation.js b/public/workstation.js
+index e2ad1b7..1d8d3d4 100644
+--- a/public/workstation.js
++++ b/public/workstation.js
+@@ -351,6 +351,9 @@ function openSupport(draft = null) {
+   if (draft) SUP.pending = draft;
+   SUP.open = true; SUP.minimized = false;
+   if (location.hash !== '#support') location.hash = 'support'; else renderSupport();
++  // AIIT is already signed in and listening: hand over the prepared text now.
++  // Otherwise it is delivered when AIIT next reports that it is ready.
++  if (SUP.pending && SUP.state === 'ready') { supportPost({ type: 'aiit:prefill', text: SUP.pending }); SUP.pending = null; }
+ }
+ function ensureSupportFrame() {
+   if (SUP.frame || !S.config?.aiitEmbedUrl) return;
+diff --git a/scripts/ui/verify-aiit-workstation.mjs b/scripts/ui/verify-aiit-workstation.mjs
+index bea1454..71a462d 100644
+--- a/scripts/ui/verify-aiit-workstation.mjs
++++ b/scripts/ui/verify-aiit-workstation.mjs
+@@ -59,11 +59,15 @@ try {
+   await shot(p, '04-maximized.png');
+   await p.click('#sup-max'); assert.ok(!(await p.evaluate(() => document.body.classList.contains('wsx-support-max'))));
+   await p.click('#sup-min'); assert.equal(new URL(p.url()).hash, '#desktop');
+-  assert.ok(await p.locator('#ws-get-support.running').count() === 1, 'dock shows IT Support still running');
++  const runningDot = p.locator('#ws-get-support.running');
++  await runningDot.waitFor();
+   await p.click('#dock-email'); await p.waitForSelector('.wsx-mail-row, .wsx-problem', { timeout: 20000 });
++  await runningDot.waitFor();
+   await p.click('#ws-get-support'); await p.waitForSelector('#wsx-support-window');
+   assert.equal(await inputValue(p), 'Draft kept while I switch apps', 'draft survives minimize and app switching');
+   await p.click('#sup-close'); assert.equal(new URL(p.url()).hash, '#desktop');
++  await p.locator('#dock-desktop[aria-current=page]').waitFor();
++  assert.equal(await runningDot.count(), 0, 'closing IT Support clears the running dot');
+   await p.click('#app-support');
+   assert.equal(await inputValue(p), 'Draft kept while I switch apps', 'draft survives close and reopen');
+   await frame.locator('#assistant-input').fill('');

@@ -306,8 +306,12 @@ export const conversationTurnSchema = z.strictObject({
   /** The Tier 1 drawer shown with an AIIT turn (ignored on employee turns). Untrusted like all history. */
   report: z.strictObject({ title: z.string().trim().max(160), text: z.string().trim().min(1).max(1600) }).optional(),
 });
+/** A clickable reply under an AIIT answer: `label` is the button, `prompt` the message it sends. */
+export interface QuickChoice { label: string; prompt: string }
+
 export const conversationRequestBodySchema = z.strictObject({
-  message: z.string().trim().min(2).max(2000),
+  // One digit is enough to pick from a numbered list ("2"); anything else needs two characters.
+  message: z.string().trim().max(2000).refine(text => text.length >= 2 || /^[1-9১-৯]$/.test(text), 'Message is too short'),
   history: z.array(conversationTurnSchema).max(12).default([]),
   categoryHint: z.enum(modelCategories).nullable().optional(),
   ticketId: z.string().max(128).regex(/^[A-Za-z0-9._:-]+$/).optional(),

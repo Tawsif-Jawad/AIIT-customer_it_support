@@ -20,7 +20,7 @@ test('partial temporary write preserves original bytes and recovers memory',()=>
   assert.equal(fs.readFileSync(file,'utf8'),original);assert.deepEqual(store.getState(),JSON.parse(original));
  } finally {fs.writeFileSync=write;fs.rmSync(dir,{recursive:true,force:true});}
 });
-test('killed transaction leaves source intact and fails closed until controlled recovery',{timeout:10000},async()=>{
+test('killed transaction leaves source intact and the next writer recovers by itself',{timeout:10000},async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'aiit-crash-'));const file=path.join(dir,'db.json');new EnterpriseDataStore(file);
  const raw=fs.readFileSync(file,'utf8');const module=new URL('../apps/api/src/store.ts',import.meta.url).href;
  const child=spawn(process.execPath,['--input-type=module','-e',`import {EnterpriseDataStore} from ${JSON.stringify(module)};const s=new EnterpriseDataStore(${JSON.stringify(file)});setInterval(()=>{},1000);await s.transaction(async()=>{s.getState().tickets[0].title='uncommitted';console.log('READY');await new Promise(()=>{});return true;});`],{stdio:['ignore','pipe','pipe']});
@@ -28,9 +28,9 @@ test('killed transaction leaves source intact and fails closed until controlled 
   await new Promise<void>((resolve,reject)=>{child.stdout.on('data',()=>resolve());child.on('error',reject);child.on('exit',()=>reject(new Error('Writer exited before synchronization')));});
   const stopped=new Promise(resolve=>child.on('close',resolve));child.kill('SIGKILL');await stopped;
   assert.equal(fs.readFileSync(file,'utf8'),raw);assert.equal(fs.existsSync(file+'.lock'),true);
-  assert.throws(()=>new EnterpriseDataStore(file).persist(),/PERSISTENCE_BUSY/);
-  // Child termination is awaited above. Removal is scoped to this fixture only.
-  fs.unlinkSync(file+'.lock');assert.deepEqual(new EnterpriseDataStore(file).getState(),JSON.parse(raw));
+  const next=new EnterpriseDataStore(file);assert.deepEqual(next.getState(),JSON.parse(raw));
+  await next.transaction(async()=>{next.getState().tickets[0].title='after recovery';return true;});
+  assert.equal(new EnterpriseDataStore(file).getState().tickets[0].title,'after recovery');assert.equal(fs.existsSync(file+'.lock'),false);
  } finally {child.kill('SIGKILL');fs.rmSync(dir,{recursive:true,force:true});}
 });
 test('complete record types, duplicate natural keys and historical references are validated',()=>{

@@ -34,6 +34,17 @@
     window.aiitAssistant?.requestIt(text);
   }
 
+  /** One click, one request: the buttons rest while it runs, and a failure is shown with the buttons usable again. */
+  async function guarded(event, status, run) {
+    const buttons = [...event.currentTarget.parentElement.querySelectorAll('button')];
+    for (const b of buttons) b.disabled = true;
+    status.textContent = '';
+    try { await run(); } catch (error) {
+      status.textContent = error.message;
+      for (const b of buttons) b.disabled = false;
+    }
+  }
+
   /** Renders (or re-renders) the card for one incident into `host`. */
   function render(host, incident, metricLine) {
     const fix = incident?.safeFix;
@@ -118,16 +129,16 @@
       card.append(progress);
     } else if (fix.state === 'FIXED') {
       card.append(el('p', 'safe-fix-done', say('Fixed — Ready for you to check', 'ঠিক হয়েছে — এখন আপনি দেখে নিন')));
-      actions.append(button('btn-primary', 'safe-fix-working', say("Yes, it's working", 'হ্যাঁ, এখন ঠিক আছে'), async () => {
+      actions.append(button('btn-primary', 'safe-fix-working', say("Yes, it's working", 'হ্যাঁ, এখন ঠিক আছে'), event => guarded(event, status, async () => {
         const data = await post(incident.id, 'safe-fix/feedback', { working: true });
         incident.safeFix = data.safeFix;
         render(host, incident, metricLine);
-      }), button('btn-secondary', 'safe-fix-trouble', say('Still having trouble', 'এখনও সমস্যা হচ্ছে'), async () => {
+      })), button('btn-secondary', 'safe-fix-trouble', say('Still having trouble', 'এখনও সমস্যা হচ্ছে'), event => guarded(event, status, async () => {
         const data = await post(incident.id, 'safe-fix/feedback', { working: false });
         incident.safeFix = data.safeFix;
         render(host, incident, metricLine);
         handOff(incident, data.handoff);
-      }));
+      })));
     } else if (fix.state === 'FAILED' || fix.state === 'UNAVAILABLE') {
       card.append(el('p', 'safe-fix-note', (fix.reason ? fix.reason + ' ' : '') +
         say('AIIT is passing this to IT Support with the details.', 'AIIT বিস্তারিতসহ এটি আইটি সাপোর্টকে পাঠাচ্ছে।')));

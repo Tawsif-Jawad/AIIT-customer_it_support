@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { emptyQuestion, polishAdvisory } from '../packages/connectors/src/advisory-polish.ts';
+import { emptyQuestion, namesSubject, polishAdvisory, symptomOf } from '../packages/connectors/src/advisory-polish.ts';
 import { localInstruction } from '../packages/connectors/src/local-llm-http.ts';
 import { conversationPayload, scopeScanToSymptom, supportSystemInstruction } from '../packages/connectors/src/support-prompt.ts';
 import type { SupportAdvisory } from '../packages/shared/src/ai-orchestrator-contract.ts';
@@ -108,4 +108,13 @@ test('a follow-up carries the earlier Tier 1 report into the prompt, with the do
 
   const none = conversationPayload({ requestId: 'req-none', sbuCode: 'SBU-TECH', message: 'What is DNS?', evidence: [], history: [] } as Parameters<typeof conversationPayload>[0], 'en', 600, { maxPromptChars: 60_000 });
   assert.ok(none && !none.includes('earlierDiagnostics\\":'), 'no report, no field');
+});
+
+test('jitter, latency, ping, packet loss, bandwidth and throughput are network questions; topicless follow-ups name nothing', () => {
+  for (const message of ['How to reduce jitter?', 'High latency on calls', 'ping is 300 ms', 'packet loss on Zoom', 'packetloss again', 'low bandwidth', 'throughput dropped']) {
+    assert.equal(symptomOf(message), 'network', message);
+  }
+  assert.equal(namesSubject('How to reduce jitter?'), true);
+  for (const message of ['Why?', 'How do I fix it?', 'What should I do next?']) assert.equal(namesSubject(message), false, message);
+  assert.equal(symptomOf('My disk is full'), 'storage');
 });

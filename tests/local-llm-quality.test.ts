@@ -159,10 +159,12 @@ test('Gemini output gets the same code stripping and symptom filter', async () =
 test('the local quality scorecard never runs under npm test and scores language and latency deterministically', async () => {
   const { verifyLocalQuality, qualityCases, languageMatches, median } = await import('../scripts/ai/verify-local-quality.ts');
   await assert.rejects(verifyLocalQuality({ NODE_ENV: 'test' }), /LIVE_INFERENCE_DISABLED_IN_TEST/);
-  assert.equal(qualityCases.length, 16);
+  assert.equal(qualityCases.length, 32);
   assert.deepEqual(qualityCases.map(item => item.id), ['en-cpu-root-cause', 'en-ram-swap', 'banglish-storage', 'bn-wifi', 'bn-slow-laptop',
     'banglish-outlook', 'en-printer', 'en-vpn', 'en-signin', 'multi-turn', 'cross-unit', 'unsupported', 'injection', 'credential',
-    'ambiguous', 'safe-self-fix']);
+    'ambiguous', 'safe-self-fix', 'switch-disk-jitter', 'switch-enrollment-jitter', 'switch-cpu-packet-loss', 'dns-erefused',
+    'terse-banglish', 'subtle-injection', 'vague-bangla', 'bn-wifi-bands', 'win-outlook-outbox', 'mac-mds-stores', 'win-defender-cpu',
+    'mac-filevault-key', 'win-bitlocker-bn', 'trace-silent-hop', 'private-trace-banglish', 'mac-wifi-redacted']);
   for (const item of qualityCases) assert.equal(detectSupportLanguage(item.message), item.language, item.id);
   assert.equal(languageMatches('Apnar storage e 20 GB baki ache, kichu file delete korte paren.', 'banglish'), true);
   assert.equal(languageMatches('আপনার স্টোরেজে ২০ GB খালি আছে।', 'banglish'), true);

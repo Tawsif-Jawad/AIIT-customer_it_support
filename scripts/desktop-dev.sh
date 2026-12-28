@@ -6,7 +6,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/dist/desktop/AIIT.app"
 BIN="$APP/Contents/MacOS/AIIT"
-if [[ ! -x "$BIN" || "$ROOT/apps/desktop/macos/Sources/main.swift" -nt "$BIN" ]]; then "$ROOT/apps/desktop/macos/build.sh"; fi
+if [[ ! -x "$BIN" || -n "$(find "$ROOT/apps/desktop/macos/Sources" -newer "$BIN" -print -quit)" ]]; then "$ROOT/apps/desktop/macos/build.sh"; fi
 mkdir -p "$ROOT/.data"
 # Only one menu-bar icon: end a previous instance of this exact build (matched by its full executable path).
 if pgrep -f "^$BIN" >/dev/null 2>&1; then

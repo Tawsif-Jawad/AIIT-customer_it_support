@@ -68,14 +68,14 @@
 
   async function act(op, verb) {
     const body = verb === 'approve' ? { manifestDigest: op.manifestDigest } : {};
-    if (verb === 'rollback' && !window.confirm('Restore the pre-change snapshot for this operation?')) return;
+    if (verb === 'rollback' && !window.confirm('Restore the pre-change snapshot for this operation?')) return false;
     try {
       const result = await apiFetch('/api/infra/operations/' + encodeURIComponent(op.id) + '/' + verb, { method: 'POST', body: JSON.stringify(body) });
       const status = result.operation.status;
       showFeedback(status === 'VERIFIED' ? 'Executed and verified.' : status === 'ROLLED_BACK' ? 'Rolled back and verified.'
         : status === 'REJECTED' ? 'Dry-run rejected.' : 'Operation is ' + status + '. See the details.', /FAILED/.test(status) ? 'error' : undefined);
     } catch (error) { showFeedback(error.message, 'error'); }
-    await load();
+    try { await load(); return true; } catch { return false; } // The list could not be reloaded: its buttons must work again.
   }
 
   function list(host) {
@@ -95,7 +95,11 @@
       if (op.failure) li.append(el('p', 'kb-manage-scope', 'Stopped: ' + op.failure));
       if (op.rollback) li.append(drawer('Rollback: ' + (op.rollback.verification.ok ? 'restored and verified' : 'NOT verified'), op.rollback));
       const actions = el('div', 'kb-manage-actions');
-      const button = (text, cls, fn) => { const b = el('button', cls, text); b.type = 'button'; b.addEventListener('click', () => { b.disabled = true; fn(); }); actions.append(b); };
+      const button = (text, cls, fn) => { const b = el('button', cls, text); b.type = 'button'; b.addEventListener('click', async () => {
+        const all = [...actions.querySelectorAll('button')];
+        for (const each of all) each.disabled = true;
+        if (await fn() === false) for (const each of all) each.disabled = false;
+      }); actions.append(b); };
       const mine = op.requestedById === currentUser.id;
       if (op.status === 'PENDING' && !mine && (op.requiredRole !== 'CTO' || currentUser.roleName === 'CTO')) button('Approve & Execute', 'btn-success', () => act(op, 'approve'));
       if (op.status === 'PENDING') button(mine ? 'Cancel' : 'Reject', 'btn-secondary', () => act(op, 'reject'));
@@ -132,5 +136,8 @@
     render();
   }
 
-  window.aiitInfra = { open: () => load().catch(error => showFeedback(error.message, 'error')), render };
+  window.aiitInfra = {
+    open: () => load().catch(error => showFeedback(error.message, 'error')), render,
+    reset() { seq++; state = { status: null, operations: [], kind: 'mail.ip_block_unblock' }; document.getElementById('infra-root')?.replaceChildren(); },
+  };
 })();

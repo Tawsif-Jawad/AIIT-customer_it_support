@@ -163,6 +163,9 @@ export async function collectStorageSignal(
     mounts.push(sample);
   }
 
+  // Nothing could be read (a busy PC can time out): that is "no reading", never "0% used", which would close a real disk alert.
+  if (!mounts.length) throw new Error('NO_VOLUME_READING');
+
   let worstUsedPercent = 0;
   let worstInodeUsedPercent: number | null = null;
   let criticalMount: string | null = null;

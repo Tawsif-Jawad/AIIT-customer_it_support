@@ -13,7 +13,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { authenticatedForwarders, configuredOrigin, proxyTokenHeader, validateProxyToken } from '../../../packages/shared/src/ingress.ts';
 import { issueWorkstationContext, verifyWorkstationContext, workstationCookie, workstationKey } from '../../../packages/shared/src/workstation-context.ts';
-import { getLandingHtml } from './landing.ts';
+import { aiitMark, getLandingHtml } from './landing.ts';
 
 const WEB_PORT = Number(process.env.WEB_PORT || 3000);
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:4000';
@@ -26,21 +26,24 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="theme-color" content="#090a0d" />
   <title>AIIT — Office IT Help &amp; Support</title>
   <style${nonceAttribute}>
+    .device-launch #login-section { display: none; }
     :root {
-      --bg-primary: #f5f4f0;
-      --bg-card: #ffffff;
-      --bg-elevated: #efedf7;
-      --border: #d5d5dc;
-      --text-main: #1d1e24;
-      --text-muted: #50515c;
-      --accent: #5d3ec9;
-      --accent-hover: #462ba6;
-      --success: #1f6853;
-      --warning: #7d5008;
-      --danger: #9e2f3e;
-      --critical: #8b2961;
+      --bg-primary: #090a0d;
+      --bg-card: #111318;
+      --bg-elevated: #171a22;
+      --border: rgba(255, 255, 255, 0.12);
+      --text-main: #f8f8f6;
+      --text-muted: #8e909b;
+      --accent: #5b3fe0;
+      --accent-hover: #6d52f0;
+      --success: #14b8a6;
+      --warning: #f59e0b;
+      --danger: #f43f5e;
+      --critical: #f43f5e;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -208,13 +211,16 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
     th { color: var(--text-muted); font-weight: 600; }
   </style>
   <link rel="stylesheet" href="/assets/design.css" />${embedParent ? '\n  <link rel="stylesheet" href="/assets/workstation-embed.css" />' : ''}
+  <script src="/assets/device-launch.js"></script>
+  <script src="/assets/vendor/gsap.min.js" defer></script>
+  <script src="/assets/motion.js"></script>
 </head>
 <body class="app-page">
   <a class="skip-link" id="skip-link-el" href="#workspace-section">Skip to main content</a>
   <header role="banner">
     <div class="brand">
       <button class="app-menu" id="app-menu" aria-label="Toggle workspace navigation" aria-expanded="false" aria-controls="workspace-navigation">☰ Menu</button>
-      <a href="/" aria-label="AIIT home"><span class="brand-badge">AIIT</span></a>
+      <a href="/" class="brand-home" aria-label="AIIT home">${aiitMark}<span class="brand-badge">AIIT</span></a>
       <div>
         <h1 id="app-header-title" style="font-size: 1.05rem; font-weight: 700;">AIIT — Office IT Help &amp; Support</h1>
         <p id="app-header-subtitle" style="font-size: 0.8rem; color: var(--text-muted);">Simple IT help when something stops working.</p>
@@ -244,9 +250,11 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
     <span id="support-safety-banner" class="sr-only">Office IT Support Assistant</span>
 
     <div id="global-feedback" aria-live="polite"></div>
+    <p id="pending-approval-notice" class="banner-mock" role="status" hidden>This computer is waiting for approval by your CTO. You can already use Ask AIIT, see this computer's health and open help requests.</p>
 
     <!-- SIGN-IN VIEW -->
     <section id="login-section" class="card" style="max-width: 560px; margin: 2rem auto;">
+      <div class="login-index" aria-hidden="true">${aiitMark}<span class="micro">AIIT / Workspace</span></div>
       <svg class="login-art" viewBox="0 0 320 146" aria-hidden="true"><use href="/assets/support-graphics.svg#signin"/></svg>
       <h2 id="login-heading">Sign in to get IT help</h2>
       <p id="auth-mode-notice" style="color: var(--text-muted); font-size: 0.92rem; margin-bottom: 1.1rem;">
@@ -339,7 +347,7 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
       <section id="tab-assistant" class="tab-panel" style="display:none">
         <div class="ask-aiit">
           <div class="ask-header">
-            <svg class="assistant-orb ask-avatar" viewBox="0 0 96 96" aria-hidden="true"><use href="/assets/support-graphics.svg#assistant"/></svg>
+            <span class="ask-mark" aria-hidden="true">${aiitMark}</span>
             <div><h2 id="assistant-heading">Ask AIIT</h2><p id="assistant-subtitle">Your personal IT assistant</p></div>
             <div class="ask-actions">
               <button class="btn-secondary" id="assistant-new" type="button">New conversation</button>
@@ -539,6 +547,8 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
           <div id="cto-executive-summary" style="margin-bottom:1.25rem;"></div>
           <div id="cto-escalation-container"></div>
         </div>
+        <div class="card" id="device-access-root" data-testid="device-access-root" hidden></div>
+        <div class="card" id="user-access-root" data-testid="user-access-root" hidden></div>
       </section>
 
       <!-- TAB: ACTIVITY HISTORY & SYSTEM STATUS -->
@@ -594,12 +604,16 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
       return mod ? mod.t(key) : (fallback || key);
     }
 
-    function showFeedback(message, type = 'success') {
+    const SESSION_CHANGED = 'Session changed. Refresh this view.';
+    /** keep: stays until something replaces it (signed out while the person was away). */
+    function showFeedback(message, type = 'success', keep = false) {
       const box = document.getElementById('global-feedback');
-      if (!box) return;
+      if (message === SESSION_CHANGED) return; // An answer for the account that has just signed out concerns nobody.
+      if (!box || (!keep && box.firstElementChild?.dataset.keep === message)) return;
       box.innerHTML = '<div class="' + (type === 'error' ? 'alert-error' : 'alert-success') + '" role="alert">' + (type === 'error' ? '' : supportGraphic('check', 'feedback-check')) + escapeHtml(message) + '</div>';
       const shown = box.firstElementChild;
-      setTimeout(() => { if (shown?.parentElement === box) shown.remove(); }, 7000);
+      if (keep) shown.dataset.keep = message;
+      else setTimeout(() => { if (shown?.parentElement === box) shown.remove(); }, 7000);
     }
 
     function escapeHtml(str) {
@@ -610,8 +624,43 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
         .replace(/"/g, '&quot;');
     }
 
-    async function apiFetch(path, options = {}) {
+    /**
+     * The operating system of this browser's computer, so that without an AIIT app launch the API checks an online device of
+     * this kind and never an older or offline one. Phones and tablets send nothing (an iPad reports itself as a Mac).
+     */
+    const clientPlatform = (() => {
+      const nav = typeof navigator === 'undefined' ? null : navigator;
+      if (!nav) return '';
+      const text = [nav.userAgentData && nav.userAgentData.platform, nav.platform, nav.userAgent].filter(Boolean).join(' ');
+      if (/android|iphone|ipad|ipod|cros/i.test(text) || (/mac/i.test(text) && nav.maxTouchPoints > 1)) return '';
+      if (/win/i.test(text)) return 'windows';
+      if (/mac/i.test(text)) return 'macos';
+      if (/linux|x11/i.test(text)) return 'linux';
+      return '';
+    })();
+
+    /** An error a person can read; status, code and the original text stay available to the view that shows it. */
+    function requestError(raw, status, code) {
+      const mod = i18n();
+      return Object.assign(new Error(mod ? mod.friendlyError(raw, status, code) : raw), { status, code: code || null, raw });
+    }
+
+    // The same change sent twice by a double click shares one request, so nothing is created or decided twice.
+    const writesInFlight = new Map();
+    function apiFetch(path, options = {}) {
+      const method = (options.method || 'GET').toUpperCase();
+      if (method === 'GET') return sendApiRequest(path, options);
+      const key = sessionEpoch + ' ' + method + ' ' + path + ' ' + (options.body || '');
+      const running = writesInFlight.get(key);
+      if (running) return running;
+      const request = sendApiRequest(path, options).finally(() => writesInFlight.delete(key));
+      writesInFlight.set(key, request);
+      return request;
+    }
+
+    async function sendApiRequest(path, options) {
       const headers = Object.assign({ 'Content-Type': 'application/json', 'Accept-Language': i18n()?.lang || 'en' }, options.headers || {});
+      if (clientPlatform) headers['X-AIIT-Client-Platform'] = clientPlatform;
       if (csrfToken) headers['X-CSRF-Token'] = csrfToken;
       const requestToken = authToken;
       const requestEpoch = sessionEpoch;
@@ -628,26 +677,31 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
         const raw = error.name === 'AbortError'
           ? 'Request timed out. Check the API service and retry.'
           : 'API unavailable or invalid response. Check the API service and retry.';
-        const mod = i18n();
-        throw new Error(mod ? mod.friendlyError(raw, 0) : raw);
+        const code = error.name === 'AbortError' ? 'TIMEOUT' : navigator.onLine === false ? 'OFFLINE' : 'NETWORK';
+        // The connection indicator follows what really happens, not only the check made when the page opened.
+        if (code !== 'TIMEOUT' && requestEpoch === sessionEpoch) { healthState = 'down'; renderConnection(); }
+        throw requestError(raw, 0, code);
       } finally {
         clearTimeout(timeout);
       }
-      if (requestEpoch !== sessionEpoch || requestToken !== authToken) throw new Error('Session changed. Refresh this view.');
+      if (requestEpoch !== sessionEpoch || requestToken !== authToken) throw new Error(SESSION_CHANGED);
+      if (healthState === 'down' && path !== '/api/health') { healthState = 'checking'; void loadHealth(); }
       if (res.status === 401 && !path.startsWith('/api/auth/')) {
+        const wasSignedIn = Boolean(currentUser);
         sessionEpoch++; authToken = ''; csrfToken = ''; currentUser = null;
         if (typeof resetPrivateViews === 'function') resetPrivateViews();
         document.getElementById('workspace-section').style.display = 'none';
         document.getElementById('login-section').style.display = 'block';
         document.getElementById('user-header-controls').innerHTML = '';
         document.body.classList.remove('authenticated', 'nav-open');
-        const mod = i18n();
-        throw new Error(mod ? mod.friendlyError('Session expired or invalid', 401) : 'Session expired or invalid. Sign in again.');
+        const expired = requestError('Session expired or invalid', 401, 'SESSION_EXPIRED');
+        // Shown here so that every view, including a background refresh, explains why the sign-in page appeared.
+        if (wasSignedIn) showFeedback(expired.message, 'error', true);
+        throw expired;
       }
       if (!res.ok && !options.acceptError) {
         const rawMsg = (data.error && data.error.message) || ('Request failed with status ' + res.status);
-        const mod = i18n();
-        throw Object.assign(new Error(mod ? mod.friendlyError(rawMsg, res.status) : rawMsg), { status: res.status });
+        throw requestError(rawMsg, res.status, data.error && data.error.code);
       }
       return data;
     }
@@ -684,10 +738,40 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
       renderConnection();
     }
 
+    /**
+     * Opens AIIT with the one-time token. The server pins this browser to the computer either way; a person already signed in
+     * stays signed in. False (no account signed in yet, or a used link) shows the normal sign-in.
+     */
+    async function signInFromDevice(token) {
+      try {
+        // A session that is already open in this browser still needs its CSRF token to be replaced.
+        const existing = await apiFetch('/api/auth/me', { acceptError: true }).catch(() => null);
+        csrfToken = existing?.csrfToken || '';
+        const res = await apiFetch('/api/auth/device-launch', { method: 'POST', body: JSON.stringify({ token }) });
+        if (!res.user) throw new Error('Sign-in required');
+        authToken = ''; csrfToken = res.csrfToken || ''; sessionEpoch++;
+        currentUser = res.user;
+        await renderAuthenticatedWorkspace();
+        return true;
+      } catch {
+        csrfToken = ''; currentUser = null;
+        document.getElementById('login-section').style.display = 'block';
+        return false;
+      }
+    }
+
     async function initAuth() {
       const developmentButton = document.getElementById('login-submit-btn');
       developmentButton.disabled = true;
       void loadHealth();
+      // Set by device-launch.js. The token is for this site's own API only, and the sign-in card is shown again if it fails.
+      const launchToken = window.AIIT_DEVICE_LAUNCH;
+      if (launchToken) {
+        delete window.AIIT_DEVICE_LAUNCH;
+        const signedIn = !API_BASE && await signInFromDevice(launchToken);
+        document.documentElement.classList.remove('device-launch');
+        if (signedIn) return;
+      }
       const config = await apiFetch('/api/auth/config').catch(() => null);
       const development = config?.mode === 'development';
       signInUnavailable = !development && !config?.ready;
@@ -700,7 +784,8 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
       if (devIdentityGroup) devIdentityGroup.style.display = development ? 'block' : 'none';
       if (devEmailGroup) devEmailGroup.style.display = development ? 'block' : 'none';
       if (development) {
-        await loadLoginIdentities();
+        // Without the list a person can still type their work email.
+        await loadLoginIdentities().catch(error => showFeedback(error.message, 'error'));
       } else {
         document.getElementById('login-identity-select').style.display = 'none';
         document.getElementById('login-email-input').style.display = 'none';
@@ -759,6 +844,7 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
         });
         authToken = ''; csrfToken = res.csrfToken || ''; sessionEpoch++;
         currentUser = res.user;
+        document.getElementById('global-feedback').replaceChildren();
         await renderAuthenticatedWorkspace();
         document.getElementById('workspace-section').focus();
       } catch (err) {
@@ -766,7 +852,23 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
       } finally { button.disabled = false; }
     };
 
+    /** Signed in, but the first data could not be loaded: back to the sign-in card, whose Retry opens the workspace, never a blank page. */
     async function renderAuthenticatedWorkspace() {
+      try {
+        await openWorkspace();
+      } catch (error) {
+        if (currentUser) {
+          currentUser = null;
+          document.getElementById('login-section').style.display = 'block';
+          document.getElementById('login-submit-btn').disabled = false;
+          signInUnavailable = true;
+          renderConnection();
+        }
+        throw error;
+      }
+    }
+
+    async function openWorkspace() {
       if (!currentUser.preferredLanguage && i18n()?.lang === 'bn' && typeof saveNotificationLanguage === 'function') {
         saveNotificationLanguage('bn');
       }
@@ -795,12 +897,16 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
 
       await refreshAllData();
       if (typeof setupWorkspace === 'function') setupWorkspace();
-      switchTab('dashboard');
+      // A computer that joined by itself opens in Ask AIIT, which is most of what it may use until the CTO assigns its role.
+      switchTab(currentUser.autoJoinPending ? 'assistant' : 'dashboard');
       document.getElementById('workspace-section').style.display = 'block';
+      document.getElementById('pending-approval-notice').hidden = !currentUser.autoJoinPending;
       document.body.classList.add('authenticated');
     }
 
+    let refreshSeq = 0;
     async function refreshAllData() {
+      const mine = ++refreshSeq;
       const isItAdmin = currentUser?.roleName === 'IT_ADMIN';
       const isAdminOrCto = currentUser?.roleName === 'IT_ADMIN' || currentUser?.roleName === 'CTO';
       const assignmentFilter = document.getElementById('filter-assigned-to-me');
@@ -815,6 +921,7 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
           '&page=' + ticketPage +
           (assignmentFilter.checked ? '&assignedToMe=true' : ''))
       ]);
+      if (mine !== refreshSeq) return; // A newer page or filter was chosen while this answer was on its way.
       lastSummary = summary;
 
       const metricsBox = document.getElementById('metrics-container');
@@ -1035,7 +1142,10 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
       if (tabName === 'terminal' && window.aiitTerminal) window.aiitTerminal.open();
       if (tabName === 'infra' && window.aiitInfra) window.aiitInfra.open();
       if (tabName === 'sla') loadPanel(loadSlaAndReportTab, 'sla-status-container');
-      if (tabName === 'cto') renderCtoDashboard().catch(error => showFeedback(error.message, 'error'));
+      if (tabName === 'cto') {
+        renderCtoDashboard().catch(error => showFeedback(error.message, 'error'));
+        window.aiitUserAccess?.open();
+      }
       if (tabName === 'audit') loadPanel(loadAuditTab, 'audit-logs-container');
       if (tabName === 'profile' && typeof renderProfileTab === 'function') renderProfileTab();
     }
@@ -1052,6 +1162,7 @@ export function getPortalHtml(apiBaseUrl = '', nonce?: string, synthetic = false
   <script src="/assets/kb-manage.js"></script>
   <script src="/assets/assistant.js"></script>
   <script src="/assets/terminal.js"></script>
+  <script src="/assets/user-access.js"></script>
   <script src="/assets/infra-ops.js"></script>${embedParent ? '\n  <script src="/assets/workstation-embed.js"></script>' : ''}
 </body>
 </html>`;
@@ -1103,8 +1214,14 @@ export function createWebServer(apiTargetUrl = API_URL, synthetic = false): http
 
   const launchEpoch = randomBytes(32);
   const consumedLaunches = new Map<string, number>();
-  return http.createServer((req, res) => {
+  const handle = (req: http.IncomingMessage, res: http.ServerResponse) => {
     const url = req.url || '/';
+    // "//host" and similar targets are not paths on this site, and parsing them throws.
+    if (!url.startsWith('/') || url.startsWith('//') || url.includes('\\')) {
+      res.writeHead(400, htmlSecurityHeaders());
+      res.end('Invalid request target.');
+      return;
+    }
 
     const assets: Record<string, [string, string]> = {
       '/assets/design.css': ['design.css', 'text/css'],
@@ -1113,9 +1230,11 @@ export function createWebServer(apiTargetUrl = API_URL, synthetic = false): http
       '/assets/assistant.js': ['assistant.js', 'text/javascript'],
       '/assets/terminal.js': ['terminal.js', 'text/javascript'],
       '/assets/portal.js': ['portal.js', 'text/javascript'],
+      '/assets/device-launch.js': ['device-launch.js', 'text/javascript'],
       '/assets/insights.js': ['insights.js', 'text/javascript'],
       '/assets/safe-fix.js': ['safe-fix.js', 'text/javascript'],
       '/assets/kb-manage.js': ['kb-manage.js', 'text/javascript'],
+      '/assets/user-access.js': ['user-access.js', 'text/javascript'],
       '/assets/infra-ops.js': ['infra-ops.js', 'text/javascript'],
       '/assets/enrollment.js': ['enrollment.js', 'text/javascript'],
       '/assets/workstation-embed.js': ['workstation-embed.js', 'text/javascript'],
@@ -1123,12 +1242,20 @@ export function createWebServer(apiTargetUrl = API_URL, synthetic = false): http
       '/assets/grain.svg': ['grain.svg', 'image/svg+xml'],
       '/assets/support-graphics.svg': ['support-graphics.svg', 'image/svg+xml'],
       '/assets/atmosphere.svg': ['atmosphere.svg', 'image/svg+xml'],
+      '/assets/motion.js': ['motion.js', 'text/javascript'],
+      '/assets/scene-3d.js': ['scene-3d.js', 'text/javascript'],
+      // Motion and 3D libraries, served locally so the CSP stays script-src 'self' and AIIT works offline.
+      '/assets/vendor/gsap.min.js': ['vendor/gsap.min.js', 'text/javascript'],
+      '/assets/vendor/ScrollTrigger.min.js': ['vendor/ScrollTrigger.min.js', 'text/javascript'],
+      '/assets/vendor/three.aiit.min.js': ['vendor/three.aiit.min.js', 'text/javascript'],
     };
     const requestUrl = new URL(url, 'http://localhost');
     const pathname = requestUrl.pathname;
     if (assets[pathname]) {
       const [file, type] = assets[pathname];
-      res.writeHead(200, { 'Content-Type': type + '; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
+      const vendor = file.startsWith('vendor/');
+      res.writeHead(200, { 'Content-Type': type + '; charset=utf-8', 'X-Content-Type-Options': 'nosniff',
+        ...(vendor ? { 'Cache-Control': 'public, max-age=86400' } : {}) });
       res.end(fs.readFileSync(new URL('../public/' + file, import.meta.url)));
       return;
     }
@@ -1231,6 +1358,8 @@ export function createWebServer(apiTargetUrl = API_URL, synthetic = false): http
             res.flushHeaders?.();
           }
           proxyRes.pipe(res, { end: true });
+          // The API stopped in the middle of an answer: end this one too, so the page shows an error instead of waiting.
+          proxyRes.once('close', () => { if (!proxyRes.complete) res.destroy(); });
         }
       );
       const isStream = pathname.endsWith('/stream');
@@ -1241,6 +1370,7 @@ export function createWebServer(apiTargetUrl = API_URL, synthetic = false): http
       proxyReq.setTimeout(aiSubmission ? 43000 : isStream ? 35000 : 10000, () => proxyReq.destroy(new Error('Backend request timed out')));
       proxyReq.on('error', () => {
         if (res.destroyed) return;
+        if (res.headersSent) { res.destroy(); return; }
         res.writeHead(502, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: { code: 'BAD_GATEWAY', message: 'Backend API is unavailable.' } }));
       });
@@ -1251,6 +1381,16 @@ export function createWebServer(apiTargetUrl = API_URL, synthetic = false): http
     const nonce = randomBytes(18).toString('base64');
     res.writeHead(200, { ...htmlSecurityHeaders(nonce), 'Cache-Control': 'no-store' });
     res.end(getPortalHtml('', nonce, synthetic && process.env.NODE_ENV === 'test'));
+  };
+  return http.createServer((req, res) => {
+    try { handle(req, res); }
+    catch (error) {
+      // One bad request or unreadable file never stops the portal for everyone else.
+      console.error(JSON.stringify({ timestamp: new Date().toISOString(), level: 'ERROR', service: 'it-support-web', event: 'WEB_REQUEST_FAILED',
+        code: (error as NodeJS.ErrnoException).code || (error as Error).name }));
+      if (res.headersSent) res.destroy();
+      else { res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('AIIT could not show this page. Please try again.'); }
+    }
   });
 }
 

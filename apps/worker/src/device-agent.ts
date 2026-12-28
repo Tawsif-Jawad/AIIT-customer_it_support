@@ -29,8 +29,10 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
+import type net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import tls from 'node:tls';
 import {
   APPROVED_TEMP_SUBDIRS,
   TRUSTED_EXECUTABLE_DIRS,
@@ -56,6 +58,8 @@ import {
 } from './telemetry/index.ts';
 import { DesktopNotifier, type DeviceAlert } from './desktop-notifier.ts';
 import { AgentStatusTracker, companionActive } from './agent-status.ts';
+import { hostIdentity } from './host-identity.ts';
+import { replaceFile } from './replace-file.ts';
 
 export * from './telemetry/index.ts';
 
@@ -103,6 +107,7 @@ export function detectHostCapabilities(platform = detectHostPlatform()): DeviceC
     agentVersion: '1.2.0',
     arch: os.arch(),
     osRelease: `${os.type()} ${os.release()}`,
+    ...hostIdentity(platform),
   };
 }
 
@@ -116,6 +121,20 @@ export interface AgentCredentials {
   credentialExpiresAt?: string | null;
   jobVerificationKeyHex: string;
   seenNonces?: Array<{ nonce: string; expiresAtMs: number }>;
+  /** A renewal that was started but not yet confirmed: saved before it is sent, so a lost answer never locks the device out. */
+  pendingRenewal?: { credentialId: string; credentialSecret: string };
+}
+
+/** A credential lasts 30 days. It is renewed after 10, so a computer that was off for almost three weeks still connects. */
+export const CREDENTIAL_RENEW_BEFORE_MS = 20 * 24 * 3600_000;
+/** Longest pause between two connection attempts while the server cannot be reached. */
+export const MAX_RECONNECT_DELAY_MS = 20_000;
+
+/** The pause before the next poll: the normal interval, doubled per failure up to the limit, with a little spread. */
+export function nextPollDelay(intervalMs: number, failures: number, random = Math.random()): number {
+  if (failures <= 0) return intervalMs;
+  const delay = Math.min(Math.max(MAX_RECONNECT_DELAY_MS, intervalMs), intervalMs * 2 ** Math.min(failures, 10));
+  return Math.round(delay * (0.8 + 0.2 * random));
 }
 
 export interface StructuredCommandResult {
@@ -426,6 +445,7 @@ export async function executeStructuredRegistryCommand(
       child = spawn(resolved.executable, resolved.args, {
         shell: false,
         detached: process.platform !== 'win32',
+        windowsHide: true,
         stdio: ['ignore', 'pipe', 'pipe'],
         env: cleanEnv,
       });
@@ -448,7 +468,9 @@ export async function executeStructuredRegistryCommand(
         if (process.platform !== 'win32') {
           process.kill(-child.pid, 'SIGKILL');
         } else {
-          child.kill('SIGKILL');
+          // kill() ends only the first process; one it started would keep the output open and the job would never end.
+          spawn('C:\\Windows\\System32\\taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { shell: false, windowsHide: true, stdio: 'ignore' })
+            .on('error', () => { child.kill('SIGKILL'); });
         }
       } catch {
         try { child.kill('SIGKILL'); } catch { /* already exited */ }
@@ -475,16 +497,17 @@ export async function executeStructuredRegistryCommand(
       options.signal?.addEventListener('abort', onAbort, { once: true });
     }
 
-    child.stdout?.on('data', (chunk: Buffer) => {
-      const text = chunk.toString('utf8');
+    // Decoded as a stream: a letter split over two chunks stays whole.
+    child.stdout?.setEncoding('utf8');
+    child.stderr?.setEncoding('utf8');
+    child.stdout?.on('data', (text: string) => {
       if (Buffer.byteLength(stdout, 'utf8') < options.maxOutputBytes * 2) {
         stdout += text;
       }
       options.onChunk?.('stdout', text);
     });
 
-    child.stderr?.on('data', (chunk: Buffer) => {
-      const text = chunk.toString('utf8');
+    child.stderr?.on('data', (text: string) => {
       if (Buffer.byteLength(stderr, 'utf8') < options.maxOutputBytes * 2) {
         stderr += text;
       }
@@ -646,8 +669,21 @@ export interface TlsTransportOptions {
  * Outbound HTTP/HTTPS/mTLS transport for the AIIT Device Agent.
  * - Enforces loopback-only destination unless explicitly authorized
  * - Enforces TLSv1.2+ and `rejectUnauthorized: true` (never disables certificate verification)
- * - Supports explicit CA pinning and mutual TLS (mTLS) client certificates
+ * - Supports a private CA (added to the standard roots, see agentTrustedCAs) and mutual TLS (mTLS) client certificates
  */
+/**
+ * Certificate authorities the agent trusts. Node's `ca` option replaces the default store, so a private CA (such as the
+ * LAN server-ca.pem in AIIT_AGENT_CA_FILE) is added to the standard roots rather than used alone. An agent that still has
+ * the old CA file set keeps working when the server moves to a public HTTPS address (for example *.trycloudflare.com).
+ */
+export function agentTrustedCAs(caCertPem?: Buffer | string): string[] | undefined {
+  if (!caCertPem || !String(caCertPem).trim()) return undefined; // Node's default store
+  const defaults = typeof tls.getCACertificates === 'function' ? tls.getCACertificates('default') : [...tls.rootCertificates];
+  return [...defaults, String(caCertPem)];
+}
+
+const HAPPY_EYEBALLS: Pick<net.TcpNetConnectOpts, 'autoSelectFamily'> = { autoSelectFamily: true };
+
 export class HttpLoopbackAgentTransport implements AgentTransport {
   private readonly baseUrl: URL;
   private readonly tlsOptions: TlsTransportOptions;
@@ -697,11 +733,14 @@ export class HttpLoopbackAgentTransport implements AgentTransport {
         method,
         headers: reqHeaders,
         timeout: timeoutMs,
+        // Happy Eyeballs: a .local name often resolves to an IPv6 link-local address (fe80::...) first on Windows. Try IPv6 and
+        // IPv4 side by side so one family that does not answer never fails the connection. Passed through to net.connect.
+        ...HAPPY_EYEBALLS,
         ...(isHttps
           ? {
               minVersion: 'TLSv1.2',
               rejectUnauthorized: true,
-              ...(this.tlsOptions.caCertPem ? { ca: this.tlsOptions.caCertPem } : {}),
+              ...(this.tlsOptions.caCertPem ? { ca: agentTrustedCAs(this.tlsOptions.caCertPem) } : {}),
               ...(this.tlsOptions.clientCertPem ? { cert: this.tlsOptions.clientCertPem } : {}),
               ...(this.tlsOptions.clientKeyPem ? { key: this.tlsOptions.clientKeyPem } : {}),
               ...(this.tlsOptions.servername ? { servername: this.tlsOptions.servername } : {}),
@@ -761,7 +800,7 @@ export function saveAgentCredentialsFile(filePath: string, credentials: AgentCre
     fs.closeSync(fd);
   }
   fs.chmodSync(tmpPath, 0o600);
-  fs.renameSync(tmpPath, resolved);
+  replaceFile(tmpPath, resolved);
 }
 
 /**
@@ -828,7 +867,9 @@ export class DeviceAgentClient {
   private previousCpuTicks: CpuTickSnapshot | null = null;
   private latestCollectorErrors: string[] = [];
   private timer: NodeJS.Timeout | null = null;
-  private runningLoop = false;
+  private looping = false;
+  private rejections = 0;
+  private nextRenewalMs = 0;
   private readonly executeCommand = executeStructuredRegistryCommand;
 
   constructor(
@@ -956,8 +997,20 @@ export class DeviceAgentClient {
     };
   }
 
+  /**
+   * Replaces the device credential. The agent chooses the new one and saves it before it asks, so when the answer is lost
+   * the next attempt works with either: the server still knows the old credential, or already knows the new one.
+   */
   public async rotateCredentials(): Promise<void> {
-    const res = await this.transport.request('POST', '/api/terminal/agent/rotate-credential', {}, this.authHeaders());
+    const pending = this.credentials.pendingRenewal ??= {
+      credentialId: `agcred_${crypto.randomUUID()}`, credentialSecret: `agsec_${crypto.randomBytes(32).toString('hex')}`,
+    };
+    this.persistStateIfConfigured();
+    const ask = (headers: Record<string, string>) => this.transport.request('POST', '/api/terminal/agent/rotate-credential', { ...pending }, headers);
+    let res = await ask(this.authHeaders());
+    if (res.status === 401) {
+      res = await ask({ ...this.authHeaders(), 'x-agent-credential-id': pending.credentialId, 'x-agent-secret': pending.credentialSecret });
+    }
     if (res.status !== 200) {
       throw new Error(`CREDENTIAL_ROTATION_FAILED (${res.status})`);
     }
@@ -967,8 +1020,28 @@ export class DeviceAgentClient {
       credentialSecret: res.data.credentialSecret,
       credentialExpiresAt: res.data.credentialExpiresAt || null,
       jobVerificationKeyHex: res.data.jobVerificationKeyHex,
+      pendingRenewal: undefined,
     };
     this.persistStateIfConfigured();
+  }
+
+  /** Renews the credential in good time, and finishes a renewal whose answer was lost. A failure is tried again after an hour. */
+  private async renewCredentialIfDue(rejected = false): Promise<boolean> {
+    const nowMs = this.nowFn();
+    const expiresMs = Date.parse(this.credentials.credentialExpiresAt ?? '');
+    const due = Boolean(this.credentials.pendingRenewal) || (!rejected && expiresMs - nowMs < CREDENTIAL_RENEW_BEFORE_MS);
+    if (!due || (!rejected && nowMs < this.nextRenewalMs)) return false;
+    this.nextRenewalMs = nowMs + 3600_000;
+    try { await this.rotateCredentials(); return true; } catch { return false; }
+  }
+
+  /** The server refused this computer (removed, or its access ended while it was off): say so once on the desktop. */
+  private noteRejection(): void {
+    if (++this.rejections !== 3) return;
+    console.error(JSON.stringify({ event: 'DEVICE_AGENT_REJECTED', deviceId: this.credentials.deviceId, timestamp: new Date().toISOString(),
+      hint: 'The AIIT server no longer accepts this computer. Connect it again with a new Setup Code.' }));
+    this.status?.recordNotice(`agent-rejected:${this.credentials.deviceId}`, 'AIIT needs to be connected again',
+      'The AIIT server no longer accepts this computer. Open the AIIT menu and choose Reconnect / Setup Code, or ask IT.');
   }
 
   private healthIntervalMs: number | null = null;
@@ -1031,31 +1104,31 @@ export class DeviceAgentClient {
       return { sentCount: 0, remainingCount: 0, ok: true };
     }
     const key = Buffer.from(this.credentials.jobVerificationKeyHex, 'hex');
-    const envelopes = batch.map(report =>
-      signAgentTelemetryEnvelope(
-        {
-          deviceId: this.credentials.deviceId,
-          report,
-          issuedAtMs: nowMs,
-        },
-        key
-      )
-    );
+    const send = async (reports: AgentTelemetryReport[]) => {
+      const envelopes = reports.map(report => signAgentTelemetryEnvelope({ deviceId: this.credentials.deviceId, report, issuedAtMs: nowMs }, key));
+      const res = await this.transport.request('POST', '/api/terminal/agent/telemetry', { envelopes }, this.authHeaders());
+      // These answers are about the readings themselves (already received, or taken while the clock was wrong), not the connection.
+      const refused = ['OUT_OF_ORDER_TELEMETRY', 'INVALID_TELEMETRY_ENVELOPE', 'TELEMETRY_REPLAY_DETECTED'].includes(res.data?.error?.code);
+      if (res.status !== 200 && !(refused && reports.length === 1)) return refused ? 'split' as const : 'failed' as const;
+      this.telemetryBuffer.acknowledgeUpToSequence(reports.at(-1)!.sequenceNumber);
+      if (res.status !== 200) return 'dropped' as const;
+      this.status?.setOnline(true);
+      await this.notifyAlerts(res.data?.alerts);
+      return 'sent' as const;
+    };
 
     try {
-      const res = await this.transport.request(
-        'POST',
-        '/api/terminal/agent/telemetry',
-        { envelopes },
-        this.authHeaders()
-      );
-      if (res.status === 200) {
-        const lastSeq = batch[batch.length - 1]!.sequenceNumber;
-        this.telemetryBuffer.acknowledgeUpToSequence(lastSeq);
-        this.status?.setOnline(true);
-        await this.notifyAlerts(res.data?.alerts);
-        return { sentCount: batch.length, remainingCount: this.telemetryBuffer.size(), ok: true };
+      let outcome = await send(batch);
+      let sentCount = outcome === 'sent' ? batch.length : 0;
+      if (outcome === 'split') {
+        // One unusable reading must not hold back the good ones behind it: send them one by one and drop only what is refused.
+        for (const report of batch) {
+          outcome = await send([report]);
+          if (outcome === 'sent') sentCount++;
+          else if (outcome === 'failed') break;
+        }
       }
+      if (outcome !== 'failed') return { sentCount, remainingCount: this.telemetryBuffer.size(), ok: true };
     } catch {
       // Transient offline drop: mark pending snapshots buffered for reconnect flush
     }
@@ -1120,6 +1193,10 @@ export class DeviceAgentClient {
 
     if (hb.status !== 200) {
       this.status?.setOnline(false);
+      if (hb.status === 401) {
+        if (await this.renewCredentialIfDue(true)) return { heartbeatOk: true, executedJobId: null };
+        this.noteRejection();
+      }
       if (this.isMultiSignalTelemetryActive()) {
         const collected = await this.maybeCollectTelemetryOnTick(this.nowFn());
         if (collected) this.telemetryBuffer.markAllRemainingBuffered();
@@ -1128,6 +1205,8 @@ export class DeviceAgentClient {
     }
 
     this.status?.setOnline(true);
+    this.rejections = 0;
+    await this.renewCredentialIfDue();
     // Keep updatedAt fresh (companions treat > 60 s as offline) without rewriting on every 1.5 s poll.
     if (this.status && wallNow - this.lastStatusTouchMs >= 10_000) { this.lastStatusTouchMs = wallNow; this.status.write(); }
     const interval = hb.data.healthSampleIntervalMs;
@@ -1192,27 +1271,48 @@ export class DeviceAgentClient {
 
     const entry = agentEntry(getRegistryCommand(envelope.commandId, envelope.commandVersion));
     if (!entry || !entry.enabled || !entry.supportedPlatforms.includes(this.credentials.platform)) {
-      await this.transport.request(
-        'POST',
-        `/api/terminal/agent/jobs/${encodeURIComponent(envelope.jobId)}/complete`,
-        {
-          attemptNumber: envelope.attemptNumber,
-          nonce: envelope.nonce,
-          exitCode: 126,
-          durationMs: 0,
-          stdout: '',
-          stderr: `Agent policy rejected unsupported or disabled command ${envelope.commandId} for platform ${this.credentials.platform}.`,
-          verificationPassed: false,
-          verificationSummary: 'Rejected by agent command allowlist.',
-        },
-        this.authHeaders()
-      );
+      await this.reportCompletion(envelope, {
+        exitCode: 126,
+        durationMs: 0,
+        stdout: '',
+        stderr: `Agent policy rejected unsupported or disabled command ${envelope.commandId} for platform ${this.credentials.platform}.`,
+        verificationPassed: false,
+        verificationSummary: 'Rejected by agent command allowlist.',
+      });
       return { heartbeatOk: true, executedJobId: envelope.jobId, rejectedReason: 'Command not permitted on agent.' };
     }
 
     const abortController = new AbortController();
     this.activeAbortControllers.set(envelope.jobId, abortController);
+    let report: Record<string, unknown>;
+    try { report = await this.runEnvelope(envelope, entry, abortController); }
+    catch (error) {
+      // Without a report the job would stay "running" on the server.
+      report = { exitCode: 126, signal: null, durationMs: Date.now() - nowMs, stdout: '', stderr: `The agent could not run this command: ${error instanceof Error ? error.message : 'unknown error'}`,
+        timedOut: false, cancelled: abortController.signal.aborted, verificationPassed: false, verificationSummary: 'The command could not be run on this device.' };
+    } finally { this.activeAbortControllers.delete(envelope.jobId); }
+    await this.reportCompletion(envelope, report);
+    return { heartbeatOk: true, executedJobId: envelope.jobId };
+  }
 
+  /** The command ran once and must not run again, so its result is sent until it arrives. The server accepts a repeat safely. */
+  private async reportCompletion(envelope: SignedAgentJobEnvelope, report: Record<string, unknown>): Promise<void> {
+    const attempts = 6;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const res = await this.transport.request('POST', `/api/terminal/agent/jobs/${encodeURIComponent(envelope.jobId)}/complete`,
+          { attemptNumber: envelope.attemptNumber, nonce: envelope.nonce, ...report }, this.authHeaders());
+        if (res.status < 500 && res.status !== 429 && !(res.status === 409 && res.data?.error?.code === 'PERSISTENCE_FAILURE')) return;
+        if (attempt >= attempts) return;
+      } catch (error) { if (attempt >= attempts) throw error; }
+      await new Promise(resolve => setTimeout(resolve, this.retryDelayMs * 2 ** (attempt - 1)));
+    }
+  }
+
+  /** First pause before a result is sent again; it doubles each time. */
+  public retryDelayMs = 1000;
+
+  private async runEnvelope(envelope: SignedAgentJobEnvelope, entry: CommandRegistryEntry, abortController: AbortController): Promise<Record<string, unknown>> {
     let preCheckNote = '';
     if (entry.kind === 'REPAIR' && entry.preCheckCommandId) {
       const preEntry = getRegistryCommand(entry.preCheckCommandId, entry.preCheckCommandVersion);
@@ -1285,50 +1385,39 @@ export class DeviceAgentClient {
       }
     }
 
-    this.activeAbortControllers.delete(envelope.jobId);
-
-    await this.transport.request(
-      'POST',
-      `/api/terminal/agent/jobs/${encodeURIComponent(envelope.jobId)}/complete`,
-      {
-        attemptNumber: envelope.attemptNumber,
-        nonce: envelope.nonce,
-        exitCode: mainResult.exitCode,
-        signal: mainResult.signal,
-        durationMs: mainResult.durationMs,
-        stdout: preCheckNote + mainResult.stdout,
-        stderr: mainResult.stderr,
-        timedOut: mainResult.timedOut,
-        cancelled: mainResult.cancelled,
-        verificationPassed,
-        verificationSummary,
-      },
-      this.authHeaders()
-    );
-
-    return { heartbeatOk: true, executedJobId: envelope.jobId };
+    return {
+      exitCode: mainResult.exitCode,
+      signal: mainResult.signal,
+      durationMs: mainResult.durationMs,
+      stdout: preCheckNote + mainResult.stdout,
+      stderr: mainResult.stderr,
+      timedOut: mainResult.timedOut,
+      cancelled: mainResult.cancelled,
+      verificationPassed,
+      verificationSummary,
+    };
   }
 
+  /** Polls until stopLoop(). One poll at a time; while the server cannot be reached the pause grows to 20 seconds. */
   public startLoop(intervalMs = 1500) {
-    if (this.timer) return;
+    if (this.looping) return;
+    this.looping = true;
+    let failures = 0;
     const tick = async () => {
-      if (this.runningLoop) return;
-      this.runningLoop = true;
       try {
-        await this.pollOnce();
+        failures = (await this.pollOnce()).heartbeatOk ? 0 : failures + 1;
       } catch {
-        // Transient connection interruption handled gracefully; retries on next heartbeat
-      } finally {
-        this.runningLoop = false;
+        failures++;
       }
+      if (this.looping) this.timer = setTimeout(tick, nextPollDelay(intervalMs, failures));
     };
     void tick();
-    this.timer = setInterval(tick, intervalMs);
   }
 
   public stopLoop() {
+    this.looping = false;
     if (this.timer) {
-      clearInterval(this.timer);
+      clearTimeout(this.timer);
       this.timer = null;
     }
     for (const c of this.activeAbortControllers.values()) c.abort();

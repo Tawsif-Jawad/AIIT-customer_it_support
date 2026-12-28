@@ -55,11 +55,65 @@
     return null;
   }
 
+  /** An enrolled computer that has not sent a reading yet. */
+  const waitingCopy = () => ({ tone: 'muted', pill: say('Connected', 'সংযুক্ত'),
+    text: say('AIIT is waiting for the first health reading from this computer.', 'AIIT এই কম্পিউটারের প্রথম তথ্যের অপেক্ষায় আছে।') });
+
+  function thisComputer(item) {
+    const line = document.createElement('p');
+    line.className = 'muted-line this-computer';
+    line.textContent = say('This computer: ', 'এই কম্পিউটার: ') + (item.displayName || item.hostname);
+    return line;
+  }
+
   async function guarded(load) {
     const mine = ++seq;
     const account = currentUser?.id;
     const result = await load();
     return mine === seq && account === currentUser?.id ? result : undefined;
+  }
+
+  /** Shown when the computer this browser runs on has no online AIIT device. */
+  function launchNeededBanner(platform) {
+    const el = document.createElement('section');
+    el.className = 'health-banner health-warn';
+    el.id = 'device-launch-needed';
+    el.setAttribute('aria-label', say('Device health', 'ডিভাইসের অবস্থা'));
+    const pill = document.createElement('span');
+    pill.className = 'calm-pill pill-warn';
+    pill.textContent = say('Not connected', 'যুক্ত নয়');
+    const body = document.createElement('div');
+    body.className = 'health-banner-body';
+    const strong = document.createElement('strong');
+    const name = platform === 'windows' ? say('this Windows PC', 'এই উইন্ডোজ কম্পিউটার')
+      : platform === 'macos' ? say('this Mac', 'এই ম্যাক') : say('this computer', 'এই কম্পিউটার');
+    strong.textContent = say('Open the AIIT app on ' + name, name + '-এ AIIT অ্যাপটি খুলুন');
+    const text = document.createElement('p');
+    text.textContent = platform === 'windows'
+      ? say('Click AIIT in the Start menu or on the desktop. It starts the AIIT agent and opens this page connected to this PC, so checks are about this computer.',
+        'স্টার্ট মেনু বা ডেস্কটপে AIIT-এ ক্লিক করুন। এটি AIIT এজেন্ট চালু করবে এবং এই কম্পিউটারের সাথে যুক্ত হয়ে এই পেজটি খুলবে।')
+      : platform === 'macos'
+        ? say('Open AIIT from the Dock, Applications or Spotlight. It starts the AIIT agent and opens this page connected to this Mac, so checks are about this computer.',
+          'ডক, অ্যাপ্লিকেশনস বা স্পটলাইট থেকে AIIT খুলুন। এটি AIIT এজেন্ট চালু করবে এবং এই ম্যাকের সাথে যুক্ত হয়ে এই পেজটি খুলবে।')
+        : say('Start the AIIT agent on this computer, then reload this page.', 'এই কম্পিউটারে AIIT এজেন্ট চালু করুন, তারপর পেজটি আবার লোড করুন।');
+    body.append(strong, text);
+    el.insertAdjacentHTML('afterbegin', supportGraphic('health', 'device-health-ring'));
+    el.append(pill, body);
+    return el;
+  }
+
+  /** The readings could not be fetched: say so, because an empty space would look like "nothing is wrong". */
+  function loadFailed(retry) {
+    const note = document.createElement('p');
+    note.className = 'muted-line';
+    note.id = 'device-health-failed';
+    const again = document.createElement('button');
+    again.type = 'button';
+    again.className = 'btn-secondary';
+    again.textContent = say('Try again', 'আবার চেষ্টা করুন');
+    again.onclick = () => { again.disabled = true; retry().catch(() => {}); };
+    note.append(say('Device health could not be loaded. ', 'ডিভাইসের অবস্থা লোড করা যায়নি। '), again);
+    return note;
   }
 
   /** Employee home: one calm pill or banner for the person's own device. */
@@ -71,10 +125,19 @@
     if (embedded() || !currentUser || currentUser.roleName !== 'EMPLOYEE') { box.replaceChildren(); return; }
     const data = await guarded(() => cached('health', 20000, () => apiFetch('/api/device-health')).catch(() => null));
     if (data === undefined) return;
-    const items = data?.items || [];
-    const copy = items.map(item => ({ item, copy: postureCopy(item) })).find(entry => entry.copy?.tone === 'warn')
-      || items.map(item => ({ item, copy: postureCopy(item) })).find(entry => entry.copy);
+    if (!data) { box.replaceChildren(loadFailed(renderEmployeeHealth)); return; }
+    const items = data.items || [];
+    const entries = items.map(item => ({ item, copy: postureCopy(item) }));
+    // Opened from an enrolled computer: always this computer, also when another device of the person has a notice.
+    const active = entries.find(entry => data.activeDeviceId && entry.item.deviceId === data.activeDeviceId);
+    const copy = active ? { item: active.item, copy: active.copy || waitingCopy() }
+      : entries.find(entry => entry.copy?.tone === 'warn') || entries.find(entry => entry.copy);
     box.replaceChildren();
+    // This browser's computer is not online in AIIT: ask for the app here, never show another or an old device instead.
+    if (data?.launchNeeded) {
+      box.append(launchNeededBanner(data.launchNeeded));
+      return;
+    }
     if (!copy) return;
     const { item, copy: view } = copy;
     const el = document.createElement('section');
@@ -89,6 +152,7 @@
     strong.textContent = view.title || item.displayName || say('Your device', 'আপনার ডিভাইস');
     const text = document.createElement('p');
     text.textContent = view.text;
+    if (active) body.append(thisComputer(item));
     body.append(strong, text);
     el.insertAdjacentHTML('afterbegin', supportGraphic('health', 'device-health-ring'));
     el.append(pill, body);
@@ -172,7 +236,7 @@
     // One read: device posture plus incidents (staff receive the technical fields).
     const data = await guarded(() => cached('health', 20000, () => apiFetch('/api/device-health'), force).catch(() => null));
     if (data === undefined) return;
-    if (!data) { panel.replaceChildren(); return; }
+    if (!data) { panel.replaceChildren(loadFailed(() => renderStaffHealth(true))); return; }
     const devices = data.items || [];
     const items = devices.flatMap(device => device.proactiveIncidents || [])
       .sort((a, b) => String(b.openedAt).localeCompare(String(a.openedAt)));
@@ -205,6 +269,13 @@
       (recovered.length ? '<details class="drawer"><summary><span class="drawer-title">' + esc(say('Recently recovered', 'সম্প্রতি স্বাভাবিক')) +
         '</span><span class="drawer-meta">' + recovered.length + '</span></summary><div class="drawer-list">' + recovered.map(incidentDrawer).join('') + '</div></details>' : '') +
       '</section>';
+    const active = devices.find(device => data.activeDeviceId && device.deviceId === data.activeDeviceId);
+    if (active) {
+      const view = postureCopy(active) || waitingCopy();
+      const line = thisComputer(active);
+      line.textContent += ' · ' + view.pill;
+      panel.querySelector('.section-head').after(line);
+    }
     panel.querySelectorAll('[data-health-jump]').forEach(button => { button.onclick = () => switchTab(button.dataset.healthJump); });
     panel.querySelectorAll('.btn-incident-ack').forEach(button => {
       button.onclick = async () => {

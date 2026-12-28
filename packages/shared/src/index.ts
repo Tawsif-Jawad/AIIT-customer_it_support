@@ -64,6 +64,8 @@ export interface User {
   roleName: RoleName;
   sbuCode: string;
   isActive: boolean;
+  /** Made by plug-and-play auto-join and not yet approved by the CTO: limited to its own computer, Ask AIIT and help requests. */
+  autoJoinPending?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -502,8 +504,12 @@ export const MAX_TICKET_SEQUENCE = 2_147_483_647;
 
 export * from './terminal-contracts.ts';
 export * from './agent-envelope.ts';
+export * from './portal-launch.ts';
 export * from './command-registry.ts';
 export * from './repair-policy.ts';
 export * from './cleanup-contract.ts';
 export * from './device-onboarding.ts';
+export * from './device-identity.ts';
+export * from './outlook-mail.ts';
+export * from './auto-join.ts';
 

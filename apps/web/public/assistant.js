@@ -37,6 +37,8 @@
       const saved = JSON.parse(sessionStorage.getItem('aiit-ask:' + owner));
       if (saved && Array.isArray(saved.messages)) state = { ...state, ...saved };
     } catch { /* Keep an empty conversation. */ }
+    // A question that was still waiting when the page was reloaded has no answer coming: offer Retry instead of silence.
+    for (const item of state.messages) if (item.pending) { delete item.pending; item.failed = { raw: '', status: 0, code: 'INTERRUPTED' }; }
     input.value = state.draft;
     feedback.textContent = '';
   }
@@ -97,7 +99,9 @@
       // Device answers (status intent or a proactive-alert guide) may show the owner's Permission Card.
       device: reply.intent === 'DEVICE_STATUS' || (reply.citations || []).some(c => /^kb-proactive-/.test(String(c.articleId || ''))),
       // Exact readings answered from the device's own signed telemetry, not from a model.
-      telemetry: reply.intent === 'DEVICE_STATUS' || runtime.provider === 'device-telemetry',
+      telemetry: (reply.intent === 'DEVICE_STATUS' || runtime.provider === 'device-telemetry') && (reply.deviceStatus || []).some(item => !['OFFLINE', 'UNKNOWN'].includes(item?.status)),
+      // No live reading behind it (computer not found, offline, or AIIT must be opened on it): say neither "live" nor "general guidance".
+      noReading: ['DEVICE_STATUS', 'DEVICE_LAUNCH_NEEDED'].includes(reply.intent),
       provider: runtime.provider || null,
       model: runtime.model || null,
       modelVersion: runtime.modelVersion || null,
@@ -107,7 +111,15 @@
       diagnostic: reply.intent === 'TIER1_DIAGNOSTIC' || runtime.provider === 'tier1-diagnostics',
       diagnosticReport: reportView(reply.diagnosticReport),
       verifyCommand: verifyView(reply.verifyCommand),
+      quickChoices: choicesView(reply.quickChoices),
     };
+  }
+
+  /** Choices the server offers with an answer: button text and the message each one sends. Plain text only, capped. */
+  function choicesView(choices) {
+    return (Array.isArray(choices) ? choices : []).slice(0, 8)
+      .filter(item => item && typeof item.label === 'string' && item.label.trim() && typeof item.prompt === 'string' && item.prompt.trim())
+      .map(item => ({ label: item.label.slice(0, 300), prompt: item.prompt.slice(0, 300) }));
   }
 
   /** A server-generated, read-only command the user can run to check the answer: plain text only, capped. */
@@ -182,6 +194,13 @@
     const ai = item.ai;
     const el = message(item.text);
     el.classList.add('ask-ai');
+    const choices = ai.quickChoices || [];
+    // Only under the latest message: picking one, or typing instead, adds a message and takes the buttons away.
+    if (last && choices.length) {
+      const group = buttons(el, choices.map(({ label, prompt }) => [label, () => askAiit(prompt)]));
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-label', say('Choose an option', 'একটি বেছে নিন'));
+    }
     if (ai.deviceSnapshot) el.append(snapshotDrawer(ai.deviceSnapshot));
     if (ai.diagnosticReport) el.append(reportDrawer(ai.diagnosticReport));
     if (ai.verifyCommand) el.append(verifyDrawer(ai.verifyCommand));
@@ -208,12 +227,17 @@
         sources.append(source);
       }
       el.append(sources);
+    } else if (choices.length) {
+      el.append(node('p', 'ask-note', say('Read from your device\'s Outlook settings. Nothing has been tested yet.',
+        'আপনার ডিভাইসের Outlook সেটিংস থেকে নেওয়া। এখনও কিছু পরীক্ষা করা হয়নি।')));
     } else if (ai.diagnostic) {
       el.append(node('p', 'ask-note', say('Measured just now by AIIT\'s read-only diagnostics.',
         'AIIT-এর শুধু-পড়ার (read-only) ডায়াগনস্টিক দিয়ে এইমাত্র মাপা হয়েছে।')));
     } else if (ai.telemetry) {
       el.append(node('p', 'ask-note', say('Live reading from your device\'s signed telemetry.',
         'আপনার ডিভাইসের লাইভ স্বাক্ষরিত টেলিমেট্রি থেকে প্রাপ্ত তথ্য।')));
+    } else if (ai.noReading) {
+      // The answer itself already says what is missing.
     } else if (ai.abstained) {
       el.append(node('p', 'ask-note', say('No approved help guide matched this, so AIIT will not guess.',
         'কোনো অনুমোদিত নির্দেশিকা মেলেনি, তাই AIIT অনুমান করবে না।')));
@@ -237,6 +261,7 @@
       el.append(host);
       apiFetch('/api/device-health').then(data => {
         for (const item of data?.items || []) {
+          if (data.activeDeviceId && item.deviceId !== data.activeDeviceId) continue;
           const incident = (item.proactiveIncidents || []).find(inc => inc.status === 'OPEN' && inc.safeFix && inc.safeFix.state !== 'IT_ONLY');
           if (incident) { window.aiitSafeFix.mount(host, incident, metricLine(item, incident)); return; }
         }
@@ -252,6 +277,22 @@
     return el;
   }
 
+  /** The question above has no answer: say why, and let the person send the same question again or go to IT Support. */
+  function askErrorView(item) {
+    const el = message('');
+    el.classList.add('ask-error');
+    el.setAttribute('role', 'alert');
+    const { raw, status, code } = item.failed;
+    el.append(node('p', 'ask-error-title', say('AIIT could not answer this question', 'AIIT এই প্রশ্নের উত্তর দিতে পারেনি')),
+      node('p', 'ask-error-text', code === 'INTERRUPTED'
+        ? say('The page was reloaded before the answer arrived.', 'উত্তর আসার আগেই পাতাটি আবার লোড হয়েছে।')
+        : L().friendlyError(raw, status, code)));
+    if (state.id) el.append(node('p', 'ask-note', say('Your request is still with IT Support.', 'আপনার অনুরোধ আইটি সাপোর্টের কাছেই আছে।')));
+    const options = [[say('Retry', 'আবার চেষ্টা করুন'), () => askAiit(item.text, item)]];
+    if (!state.id) options.push([say('Open an IT Support request', 'আইটি সাপোর্ট অনুরোধ খুলুন'), () => help(true)]);
+    buttons(el, options).firstElementChild.classList.add('ask-retry');
+  }
+
   function buttons(parent, options) {
     const group = document.createElement('div');
     group.className = 'ask-replies';
@@ -265,6 +306,7 @@
       group.append(button);
     }
     parent.append(group);
+    return group;
   }
 
   function nextField() {
@@ -385,7 +427,9 @@
     state.messages.forEach((item, index) => {
       const el = item.ai ? aiMessage(item, index === state.messages.length - 1) : message(item.text, item.user);
       if (index >= shown) el.classList.add('is-new');
+      if (item.failed) el.classList.add('is-unanswered');
     });
+    const unanswered = !busy && !question && state.messages.at(-1)?.failed ? state.messages.at(-1) : null;
     shown = state.messages.length;
     if (thinking) {
       const dots = node('div', 'ask-message ask-thinking');
@@ -396,6 +440,8 @@
     }
     if (state.submitting && !busy) {
       message(say('We could not confirm whether the request was sent. Check My requests before sending again.', 'অনুরোধটি পাঠানো হয়েছে কি না নিশ্চিত হওয়া যায়নি। আবার পাঠানোর আগে আমার অনুরোধ দেখুন।'));
+    } else if (unanswered) {
+      askErrorView(unanswered);
     } else if (state.offer && !state.id && !state.problem && !busy) {
       const offer = state.offer;
       const choices = buttons(message(say('What would you like to do next?', 'এরপর কী করতে চান?')), [
@@ -586,6 +632,7 @@
   }
 
   function begin(text, shortcut, alreadyShown = false) {
+    delete state.messages.at(-1)?.failed; // the question continues as a request
     if (text.length < 10) {
       feedback.textContent = say('Tell me a little more about what is not working.', 'কী কাজ করছে না, আরেকটু বিস্তারিত বলুন।');
       if (alreadyShown) { state.clarifying = text; save(); render(); }
@@ -616,12 +663,13 @@
 
   // Ask AIIT first (advice, citations, one clarifying question), then the existing request flow.
   // The API call never holds the conversation: a newer conversation or account discards it.
-  async function askAiit(text) {
+  // `again` is the unanswered question being retried: it keeps its bubble instead of adding a second one.
+  async function askAiit(text, again = null) {
     if (busy || !owner || state.submitting) return;
     state.offer = null;
     const combined = state.clarifying ? state.clarifying + '\n' + text : text;
     // An AIIT turn carries the Tier 1 drawer it showed, so a follow-up is answered consistently with that measurement.
-    const history = state.messages.slice(-12).map(item => {
+    const history = state.messages.filter(item => item !== again && !item.failed).slice(-12).map(item => {
       const turn = { role: item.user ? 'user' : 'assistant', text: String(item.text).slice(0, 2000) };
       const report = !item.user && item.ai && item.ai.diagnosticReport;
       if (report && typeof report.text === 'string' && report.text.trim()) {
@@ -629,25 +677,39 @@
       }
       return turn;
     }).filter(turn => turn.text.trim());
-    add(text, true);
+    // "2" is a full answer to a numbered list; any other single character is not a question.
+    const choosing = Boolean(state.messages.at(-1)?.ai?.quickChoices?.length) && /^[1-9১-৯]$/.test(text);
+    const tooShort = text.length < 2 && !choosing;
+    if (!again) add(text, true);
+    const asked = again || state.messages.at(-1);
+    delete asked.failed;
     save();
     // Inside an open request the conversation continues with AIIT; it never starts a second request.
     const inRequest = Boolean(state.id);
-    if (inRequest && (embedded() || text.length < 2)) { render(); input.focus(); return; }
-    if (embedded() || text.length < 2) return begin(combined, undefined, true);
+    if (inRequest && (embedded() || tooShort)) { render(); input.focus(); return; }
+    if (embedded() || tooShort) return begin(combined, undefined, true);
     const seq = ++askSeq;
     const account = owner;
-    busy = thinking = true;
+    busy = thinking = asked.pending = true;
     feedback.textContent = '';
+    save();
     render();
-    let reply = null;
+    let reply = null, failure = null;
     try {
       reply = await apiFetch('/api/ai/ask', { method: 'POST',
         body: JSON.stringify({ message: text.slice(0, 2000), history, uiLanguage: L()?.lang === 'bn' ? 'bn' : 'en' }) });
-    } catch { reply = null; }
+      if (typeof reply?.answer !== 'string') failure = { status: 0, code: 'NETWORK', raw: 'API unavailable or invalid response.' };
+    } catch (error) {
+      failure = { status: error.status || 0, code: error.code || null, raw: String(error.raw || error.message || '').slice(0, 300) };
+      // Signed out: the page has already gone back to sign-in. The question waits as this same account's draft.
+      if (error.status === 401 && !owner) {
+        try { sessionStorage.setItem('aiit-ask:' + account, JSON.stringify({ ...fresh(), draft: text })); } catch { /* Storage may be disabled. */ }
+      }
+    }
     if (seq !== askSeq || account !== owner) return;
     busy = thinking = false;
-    if (reply && typeof reply.answer === 'string') {
+    delete asked.pending;
+    if (!failure) {
       add(reply.answer, false, aiView(reply));
       if (reply.disposition === 'NEEDS_CLARIFICATION' && !state.clarifying) {
         state.clarifying = combined;
@@ -657,20 +719,15 @@
       // An answer is never a request: even when AIIT recommends IT (escalate or abstain), offer next steps.
       // The ticket questions start only from "Open an IT Support request" or "Contact IT Support".
       state.clarifying = null;
-      state.offer = inRequest ? null : combined.slice(0, 2000);
+      // While AIIT waits for a choice, the choice buttons are the next step.
+      state.offer = inRequest || choicesView(reply.quickChoices).length ? null : combined.slice(0, 2000);
       save(); render(); input.focus();
       return;
-    } else if (inRequest) {
-      feedback.textContent = say('AI guidance is unavailable right now. Your request is still with IT Support.', 'এখন AI পরামর্শ পাওয়া যাচ্ছে না। আপনার অনুরোধ আইটি সাপোর্টের কাছেই আছে।');
-      state.clarifying = null;
-      save(); render(); input.focus();
-      return;
-    } else {
-      feedback.textContent = say('AI guidance is unavailable right now, so I will continue with your request.', 'এখন AI পরামর্শ পাওয়া যাচ্ছে না, তাই অনুরোধটি এগিয়ে নিচ্ছি।');
     }
-    save();
-    begin(combined, undefined, true);
-    if (!state.problem) { render(); input.focus(); }
+    // Never turned into a ticket by itself: the person chooses between Retry and IT Support.
+    asked.failed = failure;
+    state.offer = inRequest ? null : combined.slice(0, 2000);
+    save(); render(); input.focus();
   }
 
   byId('assistant-form').onsubmit = event => {

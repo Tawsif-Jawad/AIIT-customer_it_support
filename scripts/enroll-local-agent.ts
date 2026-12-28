@@ -47,7 +47,19 @@ async function signIn(email: string, roleName: string) {
   return { token: result.token, user: { id: user.id, sbuId: user.sbuId } };
 }
 
-async function issueToken(hostname: string) {
+/** True when the server no longer accepts the saved agent: revoked, expired while the computer was off, or a fresh database. */
+export async function savedAgentRefused(saved: { deviceId: string; credentialId: string; credentialSecret: string; pendingRenewal?: { credentialId: string; credentialSecret: string } }, base = loopback) {
+  for (const credential of [saved, saved.pendingRenewal]) {
+    if (!credential) continue;
+    const response = await fetch(base + '/api/terminal/agent/heartbeat', { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(5000), body: '{}', headers: {
+      'content-type': 'application/json', 'x-agent-device-id': saved.deviceId, 'x-agent-credential-id': credential.credentialId, 'x-agent-secret': credential.credentialSecret,
+    } });
+    if (response.status !== 401) return false;
+  }
+  return true;
+}
+
+async function issueToken(hostname: string, replaceExisting: boolean) {
   const employee = await signIn(employeeEmail, 'EMPLOYEE');
   try {
     const operator = await signIn(operatorEmail, 'CTO');
@@ -55,6 +67,7 @@ async function issueToken(hostname: string) {
       const issued = await request('/api/terminal/devices/enrollment-tokens', {
         expectedHostname: hostname, platform: detectHostPlatform(),
         assignedUserId: employee.user.id, sbuId: employee.user.sbuId, ttlMinutes: 5,
+        ...(replaceExisting ? { replaceExisting: true } : {}),
       }, operator.token);
       if (typeof issued.enrollmentToken !== 'string') throw new Error('The local API did not issue an enrollment token.');
       return issued.enrollmentToken;
@@ -103,10 +116,16 @@ async function main() {
         existing.hostname.toLowerCase() !== hostname.toLowerCase()) {
       throw new Error('The existing agent state belongs to a different API or host.');
     }
+    if (await savedAgentRefused(existing)) {
+      // Kept under another name, never deleted. Without this the agent would be refused forever.
+      fs.renameSync(statePath, statePath + '.refused');
+      console.log('The saved agent of this computer is no longer accepted; connecting it again.');
+      enrollmentToken = await issueToken(hostname, true);
+    }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     fs.mkdirSync(path.dirname(statePath), { recursive: true, mode: 0o700 });
-    enrollmentToken = await issueToken(hostname);
+    enrollmentToken = await issueToken(hostname, false);
   }
   const child = spawn(process.execPath, ['apps/worker/src/agent-cli.ts'], {
     stdio: 'inherit',

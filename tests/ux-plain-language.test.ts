@@ -127,6 +127,30 @@ test('all 12 ticket statuses explain what is happening, who is responsible, user
   }
 });
 
+test('friendlyError names the real reason of a refusal, and keeps the permission text for real permission denials', () => {
+  const { i18n } = loadI18nContext();
+  const cases: [number, string, RegExp, RegExp][] = [
+    [403, 'ORIGIN_DENIED', /address AIIT does not accept/, /ঠিকানা/],
+    [403, 'CSRF_DENIED', /Reload the page/, /রিলোড/],
+    [403, 'DEVICE_PENDING_APPROVAL', /waiting for IT approval/, /অনুমোদনের অপেক্ষায়/],
+    [401, 'UNAUTHORIZED', /signed out/, /সাইন আউট/],
+    [403, 'SESSION_EXPIRED', /signed out/, /সাইন আউট/],
+    [429, 'RATE_LIMIT_EXCEEDED', /wait a few seconds/, /কয়েক সেকেন্ড/],
+    [429, 'API_BUSY', /handling many requests/, /অনেক অনুরোধ/],
+    [0, 'OFFLINE', /computer is offline/, /অফলাইনে/],
+  ];
+  for (const [status, code, en, bn] of cases) {
+    i18n.setLang('en');
+    assert.match(i18n.friendlyError('A verified same-origin request is required.', status, code), en, code);
+    assert.doesNotMatch(i18n.friendlyError('x', status, code), /don't have permission/i, code);
+    i18n.setLang('bn');
+    assert.match(i18n.friendlyError('x', status, code), bn, code + ' bn');
+  }
+  i18n.setLang('en');
+  assert.match(i18n.friendlyError('Only IT Administrators may do this.', 403, 'FORBIDDEN'), /don't have permission/i);
+  assert.match(i18n.friendlyError('x', 403, 'constructor'), /don't have permission/i);
+});
+
 test('friendlyError explains what happened and next steps in English and Bangla without exposing raw stack traces', () => {
   const { i18n } = loadI18nContext();
 

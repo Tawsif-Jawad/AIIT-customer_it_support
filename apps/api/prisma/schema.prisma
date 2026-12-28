@@ -96,6 +96,7 @@ model User {
   roleId         String
   isActive       Boolean  @default(true)
   preferredLanguage String?
+  autoJoinPending Boolean @default(false)
   createdAt      DateTime @default(now()) @db.Timestamptz(6)
   updatedAt      DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
@@ -353,6 +354,7 @@ model KnowledgeArticle {
 }
 
 model AuthSession {
+  activeDeviceId String?
   authenticatedAt DateTime? @db.Timestamptz(6)
   kind String?
   issuer String?
@@ -603,6 +605,7 @@ model ManagedDevice {
   revokedAt        DateTime? @db.Timestamptz(6)
   revokedReason    String?
   emergencyStopped Boolean   @default(false)
+  approvalStatus   String?
   createdAt        DateTime  @default(now()) @db.Timestamptz(6)
   updatedAt        DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
 

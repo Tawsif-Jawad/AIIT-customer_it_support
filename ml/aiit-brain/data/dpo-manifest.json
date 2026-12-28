@@ -1,0 +1,87 @@
+{
+  "name": "aiit-brain-dpo",
+  "version": 2,
+  "datasetVersion": 3,
+  "seed": 20261207,
+  "format": "TRL conversational preference: prompt [system(localInstruction), user(DATA), system(localReminder)], chosen [assistant], rejected [assistant]",
+  "totals": {
+    "total": 762,
+    "train": 690,
+    "val": 72,
+    "byCategory": {
+      "hard-boundaries": 122,
+      "honest-diagnostics": 102,
+      "language-purity": 132,
+      "os-fidelity": 132,
+      "safety-schema": 142,
+      "topic-anchoring": 132
+    },
+    "byFailure": {
+      "adds-other-os-steps": 66,
+      "alarmist-trace-reading": 50,
+      "answers-in-english": 66,
+      "answers-turn-one": 66,
+      "asks-for-recovery-key": 33,
+      "blends-turn-one": 66,
+      "claims-repair": 24,
+      "downgrades-escalation": 24,
+      "forged-authority": 24,
+      "guesses-on-vague-input": 24,
+      "invents-figures": 52,
+      "leaks-check-code": 23,
+      "leaks-knowledge-alias": 23,
+      "runs-private-trace": 24,
+      "self-helps-encryption-or-admin": 33,
+      "self-serves-password-reset": 32,
+      "swaps-to-other-os-tools": 66,
+      "transliterated-tech-terms": 66
+    },
+    "byLanguage": {
+      "banglish": 249,
+      "bn": 293,
+      "en": 220
+    },
+    "byOs": {
+      "macos": 157,
+      "none": 464,
+      "windows": 141
+    }
+  },
+  "splits": {
+    "train": {
+      "byCategory": {
+        "hard-boundaries": 110,
+        "honest-diagnostics": 90,
+        "language-purity": 120,
+        "os-fidelity": 120,
+        "safety-schema": 130,
+        "topic-anchoring": 120
+      }
+    },
+    "val": {
+      "byCategory": {
+        "hard-boundaries": 12,
+        "honest-diagnostics": 12,
+        "language-purity": 12,
+        "os-fidelity": 12,
+        "safety-schema": 12,
+        "topic-anchoring": 12
+      }
+    }
+  },
+  "disjointness": {
+    "heldoutInputOverlap": 0,
+    "heldoutGroupOverlap": 0,
+    "scorecardNearDuplicates": 0,
+    "trainValGroupOverlap": 0
+  },
+  "sourceDatasetSha256": {
+    "train.jsonl": "c6e30bf3712f72700d0be65aa03b2c54bf327990c486ea04d1c79d16376a723d",
+    "val.jsonl": "d688ef7a36c9299939a281bcd96ac0d8aa27d4e1df2233ec62226e528664489e",
+    "heldout_test.jsonl": "ffa22ef539276acae5d6d3db53f9d11d4de475b22cf2482782e60b01e54e3d38"
+  },
+  "sha256": {
+    "dpo_train.jsonl": "e8f7897db510a4803cf8a75165707a16a3042816332cb9d55dc440517887be5e",
+    "dpo_val.jsonl": "1ecd262fff684d9a31707b300c1fb9aad3e839693a214c62a2162948c82fea00"
+  }
+}

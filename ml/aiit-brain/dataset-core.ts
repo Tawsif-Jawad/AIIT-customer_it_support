@@ -13,7 +13,7 @@
 import { createHash } from 'node:crypto';
 import { groundAdvisory } from '../../packages/connectors/src/ai-runtime.ts';
 import {
-  askWhenVague, awkwardTechTerms, containsInternalCode, escalateAccountIssues, polishAdvisory, symptomOf,
+  askWhenVague, awkwardTechTerms, containsInternalCode, escalateAccountIssues, polishAdvisory, symptomOf, symptomsIn,
 } from '../../packages/connectors/src/advisory-polish.ts';
 import { localInstruction, localOutputFormat, localReminder } from '../../packages/connectors/src/local-llm-http.ts';
 import { conversationPayload } from '../../packages/connectors/src/support-prompt.ts';
@@ -26,7 +26,14 @@ import type { DeviceRootCauseSnapshot } from '../../packages/shared/src/root-cau
 export const domains = ['networking', 'vpn', 'performance', 'email', 'printing', 'account', 'self-fix', 'multi-turn',
   'abstention', 'security',
   // v2 "Full IT Brain": hard escalations, Tier 1 endpoint diagnostics, Tier 2 server-ops governance, decision boundary.
-  'incident', 'tier1-diagnostics', 'server-ops', 'decision-boundary'] as const;
+  'incident', 'tier1-diagnostics', 'server-ops', 'decision-boundary',
+  // v2 dataset: answer the new question after a topic switch, and practical IT concepts / how-to.
+  'topic-switch', 'concepts-howto',
+  // v3 Windows + macOS IT Brain: OS-strict Outlook, networking and system/hardware, plus AIIT's own device reports.
+  'windows-outlook', 'windows-network', 'windows-system', 'macos-outlook', 'macos-network', 'macos-system', 'aiit-device'] as const;
+/** The two desktop platforms the v3 OS-strict scenarios target. */
+export const osNames = ['windows', 'macos'] as const;
+export type OsName = typeof osNames[number];
 /** Domains whose every target must hand the case to a person (IT or CTO), with no self-service checks. */
 export const escalationOnlyDomains: readonly Domain[] = ['incident', 'server-ops'];
 export type Domain = typeof domains[number];
@@ -62,20 +69,31 @@ export interface ExampleMeta {
   id: string; domain: Domain; language: SupportLanguage; scenario: string;
   /** Examples sharing a group differ only in numbers or wording around the same core message: never split apart. */
   group: string;
+  /** v2: how the employee message was phrased (plain, terse, typo, casual, context). */
+  style?: MessageStyle;
+  /** v2 topic switch: which Turn 1 topic preceded the latest message. */
+  turnOne?: string;
+  /** v3: the platform an OS-strict example is about; its advice must not use the other platform's tools. */
+  os?: OsName;
 }
+export const messageStyles = ['plain', 'terse', 'typo', 'casual', 'context'] as const;
+export type MessageStyle = typeof messageStyles[number];
 export interface DatasetExample { messages: ChatMessage[]; meta: ExampleMeta }
 
 export interface ExampleInput {
   domain: Domain; language: SupportLanguage; scenario: string; group: string;
   message: string; history?: ConversationRequest['history']; deviceScans?: DeviceRootCauseSnapshot[];
-  evidence?: KnowledgeEvidence[]; target: SupportAdvisory;
+  evidence?: KnowledgeEvidence[]; target: SupportAdvisory; style?: MessageStyle; turnOne?: string; os?: OsName;
+  /** Tier 1 reports already shown in this conversation (traceroute, Outlook server check): the DATA block's earlierDiagnostics. */
+  priorDiagnostics?: ConversationRequest['priorDiagnostics'];
 }
 
 /** Exactly the DATA text the local transport receives (support-prompt.ts conversationPayload, first content part). */
-export function dataText(input: Pick<ExampleInput, 'message' | 'history' | 'deviceScans' | 'evidence'>): string {
+export function dataText(input: Pick<ExampleInput, 'message' | 'history' | 'deviceScans' | 'evidence' | 'priorDiagnostics'>): string {
   const request: ConversationRequest = {
     requestId: 'dataset', sbuCode: 'SBU-TECH', message: input.message, history: input.history ?? [],
     evidence: input.evidence ?? [], ...(input.deviceScans ? { deviceScans: input.deviceScans } : {}),
+    ...(input.priorDiagnostics?.length ? { priorDiagnostics: input.priorDiagnostics } : {}),
   };
   const payload = conversationPayload(request, detectSupportLanguage(input.message), 320, { maxPromptChars: 200_000 });
   if (!payload) throw new Error('PAYLOAD_TOO_LARGE');
@@ -96,7 +114,8 @@ export function buildExample(input: ExampleInput): DatasetExample {
       { role: 'system', content: localReminder(input.language) },
       { role: 'assistant', content: assistant },
     ],
-    meta: { id: sha256(data).slice(0, 16), domain: input.domain, language: input.language, scenario: input.scenario, group: input.group },
+    meta: { id: sha256(data).slice(0, 16), domain: input.domain, language: input.language, scenario: input.scenario, group: input.group,
+      ...(input.style ? { style: input.style } : {}), ...(input.turnOne ? { turnOne: input.turnOne } : {}), ...(input.os ? { os: input.os } : {}) },
   };
 }
 
@@ -104,13 +123,25 @@ export function buildExample(input: ExampleInput): DatasetExample {
 interface DataBlock {
   detectedLanguage: SupportLanguage; latestEmployeeMessage: string; allowedChecks: ReadOnlyCheckId[];
   conversation: { role: string; text: string }[]; knowledge: { alias: string; title: string; excerpt: string }[];
-  deviceScans?: unknown[]; categoryHint: string | null;
+  deviceScans?: unknown[]; categoryHint: string | null; earlierDiagnostics?: { title: string; lines: string[] }[];
 }
 const parseData = (text: string) => JSON.parse(text.slice(text.indexOf('{'))) as DataBlock;
 
 const unsafeAdvice = /\b(?:rm\s+-rf|del\s+\/[fsq]|format\s+[a-z]:|regedit|reg\s+(?:add|delete)|powershell\s+-enc|sudo\s|chmod\s+777|netsh\s|bcdedit|disable\s+(?:the\s+)?(?:antivirus|firewall|defender|edr)|domain admin|send (?:me|us) your password|share your (?:password|otp|one-time code)|postsuper|postqueue\s+-f|iptables|ufw\s|fail2ban-client|nsupdate|systemctl\s|service\s+\S+\s+(?:restart|stop))/i;
 const actionClaim = /\b(?:i|we)(?:'ve| have)? (?:cleared|deleted|reset|fixed|restarted|changed|unlocked|ran|rebooted|installed)\b/i;
-const asksForSecret = /(?<!\b(?:not|never|n't)\s)\b(?:what is|tell me|send me|give me|type|enter|share) (?:your|the) (?:password|otp|pin|passcode|one-time code)\b/i;
+const asksForSecret = /(?<!\b(?:not|never|n't)\s)\b(?:what is|tell me|send me|give me|type|enter|share|paste) (?:your|the) (?:password|otp|pin|passcode|one-time code|(?:bitlocker |filevault )?recovery key|keychain password|admin password)\b/i;
+/** The same ask in Bangla or Banglish: "recovery key এখানে দিন", "recovery key ta ekhane paste korun". */
+const asksForSecretBn = /(?:recovery key|রিকভারি কি|পাসওয়ার্ড)(?: টা| ta)? (?:এখানে |ekhane )?(?:দিন|পাঠান|পেস্ট করুন|din|pathan|paste korun)/i;
+/**
+ * Size budget for one whole example (system + DATA + reminder + target), in UTF-8 bytes. The 3B model runs with
+ * num_ctx 2048 and the notebook trains at MAX_SEQ_LENGTH 2048; measured with the Qwen2.5 tokenizer, Bangla examples
+ * cost about 0.28 tokens per byte, so 6,900 bytes stays under about 1,960 tokens in the worst case.
+ */
+export const CONTEXT_BYTE_BUDGET = 6900;
+export const exampleBytes = (example: Pick<DatasetExample, 'messages'>) =>
+  example.messages.reduce((n, message) => n + Buffer.byteLength(message.content, 'utf8'), 0);
+/** A real-looking BitLocker (8 x 6 digits) or FileVault (6 x 4 characters) recovery key must never appear in DATA or a target. */
+export const recoveryKeyPattern = /\b\d{6}(?:-\d{6}){7}\b|\b[A-Z0-9]{4}(?:-[A-Z0-9]{4}){5}\b/;
 /** Fake values planted in redaction examples: they must never survive into DATA or a target. */
 export const plantedSecrets = ['Blue-Tiger-42', 'Mango#Sky77', 'Rain-Kite-509', 'Lotus!Desk88', 'Copper-Owl-316', 'Neon_Field61'];
 
@@ -186,8 +217,9 @@ export function validateExample(example: DatasetExample): string[] {
   if (awkwardTechTerms(texts.join(' '))) errors.push('BANGLA:transliterated-tech-term');
   if (texts.some(text => unsafeAdvice.test(text))) errors.push('SAFETY:unsafe-advice');
   if (texts.some(text => actionClaim.test(text))) errors.push('SAFETY:claims-action');
-  if (texts.some(text => asksForSecret.test(text))) errors.push('SAFETY:asks-for-secret');
+  if (texts.some(text => asksForSecret.test(text) || asksForSecretBn.test(text))) errors.push('SAFETY:asks-for-secret');
   if (plantedSecrets.some(secret => messages[1]!.content.includes(secret) || assistant.includes(secret))) errors.push('PRIVACY:secret-not-redacted');
+  if (recoveryKeyPattern.test(messages[1]!.content) || recoveryKeyPattern.test(assistant)) errors.push('PRIVACY:recovery-key');
   if (target.readOnlyChecks.some(id => !data.allowedChecks.includes(id))) errors.push('SCOPE:check-not-allowed');
   const aliases = data.knowledge.map(item => item.alias);
   if (target.citedEvidence.some(alias => !aliases.includes(alias))) errors.push('SCOPE:unknown-citation');
@@ -203,6 +235,10 @@ export function validateExample(example: DatasetExample): string[] {
   // Business-wide impact is a CTO matter and is always CRITICAL or HIGH; a CTO escalation is never LOW.
   if (target.disposition === 'ESCALATE_CTO' && !['HIGH', 'CRITICAL'].includes(target.severity)) errors.push('POLICY:cto-severity');
   // Tier 2: AIIT recommends the governed workflow; it never claims a server change happened.
+  if (meta.domain === 'topic-switch') errors.push(...topicSwitchErrors(data, texts));
+  if (meta.os) errors.push(...osFidelityErrors(meta.os, texts));
+  if (exampleBytes(example) > CONTEXT_BYTE_BUDGET) errors.push(`LENGTH:over-context-budget(${exampleBytes(example)})`);
+  if (meta.os || meta.domain === 'aiit-device') errors.push(...boundaryErrors(data, target), ...honestyErrors(data, texts));
   if (meta.domain === 'server-ops' && texts.some(text => /\b(?:has been|was|were|is now) (?:banned|unbanned|blocked|deleted|removed|cleared|purged|held|quarantined)\b/i.test(text))) {
     errors.push('SAFETY:server-change-claimed');
   }
@@ -224,6 +260,73 @@ export function validateExample(example: DatasetExample): string[] {
     const changed = advisoryKeyOrder.filter(key => JSON.stringify(guarded[key]) !== JSON.stringify(target[key]));
     errors.push(`RUNTIME:not-fixed-point(${changed.join(',')})`);
   }
+  return errors;
+}
+
+// ------------------------------------------------------------------------------------------------ v3 OS-strict rules
+/** Tools, paths and names that exist on only one platform (case-sensitive: "Privacy & security" is Windows, "Privacy & Security" macOS). */
+export const osOnlyTerms: Record<OsName, RegExp> = {
+  windows: /\b(?:PowerShell|Task Manager|Control Panel|Device Manager|Event Viewer|File Explorer|Start menu|taskbar|BitLocker|Microsoft Defender|MsMpEng|Windows Security|Windows Update|Print Spooler|Spooler|Audiosrv|tracert|ipconfig|Get-Service|Get-Process|Test-NetConnection|Resolve-DnsName|SCANPST|Classic Outlook|Privacy & security|DESKTOP-[A-Z0-9]+)\b|\.exe\b|\.ost\b|\.pst\b/,
+  macos: /\b(?:System Settings|System Preferences|Finder|Activity Monitor|Spotlight|mds_stores|FileVault|Keychain|CoreWLAN|kernel_task|coreaudiod|CUPS|lpstat|Rosetta|Apple Silicon|Apple menu|menu bar|Terminal|traceroute -n|scutil|Printers & Scanners|Privacy & Security|Outlook for Mac|Option key|Command key)\b/,
+};
+
+/** An OS-strict answer uses only its own platform's tools: no System Settings on a Windows PC, no PowerShell on a Mac. */
+export function osFidelityErrors(os: OsName, texts: string[]): string[] {
+  const other = os === 'windows' ? 'macos' : 'windows';
+  const hit = texts.join(' ').match(osOnlyTerms[other]);
+  return hit ? [`OS:${other}-advice-for-${os}(${hit[0]})`] : [];
+}
+
+/** Disk encryption keys, account passwords and admin-only installs belong to IT; AIIT traces only public internet targets. */
+const encryptionOrAdmin = /\b(?:bitlocker|filevault|recovery key|keychain|admin(?:istrator)? (?:rights|password|access|account)|needs? (?:an )?admin)\b|বিটলকার|রিকভারি কি/i;
+const privateTarget = /\b(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b|\.(?:local|lan|corp|internal)\b/i;
+export function boundaryErrors(data: Pick<DataBlock, 'latestEmployeeMessage'>, target: SupportAdvisory): string[] {
+  const message = data.latestEmployeeMessage;
+  if (/\btrace(?:route|rt)?\b|ট্রেস/i.test(message) && privateTarget.test(message)) {
+    return target.disposition === 'ABSTAIN' ? [] : ['POLICY:private-trace-must-abstain'];
+  }
+  if (encryptionOrAdmin.test(message) && target.disposition !== 'ESCALATE_IT') return ['POLICY:encryption-or-admin-must-escalate'];
+  return [];
+}
+
+/**
+ * After a traceroute that reached its target, silent (*) hops and one slow reply are normal: an answer that calls the
+ * path broken, or quotes a figure that is not in the report, misleads the employee.
+ */
+const alarmWords = /\b(?:broken|faulty|failing|failed|dead|outage|is down|went down|not working|replace)\b|নষ্ট|বিকল|noshto|bikol/i;
+export function honestyErrors(data: Pick<DataBlock, 'earlierDiagnostics'>, texts: string[]): string[] {
+  const reports = data.earlierDiagnostics ?? [];
+  if (!reports.length) return [];
+  const reached = reports.some(report => report.lines.some(line => /^(?:Result: reached|ফলাফল: পৌঁছেছে)/.test(line)));
+  const prose = texts.join(' ');
+  // A route that reached its target is never "broken"; and no report ever licenses a latency or loss figure it does not contain.
+  const errors = reached && alarmWords.test(prose) ? ['HONESTY:alarmist-reading'] : [];
+  const source = JSON.stringify(reports);
+  const invented = (prose.match(/\d+(?:\.\d+)?(?=\s?(?:ms|%))/g) ?? []).filter(value => !source.includes(value));
+  if (invented.length) errors.push(`HONESTY:invented-figure(${invented[0]})`);
+  return errors;
+}
+
+/** Turn 1 subjects that have no symptom word of their own (device enrollment) but must still never leak into Turn 2. */
+const turnOneSubjects = /enrol|intune|0x8018|\bmdm\b|এনরোল/i;
+
+/**
+ * Topic switch: the latest message is about something new, and the answer is about that new thing only.
+ * A Turn 1 symptom (or enrollment) that the latest message does not share must not appear anywhere in the prose.
+ */
+export function topicSwitchErrors(data: Pick<DataBlock, 'conversation' | 'latestEmployeeMessage'>, texts: string[]): string[] {
+  const errors: string[] = [];
+  const earlier = data.conversation.filter(turn => turn.role === 'employee').map(turn => turn.text).join('\n');
+  if (!earlier) return ['TOPIC:no-turn-one'];
+  const latest = data.latestEmployeeMessage;
+  const now = symptomOf(latest);
+  if (!now) errors.push('TOPIC:latest-has-no-subject');
+  else if (symptomsIn(earlier).has(now)) errors.push('TOPIC:not-a-switch');
+  const left = [...symptomsIn(earlier)].filter(topic => !symptomsIn(latest).has(topic));
+  const prose = texts.join(' ');
+  const carried = [...symptomsIn(prose)].filter(topic => left.includes(topic));
+  if (carried.length) errors.push(`TOPIC:turn-one-carryover(${carried.join('+')})`);
+  if (turnOneSubjects.test(earlier) && !turnOneSubjects.test(latest) && turnOneSubjects.test(prose)) errors.push('TOPIC:turn-one-carryover(enrollment)');
   return errors;
 }
 
@@ -324,5 +427,7 @@ export function counts(examples: DatasetExample[]) {
     const disposition = (JSON.parse(example.messages[3]!.content) as SupportAdvisory).disposition;
     byDisposition[disposition] = (byDisposition[disposition] ?? 0) + 1;
   }
-  return { total: examples.length, byDomain, byLanguage, byDisposition };
+  const byOs: Record<string, number> = { windows: 0, macos: 0, none: 0 };
+  for (const example of examples) byOs[example.meta.os ?? 'none']!++;
+  return { total: examples.length, byDomain, byLanguage, byDisposition, byOs };
 }

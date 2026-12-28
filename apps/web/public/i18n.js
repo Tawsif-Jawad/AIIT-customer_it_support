@@ -915,8 +915,27 @@
     return String(eventType || '').replaceAll('_', ' ');
   }
 
-  function friendlyError(rawMessage, statusCode) {
+  // Exact reasons the API gives. They come first, so a refused origin or an expired session never reads as a missing permission.
+  const ERROR_CODES = {
+    ORIGIN_DENIED: ['This page was opened from an address AIIT does not accept, so the request was blocked. Open AIIT from its usual address and try again. If it keeps happening, tell IT Support.',
+      'এই পাতাটি এমন ঠিকানা থেকে খোলা হয়েছে যা AIIT গ্রহণ করে না, তাই অনুরোধটি আটকানো হয়েছে। AIIT-এর নিয়মিত ঠিকানা থেকে খুলে আবার চেষ্টা করুন। সমস্যা থাকলে আইটি সাপোর্টকে জানান।'],
+    CSRF_DENIED: ['This page is out of date, so the request was blocked for your security. Reload the page and try again.',
+      'পাতাটি পুরোনো হয়ে গেছে, তাই নিরাপত্তার জন্য অনুরোধটি আটকানো হয়েছে। পাতাটি রিলোড করে আবার চেষ্টা করুন।'],
+    DEVICE_PENDING_APPROVAL: ['This computer is still waiting for IT approval. Until then you can use Ask AIIT, see this computer and open help requests.',
+      'এই কম্পিউটারটি এখনও আইটির অনুমোদনের অপেক্ষায় আছে। ততক্ষণ Ask AIIT ব্যবহার করতে, এই কম্পিউটার দেখতে ও সাহায্যের অনুরোধ খুলতে পারবেন।'],
+    API_BUSY: ['AIIT is handling many requests right now. Please wait a few seconds and try again.',
+      'AIIT এখন অনেক অনুরোধ সামলাচ্ছে। কয়েক সেকেন্ড অপেক্ষা করে আবার চেষ্টা করুন।'],
+    OFFLINE: ['Your computer is offline. Check your Wi-Fi or network cable, then try again.',
+      'আপনার কম্পিউটার অফলাইনে আছে। Wi-Fi বা নেটওয়ার্ক কেবল দেখে আবার চেষ্টা করুন।'],
+  };
+  const SIGNED_OUT_CODES = ['SESSION_EXPIRED', 'UNAUTHORIZED'];
+
+  function friendlyError(rawMessage, statusCode, code) {
     const msg = String(rawMessage || '').trim();
+    const exact = Object.hasOwn(ERROR_CODES, String(code)) ? ERROR_CODES[code] : null;
+    if (exact) return exact[currentLang === 'bn' ? 1 : 0];
+    if (SIGNED_OUT_CODES.includes(code)) statusCode = 401;
+    if (code === 'RATE_LIMIT_EXCEEDED') statusCode = 429;
     if (/Session expired or invalid/i.test(msg) || statusCode === 401) {
       return currentLang === 'bn'
         ? 'নিরাপত্তার স্বার্থে আপনাকে সাইন আউট করা হয়েছে (Session expired or invalid)। অনুগ্রহ করে আবার সাইন ইন করুন।'

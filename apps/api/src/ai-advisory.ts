@@ -78,11 +78,11 @@ export function localTriageRuntime(provider: string, model: string, title: strin
 }
 
 export function verifyConversationPreflight(preflight: AIPreflight | undefined, user: Pick<User, 'id' | 'sbuId' | 'sbuCode'>,
-  digest: string, knowledge: ScopedKnowledgeArticle[], devices: DatabaseState['managedDevices'] = []): ConversationOutcome | 'SCOPE_CHANGED' | null {
+  digest: string, knowledge: ScopedKnowledgeArticle[], devices: DatabaseState['managedDevices'] = [], focusedDeviceId: string | null = null): ConversationOutcome | 'SCOPE_CHANGED' | null {
   if (!preflight || preflight.kind !== 'conversation') return null;
   if (preflight.userId !== user.id || preflight.sbuId !== user.sbuId || preflight.inputDigest !== digest ||
       preflight.request.sbuCode !== user.sbuCode ||
-      !verifyDeviceScanBindings(preflight.deviceScanBindings ?? [], devices, user)) return 'SCOPE_CHANGED';
+      !verifyDeviceScanBindings(preflight.deviceScanBindings ?? [], devices, { id: user.id, sbuId: user.sbuId, focusedDeviceId })) return 'SCOPE_CHANGED';
   const { dropped } = verifyCitations(user, preflight.outcome.citations, knowledge);
   return dropped.length ? 'SCOPE_CHANGED' : preflight.outcome;
 }

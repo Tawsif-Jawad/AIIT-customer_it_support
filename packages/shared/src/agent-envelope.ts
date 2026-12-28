@@ -1,4 +1,6 @@
 import { rootCauseDetailsSchema } from './root-cause-telemetry.ts';
+import { cleanDeviceText } from './device-identity.ts';
+import { isOutlookMailConfig } from './outlook-mail.ts';
 /**
  * Signed agent job and telemetry envelope canonicalization and verification.
  *
@@ -17,6 +19,21 @@ function constantTimeEqual(a: string, b: string): boolean {
   const x = Buffer.from(a);
   const y = Buffer.from(b);
   return x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+
+const wifiKeys = ['band', 'channel', 'connected', 'secured', 'security', 'signalDbm', 'signalPercent', 'ssid'].join();
+
+/** Exactly the NearbyWifiNetwork fields: an extra key (such as a BSSID) or text that is not one clean line is refused. */
+function isNearbyWifi(value: unknown): boolean {
+  return Array.isArray(value) && value.length <= 10 && value.every((item: Record<string, unknown> | null) =>
+    !!item && typeof item === 'object' && Object.keys(item).sort().join() === wifiKeys &&
+    typeof item.ssid === 'string' && cleanDeviceText(item.ssid, 32) === item.ssid &&
+    typeof item.security === 'string' && cleanDeviceText(item.security, 48) === item.security &&
+    Number.isInteger(item.signalDbm) && Number(item.signalDbm) >= -120 && Number(item.signalDbm) <= 0 &&
+    Number.isInteger(item.signalPercent) && Number(item.signalPercent) >= 0 && Number(item.signalPercent) <= 100 &&
+    ['2.4 GHz', '5 GHz', '6 GHz', 'unknown'].includes(String(item.band)) &&
+    (item.channel === null || (Number.isInteger(item.channel) && Number(item.channel) >= 1 && Number(item.channel) <= 233)) &&
+    typeof item.secured === 'boolean' && typeof item.connected === 'boolean');
 }
 
 function canonicalJsonValue(value: unknown): unknown {
@@ -227,7 +244,9 @@ export function validateTelemetryReportShape(report: unknown): { valid: boolean;
         (net.gatewayTarget !== null && (typeof net.gatewayTarget !== 'string' || net.gatewayTarget.length > 128)) ||
         (net.dnsResolver !== null && (typeof net.dnsResolver !== 'string' || net.dnsResolver.length > 128)) ||
         (net.gatewayLatencyMs !== null && !isNonNegativeNumber(net.gatewayLatencyMs)) ||
-        (net.dnsLatencyMs !== null && !isNonNegativeNumber(net.dnsLatencyMs))) {
+        (net.dnsLatencyMs !== null && !isNonNegativeNumber(net.dnsLatencyMs)) ||
+        (net.nearbyWifi !== undefined && !isNearbyWifi(net.nearbyWifi)) ||
+        (net.outlookMail !== undefined && !isOutlookMailConfig(net.outlookMail))) {
       return { valid: false, reason: 'Invalid network telemetry payload.' };
     }
   }

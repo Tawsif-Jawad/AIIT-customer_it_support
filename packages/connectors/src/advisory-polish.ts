@@ -46,7 +46,7 @@ const symptomWords: [Symptom, RegExp][] = [
   ['email', /\b(?:outlook|e-?mail|mail(?:box)?|inbox|smtp|imap|work(?:ing)? offline)\b|আউটলুক|ইমেইল|ই-মেইল|মেইল/i],
   ['printer', /\b(?:print(?:er|ing)?|spooler|toner|scan(?:ner)?)\b|প্রিন্ট/i],
   ['storage', /\b(?:storage|disk|drive|ssd|hdd|(?:free\s*)?space|jayga|jaiga)\b|স্টোরেজ|জায়গা|জায়গা|ডিস্ক|ড্রাইভ/i],
-  ['network', /\b(?:wi-?fi|internet|net|network|dns|vpn|lan|ethernet|router|connect(?:ion|ed|ing)?|website|offline)\b|ওয়াইফাই|ওয়াই-ফাই|ওয়াইফাই|ইন্টারনেট|নেটওয়ার্ক|নেট|ভিপিএন|সংযোগ/i],
+  ['network', /\b(?:wi-?fi|internet|net|network|dns|vpn|lan|ethernet|router|connect(?:ion|ed|ing)?|website|offline|jitter|latency|ping|packet\s*loss|bandwidth|throughput)\b|ওয়াইফাই|ওয়াই-ফাই|ওয়াইফাই|ইন্টারনেট|নেটওয়ার্ক|নেট|ভিপিএন|সংযোগ/i],
   ['performance', /\b(?:cpu|ram|memory|slow|hang(?:s|ing)?|freez(?:e|es|ing)|lag(?:gy|ging)?|dhire|processor|fan|hot)\b|ধীর|স্লো|মেমরি|র‍্যাম|প্রসেসর|হ্যাং/i],
 ];
 
@@ -340,7 +340,7 @@ const fillerWords = new Set([
   'pls', 'plz', 'the', 'a', 'an', 'my', 'me', 'i', 'im', 'this', 'that', 'same', 'problem', 'problems', 'issue', 'issues', 'error', 'broken',
   'fix', 'can', 'could', 'you', 'someone', 'anyone', 'now', 'today', 'yesterday', 'and', 'or', 'but', 'so', 'very', 'really', 'keeps', 'keep',
   'stopped', 'stop', 'doesn', 'does', 'do', 'don', 'dont', 'won', 'wont', 'isn', 'cant', 't', 's', 'hi', 'hello', 'hey', 'thanks', 'thank',
-  'sir', 'madam', 'what', 'why', 'how', 'happened', 'happening', 'there', 'something', 'anything', 'thing', 'of', 'to', 'in', 'on', 'at',
+  'sir', 'madam', 'what', 'why', 'how', 'should', 'next', 'then', 'step', 'steps', 'after', 'that\'s', 'happened', 'happening', 'there', 'something', 'anything', 'thing', 'of', 'to', 'in', 'on', 'at',
   'with', 'for', 'up', 'just', 'also', 'too', 'urgent', 'asap', 'again', 'any', 'all', 'ok', 'okay', 'right', 'properly', 'fine',
   'bhai', 'vai', 'apu', 'ami', 'amar', 'eta', 'oita', 'abar', 'kaj', 'korche', 'korchena', 'na', 'hocche', 'hochhe', 'ki', 'keno', 'kivabe',
   'ektu', 'korun', 'koren', 'dekhben', 'dekhun', 'kichu', 'thik', 'moto', 'hoy', 'hoyna', 'hoina', 'ase', 'ache', 'ekhono', 'akhono',

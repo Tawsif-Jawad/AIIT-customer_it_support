@@ -1,0 +1,87 @@
+{
+  "observedAt": "2026-12-06T06:20:08.342Z",
+  "localObservedAt": "2026-12-06T12:20:08.342+06:00",
+  "method": "Read-only loopback HTTP GET probes (/app, /api/health, /health, /) and filesystem stat checks",
+  "hostRebootEvidence": {
+    "sysctlKernBoottimeRaw": "{ sec = 1796409763, usec = 453187 } Sat Dec  5 00:42:43 2026",
+    "bootEpochSeconds": 1796409763.453187,
+    "bootTimestampUtc": "2026-12-04T18:42:43.453Z",
+    "bootTimestampLocal": "2026-12-05T00:42:43.453+06:00",
+    "trialLabStagedAtUtc": "2026-12-02T08:50:37.886Z",
+    "survivedHostReboot": false,
+    "explanation": "The macOS host rebooted on 2026-12-04T18:42:43.453Z (2026-12-05 00:42:43 +06:00), clearing /private/tmp (/tmp/aiit-2d2b.yjYl6Y) and terminating all background lab processes, guest VMs, and volatile tmpfs mounts from 2026-12-02."
+  },
+  "trialLabFilesystem": {
+    "labDir": "/tmp/aiit-2d2b.yjYl6Y",
+    "labDirExists": false,
+    "repairPolicyFile": "/tmp/aiit-2d2b.yjYl6Y/repair-policy.json",
+    "repairPolicyFileExists": false,
+    "controlSocket": "/tmp/aiit-2d2b.yjYl6Y/control.sock",
+    "controlSocketExists": false,
+    "stagedDeviceId": "device-7ea477dd-56b0-4917-9a01-970f61a925c6",
+    "stagedIncidentId": "1d8f0121-55b4-40cb-ad78-de20716e3089",
+    "stagedEndpointLive": false,
+    "tmpfsFaultLive": false,
+    "manifestReadyCheckExecuted": false,
+    "manifestReadyCheckSkipReason": "Trial lab /tmp/aiit-2d2b.yjYl6Y and port 13971 did not survive the 2026-12-05 host reboot; per owner instructions, lab was NOT restarted or re-staged."
+  },
+  "ports": {
+    "13961": {
+      "role": "Retained shared AIIT demonstration",
+      "live": false,
+      "errorCode": "ECONNREFUSED",
+      "probes": {
+        "/app": { "reachable": false, "errorCode": "ECONNREFUSED", "message": "connect ECONNREFUSED 127.0.0.1:13961" },
+        "/api/health": { "reachable": false, "errorCode": "ECONNREFUSED", "message": "connect ECONNREFUSED 127.0.0.1:13961" },
+        "/health": { "reachable": false, "errorCode": "ECONNREFUSED", "message": "connect ECONNREFUSED 127.0.0.1:13961" },
+        "/": { "reachable": false, "errorCode": "ECONNREFUSED", "message": "connect ECONNREFUSED 127.0.0.1:13961" }
+      }
+    },
+    "13962": {
+      "role": "Retained shared SOCC demonstration",
+      "live": false,
+      "errorCode": "ECONNREFUSED",
+      "probes": {
+        "/app": { "reachable": false, "errorCode": "ECONNREFUSED", "message": "connect ECONNREFUSED 127.0.0.1:13962" },
+        "/api/health": { "reachable": false, "errorCode": "ECONNREFUSED", "message": "connect ECONNREFUSED 127.0.0.1:13962" },
+        "/health": { "reachable": false, "errorCode": "ECONNREFUSED", "message": "connect ECONNREFUSED 127.0.0.1:13962" },
+        "/": { "reachable": false, "errorCode": "ECONNREFUSED", "message": "connect ECONNREFUSED 127.0.0.1:13962" }
+      }
+    },
+    "13964": {
+      "role": "Retained Phase 2C.2 native endpoint lab",
+      "live": false,
+      "errorCode": "ECONNREFUSED",
+      "probes": {
+        "/app": { "reachable": false, "errorCode": "ECONNREFUSED", "message": "connect ECONNREFUSED 127.0.0.1:13964" },
+        "/api/health": { "reachable": false, "errorCode": "ECONNREFUSED", "message": "connect ECONNREFUSED 127.0.0.1:13964" },
+        "/health": { "reachable": false, "errorCode": "ECONNREFUSED", "message": "connect ECONNREFUSED 127.0.0.1:13964" },
+        "/": { "reachable": false, "errorCode": "ECONNREFUSED", "message": "connect ECONNREFUSED 127.0.0.1:13964" }
+      }
+    },
+    "13970": {
+      "role": "Phase 2D.2A disposable read-only endpoint lab",
+      "live": false,
+      "errorCode": "ECONNREFUSED",
+      "probes": {
+        "/app": { "reachable": false, "errorCode": "ECONNREFUSED", "message": "connect ECONNREFUSED 127.0.0.1:13970" },
+        "/api/health": { "reachable": false, "errorCode": "ECONNREFUSED", "message": "connect ECONNREFUSED 127.0.0.1:13970" },
+        "/health": { "reachable": false, "errorCode": "ECONNREFUSED", "message": "connect ECONNREFUSED 127.0.0.1:13970" },
+        "/": { "reachable": false, "errorCode": "ECONNREFUSED", "message": "connect ECONNREFUSED 127.0.0.1:13970" }
+      }
+    },
+    "13971": {
+      "role": "Phase 2D.2B native repair trial lab (/tmp/aiit-2d2b.yjYl6Y)",
+      "live": false,
+      "errorCode": "ECONNREFUSED",
+      "probes": {
+        "/app": { "reachable": false, "errorCode": "ECONNREFUSED", "message": "connect ECONNREFUSED 127.0.0.1:13971" },
+        "/api/health": { "reachable": false, "errorCode": "ECONNREFUSED", "message": "connect ECONNREFUSED 127.0.0.1:13971" },
+        "/health": { "reachable": false, "errorCode": "ECONNREFUSED", "message": "connect ECONNREFUSED 127.0.0.1:13971" },
+        "/": { "reachable": false, "errorCode": "ECONNREFUSED", "message": "connect ECONNREFUSED 127.0.0.1:13971" }
+      }
+    }
+  },
+  "destructiveActionsExecuted": 0,
+  "reStaged": false
+}

@@ -5,9 +5,10 @@
  * It is answered directly from signed device telemetry, never sent to the model, never abstained and
  * never escalated to IT. Scope: only devices assigned to the requester in the requester's business unit.
  */
-import type { EndpointMultiSignalHealthState, EndpointSignalKind } from '../../../packages/shared/src/terminal-contracts.ts';
+import type { EndpointMultiSignalHealthState, EndpointSignalKind, NearbyWifiNetwork } from '../../../packages/shared/src/terminal-contracts.ts';
 import { detectSupportLanguage, type SupportLanguage } from '../../../packages/shared/src/ai-orchestrator-contract.ts';
 import { rootCauseDetailsSchema } from '../../../packages/shared/src/root-cause-telemetry.ts';
+import type { DeviceIdentityFields } from '../../../packages/shared/src/device-identity.ts';
 import { isDeviceDiagnosisIntent } from './device-root-cause.ts';
 
 const english = [
@@ -33,11 +34,38 @@ export function isDeviceStatusIntent(message: string): boolean {
   return [...english, ...bangla, ...banglish].some(pattern => pattern.test(text));
 }
 
-export type DeviceMetricFocus = 'all' | 'memory' | 'cpu' | 'disk' | 'network';
+export type DeviceMetricFocus = 'all' | 'memory' | 'cpu' | 'disk' | 'network' | 'wifi';
+
+// Bangla letters such as "য়" have two encodings, so both the message and these patterns are compared in NFC form.
+const nfc = (pattern: RegExp) => new RegExp(pattern.source.normalize('NFC'), pattern.flags);
+const wifiScanAsks = [
+  /\b(?:best|strongest)\s+(?:(?:available|nearby|secured?)\s+)*wi[\s-]?fi\b/i,
+  /\b(?:which|what)\s+(?:\w+\s+)?wi[\s-]?fi\b[^.?!]*\b(?:connect|join|use|choose|pick|select|best|better|strongest|good)\b/i,
+  /\bwi[\s-]?fi\b[^.?!]{0,20}\b(?:should i|is (?:the )?(?:best|strongest))\b/i,
+  /\b(?:recommend|suggest)\b[^.?!]{0,20}\bwi[\s-]?fi\b/i,
+  /\b(?:available|nearby)\s+(?:secured?\s+)?wi[\s-]?fi\b/i,
+  /\bwi[\s-]?fi(?:\s+networks?|s)?\s+(?:(?:are|is)\s+)?(?:available|nearby|near me|around)\b/i,
+  /\bscan\b[^.?!]{0,20}\bwi[\s-]?fi\b/i,
+  /\b(?:list|show)\b[^.?!]{0,20}\bwi[\s-]?fi\s+(?:networks|signals)\b/i,
+  /\bwi[\s-]?fi\s+(?:(?:signals?|networks?)\s+)?(?:list|scan|dbm?)\b/i,
+  // Banglish: "kon wifi valo", "wifi konta valo", "ashe pashe ki ki wifi ache".
+  /\b(?:kon|valo|bhalo)\s+wi[\s-]?fi\b|\bwi[\s-]?fi\s+(?:konta|kongulo|gulo)\b/i,
+  /\b(?:ashe\s*pashe|ashepasher|kachakachi)\b[^.?!]{0,20}\bwi[\s-]?fi\b/i,
+  nfc(/(?:কোন|সেরা|সবচেয়ে ভালো|আশেপাশের|আশেপাশে|কাছাকাছি)\s+(?:\S+\s+)?(?:ওয়াইফাই|ওয়াই-ফাই|wi-?fi)/iu),
+  nfc(/(?:ওয়াইফাই|ওয়াই-ফাই|wi-?fi)\S*\s+(?:(?:সিগন্যাল|নেটওয়ার্ক)\S*\s+)?(?:কোনটা|কোনটি|লিস্ট|তালিকা|স্ক্যান|ডিবি)/iu),
+];
+/** Faults, causes and other Wi-Fi topics ("best Wi-Fi channel", "no available Wi-Fi") belong to the diagnosis or the model. */
+const notWifiScan = nfc(/\b(?:no|not|cannot|\w+n['’]t|dont|cant|wont|why|keno|na|nai|nei|fail\w*|error|broken|password|router|channel|extender|adapter|driver|speed\s*test|wi-?fi\s+speed)\b|(?:^|\s)(?:না|নাই|নেই|কেন)(?=$|[\s।?!,])|পাসওয়ার্ড|রাউটার|স্পিড/iu);
+
+/** "available wifi", "best wifi", "which wifi should I connect", "wifi dbm", "kon wifi valo", "কোন ওয়াইফাই ভালো". */
+export function isWifiScanIntent(message: string): boolean {
+  const text = message.normalize('NFC').trim();
+  return text.length <= 200 && !notWifiScan.test(text) && wifiScanAsks.some(pattern => pattern.test(text));
+}
 
 /** "How do I free it / why is it high / reduce it" asks for advice, which goes to the model with the device snapshot. */
 const troubleshooting = /\b(?:why|keno|kno|how (?:do|can|to|should|would)|kivabe|kibhabe|kemne|kibabe|komabo|komano|komate|kombe|reduce|lower|decrease|fix|solve|repair|free up|clean\w*|clear\w*|speed up|improve|optimi[sz]e|slow\w*|lag\w*|hang\w*|freez\w*|stuck|crash\w*|error|problem|issue|somossa|shomossa|thik korbo|thik kori)\b|AIIT noticed|AIIT আমার ডিভাইসে দেখেছে|কেন|কিভাবে|কীভাবে|কমাব|কমানো|কমাতে|ঠিক কর|সমস্যা|ধীর|স্লো|হ্যাং/i;
-const metricWords: [Exclude<DeviceMetricFocus, 'all'>, RegExp][] = [
+const metricWords: [Exclude<DeviceMetricFocus, 'all' | 'wifi'>, RegExp][] = [
   ['memory', /\b(?:ram|memory|swap)\b|মেম[োে]?রি|র‍্যাম|র্যাম/i],
   ['cpu', /\b(?:cpu|processor)\b|সিপিইউ|প্রসেসর/i],
   ['disk', /\b(?:disk|storage|drive|ssd|hdd|disk space|free space)\b|ডিস্ক|স্টোরেজ|জায়গা|জায়গা/i],
@@ -45,6 +73,21 @@ const metricWords: [Exclude<DeviceMetricFocus, 'all'>, RegExp][] = [
 ];
 /** An explicit internet speed test ask: Tier 1 diag.network.speed_test measures it, not the telemetry reading. */
 export const speedTestAsk = /\b(?:internet|net|wifi|wi-fi|download|upload|connection)\s+speed\b|\bspeed\s*test\b|স্পিড|speed koto/i;
+/** A traceroute ask: "traceroute", "trace route to 8.8.8.8", "tracert google.com", "ট্রেসরুট". Tier 1 diag.network.traceroute runs it. */
+export const tracerouteAsk = /\btrace[\s-]?route\b|\btrace\s+(?:the\s+|a\s+|my\s+)?(?:network\s+)?route\b|\btracert\b|\btracepath\b|ট্রেস[\s-]*রুট/i;
+/**
+ * The host or address a traceroute ask names, as typed, or null when it names none. Not validated here: runTraceroute
+ * refuses private, internal and malformed targets, so "traceroute 192.168.1.1" is refused and never replaced by the default.
+ */
+export function tracerouteTarget(message: string): string | null {
+  for (const word of message.normalize('NFC').split(/[\s,]+/)) {
+    const token = word.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').replace(/^["'“‘(<[]+/, '').split('/')[0]!.split('@').at(-1)!
+      .replace(/["'”’)>\]?!.:।]+$/, '').replace(/-?[\u0980-\u09FF]+$/, '');
+    if (/^localhost\b/i.test(token) || /^\d+(?:\.\d+){3}/.test(token) || /^[^.]+(?:\.[^.]+)*\.[a-z]{2,}/i.test(token) ||
+      /^[0-9a-f]*:[0-9a-f:.]*:[0-9a-f.]*$/i.test(token)) return token.slice(0, 253);
+  }
+  return null;
+}
 /** A request for a reading: "what is", "how much", "usage now", "koto", "কত". */
 const readingAsk = /\b(?:what(?:'s| is| are)?|how much|how many|current\w*|now|right now|usage|used|use|in use|free|left|available|remaining|level|percent\w*|status|reading|show|tell|check|koto|kot|ekhon|baki|khali)\b|কত|এখন|ব্যবহার|খালি|বাকি|অবস্থা/i;
 /** "device details" / "laptop specs", and the reversed "full details of my device" / "info about my computer". */
@@ -55,15 +98,24 @@ const deviceDetails = /\b(?:device|computer|laptop|pc|mac|machine)\b[^.?!]{0,20}
  * "What is memory usage now?" -> 'memory'; "Check my device status" -> 'all'; "Why is my RAM high?" -> null (model).
  */
 export function detectDeviceMetricFocus(message: string): DeviceMetricFocus | null {
+  if (isWifiScanIntent(message)) return 'wifi';
   const text = message.normalize('NFC').trim();
-  if (!text || text.length > 200 || troubleshooting.test(text) || speedTestAsk.test(text)) return null;
+  if (!text || text.length > 200 || troubleshooting.test(text) || speedTestAsk.test(text) || tracerouteAsk.test(text)) return null;
   const foci = metricWords.filter(([, pattern]) => pattern.test(text)).map(([focus]) => focus);
   if (foci.length && readingAsk.test(text)) return foci.length === 1 ? foci[0]! : 'all';
   if (deviceDetails.test(text) || (isDeviceStatusIntent(text) && !isDeviceDiagnosisIntent(text))) return 'all';
   return null;
 }
 
-export interface DeviceStatusView {
+/**
+ * The devices an answer may be about. In a session opened from an enrolled computer that is only this computer, so an
+ * older or offline device of the same person is never reported in its place.
+ */
+export function focusOnActiveDevice<T extends { id: string }>(devices: T[], activeDeviceId: string | null): T[] {
+  return activeDeviceId ? devices.filter(device => device.id === activeDeviceId) : devices;
+}
+
+export interface DeviceStatusView extends DeviceIdentityFields {
   displayName: string; status: string; healthPosture: string; connectivity: string; lastObservedAt: string | null;
   metrics?: ReturnType<typeof deviceStatusMetrics>;
   /** `signal` is the incident's telemetry kind (cpu, memory, storage, network, services) when known. */
@@ -105,9 +157,82 @@ export function deviceStatusMetrics(health: EndpointMultiSignalHealthState, fres
       gatewayJitterMs: network.gatewayJitterMs ?? null, packetLossPercent: network.gatewayPacketLossPercent ?? null,
       externalLatencyMs: network.externalLatencyMs ?? null, wifiSignalPercent: network.wifiSignalPercent ?? null,
       vpnActive: network.vpnActive ?? null } : undefined,
+    nearbyWifi: network?.nearbyWifi,
     topCpu: top?.topCpuProcesses?.slice(0, 3).map(({ name, cpuPercent }) => ({ name, cpuPercent })),
     topMemory: top?.topMemoryProcesses?.slice(0, 3).map(({ name, memoryMb }) => ({ name, memoryMb })),
   };
+}
+
+const hiddenName = (network: NearbyWifiNetwork) => network.ssid === '<redacted>';
+/** A Wi-Fi Direct hotspot of a printer, TV or display: it gives no internet, however strong it is. */
+const wifiDirect = (network: NearbyWifiNetwork) => /^DIRECT-/.test(network.ssid);
+/** Signal strength, plus 6 for the faster 5 / 6 GHz bands while their signal is still good. */
+const wifiScore = (network: NearbyWifiNetwork) =>
+  network.signalDbm + ((network.band === '5 GHz' || network.band === '6 GHz') && network.signalDbm >= -70 ? 6 : 0);
+
+export interface WifiRecommendation {
+  /** `stay`: the current network is the best or close to it; `switch`: `network` is better; `none`: no secured network to recommend. */
+  action: 'stay' | 'switch' | 'none';
+  network: NearbyWifiNetwork | null;
+  current: NearbyWifiNetwork | null;
+}
+
+/** Deterministic, advice only. Unsecured networks and Wi-Fi Direct hotspots never win, and a `<redacted>` one only when no secured network has a name. */
+export function recommendBestWifi(networks: readonly NearbyWifiNetwork[]): WifiRecommendation {
+  const current = networks.find(network => network.connected) ?? null;
+  const secured = networks.filter(network => network.secured && !wifiDirect(network));
+  const named = secured.filter(network => !hiddenName(network));
+  const candidates = named.length ? named : secured;
+  if (!candidates.length) return { action: 'none', network: null, current };
+  const best = candidates.reduce((top, network) => wifiScore(network) > wifiScore(top) ? network : top);
+  return current && candidates.includes(current) && wifiScore(best) - wifiScore(current) <= 5
+    ? { action: 'stay', network: current, current } : { action: 'switch', network: best, current };
+}
+
+type Translate = (en: string, bn: string, banglish: string) => string;
+
+/** The nearby network list and the recommendation. Radio values keep the digits the system's own Wi-Fi tools show. */
+function wifiLines(networks: NearbyWifiNetwork[] | undefined, t: Translate): string {
+  if (!networks) {
+    return `\n  • ${t('No fresh Wi-Fi scan from this device right now. Check that Wi-Fi is on and the AIIT agent is running and up to date. On Windows 11, Location services must also be on for a scan.',
+      'এই মুহূর্তে এই ডিভাইস থেকে নতুন কোনো ওয়াইফাই স্ক্যান নেই। ওয়াইফাই চালু আছে কি না এবং AIIT এজেন্ট চলছে ও আপডেট আছে কি না দেখুন। Windows 11-এ স্ক্যানের জন্য Location services-ও চালু থাকতে হবে।',
+      'Ekhon ei device theke notun kono Wi-Fi scan nei. Wi-Fi on ache kina ar AIIT agent cholche o update ache kina dekhun. Windows 11 e scan er jonno Location services o on thakte hobe.')}`;
+  }
+  if (!networks.length) {
+    return `\n  • ${t('The last scan found no Wi-Fi network with a signal reading.', 'শেষ স্ক্যানে সিগন্যালসহ কোনো ওয়াইফাই পাওয়া যায়নি।', 'Last scan e signal soho kono Wi-Fi pawa jay ni.')}`;
+  }
+  const signal = (network: NearbyWifiNetwork) => `${network.signalDbm} dBm${network.band === 'unknown' ? '' : t(` on ${network.band}`, `, ${network.band}`, `, ${network.band}`)}`;
+  const list = networks.map(network => {
+    const radio = [network.band === 'unknown' ? '' : network.band, network.channel === null ? '' : t(`channel ${network.channel}`, `চ্যানেল ${network.channel}`, `channel ${network.channel}`)].filter(Boolean).join(', ');
+    const security = network.secured ? network.security : `${network.security}, ${t('not secured', 'সুরক্ষিত নয়', 'secured na')}`;
+    return `\n  • ${network.ssid}: ${[`${network.signalDbm} dBm (${network.signalPercent}%)`, radio, security].filter(Boolean).join(' · ')}${network.connected ? ` (${t('connected', 'সংযুক্ত', 'connected')})` : ''}`;
+  }).join('');
+
+  const { action, network, current } = recommendBestWifi(networks);
+  let advice: string;
+  if (!network) {
+    advice = t('no suitable secured network is in range. AIIT does not recommend unsecured networks or printer and display hotspots (DIRECT-…).', 'কাছাকাছি উপযুক্ত কোনো সুরক্ষিত নেটওয়ার্ক নেই। AIIT অসুরক্ষিত নেটওয়ার্ক বা প্রিন্টার ও ডিসপ্লের হটস্পট (DIRECT-…) ব্যবহারের পরামর্শ দেয় না।',
+      'kachakachi upojukto kono secured network nei. AIIT unsecured network ba printer / display hotspot (DIRECT-…) recommend kore na.');
+  } else if (action === 'stay') {
+    const name = hiddenName(network) ? t('your current network', 'আপনার বর্তমান নেটওয়ার্ক', 'apnar current network') : `"${network.ssid}"`;
+    advice = t(`stay on ${name} (${signal(network)}). No other secured network here is clearly better.`,
+      `${name}-এ থাকুন (${signal(network)})। এখানে এর চেয়ে স্পষ্টভাবে ভালো কোনো সুরক্ষিত নেটওয়ার্ক নেই।`,
+      `${name} e thakun (${signal(network)}). Ekhane er cheye clearly valo kono secured network nei.`);
+  } else {
+    const where = `${signal(network)}${network.channel === null ? '' : t(`, channel ${network.channel}`, `, চ্যানেল ${network.channel}`, `, channel ${network.channel}`)}`;
+    const compared = current ? t(` vs your current ${signal(current)}`, `; আপনার বর্তমান নেটওয়ার্ক ${signal(current)}`, `; apnar current network ${signal(current)}`) : '';
+    const unsecured = current && !current.secured ? t(' Your current network is not secured.', ' আপনার বর্তমান নেটওয়ার্ক সুরক্ষিত নয়।', ' Apnar current network secured na.') : '';
+    advice = hiddenName(network)
+      ? t(`the best secured signal is ${where}${compared}, but its name is hidden from AIIT. Find it in your Wi-Fi menu.${unsecured}`,
+        `সবচেয়ে ভালো সুরক্ষিত সিগন্যাল ${where}${compared}, তবে এর নাম AIIT দেখতে পায় না। আপনার Wi-Fi মেনুতে খুঁজে নিন।${unsecured}`,
+        `sobcheye valo secured signal ${where}${compared}, kintu er nam AIIT dekhte pay na. Apnar Wi-Fi menu te khuje nin.${unsecured}`)
+      : t(`"${network.ssid}", ${signal(network)}${compared}.${unsecured}`, `"${network.ssid}", ${signal(network)}${compared}।${unsecured}`, `"${network.ssid}", ${signal(network)}${compared}.${unsecured}`);
+    advice += t(' Join only a network you are allowed to use.', ' শুধু অনুমতি আছে এমন নেটওয়ার্কে যুক্ত হোন।', ' Shudhu onumoti ache emon network e join korun.');
+  }
+  const hidden = networks.some(hiddenName) ? `\n ${t('macOS hides Wi-Fi names, so they show as <redacted>. To see names, open the AIIT menu bar app and choose "Enable Wi-Fi Names (Location)". Networks without a signal reading are not listed.',
+    'macOS ওয়াইফাইয়ের নাম লুকিয়ে রাখে, তাই <redacted> দেখায়। নাম দেখতে AIIT মেনু বার অ্যাপে "Enable Wi-Fi Names (Location)" বেছে নিন। সিগন্যাল তথ্য ছাড়া নেটওয়ার্ক তালিকায় নেই।',
+    'macOS Wi-Fi nam lukiye rakhe, tai <redacted> dekhay. Nam dekhte AIIT menu bar app e "Enable Wi-Fi Names (Location)" choose korun. Signal reading chara network list e nei.')}` : '';
+  return `\n ${t('Available Wi-Fi networks', 'কাছাকাছি ওয়াইফাই নেটওয়ার্ক', 'Available Wi-Fi network')}:${list}${hidden}\n ${t('Best Wi-Fi', 'সেরা ওয়াইফাই', 'Best Wi-Fi')}: ${advice}`;
 }
 
 const plain: Record<string, Record<SupportLanguage, string>> = {
@@ -118,6 +243,19 @@ const plain: Record<string, Record<SupportLanguage, string>> = {
   OFFLINE: { en: 'offline (it has not reported recently)', bn: 'অফলাইন (সম্প্রতি কোনো রিপোর্ট আসেনি)', banglish: 'offline (recently kono report ashe ni)' },
   UNKNOWN: { en: 'not reporting fresh health data yet', bn: 'এখনো নতুন স্বাস্থ্য তথ্য পাঠায়নি', banglish: 'ekhono notun health data pathay ni' },
 };
+
+/**
+ * "Windows_Tawsif — HP EliteBook 840 G8 (Windows 11 Pro · DESKTOP-XXXX)". A hostname already shown in the display name
+ * ("DESKTOP-XXXX" or the default "DESKTOP-XXXX (windows)") is not repeated; with no extra fields it is just the display name.
+ */
+export function deviceHeading({ displayName, machineName, hardwareModel, osName }: Pick<DeviceStatusView, 'displayName'> & DeviceIdentityFields): string {
+  const shown = displayName.trim().toLowerCase();
+  const host = machineName?.trim().toLowerCase();
+  const repeated = !host || shown === host || shown.startsWith(`${host} (`);
+  const model = hardwareModel && hardwareModel.trim().toLowerCase() !== shown ? ` — ${hardwareModel}` : '';
+  const details = [osName, repeated ? '' : machineName].filter(Boolean).join(' · ');
+  return `${displayName}${model}${details ? ` (${details})` : ''}`;
+}
 
 export function composeDeviceStatusAnswer(message: string, devices: DeviceStatusView[], focus: DeviceMetricFocus = 'all', now: number = Date.now()) {
   const language = detectSupportLanguage(message);
@@ -147,6 +285,11 @@ export function composeDeviceStatusAnswer(message: string, devices: DeviceStatus
     if (seconds < 86_400) return t(`${n(Math.floor(seconds / 3600))} h ago`, `${n(Math.floor(seconds / 3600))} ঘণ্টা আগে`, `${n(Math.floor(seconds / 3600))} ghonta age`);
     return t(`${n(Math.floor(seconds / 86_400))} d ago`, `${n(Math.floor(seconds / 86_400))} দিন আগে`, `${n(Math.floor(seconds / 86_400))} din age`);
   };
+  if (focus === 'wifi') {
+    const scans = devices.map(device => `${deviceHeading(device)}:${wifiLines(device.metrics?.nearbyWifi, t)}${
+      device.lastObservedAt ? `\n ${t(`Last report: ${reportAge(device.lastObservedAt)}.`, `শেষ রিপোর্ট: ${reportAge(device.lastObservedAt)}।`, `Last report: ${reportAge(device.lastObservedAt)}.`)}` : ''}`);
+    return { language, answer: scans.join('\n'), confirmedFacts: devices.map(device => `${device.displayName}: ${device.status}`) };
+  }
   const noReading = t('no fresh reading right now', 'এই মুহূর্তে নতুন তথ্য নেই', 'ekhon notun reading nei');
 
   const memoryLine = (m: DeviceStatusView['metrics']) => {
@@ -191,7 +334,8 @@ export function composeDeviceStatusAnswer(message: string, devices: DeviceStatus
     const seen = when ? t(` Last report: ${when}.`, ` শেষ রিপোর্ট: ${when}।`, ` Last report: ${when}.`) : '';
     const issues = relevant(device).slice(0, 3).map(item => `\n  • ${item.title}: ${item.summary}`).join('');
     const m = device.metrics;
-    if (!m) return `${device.displayName}: ${state}.${seen}${issues}`;
+    const heading = deviceHeading(device);
+    if (!m) return `${heading}: ${state}.${seen}${issues}`;
     const readings = focus === 'memory' ? [memoryLine(m), topMemoryLine(m)]
       : focus === 'cpu' ? [cpuLine(m), topCpuLine(m)]
       : focus === 'disk' ? [diskLine(m)]
@@ -199,7 +343,7 @@ export function composeDeviceStatusAnswer(message: string, devices: DeviceStatus
       : [cpuLine(m), memoryLine(m), diskLine(m), networkLine(m), topCpuLine(m), topMemoryLine(m)];
     const body = readings.filter(Boolean).map(line => `\n  • ${line}`).join('');
     // A specific reading leads with the numbers; the full status starts with the device's health.
-    return focus === 'all' ? `${device.displayName}: ${state}.${seen}${body}${issues}` : `${device.displayName}:${body}${seen ? `\n ${seen.trim()}` : ''}${issues}`;
+    return focus === 'all' ? `${heading}: ${state}.${seen}${body}${issues}` : `${heading}:${body}${seen ? `\n ${seen.trim()}` : ''}${issues}`;
   });
   const attention = devices.some(device => focus === 'all' ? device.status === 'ACTIONABLE' || device.openIncidents.length : relevant(device).length > 0);
   const tail = attention

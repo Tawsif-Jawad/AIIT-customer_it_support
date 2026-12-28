@@ -17,7 +17,11 @@ describe('device enrollment launch commands', () => {
     assert.match(launch.command, /\$env:AIIT_API_URL = 'https:\/\/aiit\.office\.example:4000'/);
     assert.match(launch.command, /\$env:AIIT_AGENT_HOSTNAME = 'DESKTOP-01'/);
     assert.match(launch.command, /\$env:AIIT_ENROLLMENT_TOKEN = 'enr_/);
-    assert.match(launch.command, /npm run start:agent$/);
+    assert.match(launch.command, /\nnode apps\\worker\\src\\agent-cli\.ts$/);
+    assert.doesNotMatch(launch.command, /npm/, 'npm.ps1 is blocked by the default Windows execution policy');
+    assert.match(launch.command, /^\$env:AIIT_ALLOW_NON_LOOPBACK_AGENT = 'true'$/m);
+    assert.match(launch.note, /AIIT_AGENT_CA_FILE/);
+    assert.match(launch.note, /-ApiUrl 'https:\/\/aiit\.office\.example:4000' -Hostname 'DESKTOP-01' -AllowRemote$/);
     assert.match(launch.note, /install-aiit\.ps1/);
   });
 
@@ -30,6 +34,32 @@ describe('device enrollment launch commands', () => {
       assert.equal(launch.anotherDevice, false);
       assert.match(launch.command, /AIIT_API_URL='http:\/\/127\.0\.0\.1:4000' \\/);
       assert.match(launch.note, platform === 'linux' ? /install-aiit\.sh/ : /launchd/);
+    }
+  });
+
+  it('lets the agent leave loopback only when the server is another computer', () => {
+    for (const platform of ['windows', 'macos', 'linux'] as const) {
+      const command = (apiBaseUrl: string) => enrollmentLaunchCommand({ platform, apiBaseUrl, hostname: 'lab-01.local', enrollmentToken: token });
+      const remote = command('https://192.168.1.20:4443');
+      assert.equal(remote.anotherDevice, true);
+      assert.match(remote.command, /AIIT_ALLOW_NON_LOOPBACK_AGENT(?:=true \\| = 'true')$/m);
+      assert.match(remote.note, /AIIT_AGENT_CA_FILE/);
+      assert.match(command('http://192.168.1.20:4000').note, /only over https/);
+      for (const local of ['http://127.0.0.1:4000', 'http://localhost:4000', 'http://[::1]:4000']) {
+        assert.doesNotMatch(command(local).command, /AIIT_ALLOW_NON_LOOPBACK_AGENT/);
+        assert.equal(command(local).anotherDevice, false);
+      }
+    }
+  });
+
+  it('saves the Windows agent settings before the background task is registered', () => {
+    const install = fs.readFileSync(new URL('../apps/desktop/windows/install-aiit.ps1', import.meta.url), 'utf8');
+    const uninstall = fs.readFileSync(new URL('../apps/desktop/windows/uninstall-aiit.ps1', import.meta.url), 'utf8');
+    const registered = install.indexOf('Register-ScheduledTask');
+    for (const name of ['AIIT_API_URL', 'AIIT_AGENT_CA_FILE', 'AIIT_AGENT_HOSTNAME', 'AIIT_ALLOW_NON_LOOPBACK_AGENT']) {
+      const saved = install.indexOf(`SetEnvironmentVariable('${name}'`);
+      assert.ok(saved > 0 && saved < registered, name);
+      assert.ok(uninstall.includes(`'${name}'`), name);
     }
   });
 

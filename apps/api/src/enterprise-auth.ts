@@ -12,6 +12,8 @@ export interface EnterpriseSession {
   kind: "oidc";
   issuer: string;
   subject: string;
+  /** The enrolled device that opened this session (device launch). */
+  activeDeviceId?: string;
 }
 export class SessionPersistenceError extends Error {}
 
@@ -310,6 +312,18 @@ export class EnterpriseAuthAdapter {
     );
     // Upstream access/refresh/ID tokens are intentionally not persisted or returned.
     return { token, user };
+  }
+  /** A session for the owner of an enrolled device, without a round trip to the identity provider. */
+  async establishForDevice(user: User, activeDeviceId: string, previousToken: string | null, repository: AuthenticationRepository) {
+    const bound = user.oidcIssuer === this.settings.issuer && user.oidcSubject
+      ? await repository.resolveIdentity(this.settings.issuer, user.oidcSubject) : null;
+    if (bound?.id !== user.id) return null;
+    const token = crypto.randomBytes(32).toString("base64url");
+    await repository.establish({
+      id: sessionDigest(token), userId: user.id, expiresAt: Date.now() + this.settings.sessionSeconds * 1000,
+      kind: "oidc", issuer: this.settings.issuer, subject: user.oidcSubject, activeDeviceId,
+    }, previousToken ? sessionDigest(previousToken) : undefined);
+    return token;
   }
   async authenticate(
     token: string | null,

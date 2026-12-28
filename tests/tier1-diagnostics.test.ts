@@ -281,7 +281,7 @@ test('runMailPortBottleneck: allowlisted ports only, public addresses only, TCP 
   const recording: PortProbe = async (target, budget) => {
     targets.push(`${target.address}:${target.port}:${target.tls}:${target.expect}:${target.servername}:${budget}`);
     return { 25: { tcpMs: null, tlsMs: null, bannerMs: null, bannerOk: false, error: 'TIMEOUT' }, 465: { tcpMs: 30, tlsMs: 1800, bannerMs: 1900, bannerOk: true, error: null },
-      587: { tcpMs: 31, tlsMs: null, bannerMs: 2100, bannerOk: true, error: null }, 993: { tcpMs: 29, tlsMs: 60, bannerMs: 120, bannerOk: true, error: null } }[target.port]!;
+      587: { tcpMs: 31, tlsMs: null, bannerMs: 2100, bannerOk: true, error: null }, 993: { tcpMs: 29, tlsMs: 60, bannerMs: 120, bannerOk: true, error: null } }[target.port as number as 25 | 465 | 587 | 993]!;
   };
   const report = await runMailPortBottleneck('mx1.acme-mail.com', MAIL_PORTS, { probe: recording, lookup });
   assert.deepEqual(targets.sort(), ['93.184.216.34:25:false:smtp:mx1.acme-mail.com:3000', '93.184.216.34:465:true:smtp:mx1.acme-mail.com:3000',
@@ -335,8 +335,9 @@ test('planTier1 routes English, Bangla and Banglish problems to the right probe'
   assert.deepEqual(planTier1('DNS problem with acme-mail.com', [], {}), { topic: 'dns', domain: 'acme-mail.com', mailHost: null });
   assert.deepEqual(planTier1('Email not sending to someone@acme-mail.com', [], {}), { topic: 'email', domain: 'acme-mail.com', mailHost: null });
   assert.deepEqual(planTier1('Outlook stuck in outbox, smtp.acme-mail.com port 587', [], {}), { topic: 'email', domain: 'acme-mail.com', mailHost: 'smtp.acme-mail.com' });
-  assert.equal(topic('Outlook mail jacche na', [], {}), null, 'no domain and no corporate mail host configured: the model helps');
-  assert.deepEqual(planTier1('Outlook mail jacche na', [], { AIIT_CORPORATE_MAIL_DOMAIN: 'acme-mail.com' }), { topic: 'email', domain: 'acme-mail.com', mailHost: null });
+  assert.deepEqual(planTier1('Outlook mail jacche na', [], {}), { topic: 'outlook', domain: null, mailHost: null, otherwise: null }, 'Outlook trouble checks Outlook\'s own servers');
+  assert.deepEqual(planTier1('amar mail jacche na', [], {}), { topic: 'outlook', domain: null, mailHost: null, otherwise: null, anyMail: true }, 'without Outlook accounts, a domain or a corporate mail host: the model helps');
+  assert.deepEqual(planTier1('amar mail jacche na', [], { AIIT_CORPORATE_MAIL_DOMAIN: 'acme-mail.com' })?.otherwise, { topic: 'email', domain: 'acme-mail.com', mailHost: null });
   assert.equal(topic('My printer is not printing'), 'printer');
   assert.equal(topic('প্রিন্ট হচ্ছে না'), 'printer');
   assert.equal(topic('No sound from my speakers'), 'audio');
@@ -622,6 +623,33 @@ test('Ask AIIT runs Tier 1 diagnostics outside the model, offline, with repairAu
   assert.doesNotMatch(bodies[0]!, /low disk space|proactive-low-disk-space|kb-proactive-disk/i);
   assert.ok(!viaModel.data.citations.some((item: { articleId: string }) => item.articleId === 'kb-proactive-disk'));
 
+  // Topic switch: after a full device-details turn (disk 95.5% full), "How to reduce jitter?" is about jitter only.
+  const deviceTurn = await ask('Give me full details of my device');
+  assert.match(deviceTurn.data.answer, /disk|storage/i, 'turn 1 does talk about the full disk');
+  const deviceHistory = [{ role: 'user', text: 'Give me full details of my device' }, { role: 'assistant', text: deviceTurn.data.answer }];
+  const beforeJitter = bodies.length;
+  const jitter = await ask('How to reduce jitter?', { history: deviceHistory });
+  assert.equal(jitter.status, 200);
+  assert.equal(jitter.data.aiRuntime.provider, 'gemini-runtime');
+  assert.equal(bodies.length, beforeJitter + 1);
+  const jitterData = JSON.parse(bodies.at(-1)!).contents[0].parts[0].text as string;
+  assert.doesNotMatch(jitterData, /low disk space|proactive-low-disk-space|kb-proactive-disk|"deviceScans"/i, 'no disk guide or device scan in the prompt');
+  assert.match(jitterData, /CHECK_NETWORK_LINK/, 'network checks are the allowed ones');
+  assert.ok(!jitter.data.citations.some((item: { articleId: string }) => item.articleId === 'kb-proactive-disk'));
+  assert.doesNotMatch(jitter.data.answer, /disk|storage|95/i);
+  assert.equal(jitter.data.repairAuthorized, false);
+  assert.notEqual(jitter.data.intent, 'DEVICE_STATUS');
+
+  // A topicless follow-up still carries the earlier Wi-Fi turn into retrieval and the allowed checks.
+  const beforeNext = bodies.length;
+  const next = await ask('What should I do next?', { history: [{ role: 'user', text: 'My Wi-Fi keeps disconnecting' }, { role: 'assistant', text: 'Reconnect to the office Wi-Fi.' }] });
+  assert.equal(next.status, 200);
+  assert.equal(bodies.length, beforeNext + 1);
+  const nextData = JSON.parse(bodies.at(-1)!).contents[0].parts[0].text as string;
+  assert.match(nextData, /CHECK_NETWORK_LINK/, 'the earlier Wi-Fi turn sets the topic');
+  assert.doesNotMatch(nextData, /kb-proactive-disk|low disk space/i);
+  assert.equal(next.data.repairAuthorized, false);
+
   // Bug B: a ping reading shows only network information, not the disk or memory alerts.
   const ping = await ask('Amar device er ping koto?');
   assert.equal(ping.data.intent, 'DEVICE_STATUS');
@@ -751,19 +779,27 @@ test('Ask AIIT runs Tier 1 diagnostics outside the model, offline, with repairAu
 // --- 4. Verify in Terminal commands -----------------------------------------------------------------------------------
 
 test('verifyCommandForMetric returns the fixed read-only command for every metric and platform', () => {
+  const winCpu = 'Get-CimInstance Win32_Processor | Format-Table Name,LoadPercentage -AutoSize';
+  const winRam = "Get-CimInstance Win32_OperatingSystem | Format-Table @{N='RAM Used GB';E={[math]::Round(($_.TotalVisibleMemorySize-$_.FreePhysicalMemory)/1MB,1)}}," +
+    "@{N='RAM Total GB';E={[math]::Round($_.TotalVisibleMemorySize/1MB,1)}},@{N='% Used';E={[math]::Round(100*($_.TotalVisibleMemorySize-$_.FreePhysicalMemory)/$_.TotalVisibleMemorySize,1)}} -AutoSize";
+  const winDisk = (total: string) => "Get-CimInstance Win32_LogicalDisk -Filter \"DriveType=3\" | Format-Table @{N='Drive';E={$_.DeviceID}}," +
+    "@{N='Used GB';E={[math]::Round(($_.Size-$_.FreeSpace)/1GB,1)}},@{N='Free GB';E={[math]::Round($_.FreeSpace/1GB,1)}}," +
+    `${total}@{N='% Used';E={if($_.Size){[math]::Round(100*($_.Size-$_.FreeSpace)/$_.Size,1)}}} -AutoSize`;
   const expected: Record<string, Record<string, string>> = {
     cpu: { macos: 'top -l 2 -n 5 -o cpu -stats pid,command,cpu | tail -n 15', linux: 'top -bn1 -o %CPU | head -n 15',
-      windows: 'Get-CimInstance Win32_Processor | Select-Object LoadPercentage' },
+      windows: `${winCpu}; Get-Process | Sort-Object CPU -Descending | Select-Object -First 5 Name,Id,@{N='CPU_s';E={[math]::Round($_.CPU,1)}} | Format-Table -AutoSize` },
     memory: { macos: 'vm_stat && sysctl vm.swapusage && top -l 1 -n 5 -o mem -stats pid,command,mem | tail -n 10',
       linux: 'free -h && ps -eo pid,comm,%mem --sort=-%mem | head -n 6',
-      windows: 'Get-CimInstance Win32_OperatingSystem | Select-Object FreePhysicalMemory,TotalVisibleMemorySize' },
-    disk: { macos: 'df -H /System/Volumes/Data', linux: 'df -h /', windows: 'Get-PSDrive -PSProvider FileSystem' },
+      windows: `${winRam}; Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First 5 Name,Id,@{N='RAM_MB';E={[math]::Round($_.WorkingSet64/1MB,0)}} | Format-Table -AutoSize` },
+    disk: { macos: 'df -H /System/Volumes/Data', linux: 'df -h /', windows: winDisk("@{N='Total GB';E={[math]::Round($_.Size/1GB,1)}},") },
     network: {
       macos: 'GW=$(route -n get default | awk \'/gateway:/{print $2}\'); ping -c 5 -i 0.2 "$GW"; ping -c 5 -i 0.2 1.1.1.1; dig google.com | grep -E "status:|SERVER:|Query time:"',
       linux: 'GW=$(ip route show default | awk \'{print $3; exit}\'); ping -c 5 -i 0.2 "$GW"; ping -c 5 -i 0.2 1.1.1.1; dig google.com | grep -E "status:|SERVER:|Query time:"',
-      windows: 'Test-Connection 1.1.1.1 -Count 5; Measure-Command { Resolve-DnsName google.com }' },
+      windows: "$gw = (Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Sort-Object RouteMetric | Select-Object -First 1).NextHop; " +
+        "if ($gw) { Test-Connection $gw -Count 3 } else { 'No default gateway found' }; Test-Connection 1.1.1.1 -Count 5; " +
+        '"DNS lookup: $([math]::Round((Measure-Command { Resolve-DnsName google.com }).TotalMilliseconds,1)) ms"' },
     all: { macos: 'top -l 1 -n 3 -o cpu -stats pid,command,cpu,mem | head -n 15 && vm_stat | head -n 6 && df -H /System/Volumes/Data',
-      linux: 'uptime && free -h && df -h /', windows: 'Get-CimInstance Win32_Processor | Select-Object LoadPercentage; Get-PSDrive -PSProvider FileSystem' },
+      linux: 'uptime && free -h && df -h /', windows: `${winCpu}; ${winRam}; ${winDisk('')}` },
   };
   for (const [focus, byOs] of Object.entries(expected)) {
     for (const [os, command] of Object.entries(byOs)) {
@@ -777,6 +813,27 @@ test('verifyCommandForMetric returns the fixed read-only command for every metri
   assert.equal(verifyCommandForMetric('disk').platform, 'macos', 'macOS is the default');
 });
 
+test('Windows verify commands are read-only one-liners that parse the same on PowerShell 5.1 and 7', () => {
+  const commands = [...(['cpu', 'memory', 'disk', 'network', 'all'] as const).map(focus => verifyCommandForMetric(focus, 'windows')),
+    verifyCommandForMetric('network', 'windows', 'check dns'),
+    ...['diag.network.speed_test', 'diag.network.slow_internet', 'diag.printer.spooler', 'diag.audio.service'].map(probe => verifyCommandForTier1(probe, 'windows')!),
+    verifyCommandForTier1('diag.network.dns_troubleshoot', 'windows', 'acme-mail.com')!, verifyCommandForTier1('diag.mail.port_bottleneck', 'windows', 'smtp.acme-mail.com')!];
+  const allowedVerbs = new Set(['Get', 'Select', 'Sort', 'Format', 'Measure', 'Test', 'Resolve', 'ForEach', 'Where', 'New', 'Out']);
+  for (const { command } of commands) {
+    for (const [, verb] of command.matchAll(/\b([A-Z][A-Za-z]+)-[A-Z][A-Za-z]+\b/g)) assert.ok(allowedVerbs.has(verb!), `${verb} in ${command}`);
+    // PowerShell 7-only syntax, cmdlets removed from 7, and line breaks that would split the paste.
+    assert.doesNotMatch(command, /&&|\|\||\?\?|Get-WmiObject|-TargetName|\n|Invoke-|New-(?!Object Net\.WebClient)/);
+    for (const [open, close] of ['()', '{}', '[]']) assert.equal(command.split(open!).length, command.split(close!).length, `${open}${close} in ${command}`);
+    assert.equal(command.split("'").length % 2, 1, 'single quotes are paired');
+    assert.equal(command.split('"').length % 2, 1, 'double quotes are paired');
+  }
+  // Mixed objects on one line print as blank rows unless every part is formatted.
+  for (const focus of ['cpu', 'memory', 'disk', 'all'] as const) {
+    for (const part of verifyCommandForMetric(focus, 'windows').command.split('; ')) assert.match(part, /\| Format-Table .*-AutoSize$/);
+  }
+  assert.equal(verifyCommandForMetric('memory', 'windows').label, 'Check memory usage and the heaviest processes');
+});
+
 test('verifyCommandForTier1 validates targets and never lets a hostname break out of the command', () => {
   assert.deepEqual(verifyCommandForTier1('diag.network.slow_internet', 'linux')?.command, verifyCommandForMetric('network', 'linux').command);
   // DNS: configured servers, then the system DNS vs 8.8.8.8 / 1.1.1.1 for the tested name.
@@ -785,6 +842,7 @@ test('verifyCommandForTier1 validates targets and never lets a hostname break ou
   assert.equal(verifyCommandForTier1('diag.network.dns_troubleshoot', 'linux', 'upstra.com')?.command,
     "grep '^nameserver' /etc/resolv.conf | head -n 5; nslookup upstra.com; nslookup upstra.com 8.8.8.8; nslookup upstra.com 1.1.1.1; nslookup -type=MX upstra.com 8.8.8.8");
   assert.equal(verifyCommandForTier1('diag.network.dns_troubleshoot', 'windows', 'Acme-Mail.com.')?.command,
+    'Get-DnsClientServerAddress -AddressFamily IPv4 | Where-Object { $_.ServerAddresses } | Format-Table InterfaceAlias,ServerAddresses -AutoSize; ' +
     'nslookup acme-mail.com; nslookup acme-mail.com 8.8.8.8; nslookup acme-mail.com 1.1.1.1; nslookup -type=MX acme-mail.com 8.8.8.8');
   assert.equal(verifyCommandForTier1('diag.mail.port_bottleneck', 'linux', 'smtp.acme-mail.com')?.command, 'nc -vz -w 3 smtp.acme-mail.com 25 465 587 993');
   assert.equal(verifyCommandForTier1('diag.mail.port_bottleneck', 'macos', '93.184.216.34')?.command, 'nc -vz -w 3 93.184.216.34 25 465 587 993');
@@ -801,10 +859,11 @@ test('verifyCommandForTier1 validates targets and never lets a hostname break ou
   }
   assert.equal(verifyCommandForTier1('diag.network.dns_troubleshoot', 'macos', '93.184.216.34'), null, 'DNS lookups need a name');
   assert.equal(verifyCommandForTier1('diag.printer.spooler', 'macos')?.command, 'lpstat -r; lpstat -p -d; lpstat -o');
-  assert.equal(verifyCommandForTier1('diag.printer.spooler', 'windows')?.command, 'Get-Service Spooler; (Get-PrintJob -PrinterName *).Count');
+  assert.equal(verifyCommandForTier1('diag.printer.spooler', 'windows')?.command, 
+    'Get-Service Spooler | Format-Table Name,Status,StartType -AutoSize; "Queued print jobs: $((Get-Printer -ErrorAction SilentlyContinue | ForEach-Object { Get-PrintJob -PrinterName $_.Name -ErrorAction SilentlyContinue } | Measure-Object).Count)"');
   assert.equal(verifyCommandForTier1('diag.audio.service', 'macos')?.command, 'pgrep -x coreaudiod && echo "coreaudiod running"');
   assert.equal(verifyCommandForTier1('diag.audio.service', 'linux')?.command, 'systemctl --user status pipewire pulseaudio --no-pager');
-  assert.equal(verifyCommandForTier1('diag.audio.service', 'windows')?.command, 'Get-Service Audiosrv');
+  assert.equal(verifyCommandForTier1('diag.audio.service', 'windows')?.command, 'Get-Service Audiosrv | Format-Table Name,Status,StartType -AutoSize');
   assert.equal(verifyCommandForTier1('diag.unknown', 'macos'), null);
 });
 
@@ -903,7 +962,8 @@ test('Verify in Terminal: speed, DNS and ping each get their own read-only comma
   assert.deepEqual(['macos', 'linux', 'windows'].map(os => verifyCommandForTier1('diag.network.speed_test', os as 'macos')?.command), [
     'networkQuality',
     "curl -o /dev/null -s -w 'Download: %{speed_download} B/s\\n' https://speed.cloudflare.com/__down?bytes=10000000",
-    "Measure-Command { Invoke-WebRequest 'https://speed.cloudflare.com/__down?bytes=10000000' -UseBasicParsing | Out-Null }",
+    "try { $t = (Measure-Command { $null = (New-Object Net.WebClient).DownloadData('https://speed.cloudflare.com/__down?bytes=10000000') }).TotalSeconds; " +
+    '"Download: $([math]::Round(80 / $t, 1)) Mbps ($([math]::Round($t, 2)) s)" } catch { "Download test failed: $($_.Exception.Message)" }',
   ]);
   const dns = verifyCommandForMetric('network', 'macos', 'What DNS server am I using?');
   const dnsBn = verifyCommandForMetric('network', 'macos', 'আমার ডিএনএস কত?');
@@ -914,7 +974,9 @@ test('Verify in Terminal: speed, DNS and ping each get their own read-only comma
   assert.notEqual(dns.command, ping.command);
   assert.notEqual(dns.label, ping.label);
   assert.match(verifyCommandForMetric('network', 'linux', 'check dns').command, /^grep nameserver \/etc\/resolv\.conf/);
-  assert.match(verifyCommandForMetric('network', 'windows', 'check dns').command, /^Get-DnsClientServerAddress/);
+  assert.equal(verifyCommandForMetric('network', 'windows', 'check dns').command,
+    'Get-DnsClientServerAddress -AddressFamily IPv4 | Where-Object { $_.ServerAddresses } | Format-Table InterfaceAlias,ServerAddresses -AutoSize; ' +
+    '"DNS lookup: $([math]::Round((Measure-Command { Resolve-DnsName google.com }).TotalMilliseconds,1)) ms"');
   assert.equal(verifyCommandForMetric('cpu', 'macos', 'dns cpu').command, verifyCommandForMetric('cpu', 'macos').command, 'only network focus is split');
   for (const command of [dns, ping, ...['macos', 'linux', 'windows'].map(os => verifyCommandForTier1('diag.network.speed_test', os as 'macos')!)].map(item => item.command)) {
     assert.doesNotMatch(command, /\b(?:rm|sudo|kill|chmod|chown|mv|dd|mkfs|shutdown|reboot|Stop-|Remove-|Set-|Restart-)\b/);
@@ -926,11 +988,12 @@ test('"Check my mail" with an address runs the email probe for its domain; how-t
   assert.deepEqual(domainsIn('Write to first.last@acme-mail.com or ops@smtp.acme-mail.com'), ['acme-mail.com', 'smtp.acme-mail.com'], 'never the local part');
   assert.deepEqual(planTier1('Please test email for acme-mail.com', [], {}), { topic: 'email', domain: 'acme-mail.com', mailHost: null });
   assert.deepEqual(planTier1('আমার মেইল চেক করুন: someone@acme-mail.com', [], {})?.topic, 'email');
-  assert.deepEqual(planTier1('check my mail', [], { AIIT_CORPORATE_MAIL_DOMAIN: 'acme-mail.com' }), { topic: 'email', domain: 'acme-mail.com', mailHost: null },
-    'no address: the corporate domain');
-  for (const message of ['How do I change my email signature?', 'how do I add a mail signature?', 'check my mail']) {
+  assert.deepEqual(planTier1('check my mail', [], { AIIT_CORPORATE_MAIL_DOMAIN: 'acme-mail.com' })?.otherwise, { topic: 'email', domain: 'acme-mail.com', mailHost: null },
+    'no address and no Outlook accounts: the corporate domain');
+  for (const message of ['How do I change my email signature?', 'how do I add a mail signature?']) {
     assert.equal(planTier1(message, [], {}), null, message);
   }
+  assert.equal(planTier1('check my mail', [], {})?.otherwise, null, 'nothing to fall back to: the model');
 });
 
 test('runDnsTroubleshoot retries once on public DNS when the system resolver fails every lookup; errors are shown', async () => {

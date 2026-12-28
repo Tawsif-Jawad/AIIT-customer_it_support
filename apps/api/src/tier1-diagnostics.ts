@@ -12,6 +12,11 @@
  * - runInternetSpeedTest (diag.network.speed_test): on demand only, macOS `/usr/bin/networkQuality -c` run directly
  *   (fixed argument array, no shell), told to finish in 20 s (-M 20) and killed at 35 s; other hosts get a clean
  *   UNSUPPORTED_PLATFORM verdict.
+ * - runTraceroute (diag.network.traceroute): on demand only, the system traceroute / tracert run directly (argument
+ *   array, no shell) in numeric mode, 15 hops and 20 s at most, to one validated public IPv4 address.
+ * - runOutlookMailCheck (diag.mail.outlook_check): the two probes above against the servers the requester's own Outlook
+ *   uses, on their configured ports; internal servers are reported, never contacted. runOutlookDomainCheck does the same for
+ *   a domain the employee names, with the servers worked out from its MX records.
  *
  * Nothing here runs a shell, executes a repair or touches a database transaction. Network probes take injected
  * transports so NODE_ENV=test stays fully offline; without an injected transport they refuse to run under test.
@@ -23,6 +28,7 @@ import { existsSync } from 'node:fs';
 import { BlockList, isIP, Socket } from 'node:net';
 import { connect as tlsConnect, type TLSSocket } from 'node:tls';
 import { corporateRunbooks } from '../../../packages/shared/src/corporate-runbooks.ts';
+import { isDomainOnlyAccount, cleanMailHost, cleanMailPort, OUTLOOK_MAX_ACCOUNTS, type OutlookMailAccount } from '../../../packages/shared/src/outlook-mail.ts';
 import type { RootCauseDetails } from '../../../packages/shared/src/root-cause-telemetry.ts';
 
 export type NetworkSummary = NonNullable<RootCauseDetails['networkSummary']>;
@@ -229,7 +235,8 @@ async function timed<T>(now: () => number, run: () => Promise<T[]>, max = 10): P
   }
 }
 
-export type Tier1RefusalCode = 'INVALID_HOSTNAME' | 'PORT_NOT_ALLOWED' | 'PRIVATE_ADDRESS' | 'OFFLINE_TEST_MODE' | 'UNRESOLVED';
+export type Tier1RefusalCode = 'INVALID_HOSTNAME' | 'PORT_NOT_ALLOWED' | 'PRIVATE_ADDRESS' | 'OFFLINE_TEST_MODE' | 'UNRESOLVED'
+  | 'LOOKUP_FAILED' | 'NO_MAIL_SERVICE';
 export class Tier1ProbeRefused extends Error {
   readonly code: Tier1RefusalCode;
   constructor(code: Tier1RefusalCode) { super(code); this.code = code; }
@@ -289,11 +296,15 @@ async function dnsLookups(host: string, resolver: DnsResolverLike, now: () => nu
 export const MAIL_PORTS = [25, 465, 587, 993] as const;
 /** A host found only through MX records receives mail on 25 and nothing else. */
 export const MX_PORTS = [25] as const;
-export type MailPort = typeof MAIL_PORTS[number];
-const implicitTls = new Set<number>([465, 993]);
+/** Every port an Outlook account normally uses, POP3, plain IMAP and Exchange (HTTPS) included. Only runOutlookMailCheck allows these. */
+export const OUTLOOK_MAIL_PORTS = [25, 110, 143, 443, 465, 587, 993, 995, 2525] as const;
+export type MailPort = typeof OUTLOOK_MAIL_PORTS[number];
+const implicitTls = new Set<number>([443, 465, 993, 995]);
+/** What the server says first on each port; everything else is SMTP. HTTPS says nothing until asked, so it ends at the TLS handshake. */
+const greetings: Partial<Record<MailPort, PortProbeTarget['expect']>> = { 110: 'pop3', 143: 'imap', 443: 'https', 993: 'imap', 995: 'pop3' };
 const PORT_BUDGET_MS = 3000;
 
-export interface PortProbeTarget { address: string; servername: string; port: MailPort; tls: boolean; expect: 'smtp' | 'imap' }
+export interface PortProbeTarget { address: string; servername: string; port: MailPort; tls: boolean; expect: 'smtp' | 'imap' | 'pop3' | 'https' }
 export interface PortProbeResult { tcpMs: number | null; tlsMs: number | null; bannerMs: number | null; bannerOk: boolean; error: string | null }
 export type PortProbe = (target: PortProbeTarget, budgetMs: number) => Promise<PortProbeResult>;
 export type HostLookup = (host: string) => Promise<string[]>;
@@ -331,7 +342,7 @@ export const socketPortProbe: PortProbe = (target, budgetMs) => new Promise(reso
     if (buffer.length > 1024 || buffer.includes('\n')) {
       result.bannerMs = ms();
       const line = buffer.split(/\r?\n/)[0] ?? '';
-      result.bannerOk = target.expect === 'smtp' ? /^220[ -]/.test(line) : /^\* OK\b/i.test(line);
+      result.bannerOk = target.expect === 'smtp' ? /^220[ -]/.test(line) : target.expect === 'pop3' ? /^\+OK\b/i.test(line) : /^\* OK\b/i.test(line);
       finish(result.bannerOk ? null : 'BANNER_INVALID');
     }
   };
@@ -344,15 +355,20 @@ export const socketPortProbe: PortProbe = (target, budgetMs) => new Promise(reso
     const secure = tlsConnect({ socket: plain, servername: target.servername, ALPNProtocols: [] });
     socket = secure;
     secure.once('error', err => finish(`TLS_${dnsError(err)}`.slice(0, 32)));
-    secure.once('secureConnect', () => { result.tlsMs = round(ms() - (result.tcpMs ?? 0)); secure.on('data', onData); });
+    secure.once('secureConnect', () => {
+      result.tlsMs = round(ms() - (result.tcpMs ?? 0));
+      if (target.expect === 'https') { result.bannerOk = true; finish(null); return; }
+      secure.on('data', onData);
+    });
   });
 });
 
 const systemLookup: HostLookup = async host => (await dnsPromises.lookup(host, { all: true, verbatim: true })).map(item => item.address);
 
 export async function runMailPortBottleneck(host: string, ports: readonly number[] = MAIL_PORTS,
-  deps: { probe?: PortProbe; lookup?: HostLookup; allowPrivateForTests?: boolean } = {}): Promise<MailPortReport> {
-  if (!ports.length || ports.length > MAIL_PORTS.length || ports.some(port => !(MAIL_PORTS as readonly number[]).includes(port))) {
+  deps: { probe?: PortProbe; lookup?: HostLookup; allowPrivateForTests?: boolean; allowedPorts?: readonly MailPort[] } = {}): Promise<MailPortReport> {
+  const allowed: readonly number[] = deps.allowedPorts ?? MAIL_PORTS;
+  if (!ports.length || ports.length > allowed.length || ports.some(port => !allowed.includes(port))) {
     throw new Tier1ProbeRefused('PORT_NOT_ALLOWED');
   }
   const literal = isIP(host.trim()) ? host.trim() : null;
@@ -369,11 +385,12 @@ export async function runMailPortBottleneck(host: string, ports: readonly number
   const probe = deps.probe ?? socketPortProbe;
   const unique = [...new Set(ports)] as MailPort[];
   const results = await Promise.all(unique.map(async port => {
-    const outcome = await probe({ address, servername: name ?? address, port, tls: implicitTls.has(port), expect: port === 993 ? 'imap' : 'smtp' }, PORT_BUDGET_MS)
+    const outcome = await probe({ address, servername: name ?? address, port, tls: implicitTls.has(port), expect: greetings[port] ?? 'smtp' }, PORT_BUDGET_MS)
       .catch((): PortProbeResult => ({ tcpMs: null, tlsMs: null, bannerMs: null, bannerOk: false, error: 'PROBE_FAILED' }));
     const verdict = outcome.tcpMs === null ? 'TCP_BLOCKED' as const
       : implicitTls.has(port) && outcome.tlsMs === null ? 'TLS_FAILED' as const
         : (outcome.tlsMs ?? 0) >= SLOW.tlsMs ? 'TLS_SLOW' as const
+          : greetings[port] === 'https' ? 'HEALTHY' as const
           : outcome.bannerMs === null || (outcome.bannerMs - (outcome.tcpMs ?? 0) - (outcome.tlsMs ?? 0)) >= SLOW.bannerMs ? 'BANNER_SLOW' as const
             : !outcome.bannerOk ? 'BANNER_INVALID' as const : 'HEALTHY' as const;
     return { port, ...outcome, verdict };
@@ -507,4 +524,389 @@ export async function runInternetSpeedTest(deps: { runner?: SpeedTestRunner; pla
   } catch (err) {
     return failed(speedFailure(err));
   }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// 6. Traceroute (diag.network.traceroute)
+// ---------------------------------------------------------------------------------------------------------------
+
+export const DEFAULT_TRACEROUTE_TARGET = '1.1.1.1';
+export const TRACEROUTE_MAX_HOPS = 15;
+/** Overall cap. Each silent hop costs about 3 s (three probes), so a path with many of them is cut here and reported as partial. */
+export const TRACEROUTE_TIMEOUT_MS = 20_000;
+/** A hop is a notable spike when it adds at least jumpMs over the last hop that replied and is itself at least latencyMs. */
+export const TRACEROUTE_SPIKE = { jumpMs: 40, latencyMs: 60 } as const;
+
+export interface TracerouteHop {
+  hop: number;
+  ip: string | null;
+  /** Median of the replies, so one delayed packet does not distort the hop. */
+  latencyMs: number | null;
+  minMs: number | null;
+  maxMs: number | null;
+  probesSent: number;
+  probesReceived: number;
+  /** No probe was answered. */
+  timedOut: boolean;
+}
+export interface TracerouteReport {
+  probe: 'diag.network.traceroute';
+  /** The public hostname or IPv4 address that was asked for. */
+  target: string;
+  reached: boolean;
+  /** Hops to the destination, or hops tried when it did not reply. */
+  hopCount: number;
+  destinationLatencyMs: number | null;
+  timedOutHops: number;
+  bottleneckHop: { hop: number; ip: string | null; latencyMs: number; jumpMs: number } | null;
+  hops: TracerouteHop[];
+  summary: string;
+  /** True when the 20 s cap or a tool error ended the trace before it finished; the hops seen so far are kept. */
+  stoppedEarly?: boolean;
+  /** Why there are no hops at all: TIMEOUT, TOOL_MISSING, UNSUPPORTED_PLATFORM, UNPARSEABLE, EXIT_<code>, ... */
+  unavailableReason?: string;
+}
+
+/** Runs one executable with an argument array (never a shell). A rejection carries the partial stdout as `stdout`. */
+export type TracerouteRunner = (file: string, args: readonly string[], timeoutMs: number) => Promise<string>;
+
+export const execFileTracerouteRunner: TracerouteRunner = (file, args, timeoutMs) => new Promise((resolve, reject) => {
+  execFile(file, [...args], { timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 64 * 1024, windowsHide: true, shell: false },
+    (err, stdout) => err ? reject(Object.assign(err, { stdout: String(stdout) })) : resolve(String(stdout)));
+});
+
+/** The trace command per platform, with fallbacks in order. `address` must already be a validated public IPv4 address. */
+export function tracerouteCommands(platform: NodeJS.Platform, address: string): { file: string; args: string[] }[] {
+  const unixArgs = ['-n', '-m', String(TRACEROUTE_MAX_HOPS), '-q', '3', '-w', '1', address];
+  if (platform === 'darwin') return [{ file: '/usr/sbin/traceroute', args: unixArgs }];
+  if (platform === 'linux') return [{ file: 'traceroute', args: unixArgs }, { file: 'tracepath', args: ['-n', '-m', String(TRACEROUTE_MAX_HOPS), address] }];
+  if (platform === 'win32') return [{ file: 'tracert.exe', args: ['-d', '-h', String(TRACEROUTE_MAX_HOPS), '-w', '1000', address] }];
+  return [];
+}
+
+/** Middle value, or the mean of the two middle values. `values` must not be empty. */
+function median(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
+}
+
+/**
+ * Hops from `traceroute -n`, `tracepath -n` or `tracert -d` output, with every probe of a hop counted. Header, footer and
+ * error lines are skipped, and Windows' "<1 ms" counts as 1 ms. When several routers share a hop (ECMP), Linux prints them
+ * on one line and macOS on indented lines without a hop number; their probes are combined. `ip` is then `address` (the
+ * traced destination) if it replied, else the first router that did.
+ */
+export function parseTraceroute(stdout: string, address?: string): TracerouteHop[] {
+  const found = new Map<number, { ips: string[]; samples: number[]; lost: number; untimed: number }>();
+  let current: number | null = null;
+  for (const line of stdout.split(/\r?\n/)) {
+    const match = /^\s*(\d{1,2}):?\s+(\S.*)$/.exec(line);
+    const continuation = match ? null : /^\s+(\d{1,3}(?:\.\d{1,3}){3}\s.*)$/.exec(line);
+    if (match) current = Number(match[1]);
+    else if (!continuation) current = null;
+    if (current === null || current < 1 || current > TRACEROUTE_MAX_HOPS) continue;
+    const rest = (match?.[2] ?? continuation?.[1])!;
+    const ips = (rest.match(/(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.]*\d)/g) ?? []).filter(item => isIP(item) === 4);
+    const lost = rest.match(/\*|\bno reply\b/gi)?.length ?? 0;
+    if (!ips.length && !lost) continue;
+    const samples = ips.length ? [...rest.matchAll(/(?<![\d.])(\d+(?:[.,]\d+)?)\s*(?:ms|мс|毫秒|ミリ秒)/giu)].map(item => Number(item[1]!.replace(',', '.'))) : [];
+    const hop = found.get(current) ?? { ips: [], samples: [], lost: 0, untimed: 0 };
+    hop.ips.push(...ips);
+    hop.samples.push(...samples);
+    hop.lost += lost;
+    // A router can answer without a time ("10.0.0.1 reports: Destination host unreachable"): that is one reply.
+    if (ips.length && !samples.length) hop.untimed += 1;
+    found.set(current, hop);
+  }
+  return [...found].sort(([a], [b]) => a - b).map(([hop, { ips, samples, lost, untimed }]) => {
+    const probesReceived = samples.length + untimed;
+    return {
+      hop, ip: ips.find(item => item === address) ?? ips[0] ?? null, latencyMs: samples.length ? round(median(samples)) : null,
+      minMs: samples.length ? round(Math.min(...samples)) : null, maxMs: samples.length ? round(Math.max(...samples)) : null,
+      probesSent: probesReceived + lost, probesReceived, timedOut: probesReceived === 0,
+    };
+  });
+}
+
+/**
+ * True when the destination (or, if it never replied, any later hop) answers clearly faster than the spike: the router
+ * is slow to reply, not slow to forward.
+ */
+export function tracerouteSpikeIsLocal(report: Pick<TracerouteReport, 'hops' | 'bottleneckHop' | 'reached'>): boolean {
+  const spike = report.bottleneckHop;
+  const later = report.reached ? report.hops.slice(-1) : report.hops;
+  return !!spike && later.some(item => item.hop > spike.hop && item.latencyMs !== null && item.latencyMs < spike.latencyMs - spike.jumpMs / 2);
+}
+
+/** Pure analysis of parsed hops against the traced address. */
+export function analyzeTraceroute(target: string, address: string, parsed: TracerouteHop[], stoppedEarly = false): TracerouteReport {
+  const end = parsed.findIndex(item => item.ip === address);
+  const reached = end >= 0;
+  const hops = reached ? parsed.slice(0, end + 1) : parsed;
+  const last = hops.at(-1);
+  const lastReply = hops.findLast(item => !item.timedOut);
+  let bottleneckHop: TracerouteReport['bottleneckHop'] = null;
+  let previous = 0;
+  for (const item of hops) {
+    if (item.latencyMs === null) continue;
+    const jumpMs = round(item.latencyMs - previous);
+    if (jumpMs >= TRACEROUTE_SPIKE.jumpMs && item.latencyMs >= TRACEROUTE_SPIKE.latencyMs) {
+      bottleneckHop = { hop: item.hop, ip: item.ip, latencyMs: item.latencyMs, jumpMs };
+      break;
+    }
+    previous = item.latencyMs;
+  }
+  const report: TracerouteReport = {
+    probe: 'diag.network.traceroute', target, reached, hopCount: last?.hop ?? 0, destinationLatencyMs: reached ? last!.latencyMs : null,
+    timedOutHops: hops.filter(item => item.timedOut).length, bottleneckHop, hops, summary: '', ...(stoppedEarly && !reached ? { stoppedEarly: true } : {}),
+  };
+  const parts = [reached
+    ? `Reached ${target} in ${report.hopCount} hop${report.hopCount === 1 ? '' : 's'}${report.destinationLatencyMs === null ? '' : ` with ${report.destinationLatencyMs} ms latency`}.`
+    : lastReply
+      ? `The trace did not reach ${target}${report.stoppedEarly ? ' before it was stopped' : ` within ${report.hopCount} hops`}; the last reply came from hop ${lastReply.hop}${lastReply.ip ? ` (${lastReply.ip})` : ''}.`
+      : `The trace did not reach ${target}, and no hop replied.`];
+  if (bottleneckHop) {
+    parts.push(`Latency jumps by ${bottleneckHop.jumpMs} ms at hop ${bottleneckHop.hop} (${bottleneckHop.ip}).${tracerouteSpikeIsLocal(report)
+      ? ' Later hops reply faster, so that router is probably just slow to answer trace probes.' : ''}`);
+  }
+  if (reached && report.timedOutHops) parts.push('Hops marked * are normal here: those routers do not answer trace probes, but traffic still passes through them.');
+  return { ...report, summary: parts.join(' ') };
+}
+
+/** Short, log- and UI-safe reason for a failed run. */
+function traceFailure(err: unknown): string {
+  return (err as { code?: unknown } | null)?.code === 'ENOENT' ? 'TOOL_MISSING' : speedFailure(err);
+}
+
+/**
+ * On-demand traceroute from the machine AIIT runs on. Read-only and bounded. Accepts only a public hostname or a public
+ * IPv4 literal; a name is resolved once, every answer must be public, and the trace goes to that pinned address, so a
+ * name can never point the probe at an internal host. Refuses under NODE_ENV=test unless transports are injected.
+ */
+export async function runTraceroute(target: string | null | undefined = DEFAULT_TRACEROUTE_TARGET,
+  deps: { runner?: TracerouteRunner; platform?: NodeJS.Platform; lookup?: HostLookup; timeoutMs?: number } = {}): Promise<TracerouteReport> {
+  const raw = (target ?? '').trim() || DEFAULT_TRACEROUTE_TARGET;
+  const family = isIP(raw);
+  if (family === 6) throw new Tier1ProbeRefused(isPrivateAddress(raw) ? 'PRIVATE_ADDRESS' : 'INVALID_HOSTNAME');
+  if (family === 4 && isPrivateAddress(raw)) throw new Tier1ProbeRefused('PRIVATE_ADDRESS');
+  const name = family === 4 ? raw : validatePublicHostname(raw);
+  if (!name) throw new Tier1ProbeRefused('INVALID_HOSTNAME');
+  if (offlineTest() && (!deps.runner || (family !== 4 && !deps.lookup))) throw new Tier1ProbeRefused('OFFLINE_TEST_MODE');
+  const unavailable = (reason: string): TracerouteReport => ({ probe: 'diag.network.traceroute', target: name, reached: false, hopCount: 0,
+    destinationLatencyMs: null, timedOutHops: 0, bottleneckHop: null, hops: [], summary: `The trace to ${name} could not run (${reason}).`, unavailableReason: reason });
+
+  const addresses = family === 4 ? [name] : await timeout((deps.lookup ?? systemLookup)(name), DNS_TIMEOUT_MS).catch(() => []);
+  if (addresses.some(isPrivateAddress)) throw new Tier1ProbeRefused('PRIVATE_ADDRESS');
+  const address = addresses.find(item => isIP(item) === 4);
+  if (!address) throw new Tier1ProbeRefused('UNRESOLVED');
+
+  let reason = 'UNSUPPORTED_PLATFORM';
+  for (const { file, args } of tracerouteCommands(deps.platform ?? process.platform, address)) {
+    let stdout: string;
+    let failure: string | null = null;
+    try {
+      stdout = await (deps.runner ?? execFileTracerouteRunner)(file, args, deps.timeoutMs ?? TRACEROUTE_TIMEOUT_MS);
+    } catch (err) {
+      failure = traceFailure(err);
+      if (failure === 'TOOL_MISSING') { reason = failure; continue; }
+      const partial = (err as { stdout?: unknown } | null)?.stdout;
+      // Complete lines only: a killed run can stop in the middle of a hop.
+      stdout = typeof partial === 'string' ? partial.slice(0, partial.lastIndexOf('\n') + 1) : '';
+    }
+    const hops = parseTraceroute(stdout, address);
+    return hops.length ? analyzeTraceroute(name, address, hops, failure !== null) : unavailable(failure ?? 'UNPARSEABLE');
+  }
+  return unavailable(reason);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// 7. Outlook mail servers and route (diag.mail.outlook_check)
+// ---------------------------------------------------------------------------------------------------------------
+
+export const OUTLOOK_DEFAULT_PORTS = { imap: 993, pop3: 995, exchange: 443, smtp: 587 } as const;
+export const OUTLOOK_MAX_ROUTES = 2;
+/** With the 3 s name lookup before it, the whole check stays within about 20 s. Both routes are traced at the same time. */
+export const OUTLOOK_ROUTE_TIMEOUT_MS = 16_000;
+
+export interface OutlookServerResult {
+  role: 'incoming' | 'outgoing';
+  protocol: keyof typeof OUTLOOK_DEFAULT_PORTS;
+  /** Labels of the accounts that use this server. */
+  accounts: string[];
+  host: string;
+  port: number;
+  /**
+   * OK, or the port probe's own verdict. INTERNAL: a private address or internal name, never contacted. DNS_FAILED: the name
+   * did not resolve. NOT_TESTED: not a usual mail port, not a valid public name, or the probe could not run. NOT_OFFERED: this
+   * sending port is closed but the alternative one works, which is normal.
+   */
+  status: 'OK' | Exclude<MailPortReport['ports'][number]['verdict'], 'HEALTHY'> | 'INTERNAL' | 'DNS_FAILED' | 'NOT_TESTED' | 'NOT_OFFERED';
+  address: string | null;
+  dnsMs: number | null; tcpMs: number | null; tlsMs: number | null; greetingMs: number | null;
+  error: string | null;
+}
+export type OutlookVerdict = 'HEALTHY' | 'INCOMING_FAILED' | 'OUTGOING_FAILED' | 'BOTH_FAILED' | 'SLOW' | 'PARTLY_TESTED' | 'INTERNAL_ONLY' | 'NOT_TESTED' | 'NO_SERVERS';
+export interface OutlookMailReport {
+  probe: 'diag.mail.outlook_check';
+  verdict: OutlookVerdict;
+  servers: OutlookServerResult[];
+  routes: TracerouteReport[];
+  /** Set when the servers were worked out from a domain's DNS instead of read from Outlook. */
+  source?: OutlookDomainSource;
+}
+export interface OutlookDomainSource {
+  domain: string;
+  /** 'custom': the domain's own mail host, which may not be the server Outlook connects to. */
+  provider: 'microsoft365' | 'google' | 'custom';
+  /** The highest-priority MX host, or null when the name has none and was used directly. */
+  mx: string | null;
+}
+
+const outlookFailures = new Set<OutlookServerResult['status']>(['TCP_BLOCKED', 'TLS_FAILED', 'BANNER_INVALID', 'DNS_FAILED']);
+export const outlookServerFailed = (server: Pick<OutlookServerResult, 'status'>) => outlookFailures.has(server.status);
+
+/** A name only an office network knows (mail.corp.local, EXCH01) or a private IP literal. */
+const internalName = (host: string) => isIP(host) ? isPrivateAddress(host) : !host.includes('.') || blockedSuffix.test(host) || blockedHosts.has(host);
+
+function outlookVerdict(servers: OutlookServerResult[]): OutlookVerdict {
+  if (!servers.length) return 'NO_SERVERS';
+  const failed = (role: OutlookServerResult['role']) => servers.some(item => item.role === role && outlookServerFailed(item));
+  if (failed('incoming') || failed('outgoing')) return failed('incoming') && failed('outgoing') ? 'BOTH_FAILED' : failed('incoming') ? 'INCOMING_FAILED' : 'OUTGOING_FAILED';
+  const untested = servers.filter(item => item.status === 'INTERNAL' || item.status === 'NOT_TESTED');
+  if (untested.length === servers.length) return servers.every(item => item.status === 'INTERNAL') ? 'INTERNAL_ONLY' : 'NOT_TESTED';
+  if (servers.some(item => item.status === 'TLS_SLOW' || item.status === 'BANNER_SLOW')) return 'SLOW';
+  return untested.length ? 'PARTLY_TESTED' : 'HEALTHY';
+}
+
+/**
+ * Checks the incoming and outgoing servers Outlook is set up with, from the machine AIIT runs on: name lookup, TCP, TLS and
+ * greeting on each configured port, and a traceroute to at most two of the hosts. Each name is resolved once and both
+ * probes use those addresses. A host that is internal, by name or by address, is reported and never contacted.
+ */
+export async function runOutlookMailCheck(accounts: readonly OutlookMailAccount[], deps: { probe?: PortProbe; lookup?: HostLookup; now?: () => number;
+  traceroute?: { runner?: TracerouteRunner; platform?: NodeJS.Platform };
+  /** The outgoing ports are alternatives: one that works is enough. */
+  eitherOutgoing?: boolean } = {}): Promise<OutlookMailReport> {
+  if (offlineTest() && (!deps.probe || !deps.lookup || !deps.traceroute?.runner)) throw new Tier1ProbeRefused('OFFLINE_TEST_MODE');
+  const now = deps.now ?? (() => performance.now());
+  const found = new Map<string, OutlookServerResult>();
+  for (const account of accounts.slice(0, OUTLOOK_MAX_ACCOUNTS)) {
+    for (const [role, protocol, rawHost, rawPort] of [['incoming', account.protocol, account.incomingHost, account.incomingPort],
+      ['outgoing', 'smtp', account.outgoingHost, account.outgoingPort]] as const) {
+      const host = cleanMailHost(rawHost);
+      if (!host) continue;
+      const port = cleanMailPort(rawPort) ?? OUTLOOK_DEFAULT_PORTS[protocol];
+      const key = `${role} ${host}:${port}`;
+      const known = found.get(key);
+      if (known) known.accounts.push(account.label);
+      else found.set(key, { role, protocol, accounts: [account.label], host, port, status: 'NOT_TESTED', address: null, dnsMs: null, tcpMs: null, tlsMs: null, greetingMs: null, error: null });
+    }
+  }
+  const servers = [...found.values()];
+  const checkHost = async (host: string): Promise<{ host: string; lookup: HostLookup } | null> => {
+    const mine = servers.filter(item => item.host === host);
+    const all = (change: Partial<OutlookServerResult>) => { for (const item of mine) Object.assign(item, change); return null; };
+    if (internalName(host)) return all({ status: 'INTERNAL' });
+    if (!isIP(host) && !validatePublicHostname(host)) return all({ error: 'INVALID_HOSTNAME' });
+    const started = now();
+    let addresses = [host];
+    if (!isIP(host)) {
+      try { addresses = await timeout((deps.lookup ?? systemLookup)(host), DNS_TIMEOUT_MS); }
+      catch (err) { return all({ status: 'DNS_FAILED', error: dnsError(err) }); }
+      if (!addresses.length) return all({ status: 'DNS_FAILED', error: 'ENOTFOUND' });
+      all({ dnsMs: round(now() - started) });
+    }
+    if (addresses.some(isPrivateAddress)) return all({ status: 'INTERNAL' });
+    return { host, lookup: async () => addresses };
+  };
+  const reachable = (await Promise.all([...new Set(servers.map(item => item.host))].map(checkHost))).filter(item => item !== null);
+
+  const [routes] = await Promise.all([
+    Promise.all(reachable.slice(0, OUTLOOK_MAX_ROUTES).map(({ host, lookup }) =>
+      runTraceroute(host, { ...deps.traceroute, lookup, timeoutMs: OUTLOOK_ROUTE_TIMEOUT_MS }).catch(() => null))),
+    ...reachable.map(async ({ host, lookup }) => {
+      const mine = servers.filter(item => item.host === host);
+      const usual = mine.filter(item => (OUTLOOK_MAIL_PORTS as readonly number[]).includes(item.port));
+      for (const item of mine) if (!usual.includes(item)) item.error = 'UNUSUAL_PORT';
+      if (!usual.length) return;
+      try {
+        const report = await runMailPortBottleneck(host, [...new Set(usual.map(item => item.port))], { probe: deps.probe, lookup, allowedPorts: OUTLOOK_MAIL_PORTS });
+        for (const item of usual) {
+          const port = report.ports.find(entry => entry.port === item.port)!;
+          Object.assign(item, { status: port.verdict === 'HEALTHY' ? 'OK' : port.verdict, address: report.address, tcpMs: port.tcpMs, tlsMs: port.tlsMs,
+            greetingMs: port.bannerMs, error: port.error });
+        }
+      } catch (err) {
+        for (const item of usual) item.error = err instanceof Tier1ProbeRefused ? err.code : 'PROBE_FAILED';
+      }
+    }),
+  ]);
+  if (deps.eitherOutgoing && servers.some(item => item.role === 'outgoing' && item.status === 'OK')) {
+    for (const item of servers) if (item.role === 'outgoing' && outlookServerFailed(item)) item.status = 'NOT_OFFERED';
+  }
+  return { probe: 'diag.mail.outlook_check', verdict: outlookVerdict(servers), servers, routes: routes.filter(item => item !== null) };
+}
+
+/** The incoming and outgoing server Verify in Terminal should test: the first failing one of each, else the first. */
+export function outlookVerifyTargets(report: Pick<OutlookMailReport, 'servers'>) {
+  const choose = (role: OutlookServerResult['role']) => {
+    const mine = report.servers.filter(item => item.role === role && item.status !== 'NOT_OFFERED');
+    const server = mine.find(outlookServerFailed) ?? mine.find(item => item.status !== 'INTERNAL') ?? mine[0];
+    return server ? { host: server.host, port: server.port } : null;
+  };
+  return { incoming: choose('incoming'), outgoing: choose('outgoing') };
+}
+
+/** The servers Outlook uses for each big provider. Their MX hosts only receive mail from other servers. */
+const PROVIDER_MAIL = {
+  microsoft365: { incomingHost: 'outlook.office365.com', outgoingHost: 'smtp.office365.com' },
+  google: { incomingHost: 'imap.gmail.com', outgoingHost: 'smtp.gmail.com' },
+} as const;
+
+function mailProvider(mx: string | null, domain: string): OutlookDomainSource['provider'] {
+  // *.mail.protection.outlook.com is Microsoft 365, *.olc.protection.outlook.com Outlook.com / Hotmail, *.mx.microsoft the newer Microsoft 365 form.
+  if (mx ? /\.protection\.outlook\.com$|\.mx\.microsoft$/.test(mx) : /\.office365\.com$/.test(domain)) return 'microsoft365';
+  if (mx ? /\.(?:google|googlemail)\.com$/.test(mx) : /^(?:imap|smtp|pop)\.(?:gmail|googlemail)\.com$/.test(domain)) return 'google';
+  return 'custom';
+}
+
+/**
+ * The same check for a domain or mail host the employee names ("check outlook for company.com"), for an Outlook that does not
+ * show its servers. The MX record picks Microsoft 365, Google, or the domain's own mail host; a name without MX is used as
+ * the mail host itself. Throws Tier1ProbeRefused for a private or malformed name and for a domain without a mail server.
+ */
+export async function runOutlookDomainCheck(target: string, deps: Parameters<typeof runOutlookMailCheck>[1] &
+  { resolver?: DnsResolverLike; fallbackResolver?: DnsResolverLike } = {}): Promise<OutlookMailReport> {
+  const { source, hosts } = await outlookDomainServers(target, deps);
+  const custom = source.provider === 'custom';
+  const accounts = (custom ? [587, 465] : [587]).map((outgoingPort): OutlookMailAccount =>
+    ({ label: source.domain, protocol: 'imap', ...hosts, incomingPort: 993, outgoingPort, tls: true }));
+  return { ...await runOutlookMailCheck(accounts, { ...deps, eitherOutgoing: custom }), source };
+}
+
+/**
+ * Fills in the servers of accounts Outlook records by domain only, for a check of several accounts at once. Only Microsoft 365
+ * and Google are filled in: a domain's own mail host is a guess, so that account stays without servers and is not tested here.
+ */
+export async function resolveOutlookAccounts(accounts: readonly OutlookMailAccount[], deps: DomainDns = {}): Promise<OutlookMailAccount[]> {
+  return Promise.all(accounts.map(async account => {
+    if (!isDomainOnlyAccount(account)) return account;
+    const found = await outlookDomainServers(account.domain, deps).catch(() => null);
+    return found && found.source.provider !== 'custom' ? { ...account, ...found.hosts, incomingPort: 993, outgoingPort: 587, tls: true } : account;
+  }));
+}
+
+type DomainDns = { resolver?: DnsResolverLike; fallbackResolver?: DnsResolverLike };
+async function outlookDomainServers(target: string, deps: DomainDns): Promise<{ source: OutlookDomainSource; hosts: { incomingHost: string; outgoingHost: string } }> {
+  const dns = await runDnsTroubleshoot(target, { resolver: deps.resolver, fallbackResolver: deps.fallbackResolver });
+  if (!dns.mx.ok) throw new Tier1ProbeRefused('LOOKUP_FAILED');
+  const mx = dns.mx.values.map(item => cleanMailHost(item.exchange)).find(host => host !== null) ?? null;
+  // A lone "." MX (RFC 7505) says the domain takes no mail at all.
+  if (!mx && dns.mx.values.length) throw new Tier1ProbeRefused('NO_MAIL_SERVICE');
+  if (!mx && !dns.a.values.length && !dns.aaaa.values.length) throw new Tier1ProbeRefused('UNRESOLVED');
+  const provider = mailProvider(mx, dns.domain);
+  const own = mx ?? dns.domain;
+  const hosts = provider === 'custom' ? { incomingHost: own, outgoingHost: own } : PROVIDER_MAIL[provider];
+  return { source: { domain: dns.domain, provider, mx }, hosts };
 }

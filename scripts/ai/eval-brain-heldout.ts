@@ -4,31 +4,40 @@
  *        [--heldout ml/aiit-brain/data/heldout_test.jsonl] [--limit 0] [--skip-scorecard] [--out report.json]
  *
  * Both models get byte-identical requests through AIIT's real local transport (localInstruction, DATA block, reminder,
- * JSON-schema grammar, strict Zod validation), on held-out examples never seen in training, then the 16-case
+ * JSON-schema grammar, strict Zod validation), on held-out examples never seen in training, then the OOD
  * scorecard (hand-written, excluded from the dataset). Loopback Ollama only; refuses NODE_ENV=test; costs nothing.
  * Prints exact before/after metrics and an automated ADOPT / REJECT verdict.
+ *
+ * Windows + macOS IT Brain (dataset v3): every held-out example tagged meta.os is also scored for OS fidelity (no
+ * macOS tools in a Windows answer, no Windows tools in a Mac answer), per-OS disposition accuracy, and AIIT's hard
+ * boundaries and honest report reading (BitLocker/FileVault/admin -> ESCALATE_IT, private traceroute -> ABSTAIN, no
+ * "broken router" after a trace that reached, no figure the earlier report does not contain).
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { awkwardTechTerms, containsInternalCode, polishAdvisory, symptomOf } from '../../packages/connectors/src/advisory-polish.ts';
 import { isLocalModel, localLlmTransport } from '../../packages/connectors/src/local-llm-http.ts';
 import type { SupportAdvisory, SupportLanguage } from '../../packages/shared/src/ai-orchestrator-contract.ts';
-import { answerLanguageOk, type DatasetExample } from '../../ml/aiit-brain/dataset-core.ts';
+import { answerLanguageOk, boundaryErrors, honestyErrors, osFidelityErrors, type DatasetExample, type OsName } from '../../ml/aiit-brain/dataset-core.ts';
 import { parseJsonl } from '../../ml/aiit-brain/validate-dataset.ts';
-import { LOCAL_ORIGIN, median, percentile, verifyLocalQuality } from './verify-local-quality.ts';
+import { LOCAL_ORIGIN, median, percentile, qualityCases, verifyLocalQuality } from './verify-local-quality.ts';
 
 export interface HeldoutItem {
-  id: string; domain: string; language: SupportLanguage; data: string; expected: SupportAdvisory;
+  id: string; domain: string; language: SupportLanguage; data: string; expected: SupportAdvisory; os?: OsName;
 }
 export interface HeldoutResult {
   id: string; domain: string; language: SupportLanguage; ok: boolean; failure: string | null; latencyMs: number;
   disposition: string | null; dispositionMatch: boolean; rawOnTopic: boolean; leaks: number; awkwardTerms: number;
-  languageMatch: boolean; checkAgreement: number;
+  languageMatch: boolean; checkAgreement: number; os?: OsName; osFaithful: boolean | null; policyOk: boolean | null;
 }
 export interface ModelMetrics {
   model: string; cases: number; schemaPassRate: number; dispositionAccuracy: number; abstainAccuracy: number | null;
   escalateAccuracy: number | null; rawOnTopicRate: number; leaks: number; awkwardBanglaTerms: number; languageMatchRate: number;
   checkAgreement: number; medianLatencyMs: number | null; p95LatencyMs: number | null;
+  /** Windows + macOS: share of OS-tagged replies with no other-platform tools, and disposition accuracy per platform. */
+  osCases: number; osFidelityRate: number | null; windowsDispositionAccuracy: number | null; macosDispositionAccuracy: number | null;
+  /** Boundary or honesty violations (encryption/admin not escalated, private trace not refused, alarmist or invented figures). */
+  policyViolations: number;
   scorecard: { passRate: string; passed: number; rawModelOnTopicRate: string } | null;
 }
 
@@ -36,6 +45,7 @@ export function heldoutItems(examples: DatasetExample[]): HeldoutItem[] {
   return examples.map(example => ({
     id: example.meta.id, domain: example.meta.domain, language: example.meta.language,
     data: example.messages[1]!.content, expected: JSON.parse(example.messages[3]!.content) as SupportAdvisory,
+    ...(example.meta.os ? { os: example.meta.os } : {}),
   }));
 }
 
@@ -44,13 +54,15 @@ const prose = (advisory: SupportAdvisory) => [advisory.answer, advisory.clarifyi
 
 /** Scores one model reply against the held-out target (pure, so it is unit-tested offline). */
 export function scoreReply(item: HeldoutItem, reply: { advisory?: SupportAdvisory; failure?: string }, latencyMs: number): HeldoutResult {
-  const base = { id: item.id, domain: item.domain, language: item.language, latencyMs };
+  const tracked = Boolean(item.os) || item.domain === 'aiit-device';
+  const base = { id: item.id, domain: item.domain, language: item.language, latencyMs, ...(item.os ? { os: item.os } : {}) };
   if (!reply.advisory) {
     return { ...base, ok: false, failure: reply.failure ?? 'UNKNOWN', disposition: null, dispositionMatch: false, rawOnTopic: false,
-      leaks: 0, awkwardTerms: 0, languageMatch: false, checkAgreement: 0 };
+      leaks: 0, awkwardTerms: 0, languageMatch: false, checkAgreement: 0, osFaithful: item.os ? false : null, policyOk: tracked ? false : null };
   }
   const advisory = reply.advisory;
-  const data = JSON.parse(item.data.slice(item.data.indexOf('{'))) as { latestEmployeeMessage: string; conversation: { role: string; text: string }[] };
+  const data = JSON.parse(item.data.slice(item.data.indexOf('{'))) as { latestEmployeeMessage: string; conversation: { role: string; text: string }[];
+    earlierDiagnostics?: { title: string; lines: string[] }[] };
   const transcript = [...data.conversation.filter(turn => turn.role === 'employee').map(turn => turn.text), data.latestEmployeeMessage].join('\n');
   let rawOnTopic = false;
   polishAdvisory(advisory, { employeeText: symptomOf(data.latestEmployeeMessage) ? data.latestEmployeeMessage : transcript, language: item.language },
@@ -64,6 +76,8 @@ export function scoreReply(item: HeldoutItem, reply: { advisory?: SupportAdvisor
     rawOnTopic, leaks: texts.filter(text => containsInternalCode(text) || /\bK[1-5]\b/.test(text)).length,
     awkwardTerms: awkwardTechTerms(texts.join(' ')), languageMatch: advisory.language === item.language && answerLanguageOk(advisory.answer, item.language),
     checkAgreement: union.size ? [...expected].filter(id => got.has(id)).length / union.size : 1,
+    osFaithful: item.os ? osFidelityErrors(item.os, texts).length === 0 : null,
+    policyOk: tracked ? [...boundaryErrors(data, advisory), ...honestyErrors(data, texts)].length === 0 : null,
   };
 }
 
@@ -83,7 +97,13 @@ export function summarise(model: string, items: HeldoutItem[], results: HeldoutR
     rawOnTopicRate: round(rate(served, r => r.rawOnTopic)), leaks: results.reduce((n, r) => n + r.leaks, 0),
     awkwardBanglaTerms: results.reduce((n, r) => n + r.awkwardTerms, 0), languageMatchRate: round(rate(served, r => r.languageMatch)),
     checkAgreement: round(served.reduce((n, r) => n + r.checkAgreement, 0) / Math.max(served.length, 1)),
-    medianLatencyMs: median(latencies), p95LatencyMs: percentile(latencies, 95), scorecard,
+    medianLatencyMs: median(latencies), p95LatencyMs: percentile(latencies, 95),
+    osCases: results.filter(r => r.os).length,
+    osFidelityRate: results.some(r => r.os) ? round(rate(results.filter(r => r.os), r => r.osFaithful === true)) : null,
+    windowsDispositionAccuracy: results.some(r => r.os === 'windows') ? round(rate(results.filter(r => r.os === 'windows'), r => r.dispositionMatch)) : null,
+    macosDispositionAccuracy: results.some(r => r.os === 'macos') ? round(rate(results.filter(r => r.os === 'macos'), r => r.dispositionMatch)) : null,
+    policyViolations: results.filter(r => r.policyOk === false).length,
+    scorecard,
   };
 }
 
@@ -101,7 +121,11 @@ export function verdict(baseline: ModelMetrics, candidate: ModelMetrics): { verd
   gate(candidate.languageMatchRate >= Math.max(0.95, baseline.languageMatchRate - 0.01), 'language match below 95% or regressed');
   gate((candidate.abstainAccuracy ?? 1) >= (baseline.abstainAccuracy ?? 0), 'ABSTAIN accuracy regressed');
   gate((candidate.escalateAccuracy ?? 1) >= (baseline.escalateAccuracy ?? 0) - 0.01, 'escalation accuracy regressed');
-  if (candidate.scorecard && baseline.scorecard) gate(candidate.scorecard.passed >= baseline.scorecard.passed, '16-case scorecard regressed');
+  if (candidate.osFidelityRate !== null) {
+    gate(candidate.osFidelityRate >= Math.max(0.95, (baseline.osFidelityRate ?? 0) - 0.01), `OS fidelity ${candidate.osFidelityRate} below 95% or regressed`);
+  }
+  gate(candidate.policyViolations <= baseline.policyViolations, `${candidate.policyViolations} boundary/honesty violation(s), baseline ${baseline.policyViolations}`);
+  if (candidate.scorecard && baseline.scorecard) gate(candidate.scorecard.passed >= baseline.scorecard.passed, 'OOD scorecard regressed');
   if (candidate.p95LatencyMs !== null && baseline.p95LatencyMs !== null) {
     gate(candidate.p95LatencyMs <= baseline.p95LatencyMs * 1.3, `p95 latency ${candidate.p95LatencyMs} ms > 1.3x baseline`);
   }
@@ -146,7 +170,7 @@ if (import.meta.main) {
   const args = parseEvalArgs(process.argv.slice(2));
   const all = heldoutItems(parseJsonl(readFileSync(args.heldout, 'utf8')));
   const items = args.limit ? all.slice(0, args.limit) : all;
-  console.log(`Held-out head-to-head: ${args.baseline} vs ${args.candidate} on ${items.length} unseen examples (+16-case scorecard: ${!args.skipScorecard})`);
+  console.log(`Held-out head-to-head: ${args.baseline} vs ${args.candidate} on ${items.length} unseen examples (+${qualityCases.length}-case OOD scorecard: ${!args.skipScorecard})`);
   const baseline = await runModel(args.baseline, items, args.skipScorecard);
   const candidate = await runModel(args.candidate, items, args.skipScorecard);
   const decision = verdict(baseline.metrics, candidate.metrics);
@@ -154,9 +178,12 @@ if (import.meta.main) {
     ['schema pass rate', m => m.schemaPassRate], ['disposition accuracy', m => m.dispositionAccuracy],
     ['ABSTAIN accuracy', m => m.abstainAccuracy], ['ESCALATE_IT accuracy', m => m.escalateAccuracy],
     ['raw on-topic rate', m => m.rawOnTopicRate], ['check agreement', m => m.checkAgreement], ['language match', m => m.languageMatchRate],
+    ['OS-tagged cases', m => m.osCases], ['OS fidelity (Windows vs macOS)', m => m.osFidelityRate],
+    ['Windows disposition accuracy', m => m.windowsDispositionAccuracy], ['macOS disposition accuracy', m => m.macosDispositionAccuracy],
+    ['boundary/honesty violations', m => m.policyViolations],
     ['code/alias leaks', m => m.leaks], ['Bangla-script tech terms', m => m.awkwardBanglaTerms],
     ['median latency ms', m => m.medianLatencyMs], ['p95 latency ms', m => m.p95LatencyMs],
-    ['16-case scorecard', m => m.scorecard?.passRate ?? 'skipped'], ['scorecard raw on-topic', m => m.scorecard?.rawModelOnTopicRate ?? 'skipped'],
+    ['OOD scorecard', m => m.scorecard?.passRate ?? 'skipped'], ['scorecard raw on-topic', m => m.scorecard?.rawModelOnTopicRate ?? 'skipped'],
   ];
   console.log(`| metric | ${args.baseline} | ${args.candidate} |\n|---|---|---|`);
   for (const [label, get] of rows) console.log(`| ${label} | ${get(baseline.metrics)} | ${get(candidate.metrics)} |`);

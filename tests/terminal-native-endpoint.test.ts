@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { startOidcApplication, oidcLogin } from './support/oidc-application.ts';
+import { pinPilotClock } from './support/pilot-clock.ts';
 
 test('OIDC mode admits cookie-less machine agent calls but keeps browser origin checks', async () => {
   const f = await startOidcApplication();
@@ -160,6 +161,7 @@ test('Autonomous authorization: CTO-approved terms dispatch dry run then manifes
   const f = cacheFixture();
   const env = { NODE_ENV: process.env.NODE_ENV, AUTH_MODE: process.env.AUTH_MODE, MAIL_PROVIDER: process.env.MAIL_PROVIDER };
   Object.assign(process.env, { NODE_ENV: 'test', AUTH_MODE: 'dev_oidc', MAIL_PROVIDER: 'mock' });
+  const clock = pinPilotClock();
   const app = createApiServer(path.join(dir, 'db.json'));
   try {
     const it = await login(app, 'it@example.test');
@@ -181,6 +183,9 @@ test('Autonomous authorization: CTO-approved terms dispatch dry run then manifes
       { windowEndsAt: new Date(Date.now() + 30 * 3_600_000).toISOString() }, { bootAttestation: {} }]) {
       assert.equal((await propose(bad)).status, 400, JSON.stringify(bad));
     }
+    const pastDeadline = await propose({ windowEndsAt: '2026-12-10T12:00:00.001Z' });
+    assert.equal(pastDeadline.status, 400, 'the pilot deadline is a fixed safety limit');
+    assert.match(JSON.stringify(pastDeadline.data), /must end by 10 December 2026, 18:00 Asia\/Dhaka/);
     assert.equal((await app.inject({ method: 'POST', url: '/api/terminal/autonomous-authorizations', token: emp, body: {} })).status, 403);
     const proposed = await propose();
     assert.equal(proposed.status, 201, JSON.stringify(proposed.data));
@@ -210,7 +215,7 @@ test('Autonomous authorization: CTO-approved terms dispatch dry run then manifes
     assert.equal(direct.status, 403, 'AI-mode HTTP dispatch is refused (allowAiAutoSelection=false); authorization id is not accepted over HTTP');
 
     for (let i = 0; i < 3; i++) f.write(`entry-00${i}.bin`, 200_000);
-    mock.timers.enable({ apis: ['Date'], now: Date.now() + 300_000 });
+    clock.set(300_000);
     try {
       await agent.pollOnce(); // heartbeat at the advanced clock
       const started = await run();
@@ -231,7 +236,7 @@ test('Autonomous authorization: CTO-approved terms dispatch dry run then manifes
       assert.equal(after.data.ticket.status, 'RESOLVED_PENDING_CONFIRMATION');
 
       // Nothing eligible -> engine escalates to IT and keeps the cache untouched.
-      mock.timers.reset(); // back to real time: the new entry is genuinely young
+      clock.set(0); // back to the start: the new entry is genuinely young
       f.write('entry-010.bin', 1000);
       const second = await run();
       assert.equal(second.status, 201, JSON.stringify(second.data));
@@ -246,9 +251,10 @@ test('Autonomous authorization: CTO-approved terms dispatch dry run then manifes
       assert.equal(revoked.data.authorization.status, 'REVOKED');
       assert.equal((await run()).status, 403);
     } finally {
-      mock.timers.reset();
+      clock.restore();
     }
   } finally {
+    clock.restore();
     await new Promise<void>(r => app.server.close(() => r()));
     for (const [k, v] of Object.entries(env)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
     f.close();
@@ -261,6 +267,7 @@ test('Autonomous failures stay safe: a stalled writer refuses eviction and escal
   const f = cacheFixture();
   const env = { NODE_ENV: process.env.NODE_ENV, AUTH_MODE: process.env.AUTH_MODE, MAIL_PROVIDER: process.env.MAIL_PROVIDER };
   Object.assign(process.env, { NODE_ENV: 'test', AUTH_MODE: 'dev_oidc', MAIL_PROVIDER: 'mock' });
+  const clock = pinPilotClock();
   const app = createApiServer(path.join(dir, 'db.json'));
   try {
     const it = await login(app, 'it@example.test');
@@ -283,7 +290,7 @@ test('Autonomous failures stay safe: a stalled writer refuses eviction and escal
     const authNow = async () => (await app.inject({ method: 'GET', url: '/api/terminal/autonomous-authorizations', token: it })).data.items[0];
     const ticketStatus = async (id: string) => (await app.inject({ method: 'GET', url: `/api/tickets/${id}`, token: it })).data.ticket;
     for (let i = 0; i < 2; i++) f.write(`entry-00${i}.bin`, 100_000);
-    mock.timers.enable({ apis: ['Date'], now: Date.now() + 300_000 });
+    clock.set(300_000);
     try {
       await agent.pollOnce();
       // 1. Writer stalls between dry run and eviction: the agent refuses before mutating; AIIT escalates.
@@ -322,9 +329,10 @@ test('Autonomous failures stay safe: a stalled writer refuses eviction and escal
       assert.equal((await ticketStatus(t2)).status, 'ASSIGNED_TO_IT');
       assert.equal(fs.readdirSync(f.dir).length, 2);
     } finally {
-      mock.timers.reset();
+      clock.restore();
     }
   } finally {
+    clock.restore();
     await new Promise<void>(r => app.server.close(() => r()));
     for (const [k, v] of Object.entries(env)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
     f.close();

@@ -9,13 +9,14 @@ import type { DatabaseState, RequestScope, RequestStore, TicketPageFilters } fro
 type Tx = Prisma.TransactionClient;
 type Row = { id: string };
 
-export function applicationUser({ role, sbu, oidcIssuer, oidcSubject, adDistinguishedName, preferredLanguage, createdAt, updatedAt, ...user }: Prisma.UserGetPayload<{ include: { role: true; sbu: true } }>): User {
+export function applicationUser({ role, sbu, oidcIssuer, oidcSubject, adDistinguishedName, preferredLanguage, autoJoinPending, createdAt, updatedAt, ...user }: Prisma.UserGetPayload<{ include: { role: true; sbu: true } }>): User {
   return {
     ...user, roleName: role.name, sbuCode: sbu.code,
     oidcSubject: oidcSubject ?? '',
     ...(preferredLanguage === 'en' || preferredLanguage === 'bn' ? { preferredLanguage } : {}),
     ...(oidcIssuer ? { oidcIssuer } : {}),
     ...(adDistinguishedName ? { adDistinguishedName } : {}),
+    ...(autoJoinPending ? { autoJoinPending } : {}),
     createdAt: createdAt.toISOString(), updatedAt: updatedAt.toISOString(),
   };
 }
@@ -68,7 +69,14 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
   // Ask AIIT may cite fresh, verified endpoint evidence of the requester's ticket.
   const aiAsk = method === 'POST' && pathname === '/api/ai/ask';
   const aiPreflight = pathname === '/api/ai/preflight';
-  const deviceScope = aiPreflight || aiAsk || pathname.startsWith('/api/device-health');
+  // The Outlook check reads the requester's own device before its probes.
+  // Plug-and-play: joining makes an owner (roles) and a device; the CTO's review changes both.
+  const deviceAdmin = pathname === '/api/agent/auto-enroll' || pathname.startsWith('/api/admin/devices/');
+  // Assigning checks whether the owner has help requests or equipment, which keep their business unit.
+  const deviceAssign = method === 'PATCH' && pathname.startsWith('/api/admin/devices/');
+  const deviceScope = aiPreflight || aiAsk || pathname === '/api/ai/tier1-preflight' || pathname.startsWith('/api/device-health')
+    // Sign-in keeps the computer this browser is pinned to, so it has to see that computer.
+    || ['/api/agent/portal-launch', '/api/auth/device-launch', '/api/auth/login'].includes(pathname) || deviceAdmin;
   const terminalScope = aiAsk || pathname === '/api/audit-logs' || pathname.startsWith('/api/device-health') || pathname.startsWith('/api/terminal') || pathname.startsWith('/api/approvals') || creating || !!ticketKey;
   const [users, sbus, roles, categories, tickets, events, comments, attachments, assets, approvals, notifications, aiLogs, audits, articles, sessions, counter, devices, enrollTokens, terminalJobs, terminalPolicyRow, autonomousAuths] = await Promise.all([
     !scopedRead || developmentSessionDigest
@@ -77,16 +85,16 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
         include: { role: true, sbu: true }, orderBy: [...oldest],
       }) : [],
     scopedRead ? [] : tx.sBU.findMany({ orderBy: [...oldest] }),
-    pathname === '/api/auth/me' ? tx.role.findMany() : [],
+    pathname === '/api/auth/me' || pathname.startsWith('/api/admin/users') || deviceAdmin ? tx.role.findMany() : [],
     creating || detail || aiPreflight || ['/api/catalog','/api/sla/policies','/api/sla/status','/api/sla/review'].includes(pathname) ? tx.serviceCategory.findMany({ orderBy: [...oldest] }) : [],
-    ticketWhere || approvalId || aiAsk || pathname.startsWith('/api/terminal') || ['/api/sla/status', '/api/sla/review', '/api/reports/summary'].includes(pathname) ? tx.ticket.findMany({
+    ticketWhere || approvalId || aiAsk || deviceAssign || pathname.startsWith('/api/terminal') || ['/api/sla/status', '/api/sla/review', '/api/reports/summary'].includes(pathname) ? tx.ticket.findMany({
       where: ticketWhere ?? (approvalId ? { approvals: { some: { id: approvalId } } } : undefined), orderBy: [...newest],
     }) : [],
     detail || assigning || aiAsk || pathname.startsWith('/api/terminal') || (method === 'POST' && ticketDetail?.[2] === 'socc-recovery') ? tx.ticketEvent.findMany({ where: ticketFilter, orderBy: [...oldest] })
       : pathname === '/api/reports/summary' ? tx.ticketEvent.findMany({ where: { toStatus: { in: ['RESOLVED_PENDING_CONFIRMATION','REOPENED'] } }, orderBy: [...oldest] }) : [],
     detail ? tx.ticketComment.findMany({ where: ticketFilter, orderBy: [...oldest] }) : [],
     ticketKey ? tx.ticketAttachment.findMany({ where: { ticketId: ticketKey }, orderBy: [...oldest] }) : pathname === '/api/reports/summary' ? tx.ticketAttachment.findMany({ orderBy: [...oldest] }) : [],
-    assetId ? tx.asset.findMany({ where: { id: assetId } }) : ['/api/assets','/api/reports/summary'].includes(pathname) || pathname.startsWith('/api/terminal') ? tx.asset.findMany({ orderBy: [...oldest] }) : [],
+    assetId ? tx.asset.findMany({ where: { id: assetId } }) : ['/api/assets','/api/reports/summary'].includes(pathname) || pathname.startsWith('/api/terminal') || deviceAssign ? tx.asset.findMany({ orderBy: [...oldest] }) : [],
     detail || approvalId || pathname === '/api/reports/summary' || pathname === '/api/device-health' || pathname.startsWith('/api/terminal') ? tx.approval.findMany({
       where: pathname === '/api/reports/summary' ? { status: 'PENDING' } : ticketFilter ?? (approvalId ? { id: approvalId } : undefined),
       orderBy: [...newest],
@@ -116,10 +124,11 @@ async function readState(tx: Tx, { pathname, method, developmentSessionDigest }:
     ticketEvents: project(events), ticketComments: project(comments), ticketAttachments: project(attachments), assets: project(unversion(assets)),
     approvals: project(unversion(approvals)), notifications: project(notifications), aiActionLogs: project(aiLogs),
     auditLogs: project(audits), knowledgeArticles: project(articles),
-    authSessions: sessions.map(({ id, userId, expiresAt }) => ({ id, userId, expiresAt: expiresAt.getTime() })),
+    authSessions: sessions.map(({ id, userId, expiresAt, activeDeviceId }) => ({ id, userId, expiresAt: expiresAt.getTime(), ...(activeDeviceId ? { activeDeviceId } : {}) })),
     ticketNumberHighWatermark: counter?.value,
     ...(terminalScope || deviceScope ? {
-      managedDevices: project(devices),
+      // A NULL approval status is an older, approved device: left out, as in the JSON store.
+      managedDevices: project<Record<string, unknown>[]>(devices).map(({ approvalStatus, ...device }) => (approvalStatus ? { ...device, approvalStatus } : device)) as unknown as DatabaseState['managedDevices'],
       deviceEnrollmentTokens: project(enrollTokens),
       terminalExecutionJobs: project(terminalJobs),
       terminalAutonomousAuthorizations: project(autonomousAuths),
@@ -148,8 +157,13 @@ async function commitChanges(tx: Tx, before: DatabaseState, after: DatabaseState
     });
   }
 
-  for (const { id, preferredLanguage } of splitChanges(before.users, after.users).updated) {
-    await tx.user.update({ where: { id }, data: { preferredLanguage } });
+  const users = splitChanges(before.users, after.users);
+  for (const { id, email, displayName, oidcSubject, sbuId, roleId, isActive, autoJoinPending, createdAt, updatedAt } of users.inserted) {
+    await tx.user.create({ data: { id, email, displayName, oidcSubject, sbuId, roleId, isActive, autoJoinPending: autoJoinPending ?? false, createdAt: new Date(createdAt), updatedAt: new Date(updatedAt) } });
+  }
+  // A change of role, business unit or isActive ends the person's sessions (revoke_changed_identity_sessions).
+  for (const { id, preferredLanguage, roleId, displayName, sbuId, isActive, autoJoinPending } of users.updated) {
+    await tx.user.update({ where: { id }, data: { preferredLanguage, roleId, displayName, sbuId, isActive, autoJoinPending: autoJoinPending ?? false } });
   }
 
   const categories = splitChanges(before.serviceCategories, after.serviceCategories);
@@ -284,6 +298,8 @@ async function commitChanges(tx: Tx, before: DatabaseState, after: DatabaseState
   for (const dev of devicesDiff.updated) {
     await tx.managedDevice.update({ where: { id: dev.id }, data: {
       hostname: dev.hostname,
+      sbuId: dev.sbuId,
+      approvalStatus: dev.approvalStatus ?? null,
       displayName: dev.displayName,
       osVersion: dev.osVersion,
       arch: dev.arch,

@@ -11,5 +11,8 @@
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>LSUIElement</key><true/>
+  <key>NSDocumentsFolderUsageDescription</key><string>AIIT starts the AIIT server from the project folder you choose.</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSLocationUsageDescription</key><string>AIIT uses Location Services only to read nearby Wi-Fi network names and signal strength so it can recommend the best Wi-Fi.</string>
+  <key>NSLocationWhenInUseUsageDescription</key><string>AIIT uses Location Services only to read nearby Wi-Fi network names and signal strength so it can recommend the best Wi-Fi.</string>
 </dict></plist>

@@ -22,6 +22,7 @@
     "ai:build-local-model": "node scripts/ai/build-local-model.ts",
     "ai:verify-local-quality": "node scripts/ai/verify-local-quality.ts",
     "ml:dataset": "node ml/aiit-brain/generate-dataset.ts",
+    "ml:dpo-dataset": "node ml/aiit-brain/generate-dpo.ts",
     "ml:validate-dataset": "node ml/aiit-brain/validate-dataset.ts",
     "ai:eval-brain": "node scripts/ai/eval-brain-heldout.ts",
     "start:api": "node apps/api/src/main.ts",
@@ -51,6 +52,8 @@
     "db:generate": "prisma generate --schema apps/api/prisma/schema.prisma",
     "desktop:build:macos": "bash apps/desktop/macos/build.sh",
     "desktop:build:macos:pkg": "bash apps/desktop/macos/build.sh --pkg",
+    "desktop:build:macos:dmg": "bash apps/desktop/macos/build.sh --dmg",
+    "desktop:build:windows:exe": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows-exe.ps1",
     "desktop:dev": "bash scripts/desktop-dev.sh"
   },
   "dependencies": {

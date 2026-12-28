@@ -1,0 +1,108 @@
+name: Build desktop installers
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    name: AIIT-Setup.exe
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Check the PowerShell scripts with Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          $failed = $false
+          foreach ($file in Get-ChildItem apps\desktop\windows\*.ps1, scripts\*.ps1) {
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$errors) | Out-Null
+            foreach ($problem in $errors) { $failed = $true; Write-Host "$($file.Name):$($problem.Extent.StartLineNumber) $($problem.Message)" }
+          }
+          if ($failed) { exit 1 }
+      - name: Read Setup Codes with Windows PowerShell 5.1
+        run: node --test tests/setup-code.test.ts
+      - name: Install Inno Setup if the runner image has none
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") -and -not (Get-Command iscc -ErrorAction SilentlyContinue)) {
+            choco install innosetup --no-progress -y
+          }
+      - name: Build
+        shell: powershell
+        run: .\scripts\build-windows-exe.ps1
+      - name: Install silently, run the agent, uninstall
+        shell: powershell
+        run: |
+          $setup = Start-Process dist\desktop\AIIT-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          if ($setup.ExitCode) { throw "Setup exit code $($setup.ExitCode)" }
+          $app = "$env:LOCALAPPDATA\AIIT"
+          Set-Location $app
+          $ErrorActionPreference = 'Continue'
+          $text = (& .\node\node.exe apps\worker\src\agent-cli.ts 2>&1 | Out-String)
+          $ErrorActionPreference = 'Stop'
+          if ($text -notmatch 'DEVICE_AGENT_MISSING_ENROLLMENT') { throw "The installed agent did not start: $text" }
+          if (-not (Test-Path "$([Environment]::GetFolderPath('Desktop'))\AIIT.lnk")) { throw 'The desktop shortcut is missing.' }
+          Set-Location $env:GITHUB_WORKSPACE
+          $remove = Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait -PassThru
+          if ($remove.ExitCode) { throw "Uninstall exit code $($remove.ExitCode)" }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AIIT-Setup-windows
+          path: dist/desktop/AIIT-Setup.exe
+          if-no-files-found: error
+      # After the upload, so the installer stays available when only this check fails.
+      - run: pnpm db:generate
+        env:
+          DATABASE_URL: postgresql://aiit_test@127.0.0.1:1/aiit_test
+      - name: Start, restart and stop the Live Server
+        shell: powershell
+        env:
+          AIIT_SKIP_LOCAL_AGENT: '1'
+        run: |
+          foreach ($option in @{}, @{ Restart = $true }, @{ Stop = $true }) {
+            & .\scripts\ensure-aiit-live.ps1 @option
+            if ($LASTEXITCODE) { Get-Content .data\logs\server.log -Tail 50; throw "ensure-aiit-live.ps1 exit code $LASTEXITCODE" }
+          }
+          if (Get-NetTCPConnection -State Listen -LocalPort 3000, 4000 -ErrorAction SilentlyContinue) { throw 'The server is still running after -Stop.' }
+  macos:
+    name: AIIT.dmg
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Build with Node.js for Apple silicon and Intel
+        run: bash apps/desktop/macos/build.sh --dmg --fetch-node
+      - name: Mount and check
+        run: |
+          mkdir "$RUNNER_TEMP/aiit"
+          hdiutil attach dist/desktop/AIIT.dmg -nobrowse -readonly -mountpoint "$RUNNER_TEMP/aiit"
+          codesign --verify --strict "$RUNNER_TEMP/aiit/AIIT.app"
+          "$RUNNER_TEMP/aiit/AIIT.app/Contents/Resources/node/arm64/node" --version
+          test -x "$RUNNER_TEMP/aiit/AIIT.app/Contents/Resources/node/x64/node"
+          test -L "$RUNNER_TEMP/aiit/Applications"
+          hdiutil detach "$RUNNER_TEMP/aiit"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AIIT-macos
+          path: dist/desktop/AIIT.dmg
+          if-no-files-found: error

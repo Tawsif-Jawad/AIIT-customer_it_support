@@ -1,0 +1,9 @@
+# HTTPS for AIIT. The certificate and key come from INGRESS_TLS_CERT_DIR. The token proves to the web app that a request
+# came through this proxy, and the visitor's address replaces anything the visitor sent.
+{$APP_PUBLIC_HOST} {
+	tls /run/certs/tls.crt /run/certs/tls.key
+	reverse_proxy 127.0.0.1:3000 {
+		header_up x-aiit-ingress-token {$WEB_PROXY_TOKEN}
+		header_up X-Forwarded-For {remote_host}
+	}
+}

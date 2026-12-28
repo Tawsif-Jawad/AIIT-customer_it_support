@@ -4,25 +4,142 @@
  * understood and answered in clear English so readings are never garbled.
  */
 import { symptomOf } from '../../../packages/connectors/src/advisory-polish.ts';
-import { detectSupportLanguage, type ConversationTurn, type PriorDiagnosticReport } from '../../../packages/shared/src/ai-orchestrator-contract.ts';
-import { speedTestAsk } from './device-status-intent.ts';
+import { detectSupportLanguage, type ConversationTurn, type PriorDiagnosticReport, type QuickChoice } from '../../../packages/shared/src/ai-orchestrator-contract.ts';
+import { isDomainOnlyAccount, OUTLOOK_MAX_ACCOUNTS, type OutlookMailAccount, type OutlookMailConfig } from '../../../packages/shared/src/outlook-mail.ts';
+import { speedTestAsk, tracerouteAsk, tracerouteTarget } from './device-status-intent.ts';
 import {
-  NETWORK_THRESHOLDS, PUBLIC_DNS_FALLBACK, SPEED_THRESHOLDS, validatePublicHostname,
-  type DnsTroubleshootReport, type MailPortReport, type PeripheralReport, type SlowInternetReport, type SpeedTestReport,
+  NETWORK_THRESHOLDS, outlookServerFailed, PUBLIC_DNS_FALLBACK, SPEED_THRESHOLDS, Tier1ProbeRefused, tracerouteSpikeIsLocal, validatePublicHostname,
+  type DnsTroubleshootReport, type MailPortReport, type OutlookDomainSource, type OutlookMailReport, type OutlookServerResult, type PeripheralReport, type SlowInternetReport, type SpeedTestReport, type TracerouteHop, type TracerouteReport,
 } from './tier1-diagnostics.ts';
 
-export type Tier1Topic = 'network' | 'speed' | 'dns' | 'email' | 'printer' | 'audio';
-export interface Tier1Plan { topic: Tier1Topic; domain: string | null; mailHost: string | null }
+export type Tier1Topic = 'network' | 'speed' | 'traceroute' | 'dns' | 'email' | 'outlook' | 'printer' | 'audio';
+/** For a traceroute or an Outlook check, `domain` is the target as typed (null: the default, or the device's own Outlook); the probe validates it. */
+export interface Tier1Plan { topic: Tier1Topic; domain: string | null; mailHost: string | null; account?: OutlookAccountChoice;
+  /** Set when the employee only reported Outlook trouble: the plan to use instead (null: the model) when no device reports Outlook's settings. */
+  otherwise?: Tier1Plan | null;
+  /** The employee spoke of email, not Outlook: `otherwise` also applies when Outlook is there without accounts. */
+  anyMail?: true }
+/** Which of the device's Outlook accounts to check. `domain` next to a number is the one the button showed. */
+export type OutlookAccountChoice = 'all' | { number: number; domain: string | null } | { domain: string }
 
 const audioWords = /\b(?:sound|audio|speakers?|headphones?|headset|earphones?|mic|microphone|volume|awaz|awaj|shobdo|sobdo)\b|শব্দ|সাউন্ড|অডিও|স্পিকার|মাইক|হেডফোন/i;
 const mailProblem = /\b(?:not sending|can'?t send|cannot send|won'?t send|not going|not receiving|not arriving|slow|stuck|outbox|bounc\w*|port|smtp|imap|tls|ssl|delay\w*|timeout|time[sd]? out|jacche na|jay na|jaccena|ashe na|ashche na|asche na|pathano jacche na)\b|যাচ্ছে না|আসছে না|পাঠানো যাচ্ছে না|ধীর|স্লো/i;
 /** An explicit ask to check the mail service ("Check my mail"), not a how-to question. */
 const mailCheck = /\b(?:check|test|verify|diagnos\w*|status|health|probe|inspect)\b|পরীক্ষা|চেক/i;
+const outlookWord = /\boutlook\b|আউটলুক/i;
+/** Email in general, without naming Outlook: "check my email", "amar mail jacche na". */
+const emailWord = /\b(?:e-?mails?|mail(?:box|boxes|s)?|smtp|imap|pop3?)\b|ইমেইল|ই-মেইল|মেইল/i;
+/** "mail server", "my email incoming outgoing server": the servers are the subject, not a question about them. */
+const mailServerAsk = /^(?:(?:my|our|the)\s+)?(?:e-?)?mail\s+(?:servers?|route|incoming|outgoing)\b/i;
+/** "check my email for the invoice" is about a message, not the service. "Can't receive emails from clients" is still trouble. */
+const mailContent = /\b(?:(?:e-?)?mails?|inbox|mailbox)\s+(?:for|from|about|that|which|address(?:es)?|id|request|ticket)\b/i;
+/** Email topics that the mail servers of the employee's Outlook do not explain: DNS records, forwarding, another device or app. */
+const emailOther = /\b(?:mx|spf|dkim|dmarc|forward\w*|alias(?:es)?|distribution|mailing\s+list|shared\s+mailbox|scan\w*|phone|iphone|android|mobile|webmail|thunderbird|apple\s+mail|device\s+(?:status|health))\b|ফোনে|মোবাইলে/i;
+/** Names Outlook's servers or route outright: "outlook incoming outgoing server", "outlook route", "outlook smtp imap". */
+const outlookServerAsk = /\b(?:servers?|route|incoming|outgoing|smtp|imap|pop3?|trace[\s-]?route|tracert)\b|সার্ভার|রুট|ইনকামিং|আউটগোয়িং/i;
+/** Parts of Outlook that are not its mail servers, so the model answers. */
+const outlookOther = /\b(?:calendars?|meetings?|contacts?|signatures?|rules?|folders?|add-?ins?|version|theme|font|templates?|archive|pst|ost|licen[cs]\w*|spam|junk|phish\w*|scams?|suspicious)\b|ক্যালেন্ডার|স্বাক্ষর|লাইসেন্স/i;
+/** General Outlook trouble: "trouble with email or Outlook", "Outlook is not working", "can't send or receive", "আউটলুক কাজ করছে না". */
+const outlookTrouble = new RegExp([
+  String.raw`\b(?:trouble|problems?|issues?|broken|down|offline|disconnect\w*|errors?|fail(?:s|ed|ing|ure)?|stuck|outbox|bounc\w*|delay\w*|time[sd]?[\s-]?out|sh?omoss?h?a)\b`,
+  String.raw`\b(?:not|never|no longer|cannot|unable to|stop(?:s|ped)?|\w+n't|cant|wont|doesnt|isnt)\s+(?:\w+\s+){0,3}?(?:work\w*|send\w*|receiv\w*|connect\w*|sync\w*|load\w*|updat\w*|refresh\w*|arriv\w*|deliver\w*|going|coming|get(?:ting)?\s+(?:\w+\s+){0,2}?e?-?mails?)\b`,
+  String.raw`\bka+j\s+kor\w*\s+na\b|\b(?:ja(?:ch?che|y)|ash?(?:ch)?e|ho(?:ch?che|y)|chol\w*|pa(?:ch?chi|i))\s*na\b`,
+  String.raw`সমস্যা|ঝামেলা|এরর|ত্রুটি|ডাউন|কাজ\s*কর\S*\s*না|(?:যাচ্ছে|আসছে|পাচ্ছি|চলছে|হচ্ছে)ও?\s*না`,
+].join('|'), 'i');
+/** Trouble that Outlook's mail servers cannot explain (setup, the app itself, signing in, another topic), or that is already over. */
+const outlookTroubleOther = new RegExp([
+  String.raw`\b(?:set(?:ting)?[\s-]?up|(?:re)?configur\w*|(?:re|un)?install\w*|how\s+(?:do|to|can|should)|open(?:s|ing)?|launch\w*|(?:not|to|\w+n't)\s+start|crash\w*|freez\w*|frozen|hang(?:s|ing)?|search\w*|attachments?|notifications?|quota|full|delet\w*|recover\w*)\b`,
+  String.raw`\b(?:(?:sign|logg?)(?:ed|ing)?[\s-]?(?:in|on)|credentials?|authenticat\w*|2fa|activat\w*|subscription)\b`,
+  String.raw`\b(?:wi-?fi|internet|vpn|network|dns|print\w*|scanner|cpu|ram|memory|disk|storage|battery)\b`,
+  String.raw`\b(?:no|without)\s+(?:\w+\s+)?(?:trouble|problems?|issues?|errors?)\b|\b(?:is|are|was|got)\s+(?:now\s+)?(?:fixed|solved|resolved)\b|(?<!\bnot\s)(?<!n't\s)\bworking\s+(?:now|fine|again|well)\b`,
+  'সেটআপ|কনফিগার|ইনস্টল|কিভাবে|কীভাবে|খুলছে|খুলতে|ক্র্যাশ|হ্যাং|সার্চ|অ্যাটাচমেন্ট|নোটিফিকেশন|সাইন\\s*ইন|লগ\\s*ইন|ইন্টারনেট|প্রিন্ট',
+].join('|'), 'i');
+
+/** The domain or mail host an Outlook ask names, as typed and not validated here, or null ("report.pdf" is not one). */
+function outlookTarget(text: string): string | null {
+  const target = tracerouteTarget(text);
+  return target && !fileExtension.test(target) ? target : null;
+}
+
+/**
+ * What an Outlook message needs: 'check' for an explicit ask, 'trouble' for a general mail problem in Outlook, 'mail' for a
+ * check or problem with email that does not name Outlook, or null.
+ * "check outlook", "check my outlook mail servers", "outlook route for company.com", "আউটলুক মেইল চেক". The words are read
+ * without the named domain, so "check outlook.office365.com" stays a mail port check and "traceroute outlook.com" a traceroute.
+ */
+function outlookAsk(message: string): 'check' | 'trouble' | 'mail' | null {
+  const full = message.normalize('NFC').replace(/[’‘]/g, "'");
+  const target = outlookTarget(full);
+  const words = target ? full.split(/[\s,]+/).filter(word => !word.includes(target)).join(' ') : full;
+  // "check my outlook account" is about the mail servers; "outlook account password" still has its own word.
+  const text = words.replace(/\b(outlook|e-?mail)\s+(?:e?mail\s+)?accounts?\b/i, '$1');
+  const named = outlookWord.test(text);
+  if (full.length > 300 || (!named && !emailWord.test(text)) || outlookOther.test(text) || accountWords.test(text)) return null;
+  if (target && /\bdns\b|ডিএনএস/i.test(text)) return null;
+  if (!named) {
+    // A named domain or mail host keeps its own DNS / mail port probe.
+    if (target || outlookTroubleOther.test(text) || emailOther.test(text) || audioWords.test(text)) return null;
+    return outlookTrouble.test(text) || ((mailCheck.test(text) || mailServerAsk.test(text)) && !mailContent.test(text)) ? 'mail' : null;
+  }
+  if (outlookServerAsk.test(text) || (mailCheck.test(text) && !mailProblem.test(text))) return 'check';
+  // Trouble that names a mail host or domain keeps its own mail port probe.
+  return !target && outlookTrouble.test(text) && !outlookTroubleOther.test(text) ? 'trouble' : null;
+}
+
+/** True when the message starts the Outlook mail server check: an explicit ask, or a general Outlook or email problem. */
+export function isOutlookCheckAsk(message: string): boolean {
+  return outlookAsk(message) !== null;
+}
+
+const digitOf = (text: string) => Number(text.replace(/[১-৯]/, digit => String(digit.charCodeAt(0) - 0x09e6)));
+const outlookAccountAsk = /^(?:please\s+)?(?:check|test)\s+(?:my\s+)?outlook\s+account\s*#?\s*([1-9])(?:\s*\(([a-z0-9.-]+)\))?[.!?]*$/i;
+const outlookAllAsk = /^(?:please\s+)?(?:check|test)\s+all\s+(?:my\s+|the\s+|of\s+my\s+)?outlook\s+(?:mail\s+)?accounts?[.!?]*$/i;
+const numberReply = /^(?:(?:check|test|the)\s+)*(?:(?:account|number|no\.?|option|অ্যাকাউন্ট)\s*)?#?\s*([1-9১-৯])(?:\s*\(([a-z0-9.-]+)\))?[.)!?]*$/i;
+const allReply = /^(?:(?:check|test)\s+)?(?:all|both|everything|sob|shob|সব|সবগুলো|সবগুলি)(?:\s+(?:of\s+them|(?:the\s+)?accounts?))?[.!?।]*$/i;
+const domainReply = /^(?:(?:check|test|the)\s+)*\S+(?:\s+(?:one|account))?[.!?]*$/i;
+
+/**
+ * The Outlook account a message picks, or null. The button prompts ("Check Outlook account 2 (office365.com)") stand on their
+ * own; "2", "account 2", "all" or a bare domain count only when AIIT has just asked which account (`asked`).
+ */
+export function outlookAccountChoice(message: string, asked: boolean): OutlookAccountChoice | null {
+  const text = message.normalize('NFC').trim();
+  if (text.length > 300) return null;
+  if (outlookAllAsk.test(text) || (asked && allReply.test(text))) return 'all';
+  const numbered = outlookAccountAsk.exec(text) ?? (asked ? numberReply.exec(text) : null);
+  if (numbered) return { number: digitOf(numbered[1]!), domain: numbered[2]?.toLowerCase() ?? null };
+  const domain = asked && domainReply.test(text) ? outlookTarget(text) : null;
+  return domain ? { domain: domain.toLowerCase() } : null;
+}
+
+const accountDomain = (account: OutlookMailAccount) => /\(([^)]+)\)$/.exec(account.label)?.[1] ?? null;
+
+/**
+ * The accounts a choice names. Empty when it names none of them: a number off the list, or a button from an older list whose
+ * account has since changed place, so the wrong account is never checked silently.
+ */
+export function chosenOutlookAccounts(accounts: readonly OutlookMailAccount[], choice: OutlookAccountChoice): OutlookMailAccount[] {
+  if (choice === 'all') return [...accounts];
+  if ('number' in choice) {
+    const account = accounts[choice.number - 1];
+    return account && (!choice.domain || accountDomain(account) === choice.domain) ? [account] : [];
+  }
+  return accounts.filter(account => [accountDomain(account), account.incomingHost, account.outgoingHost]
+    .some(host => host === choice.domain || host?.endsWith(`.${choice.domain}`)));
+}
+
+const chooserQuestion = { en: 'mail accounts in Outlook. Which one should I check?', bn: 'মেইল অ্যাকাউন্ট পেয়েছি। কোনটি পরীক্ষা করব?' } as const;
+/** The language in which AIIT's latest turn asked which Outlook account to check, or null when it did not ask. */
+export function outlookChooserLanguage(history: readonly { role: string; text: string }[]): Lang | null {
+  const last = history.findLast(turn => turn.role === 'assistant')?.text.normalize('NFC');
+  return last?.includes(chooserQuestion.en) ? 'en' : last?.includes(chooserQuestion.bn.normalize('NFC')) ? 'bn' : null;
+}
+
 const accountWords = /\b(?:password|passcode|sign[- ]?in|log[- ]?in|account|permission|access|unlock|locked|mfa|otp)\b|পাসওয়ার্ড|অ্যাকাউন্ট/i;
 const fileExtension = /\.(?:pdf|docx?|xlsx?|pptx?|txt|csv|png|jpe?g|gif|zip|exe|msi|dmg|pkg|json|log|html?)$/i;
 
 // Questions about a result or a concept go to the local model with the conversation, never to a repeat probe.
-const conceptTerms = 'jitter|latency|ping|packet loss|dns|rpm|responsiveness|bandwidth|throughput|spf|dkim|dmarc|mx|ttl|smtp|imap|tls|ssl|starttls|spooler|print spooler|gateway|vpn|nxdomain|servfail|erefused|refused|enodata|timeout|base rtt|idle latency';
+const conceptTerms = 'jitter|latency|ping|packet loss|dns|rpm|responsiveness|bandwidth|throughput|spf|dkim|dmarc|mx|ttl|smtp|imap|tls|ssl|starttls|spooler|print spooler|gateway|vpn|nxdomain|servfail|erefused|refused|enodata|timeout|base rtt|idle latency|traceroute|trace route|tracert';
 /** "What does EREFUSED mean?", "What is jitter?", "explain ...", "difference between ...", মানে কী, ব্যাখ্যা কর. */
 const conceptAsk = new RegExp(`\\bwhat\\s+does\\b[^?]*\\bmean\\b|^\\s*what(?:'s|\\s+is|\\s+are)\\s+(?:an?\\s+|the\\s+)?(?:${conceptTerms})\\s*\\??\\s*$|\\bexplain\\b|\\bdifference\\s+between\\b|\\bmeaning\\s+of\\b|মানে\\s*(?:কী|কি)|অর্থ\\s*(?:কী|কি)|ব্যাখ্যা\\s*কর`, 'i');
 /** "How do I / how can I / how to <fix|change|...>", কিভাবে, kivabe. */
@@ -61,11 +178,24 @@ export function domainsIn(text: string): string[] {
 
 /**
  * Which probe this message needs, or null for the model. The symptom comes from the latest message, or from earlier
- * employee turns when it names none ("still the same").
+ * employee turns when it names none ("still the same"). `outlookAsked`: AIIT's latest turn asked which Outlook account to check.
  */
-export function planTier1(message: string, history: string[] = [], env: NodeJS.ProcessEnv = process.env): Tier1Plan | null {
+export function planTier1(message: string, history: string[] = [], env: NodeJS.ProcessEnv = process.env, outlookAsked = false): Tier1Plan | null {
   const text = message.normalize('NFC');
-  if (!text.trim() || text.length > 600 || accountWords.test(text)) return null;
+  if (!text.trim() || text.length > 600) return null;
+  const account = outlookAccountChoice(text, outlookAsked);
+  if (account) return { topic: 'outlook', domain: null, mailHost: null, account };
+  const outlook = isExplanatoryAsk(text, history.length > 0) ? null : outlookAsk(text);
+  if (outlook === 'check') return { topic: 'outlook', domain: outlookTarget(text), mailHost: null };
+  if (outlook === 'trouble') return { topic: 'outlook', domain: null, mailHost: null, otherwise: planOtherTopics(text, history, env) };
+  if (outlook === 'mail') return { topic: 'outlook', domain: null, mailHost: null, otherwise: planOtherTopics(text, history, env), anyMail: true };
+  return planOtherTopics(text, history, env);
+}
+
+function planOtherTopics(text: string, history: string[], env: NodeJS.ProcessEnv): Tier1Plan | null {
+  // An explicit traceroute goes first: its target may contain other topic words ("traceroute login.microsoft.com", "dns.google").
+  if (tracerouteAsk.test(text) && !isExplanatoryAsk(text, history.length > 0)) return { topic: 'traceroute', domain: tracerouteTarget(text), mailHost: null };
+  if (accountWords.test(text)) return null;
   // Explanations and how-tos go to the model for every topic, and earlier turns never turn them into a probe.
   if (isExplanatoryAsk(text, history.length > 0)) return null;
   // "Check again" re-runs the most recent check the employee asked for, with that turn's own context.
@@ -171,6 +301,8 @@ export interface Tier1Answer {
   escalate: boolean;
   severity: 'LOW' | 'MEDIUM' | 'HIGH';
   confirmedFacts: string[];
+  /** Buttons under the answer, when AIIT needs the employee to choose. */
+  quickChoices?: QuickChoice[];
   diagnosticReport: { probe: string; verdict: string; title: string; text: string; suggestedRepair: { id: string; label: string } | null; data: unknown };
 }
 
@@ -384,4 +516,249 @@ export function composeSpeedTest(report: SpeedTestReport, lang: Lang): Tier1Answ
     diagnosticReport: { probe: report.probe, verdict: report.verdict, title: pick(lang, 'Internet speed test', 'ইন্টারনেট স্পিড টেস্ট'),
       text: lines.join('\n'), suggestedRepair: null, data: report },
   };
+}
+
+/** A hop's min / max is shown only when its replies differ by at least this much. */
+const HOP_SPREAD_MS = 30;
+
+/** "Hop 3: 172.28.9.61 · 8.5 ms", with lost replies and a wide spread in brackets, or "Hop 10: * (no reply)". */
+function hopLine(item: TracerouteHop, lang: Lang): string {
+  const label = `${pick(lang, 'Hop', 'হপ')} ${item.hop}: `;
+  if (item.timedOut) return `${label}* (${pick(lang, 'no reply', 'সাড়া নেই')})`;
+  const notes = [
+    ...(item.probesReceived < item.probesSent ? [`${item.probesReceived}/${item.probesSent} ${pick(lang, 'replies', 'সাড়া')}`] : []),
+    ...(item.minMs !== null && item.maxMs !== null && item.maxMs - item.minMs >= HOP_SPREAD_MS ? [`min ${item.minMs} / max ${item.maxMs}`] : []),
+  ];
+  return `${label}${item.ip} · ${ms(item.latencyMs)}${notes.length ? ` (${notes.join(', ')})` : ''}`;
+}
+
+/** A traceroute result: one verdict line, with the hop-by-hop path in the report. */
+export function composeTraceroute(report: TracerouteReport, lang: Lang): Tier1Answer {
+  const { target, reached, hopCount, bottleneckHop: spike, unavailableReason } = report;
+  const lastReply = report.hops.findLast(item => !item.timedOut);
+  const verdict = unavailableReason ? 'UNAVAILABLE' : !reached ? 'NOT_REACHED' : spike && !tracerouteSpikeIsLocal(report) ? 'LATENCY_SPIKE' : 'REACHED';
+  const title = pick(lang, `Traceroute: ${target}`, `ট্রেসরুট: ${target}`);
+  if (unavailableReason) {
+    return {
+      answer: pick(lang, `I could not run a traceroute to ${target} from the AIIT server. You can run it yourself with the read-only command in Verify in Terminal.`,
+        `AIIT সার্ভার থেকে ${target} পর্যন্ত ট্রেসরুট চালানো যায়নি। Verify in Terminal-এর read-only কমান্ড দিয়ে নিজে চালাতে পারেন।`),
+      escalate: false, severity: 'LOW', confirmedFacts: [],
+      diagnosticReport: { probe: report.probe, verdict, title, text: pick(lang, `Result: no reading (${unavailableReason})`, `ফলাফল: কোনো রিডিং নেই (${unavailableReason})`),
+        suggestedRepair: null, data: report },
+    };
+  }
+  const spikeBn = spike ? ` হপ ${spike.hop} (${spike.ip})-এ লেটেন্সি ${ms(spike.jumpMs)} বেড়েছে।${tracerouteSpikeIsLocal(report)
+    ? ' পরের হপগুলো দ্রুত সাড়া দিচ্ছে, তাই সম্ভবত ওই রাউটারটি শুধু ট্রেসের উত্তর দিতে ধীর।' : ''}` : '';
+  const starsBn = reached && report.timedOutHops ? ' * চিহ্নিত হপ এখানে স্বাভাবিক: ওই রাউটারগুলো ট্রেসের উত্তর দেয় না, তবে ট্রাফিক ঠিকই যায়।' : '';
+  const bangla = reached
+    ? `${target}-এ ${hopCount}টি হপে পৌঁছানো গেছে${report.destinationLatencyMs === null ? '' : `, লেটেন্সি ${ms(report.destinationLatencyMs)}`}।${spikeBn}${starsBn}`
+    : lastReply
+      ? `ট্রেসটি ${target} পর্যন্ত পৌঁছায়নি; শেষ সাড়া এসেছে হপ ${lastReply.hop}${lastReply.ip ? ` (${lastReply.ip})` : ''} থেকে।${spikeBn}`
+      : `ট্রেসটি ${target} পর্যন্ত পৌঁছায়নি এবং কোনো হপ সাড়া দেয়নি।`;
+  // A silent destination is not proof of a fault: many sites and firewalls drop trace probes.
+  const advice = reached ? '' : pick(lang, ' Some sites and firewalls block trace probes, so this alone does not prove a fault. If the site also fails to open, open an IT Support request with this result.',
+    ' কিছু সাইট ও ফায়ারওয়াল ট্রেস আটকে দেয়, তাই শুধু এটি দিয়ে সমস্যা প্রমাণ হয় না। সাইটটি না খুললে এই ফলাফলসহ আইটি সাপোর্ট অনুরোধ খুলুন।');
+  const lines = [
+    `${pick(lang, 'Result', 'ফলাফল')}: ${reached ? pick(lang, 'reached', 'পৌঁছেছে') : pick(lang, 'not reached', 'পৌঁছায়নি')} · ${pick(lang, `${hopCount} hops`, `${hopCount}টি হপ`)} · ${ms(report.destinationLatencyMs)}`,
+    pick(lang, 'Traced from: the AIIT server', 'যেখান থেকে ট্রেস: AIIT সার্ভার'),
+    ...report.hops.slice(0, 15).map(item => hopLine(item, lang)),
+    ...(report.stoppedEarly ? [pick(lang, 'The trace was stopped before it finished.', 'ট্রেসটি শেষ হওয়ার আগে থেমে গেছে।')] : []),
+  ];
+  return {
+    answer: `${pick(lang, report.summary, bangla)}${advice}`, escalate: false,
+    severity: verdict === 'REACHED' ? 'LOW' : 'MEDIUM',
+    confirmedFacts: [pick(lang, `Traceroute ${target}: ${verdict}`, `ট্রেসরুট ${target}: ${verdict}`)],
+    diagnosticReport: { probe: report.probe, verdict, title, text: lines.join('\n'), suggestedRepair: null, data: report },
+  };
+}
+
+/** The reply when runTraceroute refuses the target. The typed target is not repeated, and there is no command to copy. */
+export function composeTracerouteRefusal(err: unknown, lang: Lang): Tier1Answer {
+  const code = err instanceof Tier1ProbeRefused ? err.code : 'PROBE_FAILED';
+  const answer = code === 'PRIVATE_ADDRESS' || code === 'INVALID_HOSTNAME'
+    ? pick(lang, 'AIIT only traces public internet targets, so I did not run this one. Private, internal and local addresses are not allowed. Try a public site or IPv4 address, for example "traceroute google.com" or "traceroute 8.8.8.8".',
+      'AIIT শুধু পাবলিক ইন্টারনেট ঠিকানায় ট্রেস চালায়, তাই এটি চালানো হয়নি। প্রাইভেট, অভ্যন্তরীণ ও লোকাল ঠিকানা অনুমোদিত নয়। কোনো পাবলিক সাইট বা IPv4 ঠিকানা দিন, যেমন "traceroute google.com" বা "traceroute 8.8.8.8"।')
+    : code === 'UNRESOLVED'
+      ? pick(lang, 'I could not find a public IPv4 address for that name, so there was nothing to trace. Check the spelling, or ask me to check its DNS.',
+        'ওই নামের কোনো পাবলিক IPv4 ঠিকানা পাওয়া যায়নি, তাই ট্রেস চালানো যায়নি। বানান দেখুন, অথবা আমাকে এর DNS পরীক্ষা করতে বলুন।')
+      : pick(lang, 'The traceroute could not run right now. Please try again in a minute.', 'এই মুহূর্তে ট্রেসরুট চালানো যায়নি। এক মিনিট পরে আবার চেষ্টা করুন।');
+  return {
+    answer, escalate: false, severity: 'LOW', confirmedFacts: [],
+    diagnosticReport: { probe: 'diag.network.traceroute', verdict: 'REFUSED', title: pick(lang, 'Traceroute', 'ট্রেসরুট'),
+      text: pick(lang, `Result: not run (${code})`, `ফলাফল: চালানো হয়নি (${code})`), suggestedRepair: null, data: null },
+  };
+}
+
+const outlookClients: Record<OutlookMailConfig['client'], string> = {
+  outlook_classic: 'Classic Outlook (Windows)', outlook_new: 'New Outlook (Windows)', outlook_mac: 'Outlook for Mac', none: 'none',
+};
+const endpoint = (server: OutlookServerResult) => `${server.host}:${server.port}`;
+
+function outlookServerLine(server: OutlookServerResult, lang: Lang): string {
+  const name = `${server.role === 'incoming' ? pick(lang, 'Incoming', 'ইনকামিং') : pick(lang, 'Outgoing', 'আউটগোয়িং')} ${server.protocol.toUpperCase()} ${endpoint(server)}`;
+  if (server.status === 'INTERNAL') return `${name} · ${pick(lang, 'internal company server, not tested (office LAN / VPN only)', 'অভ্যন্তরীণ কোম্পানি সার্ভার, পরীক্ষা হয়নি (শুধু অফিস LAN / VPN)')}`;
+  if (server.status === 'NOT_OFFERED') return `${name} · ${pick(lang, 'not offered here (the other sending port works)', 'এখানে নেই (অন্য পাঠানোর পোর্ট কাজ করছে)')}`;
+  if (server.status === 'DNS_FAILED') return `${name} · DNS ${pick(lang, 'FAILED', 'ব্যর্থ')} (${server.error ?? 'ERROR'})`;
+  const dns = server.dnsMs === null ? '' : ` · DNS ${ms(server.dnsMs)}`;
+  if (server.status === 'NOT_TESTED') return `${name}${dns} · ${pick(lang, 'not tested', 'পরীক্ষা হয়নি')} (${server.error ?? 'ERROR'})`;
+  const tls = server.tlsMs !== null || server.status === 'TLS_FAILED' ? ` · TLS ${ms(server.tlsMs)}` : '';
+  const greeting = server.greetingMs !== null ? ` · ${pick(lang, 'greeting', 'গ্রিটিং')} ${ms(server.greetingMs)}` : '';
+  return `${name}${dns} · TCP ${ms(server.tcpMs)}${tls}${greeting} · ${server.status}${server.status !== 'OK' && server.error ? ` (${server.error})` : ''}`;
+}
+
+/** One line per route. A silent end is normal when the mail port itself answers, so it is never called a fault on its own. */
+function outlookRouteLine(route: TracerouteReport, servers: OutlookServerResult[], lang: Lang): string {
+  const name = `${pick(lang, 'Route to', 'রুট')} ${route.target}`;
+  if (route.unavailableReason) return `${name}: ${pick(lang, 'no reading', 'কোনো রিডিং নেই')} (${route.unavailableReason})`;
+  const last = route.hops.findLast(item => !item.timedOut);
+  const answers = servers.some(item => item.host === route.target && item.tcpMs !== null);
+  const spike = route.bottleneckHop && !tracerouteSpikeIsLocal(route)
+    ? ` · ${pick(lang, `bottleneck at hop ${route.bottleneckHop.hop} (+${ms(route.bottleneckHop.jumpMs)})`, `হপ ${route.bottleneckHop.hop}-এ ধীর (+${ms(route.bottleneckHop.jumpMs)})`)}` : '';
+  if (route.reached) return `${name}: ${pick(lang, `reached · ${route.hopCount} hops · median`, `পৌঁছেছে · ${route.hopCount}টি হপ · মধ্যক`)} ${ms(route.destinationLatencyMs)}${spike}`;
+  return `${name}: ${pick(lang, 'not reached', 'পৌঁছায়নি')} · ${last ? pick(lang, `last reply from hop ${last.hop}, median`, `শেষ সাড়া হপ ${last.hop}, মধ্যক`) + ` ${ms(last.latencyMs)}` : pick(lang, 'no hop replied', 'কোনো হপ সাড়া দেয়নি')}${spike}${
+    answers ? ` · ${pick(lang, 'trace probes are filtered, but the mail port answers', 'ট্রেস আটকানো, তবে মেইল পোর্ট সাড়া দেয়')}` : ''}`;
+}
+
+/** Why a server failed, in words: "smtp.company.com:587 is blocked (no connection)". */
+function outlookFault(server: OutlookServerResult, lang: Lang): string {
+  const what = server.status === 'TCP_BLOCKED' ? pick(lang, `did not accept a connection on port ${server.port} (blocked or down)`, `পোর্ট ${server.port}-এ সংযোগ নেয়নি (ব্লক বা বন্ধ)`)
+    : server.status === 'DNS_FAILED' ? pick(lang, 'was not found in DNS', 'DNS-এ পাওয়া যায়নি')
+      : server.status === 'TLS_FAILED' ? pick(lang, `failed the secure (TLS) handshake on port ${server.port}`, `পোর্ট ${server.port}-এ নিরাপদ (TLS) সংযোগে ব্যর্থ`)
+        : pick(lang, `gave an unexpected reply on port ${server.port}`, `পোর্ট ${server.port}-এ অপ্রত্যাশিত উত্তর দিয়েছে`);
+  return `${server.host} ${what}`;
+}
+
+const OUTLOOK_REPORT_MAX = 1600;
+
+const outlookTitle = (lang: Lang) => pick(lang, 'Outlook mail servers and route', 'Outlook মেইল সার্ভার ও রুট');
+const outlookResult = (lang: Lang, data: OutlookMailReport | null, verdict: string, answer: string, lines: string[], over: Partial<Tier1Answer> = {}): Tier1Answer => ({
+  answer, escalate: false, severity: 'LOW', confirmedFacts: [], ...over,
+  diagnosticReport: { probe: 'diag.mail.outlook_check', verdict, title: outlookTitle(lang), text: lines.join('\n').slice(0, OUTLOOK_REPORT_MAX), suggestedRepair: null, data },
+});
+
+/**
+ * The Outlook mail server and route answer. `config` is what the employee's own device reported, or null when there is no
+ * fresh reading; `report` is null when nothing was probed. `picked`: `config.accounts` holds only the account(s) the employee chose.
+ */
+export function composeOutlook(config: OutlookMailConfig | null, report: OutlookMailReport | null, lang: Lang, picked = false): Tier1Answer {
+  const result = (verdict: string, answer: string, lines: string[]) => outlookResult(lang, report, verdict, answer, lines);
+  if (!config) {
+    return result('NO_READING', pick(lang, 'I have no recent Outlook reading from your computer, so I cannot tell which mail servers it uses. Make sure the AIIT agent is up to date and running on the computer with Outlook, wait about a minute, then ask again.',
+      'আপনার কম্পিউটার থেকে Outlook-এর সাম্প্রতিক তথ্য নেই, তাই কোন মেইল সার্ভার ব্যবহার হচ্ছে বলা যাচ্ছে না। Outlook আছে এমন কম্পিউটারে AIIT এজেন্ট হালনাগাদ ও চালু আছে কিনা দেখুন, প্রায় এক মিনিট পর আবার জিজ্ঞাসা করুন।'),
+    [pick(lang, 'Result: no Outlook reading from your device', 'ফলাফল: ডিভাইস থেকে Outlook-এর তথ্য নেই')]);
+  }
+  if (!config.detected) {
+    return result('NOT_CONFIGURED', pick(lang, 'Outlook is not set up on this device, so there are no Outlook mail servers to check. If you use Outlook on another computer, ask from there; to set it up here, open an IT Support request. You can also ask: "check outlook for yourcompany.com"',
+      'এই ডিভাইসে Outlook সেটআপ করা নেই, তাই পরীক্ষা করার মতো Outlook মেইল সার্ভার নেই। অন্য কম্পিউটারে Outlook থাকলে সেখান থেকে জিজ্ঞাসা করুন; এখানে সেটআপ করতে আইটি সাপোর্ট অনুরোধ খুলুন। এভাবেও জিজ্ঞাসা করতে পারেন: "check outlook for yourcompany.com"'),
+    [pick(lang, 'Outlook: not found on this device', 'Outlook: এই ডিভাইসে পাওয়া যায়নি')]);
+  }
+  const client = outlookClients[config.client];
+  const clientLine = `${pick(lang, 'Outlook', 'Outlook')}: ${client}`;
+  // The note explains an assumed Exchange server, so it does not belong under another kind of account the employee picked.
+  const noteLine = config.note && (!picked || config.accounts.some(item => item.protocol === 'exchange')) ? [`${pick(lang, 'Note', 'নোট')}: ${config.note}`] : [];
+  const servers = report?.servers ?? [];
+  if (!report && config.accounts.length) {
+    return result('UNAVAILABLE', pick(lang, `I found ${client} on your device, but the mail server check could not run right now. Please try again in a minute.`,
+      `আপনার ডিভাইসে ${client} পাওয়া গেছে, কিন্তু এখন মেইল সার্ভার পরীক্ষা চালানো যায়নি। এক মিনিট পরে আবার চেষ্টা করুন।`), [clientLine, pick(lang, 'Result: not run', 'ফলাফল: চালানো হয়নি')]);
+  }
+  if (!report || !servers.length) {
+    // Outlook's own note goes in the report only, so it is not read twice.
+    return result('NO_SERVERS', pick(lang, `I found ${client} on your device, but I cannot see which mail servers it uses, so I did not test any. You can also ask: "check outlook for yourcompany.com"`,
+      `আপনার ডিভাইসে ${client} পাওয়া গেছে, কিন্তু কোন মেইল সার্ভার ব্যবহার করে তা দেখা যাচ্ছে না, তাই পরীক্ষা হয়নি। এভাবেও জিজ্ঞাসা করতে পারেন: "check outlook for yourcompany.com"`), [clientLine, ...noteLine]);
+  }
+  // Checked together with others: an account whose servers are only a DNS guess is named, not tested.
+  const untested = config.accounts.filter(isDomainOnlyAccount).filter(item => !servers.some(server => server.accounts.includes(item.label)))
+    .map(item => pick(lang, `${item.label}: not tested, Outlook does not record its servers. Pick it on its own to check it through DNS.`,
+      `${item.label}: পরীক্ষা হয়নি, Outlook এর সার্ভার রেকর্ড করে না। DNS দিয়ে পরীক্ষা করতে এটি আলাদা করে বেছে নিন।`));
+  const user = picked && config.accounts.length === 1 ? `${config.accounts[0]!.label} (${client})`.replace(') (', ', ') : client;
+  const reply = outlookServersAnswer(report, lang, {
+    intro: (incoming, outgoing) => pick(lang, `${user} uses incoming ${incoming} and outgoing ${outgoing}.`, `${user}: ইনকামিং ${incoming}, আউটগোয়িং ${outgoing}।`),
+    head: [clientLine, `${pick(lang, 'Accounts', 'অ্যাকাউন্ট')}: ${config.accounts.slice(0, OUTLOOK_MAX_ACCOUNTS).map(item => item.label).join(', ')}`], foot: [...untested, ...noteLine],
+  });
+  return { ...reply, answer: [reply.answer, ...untested].join(' ') };
+}
+
+const protocolNames: Record<OutlookMailAccount['protocol'], string> = { imap: 'IMAP', pop3: 'POP3', exchange: 'Exchange' };
+
+/** Asks which account to check, with one button per account. Nothing has been tested yet. */
+export function composeOutlookChooser(config: OutlookMailConfig, lang: Lang): Tier1Answer {
+  const { accounts } = config;
+  const server = (host: string | null, port: number | null) => host ? `${host}${port ? `:${port}` : ''}` : pick(lang, 'not recorded', 'জানা যায়নি');
+  const result = outlookResult(lang, null, 'CHOOSE_ACCOUNT', [
+    pick(lang, `I found ${accounts.length} ${chooserQuestion.en}`, `Outlook-এ ${accounts.length}টি ${chooserQuestion.bn}`),
+    ...accounts.map((item, index) => `${index + 1}. ${item.label}${isDomainOnlyAccount(item) ? '' : ` — ${protocolNames[item.protocol]}`}`)].join('\n'), [
+    `Outlook: ${outlookClients[config.client]}`,
+    ...accounts.map((item, index) => `${index + 1}. ${pick(lang, 'incoming', 'ইনকামিং')} ${server(item.incomingHost, item.incomingPort)} · ${pick(lang, 'outgoing', 'আউটগোয়িং')} ${server(item.outgoingHost, item.outgoingPort)}`),
+    pick(lang, 'Nothing has been tested yet.', 'এখনও কিছু পরীক্ষা করা হয়নি।')]);
+  return { ...result, quickChoices: [
+    ...accounts.map((item, index) => ({ label: item.label, prompt: `Check Outlook account ${index + 1}${accountDomain(item) ? ` (${accountDomain(item)})` : ''}` })),
+    { label: pick(lang, 'Check all', 'সবগুলো পরীক্ষা করুন'), prompt: 'Check all Outlook accounts' }] };
+}
+
+/** The verdict and the per-server lines, shared by the device's own servers and a named domain's. */
+function outlookServersAnswer(report: OutlookMailReport, lang: Lang, text: { intro: (incoming: string, outgoing: string) => string; head: string[]; foot: string[] }): Tier1Answer {
+  const { servers, source } = report;
+  // The mail host in DNS is only a guess at what Outlook uses: a closed port there is a lead, not a fault to send to IT.
+  const guessed = source?.provider === 'custom';
+  const names = (role: OutlookServerResult['role']) => servers.filter(item => item.role === role && item.status !== 'NOT_OFFERED').map(endpoint).join(', ') || pick(lang, 'not recorded', 'জানা যায়নি');
+  const failed = servers.filter(outlookServerFailed);
+  const faults = [...new Set(failed.map(item => outlookFault(item, lang)))].join('; ');
+  const internal = [...new Set(servers.filter(item => item.status === 'INTERNAL').map(item => item.host))].join(', ');
+  const sides = (role: OutlookServerResult['role']) => servers.filter(item => item.role === role);
+  const working = (role: OutlookServerResult['role']) => sides(role).length > 0 && sides(role).every(item => item.status === 'OK' || item.status === 'NOT_OFFERED');
+  const ask = guessed ? pick(lang, ` DNS only shows where mail for ${source.domain} is delivered, and Outlook may use a different server, so this does not prove a fault. Compare it with the server names in Outlook's account settings.`,
+    ` DNS শুধু দেখায় ${source.domain}-এর মেইল কোথায় যায়; Outlook অন্য সার্ভার ব্যবহার করতে পারে, তাই এটি দিয়ে সমস্যা প্রমাণ হয় না। Outlook-এর অ্যাকাউন্ট সেটিংসে সার্ভারের নাম মিলিয়ে দেখুন।`) : pick(lang, ' Please open an IT Support request with this result.', ' এই ফলাফলসহ আইটি সাপোর্ট অনুরোধ খুলুন।');
+  const both = sides('incoming').length > 0 && sides('outgoing').length > 0;
+  const verdict = {
+    HEALTHY: both ? pick(lang, 'Both the incoming and outgoing servers answer normally, so the servers and the path to them are not the problem. If mail is still stuck, check Outlook\'s Outbox and that Work Offline is off.',
+      'ইনকামিং ও আউটগোয়িং দুই সার্ভারই ঠিকমতো সাড়া দিচ্ছে, তাই সার্ভার বা পথের সমস্যা নয়। মেইল আটকে থাকলে Outlook-এর Outbox দেখুন এবং Work Offline বন্ধ আছে কিনা দেখুন।')
+      : pick(lang, 'The mail server answers normally, so the server and the path to it are not the problem.', 'মেইল সার্ভার ঠিকমতো সাড়া দিচ্ছে, তাই সার্ভার বা পথের সমস্যা নয়।'),
+    INCOMING_FAILED: pick(lang, `${guessed ? 'The incoming check failed' : 'Receiving mail is affected'}: ${faults}.${working('outgoing') ? ' Sending looks fine.' : ''}${ask}`, `${guessed ? 'ইনকামিং পরীক্ষা ব্যর্থ' : 'মেইল আসায় সমস্যা'}: ${faults}।${working('outgoing') ? ' মেইল পাঠানো ঠিক আছে।' : ''}${ask}`),
+    OUTGOING_FAILED: pick(lang, `${guessed ? 'The outgoing check failed' : 'Sending mail is affected'}: ${faults}.${working('incoming') ? ' Receiving looks fine.' : ''}${ask}`, `${guessed ? 'আউটগোয়িং পরীক্ষা ব্যর্থ' : 'মেইল পাঠানোয় সমস্যা'}: ${faults}।${working('incoming') ? ' মেইল আসা ঠিক আছে।' : ''}${ask}`),
+    BOTH_FAILED: pick(lang, `${guessed ? 'The incoming and outgoing checks both failed' : 'Both receiving and sending are affected'}: ${faults}.${ask}`, `${guessed ? 'ইনকামিং ও আউটগোয়িং দুই পরীক্ষাই ব্যর্থ' : 'মেইল আসা ও পাঠানো দুটোতেই সমস্যা'}: ${faults}।${ask}`),
+    SLOW: pick(lang, `The servers answer, but slowly (${servers.filter(item => item.status.endsWith('_SLOW')).map(endpoint).join(', ')}), so Outlook may lag.${ask}`,
+      `সার্ভার সাড়া দিচ্ছে, কিন্তু ধীরে (${servers.filter(item => item.status.endsWith('_SLOW')).map(endpoint).join(', ')}), তাই Outlook ধীর লাগতে পারে।${ask}`),
+    PARTLY_TESTED: pick(lang, 'The servers I could test answer normally, but not all of them could be tested.', 'যেসব সার্ভার পরীক্ষা করা গেছে সেগুলো ঠিক আছে, তবে সবগুলো পরীক্ষা করা যায়নি।'),
+    INTERNAL_ONLY: '',
+    NOT_TESTED: pick(lang, 'I could not test these servers from the AIIT server, so this does not tell whether they work. Use Verify in Terminal to test them from your computer.',
+      'AIIT সার্ভার থেকে এগুলো পরীক্ষা করা যায়নি, তাই কাজ করছে কিনা বলা যাচ্ছে না। Verify in Terminal দিয়ে নিজের কম্পিউটার থেকে পরীক্ষা করুন।'),
+    NO_SERVERS: '',
+  }[report.verdict];
+  const internalText = internal ? pick(lang, `${internal} is an internal company mail server, so I did not test it. It is only reachable from inside the office LAN or VPN; connect to one of them before using Outlook.`,
+    `${internal} কোম্পানির অভ্যন্তরীণ মেইল সার্ভার, তাই পরীক্ষা করিনি। এটি শুধু অফিস LAN বা VPN থেকে পাওয়া যায়; Outlook ব্যবহারের আগে যুক্ত হোন।`) : '';
+  const answer = [text.intro(names('incoming'), names('outgoing')), verdict, internalText].filter(Boolean).join(' ');
+  const serverLines = servers.map(item => outlookServerLine(item, lang));
+  const bad = failed.length > 0 || report.verdict === 'SLOW';
+  return outlookResult(lang, report, report.verdict, answer, [
+    ...text.head, pick(lang, 'Tested from: the AIIT server', 'যেখান থেকে পরীক্ষা: AIIT সার্ভার'),
+    ...serverLines, ...report.routes.map(item => outlookRouteLine(item, servers, lang)), ...text.foot,
+  ], { escalate: bad && !guessed, severity: bad ? 'MEDIUM' : 'LOW', confirmedFacts: servers.slice(0, 5).map(item => `${endpoint(item)}: ${item.status}`) });
+}
+
+const outlookProviders: Record<Exclude<OutlookDomainSource['provider'], 'custom'>, string> = { microsoft365: 'Microsoft 365', google: 'Google Workspace / Gmail' };
+
+/** The answer for a named domain. It always says the servers came from DNS, never from Outlook. */
+export function composeOutlookDomain(report: OutlookMailReport & { source: OutlookDomainSource }, lang: Lang): Tier1Answer {
+  const { domain, provider, mx } = report.source;
+  const found = [provider === 'custom' ? null : pick(lang, `detected ${outlookProviders[provider]}`, `${outlookProviders[provider]} শনাক্ত`),
+    mx ? `MX: ${mx}` : pick(lang, 'no MX record, the name itself was used', 'MX রেকর্ড নেই, নামটিই ব্যবহার হয়েছে')].filter(Boolean).join(' / ');
+  const checked = pick(lang, `Checked via DNS for ${domain} (${found})`, `${domain}-এর DNS দিয়ে পরীক্ষা করা হয়েছে (${found})`);
+  return outlookServersAnswer(report, lang, {
+    intro: (incoming, outgoing) => pick(lang, `${checked}, not read from your Outlook: incoming ${incoming} and outgoing ${outgoing}.`, `${checked}, আপনার Outlook থেকে পড়া নয়: ইনকামিং ${incoming}, আউটগোয়িং ${outgoing}।`),
+    head: [checked], foot: [],
+  });
+}
+
+/** The reply when a named domain cannot be checked. A refused name is not repeated, and there is no command to copy. */
+export function composeOutlookDomainRefusal(err: unknown, lang: Lang): Tier1Answer {
+  const code = err instanceof Tier1ProbeRefused ? err.code : 'PROBE_FAILED';
+  const answer = code === 'INVALID_HOSTNAME' || code === 'PRIVATE_ADDRESS'
+    ? pick(lang, 'AIIT only checks public mail domains, so I did not run this one. Internal names, local names and IP addresses are not allowed. Try your public mail domain, for example "check outlook for yourcompany.com".',
+      'AIIT শুধু পাবলিক মেইল ডোমেইন পরীক্ষা করে, তাই এটি চালানো হয়নি। অভ্যন্তরীণ নাম, লোকাল নাম ও IP ঠিকানা অনুমোদিত নয়। পাবলিক মেইল ডোমেইন দিন, যেমন "check outlook for yourcompany.com"।')
+    : code === 'UNRESOLVED'
+      ? pick(lang, 'I found no mail server and no address for that domain in DNS, so there was nothing to test. Check the spelling and ask again.', 'DNS-এ ওই ডোমেইনের কোনো মেইল সার্ভার বা ঠিকানা নেই, তাই পরীক্ষা করা যায়নি। বানান দেখে আবার জিজ্ঞাসা করুন।')
+      : code === 'NO_MAIL_SERVICE'
+        ? pick(lang, 'That domain says in DNS that it does not accept email, so there is no mail server to test. Check that it is the domain in your email address.', 'DNS অনুযায়ী ওই ডোমেইন ইমেইল নেয় না, তাই পরীক্ষা করার মতো মেইল সার্ভার নেই। এটি আপনার ইমেইলের ডোমেইন কিনা দেখুন।')
+        : pick(lang, 'I could not look up that domain\'s mail servers right now. Please try again in a minute.', 'এই মুহূর্তে ওই ডোমেইনের মেইল সার্ভার খোঁজা যায়নি। এক মিনিট পরে আবার চেষ্টা করুন।');
+  return outlookResult(lang, null, 'REFUSED', answer, [pick(lang, `Result: not run (${code})`, `ফলাফল: চালানো হয়নি (${code})`)]);
 }

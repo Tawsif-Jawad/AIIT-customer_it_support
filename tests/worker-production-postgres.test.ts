@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { PrismaClient } from '@prisma/client';
-import { storageMode } from '../apps/api/src/postgres-runtime.ts';
 import { NotificationWorker } from '../apps/worker/src/notification-worker.ts';
 import { connectWorkerPostgres } from '../apps/worker/src/postgres-config.ts';
 
@@ -9,7 +8,7 @@ const db = 'postgresql://worker:synthetic-fixture@10.20.30.40:5432/aiit';
 const tls = 'sslmode=require&sslaccept=strict';
 const production = { NODE_ENV: 'production', STORAGE_MODE: 'postgres', MAIL_PROVIDER: 'disabled', DATABASE_URL: `${db}?${tls}` };
 
-test('production worker connects only with validated TLS PostgreSQL configuration and preserves the API guard', async () => {
+test('production worker connects only with validated TLS PostgreSQL configuration', async () => {
   const connected: string[] = [];
   const client = {} as PrismaClient;
   const connect = async (url: URL) => { connected.push(url.href); return client; };
@@ -39,7 +38,6 @@ test('production worker connects only with validated TLS PostgreSQL configuratio
     assert.throws(() => connectWorkerPostgres({ ...production, ...overrides }, connect), code);
   }
   assert.equal(connected.length, 2, 'rejected configurations must never reach the connector');
-  assert.throws(() => storageMode(production), /POSTGRES_REQUIRES_DEVELOPMENT_OR_TEST/);
 });
 
 test('worker with mail disabled checks SLA and leaves notification delivery jobs unclaimed', async () => {

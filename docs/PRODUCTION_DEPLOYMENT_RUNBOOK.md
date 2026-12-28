@@ -4,6 +4,8 @@ This runbook deploys the hardened AIIT v1.0 stack (`ingress`, `web`, `api`, `oll
 
 > **Scope note:** Corporate pilot authorization remains separately gated on Windows 11 hardware validation, Apple Developer ID `.pkg` signing/notarization, an external backup/restore drill, and approved corporate IdP/SMTP credentials.
 
+> **Open before a real go-live:** corporate sign-in is still locked to test identity providers. `readEnterpriseSettings` accepts only loopback addresses and refuses `OIDC_CLIENT_SECRET`, so with a corporate `OIDC_ISSUER_URL` this stack does not let anyone sign in. `dev_oidc` must never be used instead: it signs in anyone who types a known email address. Lifting that lock, real SMTP, and the first roles, business units and users of an empty PostgreSQL database each need the owner's decision.
+
 ---
 
 ## 1. Server Prerequisites
@@ -34,16 +36,7 @@ This runbook deploys the hardened AIIT v1.0 stack (`ingress`, `web`, `api`, `oll
    - Bind `AIIT_API_IMAGE`, `AIIT_WEB_IMAGE`, and `AIIT_WORKER_IMAGE` to the exact scanned digests from the release `aiit-production-image-evidence` artifact (0 Critical / 0 High under Grype).
    - Generate two distinct 64-character URL-safe tokens for `WEB_PROXY_TOKEN` and `WEB_API_PROXY_TOKEN`.
    - Use a dedicated non-fixture PostgreSQL role (never `postgres` or `aiit_test`) and keep `sslmode=require&sslaccept=strict&sslcert=/run/certs/postgres-ca.pem` on `WORKER_DATABASE_URL`.
-3. Create `infra/production/Caddyfile` to terminate HTTPS and inject the authenticated ingress token:
-   ```caddyfile
-   {$APP_PUBLIC_HOST} {
-     tls /run/certs/tls.crt /run/certs/tls.key
-     reverse_proxy 127.0.0.1:3000 {
-       header_up x-aiit-ingress-token {$WEB_PROXY_TOKEN}
-       header_up X-Forwarded-For {remote_host}
-     }
-   }
-   ```
+3. Put the server certificate and key in `infra/production/certs/ingress/` as `tls.crt` and `tls.key`. The included `infra/production/Caddyfile` terminates HTTPS with them and adds the authenticated ingress token.
 
 ---
 
@@ -77,14 +70,18 @@ docker compose \
 
 ---
 
-## 4. Apply Prisma Database Migrations
+## 4. Database Migrations
 
-Run Prisma migrations against the TLS-enabled PostgreSQL database using the explicit workspace schema path:
+The one-shot `migrate` service applies new migrations over verified TLS on every `up`, before the API and worker start. PostgreSQL has no published port, so `prisma migrate deploy` from the host cannot reach it. The service records migrations in the same table and format as Prisma. After a failed migration it stops and names it, and the API and worker do not start:
 
 ```bash
-DATABASE_URL="$WORKER_DATABASE_URL" \
-  npx prisma migrate deploy --schema apps/api/prisma/schema.prisma
+docker compose \
+  --env-file infra/production/.env.production \
+  -f infra/production/docker-compose.prod.yml \
+  logs migrate
 ```
+
+To let the API use PostgreSQL as well, set `API_STORAGE_MODE=postgres` in `.env.production` and run `up -d` again. The JSON data is not copied over by this switch.
 
 Verify worker startup logs confirm `WORKER_READY` (and zero `WORKER_STARTUP_FAILED` events):
 

@@ -29,6 +29,7 @@ export * from './cpu-collector.ts';
 export * from './memory-collector.ts';
 export * from './storage-collector.ts';
 export * from './network-collector.ts';
+export * from './outlook-collector.ts';
 export * from './service-collector.ts';
 export * from './offline-buffer.ts';
 
@@ -142,6 +143,7 @@ export function telemetryCollectorConfigFromEnv(env: NodeJS.ProcessEnv = process
     ...(env.AIIT_TELEMETRY_GATEWAY_TARGET ? { gatewayTargetOverride: env.AIIT_TELEMETRY_GATEWAY_TARGET.trim() } : {}),
     ...(env.AIIT_TELEMETRY_DNS_QUERY_HOST ? { dnsQueryHost: env.AIIT_TELEMETRY_DNS_QUERY_HOST.trim() } : {}),
     ...(env.AIIT_TELEMETRY_EXTERNAL_PING_TARGET ? { externalPingTarget: env.AIIT_TELEMETRY_EXTERNAL_PING_TARGET.trim() } : {}),
+    ...(env.AIIT_WIFI_SCAN_FILE?.trim() ? { wifiScanFile: env.AIIT_WIFI_SCAN_FILE.trim() } : {}),
   };
 }
 

@@ -39,7 +39,19 @@ const children: ChildProcess[] = [
   spawn(process.execPath, ['apps/api/src/main.ts'], { env, stdio: 'inherit' }),
   spawn(process.execPath, ['apps/web/src/server.ts'], { env, stdio: 'inherit' }),
 ];
-const stop = () => { for (const child of children) if (child.exitCode === null) child.kill('SIGTERM'); };
+let stopping = false;
+const stop = () => { stopping = true; for (const child of children) if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM'); };
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);
-for (const child of children) child.on('exit', code => { if (code) { process.exitCode = code; stop(); } });
+// The API and the web app only work together: when one ends for any reason, also by a signal, the other is stopped too, so
+// that a restart (or the launcher's check) finds a stopped server and never half of one.
+children.forEach((child, index) => {
+  const name = index ? 'web app' : 'API';
+  child.on('error', error => { console.error(`The AIIT ${name} could not start: ${error.message}`); process.exitCode = 1; stop(); });
+  child.on('exit', (code, signal) => {
+    if (stopping) return;
+    process.exitCode = code || 1;
+    console.error(`The AIIT ${name} stopped (${signal ?? `exit code ${code}`}); stopping the rest. The reason is in the lines above.`);
+    stop();
+  });
+});

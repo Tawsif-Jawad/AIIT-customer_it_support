@@ -196,7 +196,8 @@ test('detectDeviceMetricFocus routes pure reading questions to telemetry and adv
 test('Ask AIIT labels live telemetry answers instead of calling them general guidance', async () => {
   const { readFileSync } = await import('node:fs');
   const js = readFileSync('apps/web/public/assistant.js', 'utf8');
-  assert.match(js, /telemetry: reply\.intent === 'DEVICE_STATUS' \|\| runtime\.provider === 'device-telemetry'/);
+  // Only a reply that carries a reading: an offline or unpinned device is never labelled "live".
+  assert.match(js, /telemetry: \(reply\.intent === 'DEVICE_STATUS' \|\| runtime\.provider === 'device-telemetry'\)/);
   const branch = js.slice(js.indexOf('} else if (ai.telemetry) {'), js.indexOf('} else if (ai.abstained) {'));
   assert.match(branch, /Live reading from your device\\'s signed telemetry\./);
   assert.match(branch, /আপনার ডিভাইসের লাইভ স্বাক্ষরিত টেলিমেট্রি থেকে প্রাপ্ত তথ্য।/);

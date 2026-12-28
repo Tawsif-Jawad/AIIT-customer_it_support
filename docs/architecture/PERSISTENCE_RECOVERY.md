@@ -12,11 +12,15 @@ The standalone JSON worker exits 1 before opening a dataset. API-local notificat
 
 Validation covers all 13 collection shapes, required core text fields, creation timestamps, duplicate IDs/ticket numbers, user role/SBU references, ticket requester/category/SBU references, child ticket references, lifecycle enums and persisted session shape. It is not exhaustive field-by-field validation or an importer conflict/reference ledger; expand it before migration acceptance. Existing incompatible data fails closed and must be reviewed, never auto-deleted. Existing records/configuration were not rewritten by this work.
 
+## Abandoned leases clear themselves
+
+A lease left by a crash no longer needs an operator. The next writer removes it only when its owner is proven gone; a living writer's lease is never taken. See `apps/api/src/store.ts` and `tests/store-lease.test.ts`. The procedure below is for a dataset that is damaged, or for a lease that is still refused.
+
 ## Controlled recovery procedure
 
 1. Stop every API/worker using the exact dataset. Ensure no writer remains, including another process/host. JSON sharing over network filesystems, symlink/path aliases and untrusted local directory users is unsupported.
 2. Copy source, any abandoned temp file and lock metadata into access-restricted recovery storage. Calculate hashes. Do not log source records/tokens or publish backups.
-3. Determine whether the lock owner is dead; PID alone is insufficient because PIDs can be reused. Never automatically expire/steal a lock. Only after proving no writer is alive may the operator remove the abandoned `.lock`.
+3. Determine whether the lock owner is dead; PID alone is insufficient because PIDs can be reused. Only after proving no writer is alive may the operator remove the abandoned `.lock`.
 4. Validate the preserved authoritative source with `node scripts/validate-json-migration.ts EXPLICIT_BACKUP_PATH`. If invalid, compare a verified backup and abandoned temp file offline. Do not merge/replace automatically.
 5. Restore a chosen verified backup to a NEW disposable path and exercise read/count/reference checks and ticket workflows. Record any lost interval and obtain data-owner review before replacing an operational dataset.
 6. Resume a single API owner, verify counts, sessions/authorization and a synthetic request. A stale direct store must be reconstructed and its whole operation retried; never force-persist stale memory.
@@ -25,4 +29,4 @@ Tests prove synthetic restart, failure rollback and cross-process exclusion. No 
 
 ## Final Day 2 executed recovery additions
 
-`tests/integrity.test.ts` now injects a partial temporary write, kills a writer with SIGKILL while holding an uncommitted transaction, proves original bytes survive, verifies orphaned-lease denial, waits for child termination before removing only the disposable fixture lease, and reconstructs the store. A separate fixture backup/copy/restore verifies exact checksum/count/reference equality. Full source record schemas now enforce declared field types and nested structures; unknown metadata is preserved. Read-only preflight of the existing operational dataset passed without modifying it. No operational backup replacement, automatic abandoned-lock stealing, power-loss certification or multi-host JSON support is claimed.
+`tests/integrity.test.ts` now injects a partial temporary write, kills a writer with SIGKILL while holding an uncommitted transaction, proves original bytes survive, verifies orphaned-lease recovery, waits for child termination before removing only the disposable fixture lease, and reconstructs the store. A separate fixture backup/copy/restore verifies exact checksum/count/reference equality. Full source record schemas now enforce declared field types and nested structures; unknown metadata is preserved. Read-only preflight of the existing operational dataset passed without modifying it. No operational backup replacement, power-loss certification or multi-host JSON support is claimed.

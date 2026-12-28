@@ -3,6 +3,7 @@ import type { SyntheticUnlockFixture } from '../../../packages/shared/src/synthe
 import type { SyntheticNetworkFixture } from '../../../packages/shared/src/synthetic-network.ts';
 import { AutomationRepository } from './automation-repository.ts';
 import type { PrismaClient } from '@prisma/client';
+import { productionPostgresUrl } from './production-postgres.ts';
 import { disposablePostgresUrl } from '../../../packages/shared/src/isolation.ts';
 import { createServer } from './app.ts';
 
@@ -42,14 +43,16 @@ export function storageMode(env = process.env): 'json' | 'postgres' {
   const mode = env.STORAGE_MODE;
   if (!mode || mode === 'auto' || mode === 'json') return 'json';
   if (mode !== 'postgres') throw new Error('INVALID_STORAGE_MODE');
-  if (env.NODE_ENV !== 'test' && env.NODE_ENV !== 'development') {
-    throw new Error('POSTGRES_REQUIRES_DEVELOPMENT_OR_TEST');
+  if (!['test', 'development', 'production'].includes(env.NODE_ENV ?? '')) {
+    throw new Error('POSTGRES_REQUIRES_NODE_ENV');
   }
   return 'postgres';
 }
 
-export async function connectPostgres(env = process.env): Promise<PrismaClient> {
+export async function connectPostgres(env = process.env, connect = connectPostgresWithRuntimeChecks): Promise<PrismaClient> {
   if (storageMode(env) !== 'postgres') throw new Error('POSTGRES_OPT_IN_REQUIRED');
+  // Production: verified TLS to a private destination only. Development and test: disposable local databases only.
+  if (env.NODE_ENV === 'production') return connect(productionPostgresUrl(env.DATABASE_URL, env.API_POSTGRES_ALLOWED_HOST));
   if (env.MAIL_PROVIDER && env.MAIL_PROVIDER !== 'mock') throw new Error('MOCK_MAIL_REQUIRED');
   let url: URL;
   try { url = new URL(env.DATABASE_URL || ''); }
@@ -58,7 +61,7 @@ export async function connectPostgres(env = process.env): Promise<PrismaClient> 
     throw new Error('INVALID_POSTGRES_DATABASE_URL');
   }
   if (!disposablePostgresUrl(url)) throw new Error('POSTGRES_DESTINATION_DENIED');
-  return connectPostgresWithRuntimeChecks(url);
+  return connect(url);
 }
 
 /** Connect after the caller validates its deployment-specific destination and credentials. */
@@ -79,11 +82,19 @@ export async function connectPostgresWithRuntimeChecks(url: URL): Promise<Prisma
         WHERE tgrelid = '"Ticket"'::regclass
           AND tgname = 'advance_ticket_floor'
           AND tgenabled IN ('O', 'A')
+      ) AND EXISTS (
+        SELECT 1 FROM pg_trigger
+        WHERE tgrelid = '"ManagedDevice"'::regclass
+          AND tgname = 'revoke_device_launch_sessions'
+          AND tgenabled IN ('O', 'A')
       ) AS enabled`;
     if (!guard?.enabled) throw new Error('POSTGRES_RUNTIME_GUARDS_REQUIRED');
     await client.ticketCounter.findUniqueOrThrow({ where: { id: 'tickets' } });
     await client.$queryRaw`SELECT 1 FROM "AbuseBucket" LIMIT 1`;
     await client.$queryRaw`SELECT 1 FROM "OidcLoginFlow" LIMIT 1`;
+    // The newest migrations: without them sign-in from a device, auto-join and Server Ops fail later, one request at a time.
+    await client.$queryRaw`SELECT s."activeDeviceId", u."autoJoinPending", d."approvalStatus" FROM "AuthSession" s, "User" u, "ManagedDevice" d LIMIT 0`;
+    await client.$queryRaw`SELECT 1 FROM "InfraOperation" LIMIT 1`;
     return client;
   } catch {
     await client.$disconnect();

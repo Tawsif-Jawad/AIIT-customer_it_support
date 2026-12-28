@@ -6,6 +6,8 @@
 
 import type { RoleName } from './index.ts';
 
+import type { DeviceIdentityFields } from './device-identity.ts';
+import type { OutlookMailConfig } from './outlook-mail.ts';
 import type { DeviceRootCauseSnapshot, RootCauseDetails } from './root-cause-telemetry.ts';
 
 export type SupportedPlatform = 'windows' | 'linux' | 'macos';
@@ -92,7 +94,8 @@ export interface EndpointStorageHealth {
   incident: { id: string; openedAt: string; recoveredAt: string | null; investigation?: StorageInvestigation } | null;
 }
 
-export interface DeviceCapability {
+/** The identity fields (machineName, hardwareModel, osName) are optional: older agents do not send them. */
+export interface DeviceCapability extends DeviceIdentityFields {
   storageHealth?: EndpointStorageHealth;
   endpointHealth?: EndpointMultiSignalHealthState;
   telemetryProtocolVersion?: '1.0';
@@ -130,6 +133,8 @@ export interface ManagedDevice {
   revokedAt: string | null;
   revokedReason: string | null;
   emergencyStopped: boolean;
+  /** PENDING: joined by itself (plug-and-play) and waiting for the CTO. Absent on older records, which count as APPROVED. */
+  approvalStatus?: 'PENDING' | 'APPROVED';
   createdAt: string;
   updatedAt: string;
 }
@@ -564,7 +569,25 @@ export interface StorageHealthSignal {
   criticalMount: string | null;
 }
 
+/** One nearby Wi-Fi network (read-only scan). BSSID / MAC addresses are never part of it. */
+export interface NearbyWifiNetwork {
+  /** Network name, or `<redacted>` when macOS hides it. */
+  ssid: string;
+  signalDbm: number;
+  signalPercent: number;
+  band: '2.4 GHz' | '5 GHz' | '6 GHz' | 'unknown';
+  channel: number | null;
+  security: string;
+  /** True only for WPA / WPA2 / WPA3. Open, WEP and anything unrecognised is false. */
+  secured: boolean;
+  connected: boolean;
+}
+
 export interface NetworkHealthSignal {
+  /** Strongest nearby Wi-Fi networks (at most 10, auto mode only); absent when the scan could not run. */
+  nearbyWifi?: NearbyWifiNetwork[];
+  /** Outlook's configured mail servers (auto mode only, owner-only); absent when they could not be read. */
+  outlookMail?: OutlookMailConfig;
   interfaceType?: NonNullable<RootCauseDetails['networkSummary']>['interfaceType'];
   gatewayPacketLossPercent?: number | null;
   /** Tier 1 root-cause extras (auto mode only): mean absolute difference between consecutive gateway pings. */

@@ -4,6 +4,10 @@ let cachedEmployeeAssets = [];
 
 const workspaceNav = document.getElementById('workspace-navigation');
 const navigationGroups = [...workspaceNav.querySelectorAll('.nav-group')];
+// On a wide screen the groups are sections of the left rail, and a click elsewhere leaves an open one alone.
+// On a narrow screen they are popovers from the top strip, and a click elsewhere closes them.
+const railLayout = matchMedia('(min-width: 1024px)');
+const inNavigationRail = () => railLayout.matches && !document.body.classList.contains('aiit-embed');
 
 const HOME_TOPICS = ['wifi', 'email', 'computer', 'printer', 'password', 'equipment'];
 
@@ -164,7 +168,8 @@ function applyTranslationsAndRoleChrome() {
     csrfToken = '';
     sessionEpoch++;
     currentUser = null;
-    await initAuth();
+    resetPrivateViews(); // The next person at this computer must not find anything from this account in the page.
+    await initAuth().catch(error => showFeedback(error.message, 'error'));
   };
 
   // Role-tailored heading & navigation labels
@@ -249,7 +254,7 @@ function renderEmployeeOrCustomerHome(summary) {
   heroBox.innerHTML =
     '<section class="guided-home" aria-labelledby="home-welcome">' +
       '<div class="home-hero">' +
-        supportGraphic('assistant', 'assistant-orb home-orb') +
+        '<span class="home-orb home-mark" aria-hidden="true"><svg viewBox="0 0 32 32" focusable="false"><rect width="32" height="32" rx="3" fill="#462ba6"/><path d="M18 7h-4L7 25h4.2z" fill="#fff"/><path d="M18 7 25 25h-4.2L16 12.6z" fill="#a99bec"/><path d="M10.4 21.4h10.9l-1.25-3.3h-8.4z" fill="#fff"/></svg></span>' +
         '<h2 id="home-welcome">' + escapeHtml(mod.t('homeWelcome')) + '</h2>' +
         '<p>' + escapeHtml(mod.t('homeWelcomeHint')) + '</p>' +
         '<form id="quick-help-form" class="quick-help-row composer">' +
@@ -857,7 +862,7 @@ function renderRichTicketDetail(detail) {
         '<div><strong>' + escapeHtml(mod.t('whoNeedsHelp')) + ':</strong><br>' + escapeHtml(t.requesterName) + ' (' + escapeHtml(t.requesterEmail || t.sbuCode) + ')</div>' +
         '<div><strong>' + escapeHtml(mod.t('urgencyHeader')) + ':</strong><br>' + escapeHtml(sevLabel) + (t.slaBreached ? ' · <span class="badge badge-cto">Taking Longer Than Target</span>' : '') + '</div>' +
         '<div><strong>' + escapeHtml(mod.t('waitingTimeLabel')) + ':</strong><br>' + escapeHtml(waitText) + '</div>' +
-        '<div><strong>' + escapeHtml(isBn ? 'অনুমোদন প্রয়োজন?' : 'Approval Required?') + ':</strong><br><span class="badge ' + (hasPendingApproval ? 'badge-it' : 'badge-resolved') + '">' +
+        '<div><strong>' + escapeHtml(isBn ? 'অনুমোদন প্রয়োজন?' : 'Approval Required?') + ':</strong><br><span class="badge ' + (hasPendingApproval ? 'badge-it live-dot live-dot-pending' : 'badge-resolved') + '">' +
           escapeHtml(hasPendingApproval ? mod.t('approvalNeededBadge') : mod.t('noApprovalNeededBadge')) + '</span></div>' +
         '<div style="grid-column:1/-1;"><strong>' + escapeHtml(mod.t('itNextStepTitle')) + ':</strong> ' + escapeHtml(nextItAction) + '</div>' +
       '</div>';
@@ -866,7 +871,7 @@ function renderRichTicketDetail(detail) {
   const assignment = detail.assignment;
   const assignmentForm =
     assignment && assignment.candidates.length
-      ? '<form id="ticket-assignment-form" style="margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:8px;background:#faf9fc;">' +
+      ? '<form id="ticket-assignment-form" style="margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:8px;background:var(--x-surface-2);">' +
         '<div class="form-group"><label for="assignment-assignee">Assign to IT administrator</label>' +
         '<select id="assignment-assignee" required><option value="">Select an administrator</option>' +
         assignment.candidates
@@ -962,7 +967,7 @@ function renderRichTicketDetail(detail) {
           : 'This is guidance from AIIT. Nothing on your device was changed by giving this advice.') + '</p>')
       : '') +
     (t.escalationReason
-      ? '<div class="alert-success" style="background:#f5f2fc;border-color:#d8cef0;color:#3f2d6d;"><strong>' +
+      ? '<div class="alert-success" ><strong>' +
         (isBn ? 'হস্তান্তরের কারণ: ' : 'Why IT Support is handling this: ') +
         '</strong>' +
         escapeHtml(t.escalationReason) +
@@ -1249,6 +1254,7 @@ function onWorkspaceTab(name) {
     group.open = false;
   }
   updateWorkspaceBreadcrumb(name);
+  window.aiitMotion?.tab(name);
   if (name === 'assistant') window.aiitAssistant?.open();
   if (name === 'notifications') loadNotifications();
   if (name === 'sla') loadSlaStatus();
@@ -1812,7 +1818,7 @@ async function renderRichCtoDashboard() {
           '</div><div class="metric-value">' + attribution[key] + '</div></div>').join('') : '') +
       '</div>' +
       (sbuEntries.length
-        ? '<div class="card" style="background:#faf9fc;"><h3>' + (isBn ? 'বিভাগভিত্তিক (SBU) অনুরোধের সংখ্যা' : 'Requests by Office Division (SBU)') + '</h3>' +
+        ? '<div class="card" style="background:var(--x-surface-2);"><h3>' + (isBn ? 'বিভাগভিত্তিক (SBU) অনুরোধের সংখ্যা' : 'Requests by Office Division (SBU)') + '</h3>' +
           '<div class="queue-pills" style="margin-top:10px;">' +
           sbuEntries.map(([code, cnt]) => '<span class="badge badge-status">' + escapeHtml(code + ': ' + cnt) + '</span>').join('') +
           '</div></div>'
@@ -1923,7 +1929,7 @@ function renderTicketExtras(detail) {
     const diagnostics = document.createElement('section');
     diagnostics.className = 'card';
     diagnostics.style.marginTop = '16px';
-    diagnostics.style.background = '#faf9fc';
+    diagnostics.style.background = 'var(--x-surface-2)';
     const outlook = run.runbookId === 'synthetic.outlook.configuration.guidance';
     const mailbox = run.runbookId === 'synthetic.mailbox.provision';
     const unlock = run.runbookId === 'synthetic.ad.account.unlock';
@@ -2284,6 +2290,7 @@ for (const group of navigationGroups) {
 }
 
 document.addEventListener('click', event => {
+  if (inNavigationRail()) return;
   if (!workspaceNav.contains(event.target)) navigationGroups.forEach(group => { group.open = false; });
 });
 document.addEventListener('keydown', event => {
@@ -2303,6 +2310,12 @@ function resetPrivateViews() {
   window.aiitAssistant?.reset();
   window.aiitTerminal?.reset();
   window.aiitInsights?.reset();
+  window.aiitUserAccess?.reset();
+  window.aiitInfra?.reset();
+  window.aiitKbManage?.reset();
+  kbManageAccount = null;
+  const pendingNotice = document.getElementById('pending-approval-notice');
+  if (pendingNotice) pendingNotice.hidden = true;
   currentTickets = [];
   selectedTicketId = null;
   ticketPage = 1;
@@ -2325,6 +2338,8 @@ function resetPrivateViews() {
     'cto-escalation-container',
     'cto-executive-summary',
     'audit-logs-container',
+    'sla-status-container',
+    'reports-container',
     'connector-health-box',
     'assistant-context',
     'ticket-service-fields',

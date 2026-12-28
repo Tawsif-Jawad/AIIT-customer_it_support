@@ -120,24 +120,101 @@ test('a vague message gets one clarifying question before any request is sent', 
   await expect(page.locator('.ask-message.ask-ai')).toHaveCount(2);
 });
 
-test('Ask AIIT unavailable falls back to the request flow; credentials are never sent', async ({ page }) => {
+test('Ask AIIT failure: one bubble, the reason and Retry; nothing becomes a request by itself; credentials are never sent', async ({ page }) => {
   await signIn(page);
   await page.click('button[data-tab="assistant"]');
-  let asks = 0;
-  await page.route('**/api/ai/ask', route => { asks++; return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { message: 'Unavailable' } }) }); });
+  const asks: { message: string; history: unknown[] }[] = [];
+  let outcome: { status: number; body: unknown } | 'offline' | 'real' = { status: 503, body: { error: { code: 'PERSISTENCE_FAILURE', message: 'Unavailable' } } };
+  await page.route('**/api/ai/ask', route => {
+    asks.push(route.request().postDataJSON());
+    if (outcome === 'real') return route.continue();
+    if (outcome === 'offline') return route.abort('internetdisconnected');
+    return route.fulfill({ status: outcome.status, contentType: 'application/json', body: JSON.stringify(outcome.body) });
+  });
+  const users = page.locator('.ask-message.ask-user'), failure = page.locator('.ask-error'), retry = page.getByRole('button', { name: 'Retry', exact: true });
   await page.fill('#assistant-input', 'My password is Hunter22 and Outlook fails');
   await page.press('#assistant-input', 'Enter');
   await expect(page.locator('#assistant-feedback')).toContainText('remove passwords');
-  expect(asks).toBe(0);
+  expect(asks).toHaveLength(0);
   await page.reload();
   await expect(page.locator('#workspace-section')).toBeVisible();
   await page.click('button[data-tab="assistant"]');
   await expect(page.locator('#assistant-input')).toHaveValue('');
+
   await page.fill('#assistant-input', 'Outlook cannot send email from my laptop');
   await page.press('#assistant-input', 'Enter');
-  await expect(page.locator('#assistant-feedback')).toContainText('AI guidance is unavailable right now');
-  await expect(page.getByRole('button', { name: 'Mac', exact: true })).toBeVisible();
-  expect(asks).toBe(1);
+  await expect(failure).toContainText('AIIT could not answer this question');
+  await expect(failure).toContainText('temporarily unavailable');
+  await expect(page.getByRole('button', { name: 'Mac', exact: true })).toHaveCount(0);
+
+  for (const [next, text] of [
+    [{ status: 403, body: { error: { code: 'ORIGIN_DENIED', message: 'A verified same-origin request is required.' } } }, 'address AIIT does not accept'],
+    [{ status: 403, body: { error: { code: 'DEVICE_PENDING_APPROVAL', message: 'Pending' } } }, 'waiting for IT approval'],
+    [{ status: 429, body: { error: { code: 'RATE_LIMIT_EXCEEDED', message: 'Too many requests' } } }, 'wait a few seconds'],
+    ['offline', 'temporarily unreachable'],
+    [{ status: 200, body: { unexpected: true } }, 'temporarily unreachable'],
+  ] as const) {
+    outcome = next as typeof outcome;
+    await retry.click();
+    await expect(failure).toContainText(text);
+    await expect(failure).not.toContainText("don't have permission");
+    await expect(users).toHaveCount(1);
+  }
+  // A reload keeps the unanswered question and its Retry.
+  await page.reload();
+  await expect(page.locator('#workspace-section')).toBeVisible();
+  await page.click('button[data-tab="assistant"]');
+  await expect(failure).toBeVisible();
+  // Asking something else leaves the failed question out of what the model is told.
+  await page.fill('#assistant-input', 'The office printer shows a paper jam');
+  outcome = 'real';
+  await page.press('#assistant-input', 'Enter');
+  await expect(page.locator('.ask-message.ask-ai')).toHaveCount(1);
+  expect(asks.at(-1)!.history).toEqual([]);
+  await expect(failure).toHaveCount(0);
+});
+
+test('Ask AIIT Retry answers in place, and IT Support can be chosen instead', async ({ page }) => {
+  await signIn(page);
+  await page.click('button[data-tab="assistant"]');
+  let fail = true;
+  await page.route('**/api/ai/ask', route => fail ? route.abort() : route.continue());
+  await page.fill('#assistant-input', 'Outlook is not connecting to mail on my laptop');
+  await page.press('#assistant-input', 'Enter');
+  await expect(page.locator('.ask-error')).toBeVisible();
+  fail = false;
+  await page.getByRole('button', { name: 'Retry', exact: true }).dblclick();
+  await expect(page.locator('.ask-message.ask-ai')).toHaveCount(1);
+  await expect(page.locator('.ask-message.ask-user')).toHaveCount(1);
+  await expect(page.locator('.ask-error')).toHaveCount(0);
+  await expect(page.locator('.is-unanswered')).toHaveCount(0);
+  fail = true;
+  await page.fill('#assistant-input', 'Outlook still cannot send email from my laptop');
+  await page.press('#assistant-input', 'Enter');
+  await page.locator('.ask-error').getByRole('button', { name: 'Open an IT Support request', exact: true }).click();
+  await expect(page.locator('.ask-error')).toHaveCount(0);
+  await expect(page.locator('#assistant-messages')).toContainText('Which device, app, or piece of equipment needs help?');
+});
+
+test('an expired session explains itself on the sign-in page and keeps the question for the same person', async ({ page, context }) => {
+  await signIn(page);
+  await page.click('button[data-tab="assistant"]');
+  await context.clearCookies();
+  await page.fill('#assistant-input', 'Why is my laptop so slow today?');
+  await page.press('#assistant-input', 'Enter');
+  await expect(page.locator('#login-section')).toBeVisible();
+  await expect(page.locator('#global-feedback')).toContainText('signed out');
+  await page.waitForTimeout(7500);
+  await expect(page.locator('#global-feedback')).toContainText('signed out');
+  await signIn(page, 'customer@example.test');
+  await expect(page.locator('#global-feedback')).toBeEmpty();
+  await page.click('button[data-tab="assistant"]');
+  await expect(page.locator('#assistant-input')).toHaveValue('');
+  await page.click('#logout-btn');
+  await expect(page.locator('#login-section')).toBeVisible();
+  await signIn(page);
+  await page.click('button[data-tab="assistant"]');
+  await expect(page.locator('#assistant-input')).toHaveValue('Why is my laptop so slow today?');
 });
 
 test('a slow AI reply from a signed-out session never appears for the next account', async ({ page }) => {
@@ -171,7 +248,7 @@ test('Bangla conversation and reduced motion', async ({ page }) => {
   expect(await topic.evaluate(el => getComputedStyle(el).transitionDuration)).toBe('0s');
   expect(await page.locator('.home-orb').evaluate(el => getComputedStyle(el).animationName)).toBe('none');
   await page.click('button[data-tab="assistant"]');
-  await page.fill('#assistant-input', 'ইন্টারনেট কাজ করছে না');
+  await page.fill('#assistant-input', 'আমার Outlook ইমেইল সংযোগ হচ্ছে না');
   await page.press('#assistant-input', 'Enter');
   const answer = page.locator('.ask-message.ask-ai').first();
   await expect(answer).toContainText('অনুমোদিত নির্দেশিকা থেকে');
@@ -257,7 +334,9 @@ test('device status question is answered plainly without the ticket intake quest
   await page.fill('#quick-help-input', 'Please check my device status');
   await page.press('#quick-help-input', 'Enter');
   const answer = page.locator('.ask-message.ask-ai').last();
-  await expect(answer).toContainText('No device is enrolled for you yet');
+  await expect(answer).toContainText(/online in AIIT yet|No device is enrolled for you yet/);
+  // Nothing was measured, so nothing may claim a live reading.
+  await expect(answer).not.toContainText('Live reading');
   await expect(page.locator('#assistant-messages')).not.toContainText('Which device, app, or piece of equipment needs help?');
   await page.getByRole('button', { name: 'Ask another question', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Open an IT Support request', exact: true })).toHaveCount(0);
@@ -357,4 +436,39 @@ test('a device reading shows a Verify in Terminal drawer with a read-only comman
   await drawer.getByRole('button', { name: 'Copy command' }).click();
   await expect(drawer.getByRole('button', { name: 'Copied' })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(command + '<img src=x onerror=alert(1)>');
+});
+
+test('two Outlook accounts: AIIT offers buttons, and a click or a typed number sends the pick', async ({ page }) => {
+  const sent: { message: string; history: { role: string; text: string }[] }[] = [];
+  const question = 'I found 2 mail accounts in Outlook. Which one should I check?\n1. Account 1 (company.com) — IMAP\n2. Account 2 (office365.com) — Exchange';
+  await page.route('**/api/ai/ask', async route => {
+    const body = route.request().postDataJSON();
+    sent.push(body);
+    const base = { disposition: 'READ_ONLY_CHECKS', intent: 'TIER1_DIAGNOSTIC', citations: [], recommendedChecks: [], followUpQuestion: null, aiRuntime: { provider: 'tier1-diagnostics' } };
+    await route.fulfill({ json: body.message === 'check outlook' ? { ...base, answer: question, quickChoices: [{ label: 'Account 1 (company.com)', prompt: 'Check Outlook account 1 (company.com)' },
+      { label: 'Account 2 (office365.com)', prompt: 'Check Outlook account 2 (office365.com)' }, { label: 'Check all', prompt: 'Check all Outlook accounts' }] } : { ...base, answer: 'Both servers answer normally.' } });
+  });
+  await signIn(page);
+  await page.click('button[data-tab="assistant"]');
+  const send = async (text: string) => { await page.fill('#assistant-input', text); await page.press('#assistant-input', 'Enter'); };
+  const choices = page.getByRole('group', { name: 'Choose an option' });
+
+  await send('check outlook');
+  await expect(choices.getByRole('button')).toHaveText(['Account 1 (company.com)', 'Account 2 (office365.com)', 'Check all']);
+  await expect(page.locator('#assistant-messages')).toContainText('Nothing has been tested yet.');
+  await expect(page.getByRole('button', { name: 'Open an IT Support request', exact: true })).toHaveCount(0);
+  if (process.env.AIIT_SHOT) await page.locator('#tab-assistant').screenshot({ path: process.env.AIIT_SHOT });
+  await choices.getByRole('button', { name: 'Account 2 (office365.com)' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#assistant-messages')).toContainText('Both servers answer normally.');
+  await expect(choices).toHaveCount(0);
+  expect(sent[1]!.message).toBe('Check Outlook account 2 (office365.com)');
+
+  await send('check outlook');
+  await expect(choices).toBeVisible();
+  await send('2');
+  await expect(choices).toHaveCount(0);
+  await expect.poll(() => sent.length).toBe(4);
+  expect(sent[3]!.message).toBe('2');
+  expect(sent[3]!.history.at(-1)).toMatchObject({ role: 'assistant', text: question });
 });

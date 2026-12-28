@@ -57,6 +57,8 @@ export interface TelemetryCollectorConfig {
   dnsQueryHost?: string;
   /** Allowlisted public IPv4 for the Tier 1 external path ping (default `1.1.1.1`; see EXTERNAL_PING_TARGETS). */
   externalPingTarget?: string;
+  /** macOS: the Wi-Fi scan written by AIIT.app, tried before its default locations (AIIT_WIFI_SCAN_FILE). */
+  wifiScanFile?: string;
 }
 
 export interface TelemetryCollectorDeps {

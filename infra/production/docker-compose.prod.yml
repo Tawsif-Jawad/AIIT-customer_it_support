@@ -36,6 +36,58 @@ volumes:
 
 services:
   # --------------------------------------------------------------------------
+  # 0a. One-shot: new named volumes belong to root, but the API and Ollama run as 65532
+  # --------------------------------------------------------------------------
+  volume-init:
+    image: &postgres-image docker.io/library/postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    restart: "no"
+    user: "0:0"
+    read_only: true
+    network_mode: none
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+    entrypoint: ["chown", "65532:65532", "/volumes/api", "/volumes/ollama"]
+    volumes:
+      - api_data:/volumes/api
+      - ollama_models:/volumes/ollama
+
+  # --------------------------------------------------------------------------
+  # 0b. One-shot: apply new database migrations before the API and worker start
+  # --------------------------------------------------------------------------
+  migrate:
+    image: *postgres-image
+    restart: "no"
+    user: "70:70"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    networks:
+      - aiit-internal
+    depends_on:
+      postgres:
+        condition: service_healthy
+    tmpfs:
+      - /tmp:size=16M,noexec,nosuid,nodev
+    environment:
+      PGHOST: postgres
+      PGDATABASE: ${POSTGRES_DB:?Set POSTGRES_DB}
+      PGUSER: ${POSTGRES_USER:?Set POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /run/certs/postgres-ca.pem
+    entrypoint: ["/bin/sh", "/opt/aiit/apply-migrations.sh", "/opt/aiit/migrations"]
+    volumes:
+      - ./apply-migrations.sh:/opt/aiit/apply-migrations.sh:ro
+      - ../../apps/api/prisma/migrations:/opt/aiit/migrations:ro
+      - ${POSTGRES_CA_CERT_PATH:-./certs/postgres/ca.pem}:/run/certs/postgres-ca.pem:ro
+
+  # --------------------------------------------------------------------------
   # 1. HTTPS Ingress Reverse Proxy (Caddy — sole public entry point on :443)
   # --------------------------------------------------------------------------
   ingress:
@@ -62,7 +114,8 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     healthcheck:
-      test: ["CMD", "caddy", "version"]
+      # Caddy's local admin endpoint: answers only while Caddy runs with a loaded configuration.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -139,18 +192,24 @@ services:
     depends_on:
       ingress:
         condition: service_healthy
-      postgres:
-        condition: service_healthy
+      volume-init:
+        condition: service_completed_successfully
+      migrate:
+        condition: service_completed_successfully
     tmpfs:
       - /tmp:size=64M,noexec,nosuid,nodev
     volumes:
       - api_data:/app/.data
       - ${CORPORATE_CA_CERT_PATH:-./certs/ca.pem}:/run/certs/corporate-ca.pem:ro
+      - ${POSTGRES_CA_CERT_PATH:-./certs/postgres/ca.pem}:/run/certs/postgres-ca.pem:ro
     environment:
       NODE_ENV: production
       AIIT_SKIP_DOTENV: "1"
       API_PORT: "4000"
+      # json (default) or postgres. With postgres, API_DATABASE_URL is required and strictly TLS-verified.
       STORAGE_MODE: ${API_STORAGE_MODE:-json}
+      DATABASE_URL: ${API_DATABASE_URL:-}
+      API_POSTGRES_ALLOWED_HOST: ${API_POSTGRES_ALLOWED_HOST:-postgres}
       API_PUBLIC_ORIGIN: ${APP_PUBLIC_URL:?Set APP_PUBLIC_URL (https://...)}
       APP_PUBLIC_URL: ${APP_PUBLIC_URL:?Set APP_PUBLIC_URL (https://...)}
       API_TRUSTED_PROXY_IPS: ${API_TRUSTED_PROXY_IPS:-127.0.0.1}
@@ -173,7 +232,8 @@ services:
       AD_REQUIRE_APPROVAL_FOR_WRITES: "true"
       # Corporate SMTP (disabled until approved relay is configured)
       MAIL_ENABLED: ${MAIL_ENABLED:-false}
-      MAIL_PROVIDER: ${API_MAIL_PROVIDER:-disabled}
+      # The API starts only with `mock`: it records notifications and never sends mail itself.
+      MAIL_PROVIDER: ${API_MAIL_PROVIDER:-mock}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_REQUIRE_TLS: "true"
@@ -185,7 +245,7 @@ services:
       AIIT_LOCAL_LLM_URL: "http://127.0.0.1:11434"
       AIIT_LOCAL_LLM_MODEL: ${AIIT_LOCAL_LLM_MODEL:-qwen2.5:7b}
       AIIT_LOCAL_LLM_CTX: ${AIIT_LOCAL_LLM_CTX:-2048}
-      AIIT_LOCAL_LLM_TIMEOUT_MS: ${AIIT_LOCAL_LLM_TIMEOUT_MS:-45000}
+      AIIT_LOCAL_LLM_TIMEOUT_MS: ${AIIT_LOCAL_LLM_TIMEOUT_MS:-40000}
       # Optional Gemini hybrid failover (only active if AIIT_AI_PROVIDER uses gemini)
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       AIIT_GEMINI_MODEL: ${AIIT_GEMINI_MODEL:-gemini-3.5-flash-lite}
@@ -228,6 +288,8 @@ services:
     depends_on:
       ingress:
         condition: service_healthy
+      volume-init:
+        condition: service_completed_successfully
     environment:
       HOME: /var/lib/ollama
       OLLAMA_HOST: "127.0.0.1:11434"
@@ -253,7 +315,7 @@ services:
   # 5. PostgreSQL 16 (Internal-only network, TLS-enabled, non-fixture role)
   # --------------------------------------------------------------------------
   postgres:
-    image: docker.io/library/postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    image: *postgres-image
     restart: unless-stopped
     user: "70:70"
     security_opt:
@@ -312,8 +374,8 @@ services:
     networks:
       - aiit-internal
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     volumes:
       - ${POSTGRES_CA_CERT_PATH:-./certs/postgres/ca.pem}:/run/certs/postgres-ca.pem:ro
     environment:

@@ -86,7 +86,7 @@
       li.append(head, el('p', 'kb-manage-scope', scopeLabel(item.sbuScope)));
       if (item.editable) {
         const actions = el('div', 'kb-manage-actions');
-        const button = (text, fn) => { const b = el('button', 'btn-secondary', text); b.type = 'button'; b.addEventListener('click', fn); actions.append(b); };
+        const button = (text, fn) => { const b = el('button', 'btn-secondary', text); b.type = 'button'; b.addEventListener('click', async () => { b.disabled = true; await fn(); b.disabled = false; }); actions.append(b); };
         button(say('Edit', 'সম্পাদনা'), () => { editing = item; render(); document.getElementById('kb-title-input')?.focus(); });
         if (item.status === 'DRAFT') button(say('Approve', 'অনুমোদন'), () => transition(item, 'APPROVED'));
         if (item.status === 'APPROVED') button(say('Archive', 'সংরক্ষণাগারে'), () => transition(item, 'ARCHIVED'));
@@ -129,5 +129,7 @@
     render();
   }
 
-  window.aiitKbManage = { load: () => load().catch(error => showFeedback(error.message, 'error')), render };
+  window.aiitKbManage = {
+    reset() { seq++; data = null; editing = null; render(); },
+    load: () => load().catch(error => showFeedback(error.message, 'error')), render };
 })();

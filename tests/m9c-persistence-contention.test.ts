@@ -12,7 +12,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { mock, test } from 'node:test';
+import { test } from 'node:test';
 import type { AppInstance } from '../apps/api/src/app.ts';
 import { connectPostgres, createPostgresApiServer } from '../apps/api/src/postgres-runtime.ts';
 import { getRegistryCommand } from '../packages/shared/src/index.ts';
@@ -20,6 +20,7 @@ import { DeviceAgentClient, type AgentTransport } from '../apps/worker/src/devic
 import { PostgresRequestStore } from '../apps/api/src/postgres-store.ts';
 import { importJsonSnapshot } from '../scripts/json-import.ts';
 import { disposablePostgres, postgresBinaries, runtimeFixture } from './support/disposable-postgres.ts';
+import { pinPilotClock } from './support/pilot-clock.ts';
 
 // Integration fixture: 1.1.0 ships DISABLED in the integrated candidate (its path-based unlink is superseded by the
 // 1.3.0 quarantine design). These tests exercise the autonomous engine with the entry activated in this process only,
@@ -69,6 +70,8 @@ test('PostgreSQL: autonomous runs overlapping agent heartbeats commit exactly on
   fs.mkdirSync(cache, { mode: 0o700 });
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
+  const clock = pinPilotClock();
+  t.after(() => clock.restore());
   const it = await login(app, 'it@example.test');
   const cto = await login(app, 'cto@example.test');
   const emp = await login(app, 'employee@example.test');
@@ -102,8 +105,7 @@ test('PostgreSQL: autonomous runs overlapping agent heartbeats commit exactly on
   const heartbeat = async () => note('heartbeat', await app.inject({ method: 'POST', url: '/api/terminal/agent/heartbeat', headers: agentHeaders,
     body: { osVersion: 'Alpine 3.23', capabilities: { builtins: ['cleanup-pilot-v1'] } } }));
 
-  mock.timers.enable({ apis: ['Date'], now: Date.now() + 300_000 });
-  t.after(() => mock.timers.reset());
+  clock.set(300_000);
   await agent.pollOnce();
 
   const started: string[] = [];

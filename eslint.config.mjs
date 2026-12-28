@@ -1,7 +1,7 @@
 import tsParser from '@typescript-eslint/parser';
 import tsPlugin from '@typescript-eslint/eslint-plugin';
 export default [
-  {ignores:['node_modules/**','dist/**','docs/audits/evidence/**','docs/development-reports/evidence/**']},
+  {ignores:['node_modules/**','dist/**','docs/audits/evidence/**','docs/development-reports/evidence/**','apps/web/public/vendor/**']},
   {
     files:['apps/**/*.ts','apps/**/*.tsx','packages/**/*.ts','scripts/**/*.ts','ml/**/*.ts','tests/**/*.ts','playwright.config.ts'],
     languageOptions:{parser:tsParser,parserOptions:{ecmaVersion:'latest',sourceType:'module',ecmaFeatures:{jsx:true}}},

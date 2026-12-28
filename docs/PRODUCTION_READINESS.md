@@ -8,11 +8,8 @@ Keep real secrets out of the repository. Set them in the production secret store
 
 ## 1. Persistence
 
-- [ ] Set `STORAGE_MODE=postgres` and a TLS `DATABASE_URL` for the application role (not the local `CHANGE_ME` URL).
-- [ ] Apply every migration in `apps/api/prisma/migrations/` with the worker credentials:
-  ```bash
-  DATABASE_URL="$WORKER_DATABASE_URL" npx prisma migrate deploy --schema apps/api/prisma/schema.prisma
-  ```
+- [ ] Set `STORAGE_MODE=postgres`, `API_POSTGRES_ALLOWED_HOST` and a TLS `DATABASE_URL` for the application role (not the local `CHANGE_ME` URL). In the compose stack these are `API_STORAGE_MODE`, `API_POSTGRES_ALLOWED_HOST` and `API_DATABASE_URL`.
+- [ ] Confirm the one-shot `migrate` service applied every migration in `apps/api/prisma/migrations/` (runbook §4): `docker compose ... logs migrate` ends with `Database is up to date`.
 - [ ] Take an encrypted, checksummed logical backup, then restore it into an isolated scratch database and verify row counts (runbook §6).
 - [ ] Schedule backups and record the retention period and who can restore.
 

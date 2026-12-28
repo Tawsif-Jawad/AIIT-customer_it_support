@@ -1,5 +1,6 @@
 import { rootCauseDetailsSchema, type DeviceRootCauseSnapshot } from '../../../packages/shared/src/root-cause-telemetry.ts';
 import type { ManagedDevice, User } from '../../../packages/shared/src/index.ts';
+import { telemetryOwner, type DeviceViewer } from './diagnostic-device.ts';
 
 const explicitScan = /\b(?:scan|diagnose|inspect)\b.{0,28}\b(?:device|computer|laptop|desktop|pc|mac|workstation)\b|\bcheck (?:my|this) (?:computer|laptop|pc|mac|workstation)[.!?]*$/i;
 const symptom = /\b(?:cpu|processor|gpu|ram|memory|swap|disk|storage|wi[ -]?fi|internet|dns|network|gateway|packet loss|spooler|background services?)\b/i;
@@ -23,18 +24,22 @@ const fresh = (value: string, now: number) => {
   const age = now - Date.parse(value);
   return Number.isFinite(age) && age >= -5000 && age <= maxAgeMs;
 };
-const visible = (device: ManagedDevice, user: Pick<User, 'id' | 'sbuId'>) =>
-  device.assignedUserId === user.id && device.sbuId === user.sbuId && device.status === 'ONLINE' &&
-  !device.revokedAt && !device.emergencyStopped && device.capabilities?.endpointHealth?.assignedEmployeeId === user.id;
+/** The device's telemetry owner when the viewer may read it now (online, not stopped), else null. See telemetryOwner. */
+const visible = (device: ManagedDevice, user: DeviceViewer) => {
+  const owner = telemetryOwner(device, user);
+  return owner && device.status === 'ONLINE' && !device.revokedAt && !device.emergencyStopped &&
+    (device.capabilities?.endpointHealth?.assignedEmployeeId ?? null) === owner.id ? owner : null;
+};
 
 export interface DeviceScanBinding { deviceId: string; credentialId: string; sampledAt: string }
 
-export function gatherDeviceScans(devices: ManagedDevice[], user: Pick<User, 'id' | 'sbuId'>, now = Date.now()) {
+export function gatherDeviceScans(devices: ManagedDevice[], user: DeviceViewer, now = Date.now()) {
   const eligible = devices.flatMap(device => {
-    if (!visible(device, user)) return [];
+    const owner = visible(device, user);
+    if (!owner) return [];
     const health = device.capabilities.endpointHealth!;
     const scan = health.latestRootCause;
-    if (!scan || scan.sbuId !== user.sbuId || scan.credentialId !== device.credentialId || !Number.isFinite(health.lastReceivedAtMs) ||
+    if (!scan || scan.sbuId !== owner.sbuId || scan.credentialId !== device.credentialId || !Number.isFinite(health.lastReceivedAtMs) ||
         Math.abs(now - health.lastReceivedAtMs) > maxAgeMs || !fresh(scan.sampledAt, now)) return [];
     const details = rootCauseDetailsSchema.safeParse(scan.details);
     if (!details.success) return [];
@@ -48,10 +53,10 @@ export function gatherDeviceScans(devices: ManagedDevice[], user: Pick<User, 'id
 }
 
 /** Recheck device assignment and freshness after inference, without rejecting ordinary newer samples. */
-export function verifyDeviceScanBindings(bindings: DeviceScanBinding[], devices: ManagedDevice[], user: Pick<User, 'id' | 'sbuId'>, now = Date.now()) {
+export function verifyDeviceScanBindings(bindings: DeviceScanBinding[], devices: ManagedDevice[], user: DeviceViewer, now = Date.now()) {
   return bindings.every(binding => fresh(binding.sampledAt, now) && devices.some(device =>
     device.id === binding.deviceId && device.credentialId === binding.credentialId && visible(device, user) &&
-    device.capabilities.endpointHealth?.latestRootCause?.sbuId === user.sbuId &&
+    device.capabilities.endpointHealth?.latestRootCause?.sbuId === device.sbuId &&
     device.capabilities.endpointHealth.latestRootCause.credentialId === device.credentialId &&
     Date.parse(device.capabilities.endpointHealth.latestRootCause.sampledAt) >= Date.parse(binding.sampledAt)));
 }

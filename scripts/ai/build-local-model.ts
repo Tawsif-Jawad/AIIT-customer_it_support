@@ -2,8 +2,8 @@
  * Builds the tuned AIIT local model with `ollama create` from infra/ollama/.
  *   npm run ai:build-local-model              -> aiit-support:3b from qwen2.5:3b (8 GB RAM)
  *   npm run ai:build-local-model -- --server  -> aiit-support:7b from qwen2.5:7b (16 GB+ servers)
- *   npm run ai:build-local-model -- --brain   -> aiit-brain:3b from ml/aiit-brain/models/aiit-brain-3b-q4_k_m.gguf
- *   npm run ai:build-local-model -- --brain --server -> aiit-brain:7b from the 7b GGUF
+ *   npm run ai:build-local-model -- --brain   -> aiit-brain:3b from ml/aiit-brain/models/aiit-brain-3b-q5_k_m.gguf
+ *   npm run ai:build-local-model -- --brain --server -> aiit-brain:7b from ml/aiit-brain/models/aiit-brain-7b-q4_k_m.gguf
  * Talks only to the local Ollama daemon. The base model must already be pulled (`ollama pull qwen2.5:3b`).
  * Never runs under NODE_ENV=test.
  */
@@ -11,13 +11,16 @@ import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 
+/** GGUF quantization the Colab notebook exports per tier: 5-bit for the small 3b, 4-bit for the 7b. */
+export const brainQuant = { '3b': 'q5_k_m', '7b': 'q4_k_m' } as const;
+
 export function buildPlan(argv: string[]) {
   const server = argv.includes('--server');
   if (argv.includes('--brain')) {
     const tier = server ? '7b' : '3b';
     return {
       name: `aiit-brain:${tier}`,
-      base: path.join('ml', 'aiit-brain', 'models', `aiit-brain-${tier}-q4_k_m.gguf`),
+      base: path.join('ml', 'aiit-brain', 'models', `aiit-brain-${tier}-${brainQuant[tier]}.gguf`),
       modelfile: path.join('infra', 'ollama', `Modelfile.aiit-brain-${tier}`),
     };
   }

@@ -14,12 +14,16 @@
   let activeStream = null;
   let pollTimer = null;
   let initializedDom = false;
+  // Each watch and each refresh has a number: a slower, older one stops instead of painting over the newer one.
+  let watchSeq = 0;
+  let refreshSeq = 0;
 
   function rootEl() {
     return document.getElementById('terminal-workspace-root');
   }
 
   function closeStream() {
+    watchSeq++;
     if (activeStream) {
       activeStream.close();
       activeStream = null;
@@ -53,13 +57,22 @@
       '<div class="layout-split" style="margin-bottom:1.25rem;">' +
         // Left Column: Device Selector, Device Telemetry, Execution Form & AI Troubleshooter
         '<div>' +
-          '<div class="card" style="background:#faf9fc;margin-bottom:1rem;">' +
+          '<div class="card" style="background:var(--x-surface-2);margin-bottom:1rem;">' +
             '<h3 style="font-size:1rem;margin-bottom:0.65rem;">1. Managed Target Device</h3>' +
             '<div class="form-group">' +
               '<label for="term-device-select">Select Enrolled Computer</label>' +
               '<select id="term-device-select" data-testid="term-device-select"></select>' +
             '</div>' +
             '<div id="term-device-telemetry" class="it-context-grid" style="font-size:0.84rem;margin-bottom:0.75rem;"></div>' +
+            '<div class="form-group" style="margin-bottom:0.5rem;">' +
+              '<label for="term-device-owner">Assigned User</label>' +
+              '<div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;">' +
+                '<select id="term-device-owner" data-testid="term-device-owner" style="flex:1;min-width:12rem;">' +
+                  '<option value="">Choose the person who uses this computer</option>' +
+                '</select>' +
+                '<button type="button" id="btn-term-save-owner" data-testid="btn-term-save-owner" class="btn-secondary" style="font-size:0.8rem;padding:0.35rem 0.75rem;">Save Owner</button>' +
+              '</div>' +
+            '</div>' +
             '<div style="display:flex;gap:0.5rem;flex-wrap:wrap;">' +
               '<button type="button" id="btn-term-revoke-device" class="btn-danger" style="font-size:0.8rem;padding:0.35rem 0.75rem;">Revoke Selected Device</button>' +
             '</div>' +
@@ -83,6 +96,12 @@
                   '<select id="term-enroll-user">' +
                     '<option value="">Unassigned — IT can manage it, the person will not see its status</option>' +
                   '</select>' +
+                '</div>' +
+                '<div class="form-group">' +
+                  '<label style="display:flex;gap:0.5rem;align-items:flex-start;font-weight:normal;">' +
+                    '<input type="checkbox" id="term-enroll-replace" data-testid="term-enroll-replace" checked style="width:auto;margin-top:0.2rem;" />' +
+                    '<span>Replace an existing enrollment of this hostname (revokes the old one, for a reinstall or a replaced PC)</span>' +
+                  '</label>' +
                 '</div>' +
                 '<button type="submit" class="btn-secondary">Generate One-Time Enrollment Token</button>' +
               '</form>' +
@@ -127,7 +146,7 @@
             '</form>' +
           '</div>' +
 
-          '<div class="card" style="background:#faf9fc;">' +
+          '<div class="card" style="background:var(--x-surface-2);">' +
             '<h3 style="font-size:1rem;margin-bottom:0.5rem;">3. AI-Assisted Ticket Troubleshooting</h3>' +
             '<p style="font-size:0.83rem;color:var(--text-muted);margin-bottom:0.65rem;">Select an open ticket to let AIIT identify the target device, select an approved runbook, and run safe diagnostics.</p>' +
             '<div style="display:flex;gap:0.5rem;flex-wrap:wrap;">' +
@@ -175,6 +194,52 @@
     bindEvents();
   }
 
+  /** Active office accounts (employees, IT administrators, the CTO) a computer can belong to. */
+  let ownerCandidates = [];
+
+  /** Reloads the assignee lists, so a user added in CTO Review can be chosen without a page reload. */
+  async function loadAssignees() {
+    const data = await apiFetch('/api/terminal/devices/owner-candidates').catch(() => null);
+    if (!data) return;
+    ownerCandidates = data.items || [];
+    const select = document.getElementById('term-enroll-user');
+    if (select) {
+      const chosen = select.value;
+      select.replaceChildren(select.options[0], ...ownerCandidates
+        .map(person => new Option(person.displayName + ' · ' + person.roleName + ' · ' + person.sbuCode, person.id)));
+      select.value = chosen;
+      if (select.selectedIndex < 0) select.value = '';
+    }
+    renderOwnerPicker();
+  }
+
+  /** The owner list for the selected computer: people in its own SBU, with its current owner chosen. */
+  function renderOwnerPicker() {
+    const select = document.getElementById('term-device-owner');
+    const save = document.getElementById('btn-term-save-owner');
+    if (!select || !save) return;
+    const dev = devices.find(d => d.id === selectedDeviceId);
+    const usable = Boolean(dev) && dev.status !== 'REVOKED';
+    const people = usable ? ownerCandidates.filter(person => person.sbuId === dev.sbuId) : [];
+    select.replaceChildren(select.options[0], ...people
+      .map(person => new Option(person.displayName + ' · ' + person.roleName + ' · ' + person.email, person.id)));
+    select.value = usable && dev.assignedUserId && people.some(person => person.id === dev.assignedUserId) ? dev.assignedUserId : '';
+    select.disabled = !usable;
+    save.disabled = !usable;
+  }
+
+  /** navigator.clipboard needs HTTPS or localhost; on plain LAN HTTP, select the text and use the older copy command. */
+  async function copyFrom(element) {
+    try {
+      await navigator.clipboard.writeText(element.textContent);
+      return true;
+    } catch {
+      const selection = window.getSelection();
+      selection.selectAllChildren(element);
+      try { return document.execCommand('copy'); } catch { return false; }
+    }
+  }
+
   function bindEvents() {
     document.getElementById('btn-terminal-refresh').onclick = () => refreshTerminalWorkspace().catch(e => showFeedback(e.message, 'error'));
 
@@ -205,10 +270,29 @@
     document.getElementById('term-kind-filter').onchange = () => renderCommandOptions();
     document.getElementById('term-command-select').onchange = () => renderCommandMetaAndParams();
 
-    document.getElementById('btn-term-revoke-device').onclick = async () => {
-      if (!selectedDeviceId) return;
+    document.getElementById('btn-term-save-owner').onclick = async () => {
+      const dev = devices.find(d => d.id === selectedDeviceId);
+      const userId = document.getElementById('term-device-owner').value;
+      if (!dev) return;
+      if (!userId) { showFeedback('Choose the person who uses this computer first.', 'error'); return; }
+      if (userId === dev.assignedUserId) { showFeedback(dev.hostname + ' already belongs to that person.'); return; }
       try {
-        await apiFetch('/api/terminal/devices/' + encodeURIComponent(selectedDeviceId) + '/revoke', {
+        const res = await apiFetch('/api/terminal/devices/' + encodeURIComponent(dev.id) + '/owner', {
+          method: 'PATCH',
+          body: JSON.stringify({ userId }),
+        });
+        showFeedback(dev.hostname + ' now belongs to ' + (res.device?.assignedUserName || res.device?.assignedUserEmail || 'the chosen person') + '.');
+        await refreshTerminalWorkspace();
+      } catch (err) {
+        showFeedback(err.message, 'error');
+      }
+    };
+
+    document.getElementById('btn-term-revoke-device').onclick = async () => {
+      const dev = devices.find(d => d.id === selectedDeviceId);
+      if (!dev || !window.confirm('Revoke ' + dev.hostname + '? Its agent stops working until the computer is connected again.')) return;
+      try {
+        await apiFetch('/api/terminal/devices/' + encodeURIComponent(dev.id) + '/revoke', {
           method: 'POST',
           body: JSON.stringify({ reason: 'Revoked from IT Admin Terminal & Automation dashboard' }),
         });
@@ -219,22 +303,12 @@
       }
     };
 
-    const assigneeSelect = document.getElementById('term-enroll-user');
-    apiFetch('/api/auth/identities').then(data => {
-      for (const person of data.identities || []) {
-        if (person.roleName === 'SYSTEM_SERVICE') continue;
-        const option = document.createElement('option');
-        option.value = person.id;
-        option.textContent = person.displayName + ' · ' + person.roleName + ' · ' + person.sbuCode;
-        assigneeSelect.append(option);
-      }
-    }).catch(() => {});
-
     document.getElementById('term-enroll-form').onsubmit = async e => {
       e.preventDefault();
       const hostname = document.getElementById('term-enroll-hostname').value.trim();
       const platform = document.getElementById('term-enroll-platform').value;
       const assignedUserId = document.getElementById('term-enroll-user').value;
+      const replaceExisting = document.getElementById('term-enroll-replace').checked;
       try {
         const res = await apiFetch('/api/terminal/devices/enrollment-tokens', {
           method: 'POST',
@@ -242,24 +316,94 @@
             expectedHostname: hostname,
             platform,
             ...(assignedUserId ? { assignedUserId } : {}),
+            ...(replaceExisting ? { replaceExisting: true } : {}),
           }),
         });
+        if (res.replacedDeviceIds?.length) {
+          showFeedback('The earlier enrollment of ' + hostname + ' was revoked. Connect the computer with the new code.');
+          refreshTerminalWorkspace().catch(() => {});
+        }
         const box = document.getElementById('term-enroll-token-output');
         box.replaceChildren();
         const alert = document.createElement('div');
         alert.className = 'alert-success';
         alert.style.fontSize = '0.8rem';
-        const title = document.createElement('strong');
-        title.textContent = 'One-Time Enrollment Token Issued (Expires ' + new Date(res.tokenRecord.expiresAt).toLocaleTimeString() + '):';
-        const cmdPre = document.createElement('pre');
-        cmdPre.style.marginTop = '6px';
-        cmdPre.style.whiteSpace = 'pre-wrap';
-        cmdPre.style.wordBreak = 'break-all';
-        cmdPre.textContent = res.launch?.command || '';
-        const note = document.createElement('p');
+        const el = (tag, text, className) => {
+          const node = document.createElement(tag);
+          if (text) node.textContent = text;
+          if (className) node.className = className;
+          return node;
+        };
+        const codeBlock = text => {
+          const pre = el('pre', text);
+          pre.style.cssText = 'margin-top:6px;white-space:pre-wrap;word-break:break-all;';
+          return pre;
+        };
+        const copyButton = (id, label, className, source) => {
+          const button = el('button', label, className);
+          button.type = 'button';
+          button.id = id;
+          button.onclick = async () => {
+            const copied = await copyFrom(source);
+            button.textContent = copied ? 'Copied' : 'Press Ctrl+C or Cmd+C to copy';
+            setTimeout(() => { button.textContent = label; }, 2500);
+          };
+          return button;
+        };
+        const localWarning = (id, text) => {
+          const warning = el('p');
+          warning.id = id;
+          warning.style.marginTop = '6px';
+          warning.append(el('span', 'This computer only', 'badge badge-cto'), ' ' + text);
+          return warning;
+        };
+
+        // The Setup Code is kept in this page only. The AIIT app for Windows and macOS reads it; Linux uses the command.
+        const setup = platform === 'linux' ? null : res.setup;
+        const until = new Date(res.tokenRecord.expiresAt).toLocaleTimeString();
+        if (setup?.code) {
+          const codePre = codeBlock(setup.code);
+          codePre.id = 'term-setup-code';
+          codePre.style.maxHeight = '4.5em';
+          codePre.style.overflow = 'auto';
+          const copySetup = copyButton('btn-term-copy-setup', 'Copy Setup Code', 'btn-primary', codePre);
+          copySetup.style.cssText = 'display:flex;width:100%;margin:8px 0;';
+          const steps = el('ol');
+          steps.id = 'term-setup-steps';
+          steps.style.cssText = 'margin:0 0 6px;padding-left:1.4em;';
+          steps.append(el('li', 'Open AIIT on your Windows PC or Mac'), el('li', 'Click Paste & Connect.'));
+          alert.append(
+            el('strong', 'Setup Code for ' + res.tokenRecord.expectedHostname + ' (works once, until ' + until + ')'),
+            copySetup, steps,
+            el('p', 'Connects to ' + setup.server + (setup.certificateIncluded ? '. The server certificate is included.' : '.') +
+              ' Send this code only to the person who uses that computer.'),
+          );
+          if (!setup.anotherDevice) {
+            alert.append(localWarning('term-setup-local-warning', 'This code connects to ' + setup.server + ', so it will not work on another computer. On a Mac server, turn on "Share on Local Network (HTTPS)" in the AIIT menu. Otherwise set AIIT_PUBLIC_API_URL and restart it. Then generate a new code.'));
+          }
+          alert.append(codePre);
+        } else if (setup) {
+          const problem = el('p', 'A Setup Code is not available: ' + setup.reason + ' Use the command below.');
+          problem.id = 'term-setup-unavailable';
+          alert.append(problem);
+        }
+
+        const manual = el('details');
+        manual.id = 'term-enroll-manual';
+        manual.style.marginTop = '8px';
+        manual.open = !setup?.code;
+        const tokenPre = codeBlock(res.enrollmentToken);
+        const cmdPre = codeBlock(res.launch?.command || '');
+        const note = el('p', res.launch?.note || '');
         note.style.marginTop = '6px';
-        note.textContent = res.launch?.note || '';
-        alert.append(title, cmdPre, note);
+        manual.append(el('summary', 'Manual setup: enrollment token and command'),
+          el('strong', 'One-Time Enrollment Token Issued (Expires ' + until + '):'),
+          tokenPre, copyButton('btn-term-copy-token', 'Copy Token', 'btn-secondary', tokenPre));
+        if (res.launch && !res.launch.anotherDevice) {
+          manual.append(localWarning('term-enroll-local-warning', 'This command connects to 127.0.0.1, so it will not work on another laptop. Set AIIT_PUBLIC_API_URL on the server, restart it, then generate a new token.'));
+        }
+        manual.append(cmdPre, copyButton('btn-term-copy-enroll', 'Copy Command', 'btn-secondary', cmdPre), note);
+        alert.append(manual);
         box.append(alert);
         document.getElementById('term-enroll-hostname').value = '';
       } catch (err) {
@@ -346,7 +490,7 @@
         card.style.padding = '0.65rem';
         card.style.border = '1px solid var(--border)';
         card.style.borderRadius = '6px';
-        card.style.background = '#fff';
+        card.style.background = 'var(--x-surface-2)';
         const p1 = document.createElement('p');
         p1.textContent = res.plan.explanation;
         card.append(p1);
@@ -434,15 +578,26 @@
     if (!dev) {
       box.innerHTML = '<div style="grid-column:1/-1;color:var(--text-muted);">No managed device enrolled. Expand "Enroll New Managed Device Agent" below to register a test workstation.</div>';
       revokeBtn.disabled = true;
+      renderOwnerPicker();
       return;
     }
     revokeBtn.disabled = dev.status === 'REVOKED';
-    const statusBadge = dev.status === 'ONLINE' ? 'badge-resolved' : dev.status === 'REVOKED' ? 'badge-cto' : 'badge-it';
+    renderOwnerPicker();
+    const statusBadge = dev.status === 'ONLINE' ? 'badge-resolved live-dot' : dev.status === 'REVOKED' ? 'badge-cto' : 'badge-it';
     box.innerHTML =
       '<div><strong>Hostname:</strong><br>' + escapeHtml(dev.hostname) + '</div>' +
-      '<div><strong>OS / Arch:</strong><br>' + escapeHtml(dev.platform + ' (' + dev.osVersion + ' · ' + dev.arch + ')') + '</div>' +
+      // Sent by newer agents only; older ones keep the plain hostname and OS version.
+      (dev.capabilities?.hardwareModel
+        ? '<div data-testid="term-device-model"><strong>Device Model:</strong><br>' + escapeHtml(dev.capabilities.hardwareModel) + '</div>' : '') +
+      (dev.capabilities?.machineName && dev.capabilities.machineName.toLowerCase() !== dev.hostname.toLowerCase()
+        ? '<div><strong>Computer Name:</strong><br>' + escapeHtml(dev.capabilities.machineName) + '</div>' : '') +
+      '<div data-testid="term-device-os"><strong>OS / Arch:</strong><br>' +
+        escapeHtml((dev.capabilities?.osName || dev.platform) + ' (' + dev.osVersion + ' · ' + dev.arch + ')') + '</div>' +
       '<div><strong>Status:</strong><br><span class="badge ' + statusBadge + '" data-testid="term-device-status">' + escapeHtml(dev.status) + '</span></div>' +
-      '<div><strong>Last Heartbeat:</strong><br>' + escapeHtml(formatAgo(dev.lastHeartbeatAt)) + '</div>';
+      '<div><strong>Last Heartbeat:</strong><br>' + escapeHtml(formatAgo(dev.lastHeartbeatAt)) + '</div>' +
+      '<div style="grid-column:1/-1;" data-testid="term-device-assignee"><strong>Assigned Employee:</strong><br>' +
+        escapeHtml(dev.assignedUserName || dev.assignedUserEmail
+          ? [dev.assignedUserName, dev.assignedUserEmail].filter(Boolean).join(' · ') : 'Unassigned') + '</div>';
   }
 
   function renderCommandOptions() {
@@ -574,7 +729,11 @@
 
   async function renderAuditLogs() {
     const box = document.getElementById('term-audit-container');
-    const data = await apiFetch('/api/audit-logs').catch(() => ({ items: [] }));
+    const data = await apiFetch('/api/audit-logs').catch(() => null);
+    if (!data) {
+      box.textContent = 'The audit records could not be loaded. Select Refresh to try again.';
+      return;
+    }
     const termLogs = (data.items || []).filter(
       item =>
         item.resource === 'TerminalExecutionJob' ||
@@ -654,14 +813,18 @@
 
   async function inspectJob(jobId) {
     const detail = await apiFetch('/api/terminal/executions/' + encodeURIComponent(jobId));
+    // Another job was chosen, or the person signed out, while this one was loading.
+    if (selectedJobId !== jobId || !document.getElementById('term-viewport-title')) return detail.job;
     renderJobViewport(detail.job, detail.chunks);
     return detail.job;
   }
 
   async function watchJob(jobId) {
     closeStream();
+    const mine = watchSeq;
     selectedJobId = jobId;
     const job = await inspectJob(jobId);
+    if (mine !== watchSeq) return;
     if (['SUCCEEDED', 'FAILED', 'TIMED_OUT', 'CANCELLED', 'BLOCKED', 'INTERRUPTED_NEEDS_REVIEW'].includes(job.status)) {
       return;
     }
@@ -697,27 +860,37 @@
     }
 
     // Companion status refresh poll while job is active
+    let asking = false, failures = 0;
     pollTimer = setInterval(async () => {
+      if (asking) return;
+      asking = true;
       try {
         const latest = await inspectJob(jobId);
+        failures = 0;
+        if (mine !== watchSeq) return;
         if (['SUCCEEDED', 'FAILED', 'TIMED_OUT', 'CANCELLED', 'BLOCKED', 'INTERRUPTED_NEEDS_REVIEW'].includes(latest.status)) {
           closeStream();
           await refreshTerminalWorkspace();
         }
-      } catch {
+      } catch (error) {
+        // One lost answer is not the end of the job; keep watching through a short interruption.
+        if (mine !== watchSeq || ++failures < 10) return;
         closeStream();
-      }
+        showFeedback('The status of this job could not be updated. ' + error.message, 'error');
+      } finally { asking = false; }
     }, 1000);
   }
 
   async function refreshTerminalWorkspace() {
     if (!currentUser || !['IT_ADMIN', 'CTO'].includes(currentUser.roleName)) return;
     buildSkeleton();
+    const mine = ++refreshSeq;
     const [devRes, cmdRes, execRes] = await Promise.all([
       apiFetch('/api/terminal/devices'),
       apiFetch('/api/terminal/commands'),
       apiFetch('/api/terminal/executions'),
     ]);
+    if (mine !== refreshSeq || !initializedDom) return;
     devices = devRes.items || [];
     policy = devRes.policy || null;
     commands = cmdRes.items || [];
@@ -741,9 +914,11 @@
   window.aiitTerminal = {
     open() {
       refreshTerminalWorkspace().catch(err => showFeedback(err.message, 'error'));
+      void loadAssignees();
     },
     reset() {
       closeStream();
+      refreshSeq++;
       devices = [];
       commands = [];
       jobs = [];

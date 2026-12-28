@@ -1,6 +1,7 @@
 import { openWorkspaceTab, revealWorkspaceTab } from './workspace-navigation.ts';
 import { test, expect } from '@playwright/test';
 import { DeviceAgentClient, detectHostPlatform, type AgentTransport } from '../../apps/worker/src/device-agent.ts';
+import { decodeSetupCode } from '../../packages/shared/src/device-onboarding.ts';
 
 test.describe('Terminal & Automation Dashboard End-to-End Browser Slice', () => {
   test('Employee has no terminal tab; IT Admin enrolls local test agent, runs real diagnostic command, and views genuine output + audit record', async ({ page, request, baseURL }) => {
@@ -38,6 +39,20 @@ test.describe('Terminal & Automation Dashboard End-to-End Browser Slice', () => 
     const issueRes = await tokenCreated;
     expect(issueRes.status()).toBe(201);
     const { enrollmentToken } = await issueRes.json();
+    if (hostPlatform !== 'linux') {
+      // The Setup Code is the main way to connect; the token and command are behind a closed section.
+      await expect(page.locator('#btn-term-copy-setup')).toBeVisible();
+      await expect(page.locator('#term-setup-steps')).toContainText('Click Paste & Connect.');
+      await expect(page.locator('#btn-term-copy-enroll')).toBeHidden();
+      const setup = decodeSetupCode((await page.locator('#term-setup-code').textContent())!);
+      expect([setup.token, setup.hostname]).toEqual([enrollmentToken, 'playwright-local-agent.local']);
+      await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
+      await page.click('#btn-term-copy-setup');
+      await expect(page.locator('#btn-term-copy-setup')).toHaveText('Copied');
+      await page.locator('#term-enroll-manual summary').click();
+      await expect(page.locator('#btn-term-copy-enroll')).toBeVisible();
+      await expect(page.locator('#term-enroll-manual')).toContainText(enrollmentToken);
+    }
 
     const playwrightTransport: AgentTransport = {
       async request(method, endpointPath, body, headers = {}) {

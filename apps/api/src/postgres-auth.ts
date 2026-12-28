@@ -23,7 +23,8 @@ export class PostgresAuthenticationRepository implements AuthenticationRepositor
       where: { id: digest, kind: 'oidc', expiresAt: { gt: new Date() } },
     });
     if (!row?.issuer || !row.subject) return null;
-    return { id: row.id, userId: row.userId, expiresAt: row.expiresAt.getTime(), kind: 'oidc', issuer: row.issuer, subject: row.subject };
+    return { id: row.id, userId: row.userId, expiresAt: row.expiresAt.getTime(), kind: 'oidc', issuer: row.issuer, subject: row.subject,
+      ...(row.activeDeviceId ? { activeDeviceId: row.activeDeviceId } : {}) };
   }
 
   async establish(session: EnterpriseSession, previousDigest?: string) {

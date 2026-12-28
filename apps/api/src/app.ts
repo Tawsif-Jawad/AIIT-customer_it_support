@@ -21,7 +21,10 @@ import { runSummary, type AutomationAdmission, type AutomationRepository } from 
 
 import http from 'node:http';
 import { authenticatedForwarders, configuredOrigin, directOrigin } from '../../../packages/shared/src/ingress.ts';
+import { cleanDeviceIdentity } from '../../../packages/shared/src/device-identity.ts';
+import { isDomainOnlyAccount, type OutlookMailConfig } from '../../../packages/shared/src/outlook-mail.ts';
 import { agentApiBaseUrl, enrollmentLaunchCommand } from '../../../packages/shared/src/device-onboarding.ts';
+import { setupCodeFor } from './setup-code.ts';
 import { LocalAbuseCounter, abusePolicy, checkAbuse, type AbuseCounter } from './abuse-control.ts';
 import crypto from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -63,6 +66,7 @@ import { endpointHealthPolicy, observeEndpointHealth } from './endpoint-health.t
 import {
   canUserViewDeviceHealth,
   computeDeviceHealthPosture,
+  deriveDeviceTelemetryKeyFromHash,
   formatIncidentForViewer,
   ingestSignedTelemetryEnvelopes,
   proactiveMonitoringPolicy,
@@ -70,13 +74,14 @@ import {
   sanitizeSignalsForViewer,
 } from './proactive-monitoring.ts';
 import { NotificationQueueProcessor } from './queue.ts';
+import { activeCtoCount, adminUserView, changeRoleSchema, changeUserRole, createUser, createUserSchema, listedIdentities, UserAdminError } from './user-admin.ts';
 import { authDiagnostic, integrationDiagnostics } from './integration-diagnostics.ts';
 import { gatherDeviceScans, gatherPeerNetworks, isDeviceDiagnosisIntent } from './device-root-cause.ts';
-import { symptomOf } from '../../../packages/connectors/src/advisory-polish.ts';
-import { composeDns, composeMail, domainsIn, isExplanatoryAsk, composePeripheral, composeSlowInternet, composeSpeedTest, dnsExplanationReport, explainDnsResult, isDnsRefusalDefinition, planTier1, tier1Language, type Tier1Answer } from './tier1-ask.ts';
+import { namesSubject, symptomOf, symptomsIn } from '../../../packages/connectors/src/advisory-polish.ts';
+import { composeDns, composeMail, chosenOutlookAccounts, composeOutlook, composeOutlookChooser, composeOutlookDomain, composeOutlookDomainRefusal, domainsIn, isExplanatoryAsk, composePeripheral, composeSlowInternet, composeSpeedTest, composeTraceroute, composeTracerouteRefusal, dnsExplanationReport, explainDnsResult, isDnsRefusalDefinition, outlookChooserLanguage, planTier1, tier1Language, type Tier1Answer } from './tier1-ask.ts';
 import {
-  diagnosePrinterOrAudio, diagnoseSlowInternet, MAIL_PORTS, MX_PORTS, runDnsTroubleshoot, runInternetSpeedTest, runMailPortBottleneck, Tier1ProbeRefused,
-  type DnsResolverLike, type HostLookup, type PortProbe, type SpeedTestReport, type SpeedTestRunner,
+  diagnosePrinterOrAudio, diagnoseSlowInternet, MAIL_PORTS, MX_PORTS, outlookVerifyTargets, resolveOutlookAccounts, runDnsTroubleshoot, runInternetSpeedTest, runMailPortBottleneck, runOutlookDomainCheck, runOutlookMailCheck, runTraceroute, Tier1ProbeRefused,
+  type DnsResolverLike, type HostLookup, type OutlookMailReport, type PortProbe, type SpeedTestReport, type SpeedTestRunner, type TracerouteReport, type TracerouteRunner,
 } from './tier1-diagnostics.ts';
 import { ownDeviceAlertEvidence, referencesDeviceAlert, withProactiveGuides } from './proactive-guides.ts';
 import { composeDeviceStatusAnswer, detectDeviceMetricFocus, deviceStatusMetrics, type DeviceStatusView } from './device-status-intent.ts';
@@ -93,8 +98,14 @@ import { BOUNDED_CLEANUP, checkApproverIndependence, entryForDevice, getRegistry
 import {EnterpriseAuthAdapter,JsonAuthenticationRepository,readEnterpriseSettings,cookieValue,sessionDigest,csrfForSession,secureEqual} from './enterprise-auth.ts';
 
 import { SessionPersistenceError, type AuthenticationRepository, type LoginFlowStore } from './enterprise-auth.ts';
+import { DEVICE_LAUNCH_TTL_MS, DeviceLaunchTokens, launchOwner } from './device-launch.ts';
+import { PORTAL_LAUNCH_PATH, portalOriginOf, verifyPortalLaunchRequest } from '../../../packages/shared/src/portal-launch.ts';
+import { AUTO_ENROLL_PATH, autoEnrollRequestSchema, type AutoEnrollResponse } from '../../../packages/shared/src/auto-join.ts';
+import { assignDevice, assignDeviceSchema, autoJoinPolicy, deviceAdminView, isPrivateOrLoopback, joinSecretMatches, JoinRateLimiter, newDeviceOwner, pendingAllows, pendingDeviceCount } from './auto-join.ts';
 import { INFRA_ROLES, InfraOperationsService, InfraOpError, type InfraOpsOptions } from './infra-ops.ts';
 import type { InfraOperation } from '../../../packages/shared/src/infra-runbooks.ts';
+import { CLIENT_PLATFORM_HEADER, clientPlatformHint, launchNeededAnswer, NO_DIAGNOSTIC_DEVICE, resolveDiagnosticDevice, telemetryOwner, type DiagnosticFocus } from './diagnostic-device.ts';
+import { DEVICE_PIN_COOKIE, devicePinCookie, verifyDevicePin } from './device-pin.ts';
 
 export interface AppInstance<Store extends RequestStore = EnterpriseDataStore> {
   server: http.Server;
@@ -129,6 +140,9 @@ function redactValue(value: unknown): any {
 /** Total attempts (first try plus replays) for a terminal write aborted by PostgreSQL serialization. */
 export const PERSISTENCE_RETRY_ATTEMPTS = 3;
 
+/** Longest wait for the local model during a request; the web server's own limit is 43 seconds. */
+export const LOCAL_ANSWER_LIMIT_MS = 40_000;
+
 export function createApiServer(customStorePath?: string): AppInstance {
   return createServer(() => new EnterpriseDataStore(customStorePath));
 }
@@ -142,7 +156,8 @@ export function createServer<Store extends RequestStore>(
   aiOptions?: { aiRuntime?: RuntimeAIOrchestrator; aiState?: AIRuntimeStateStore;
     /** Injected Tier 1 probe transports (tests stay offline; production uses node:dns / node:net). */
     tier1?: { resolver?: DnsResolverLike; fallbackResolver?: DnsResolverLike; probe?: PortProbe; lookup?: HostLookup; allowPrivateForTests?: boolean;
-      speed?: { runner?: SpeedTestRunner; platform?: NodeJS.Platform; available?: () => boolean } };
+      speed?: { runner?: SpeedTestRunner; platform?: NodeJS.Platform; available?: () => boolean };
+      traceroute?: { runner?: TracerouteRunner; platform?: NodeJS.Platform } };
     /** Tier 2 server operations: an injected service, or options (repository / adapters) for the built-in one. */
     infra?: InfraOperationsService | Omit<InfraOpsOptions, 'audit'> },
 ): AppInstance<Store> {
@@ -169,6 +184,8 @@ export function createServer<Store extends RequestStore>(
 
   const aiOrchestrator = new DeterministicMockAIOrchestrator();
   const aiConfig = readAIRuntimeConfig();
+  // The web server gives an answer 43 seconds. A slower local model must fall back to the built-in guidance before that.
+  aiConfig.local.timeoutMs = Math.min(aiConfig.local.timeoutMs, LOCAL_ANSWER_LIMIT_MS);
   const aiRuntime: RuntimeAIOrchestrator = aiOptions?.aiRuntime ?? createAIOrchestrator(aiConfig, aiOrchestrator, {
     log: (event, details) => logStructured('WARN', event, details),
     ...(aiOptions?.aiState ? { state: aiOptions.aiState } : {}),
@@ -180,8 +197,8 @@ export function createServer<Store extends RequestStore>(
   }
   const aiPreflights = new WeakMap<http.IncomingMessage, AIPreflight>();
   /** DNS / mail probe results, measured before the request transaction opens (never inside it). */
-  /** Tier 1 topics probed by the server before the request transaction (DNS, mail ports, speed test). */
-  const serverProbeTopics = new Set(['dns', 'email', 'speed']);
+  /** Tier 1 topics probed by the server before the request transaction (DNS, mail ports, Outlook's servers, speed test). */
+  const serverProbeTopics = new Set(['dns', 'email', 'outlook', 'speed', 'traceroute']);
   const tier1Probes = new WeakMap<http.IncomingMessage, { userId: string; digest: string; answer: Tier1Answer }>();
   const adAdapter = new MockActiveDirectoryAdapter();
   const emailTransport = new DevelopmentEmailTransport({
@@ -242,6 +259,12 @@ export function createServer<Store extends RequestStore>(
     store.persist();
   }
 
+  /** What broke and where, for the log. Never the message: it can quote what a person typed. */
+  function errorSource(err: unknown) {
+    const stack = err instanceof Error ? err.stack?.split('\n').find(line => /apps\/|packages\//.test(line)) : undefined;
+    return { errorName: err instanceof Error ? err.name : typeof err, at: stack ? /((?:apps|packages)\/[^)]+)/.exec(stack)?.[1] : undefined };
+  }
+
   function sendJson(res: http.ServerResponse, statusCode: number, data: unknown) {
     res.writeHead(statusCode, {
       'Content-Type': 'application/json; charset=utf-8',
@@ -250,7 +273,7 @@ export function createServer<Store extends RequestStore>(
       'Referrer-Policy': 'strict-origin-when-cross-origin',
       'Cache-Control': 'no-store',
       ...(process.env.CORS_ORIGIN && process.env.CORS_ORIGIN !== '*' ? {'Access-Control-Allow-Origin': process.env.CORS_ORIGIN, 'Vary': 'Origin'} : {}),
-      'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-CSRF-Token, X-Agent-Device-Id, X-Agent-Credential-Id, X-Agent-Secret',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-CSRF-Token, X-AIIT-Client-Platform, X-Agent-Device-Id, X-Agent-Credential-Id, X-Agent-Secret',
       'Access-Control-Allow-Methods': 'GET, POST, PATCH, PUT, DELETE, OPTIONS',
     });
     res.end(JSON.stringify(data));
@@ -328,6 +351,73 @@ export function createServer<Store extends RequestStore>(
     return user || null;
   }
 
+  const deviceLaunches = new DeviceLaunchTokens();
+  const joinRequests = new JoinRateLimiter();
+  /** Where a sign-in link points. Enterprise sessions work on the configured address only; otherwise the device knows the address people use. */
+  const launchOrigin = (requested: unknown) => enterpriseAuth?.publicUrl ?? portalOriginOf(requested) ?? portalOriginOf(process.env.APP_PUBLIC_URL)
+    ?? publicOrigin ?? `http://127.0.0.1:${process.env.WEB_PORT || 3000}`;
+
+  /** A device that may be diagnosed: enrolled and not revoked. Who it is assigned to does not matter. */
+  function diagnosableDevice(id: string | null | undefined): ManagedDevice | null {
+    const device = id ? (store.getState().managedDevices ?? []).find(item => item.id === id) : undefined;
+    return device && device.status !== 'REVOKED' ? device : null;
+  }
+
+  /** The computer this browser is pinned to by the signed aiit_device_pin cookie, if it is still diagnosable. */
+  function pinnedDeviceOf(req: http.IncomingMessage): string | null {
+    return diagnosableDevice(verifyDevicePin(cookieValue(req.headers.cookie, DEVICE_PIN_COOKIE)))?.id ?? null;
+  }
+
+  const pinCookie = (deviceId: string) => devicePinCookie(deviceId, enterpriseAuth ? enterpriseAuth.secureCookies : process.env.NODE_ENV === 'production');
+
+  /**
+   * The computer this browser was opened from by the AIIT app: the signed pin cookie, else the session's activeDeviceId.
+   * Accounts decide roles only, so the signed-in person does not have to be the device's owner. Call inside the request transaction.
+   */
+  async function activeDeviceId(req: http.IncomingMessage): Promise<string | null> {
+    const pinned = pinnedDeviceOf(req);
+    if (pinned) return pinned;
+    const oidc = process.env.AUTH_MODE === 'oidc';
+    const token = oidc ? cookieValue(req.headers.cookie, 'itsupport_session') : extractSessionToken(req);
+    if (!token) return null;
+    const digest = sessionDigest(token), state = store.getState();
+    const id = (oidc ? await authRepository.findSession(digest) : state.authSessions?.find(session => session.id === digest))?.activeDeviceId;
+    return diagnosableDevice(id)?.id ?? null;
+  }
+
+  /**
+   * The device Ask AIIT and the device checks are about: the computer this browser is pinned to, else the one online device on
+   * the browser's operating system (see diagnostic-device.ts). Call inside the request transaction.
+   */
+  async function diagnosticFocus(req: http.IncomingMessage, user: User): Promise<DiagnosticFocus> {
+    const pinned = await activeDeviceId(req);
+    const state = store.getState(), policy = terminalService.getPolicy(state);
+    return resolveDiagnosticDevice(state.managedDevices ?? [], user, pinned, clientPlatformHint(req.headers[CLIENT_PLATFORM_HEADER]),
+      device => terminalService.computeEffectiveDeviceStatus(device, policy).status === 'ONLINE');
+  }
+
+  /** A concrete computer the answer is about, or null for "the person's own devices" (no pin, no hint). */
+  const focusedDeviceId = (deviceId: string | null) => deviceId && deviceId !== NO_DIAGNOSTIC_DEVICE ? deviceId : null;
+
+  /**
+   * The devices an answer is about. A pinned or this-computer device is used whoever it is assigned to; without one, the person's
+   * own enrolled devices in their business unit, as before. NO_DIAGNOSTIC_DEVICE gives none.
+   */
+  function devicesInFocus(user: User, deviceId: string | null): ManagedDevice[] {
+    const devices = store.getState().managedDevices ?? [];
+    if (deviceId) return devices.filter(device => device.id === deviceId && device.status !== 'REVOKED');
+    return devices.filter(device => device.assignedUserId === user.id && device.sbuId === user.sbuId && device.status !== 'REVOKED');
+  }
+
+  /** A question about the person's own computer, asked from a browser whose computer is not online in AIIT. */
+  function needsThisComputer(input: { message: string; history: { role: 'user' | 'assistant'; text: string }[] }, focus: DiagnosticFocus) {
+    if (!focus.launchNeeded) return false;
+    if (readingFocus(input.message)) return true;
+    const { plan } = tier1PlanFor(input);
+    if (plan && !serverProbeTopics.has(plan.topic)) return true;
+    return isDeviceDiagnosisIntent(input.message) || referencesDeviceAlert(input.message);
+  }
+
   const enrollmentRequests=new Map<string,{count:number;until:number}>();
 
   async function escalateTicket(res: http.ServerResponse, actor: User, ticket: Ticket, reasonValue: unknown, clientIp: string) {
@@ -399,6 +489,15 @@ export function createServer<Store extends RequestStore>(
     return !scope || (user.id === scope.employee && user.sbuCode === scope.sbu && user.roleName === 'EMPLOYEE' && user.isActive);
   }
 
+  /** Outside OIDC mode: the API's own origin, or the one listed CORS_ORIGIN ('*' is never honoured). Every origin gate uses this rule. */
+  function localOriginAllowed(req: http.IncomingMessage) {
+    const origin = req.headers.origin;
+    if (!origin) return false;
+    const sameOrigin = publicOrigin ?? directOrigin(req.headers.host, !!(req.socket as { encrypted?: boolean }).encrypted);
+    const listed = process.env.CORS_ORIGIN;
+    return origin === sameOrigin || (!!listed && listed !== '*' && origin === listed);
+  }
+
   type VerifiedLogin = Awaited<ReturnType<EnterpriseAuthAdapter['exchange']>>;
   const runRequest = async (req: http.IncomingMessage, res: http.ServerResponse, clientIp: string, login?: VerifiedLogin) => {
     const method = req.method || 'GET';
@@ -409,8 +508,7 @@ export function createServer<Store extends RequestStore>(
     // Browser cookie writes require a verified same-origin request. Bearer-only
     // CLI clients need no Origin; external browser origins must be allowlisted.
     const origin = req.headers.origin;
-    const sameOrigin = publicOrigin ?? directOrigin(req.headers.host, !!(req.socket as { encrypted?: boolean }).encrypted);
-    const allowedOrigin = process.env.AUTH_MODE==='oidc' ? origin===enterpriseAuth?.publicUrl : origin === sameOrigin || (!!process.env.CORS_ORIGIN && process.env.CORS_ORIGIN !== '*' && origin === process.env.CORS_ORIGIN);
+    const allowedOrigin = process.env.AUTH_MODE==='oidc' ? origin===enterpriseAuth?.publicUrl : localOriginAllowed(req);
     if ((origin && !allowedOrigin) || (req.headers.cookie?.includes('itsupport_session=') && !['GET','HEAD','OPTIONS'].includes(method) && !allowedOrigin)) {
       sendError(res, 403, 'ORIGIN_DENIED', 'A verified same-origin request is required.'); return;
     }
@@ -423,7 +521,7 @@ export function createServer<Store extends RequestStore>(
     // Machine agents authenticate with enrollment tokens or per-device credentials.
     // Browser requests to those routes still use the browser Origin and CSRF checks.
     const machineAgentRequest = method === 'POST' && !origin && !req.headers.cookie &&
-      (pathname === '/api/terminal/devices/enroll' || /^\/api\/terminal\/agent\/(?:heartbeat|telemetry|claim|rotate-credential|jobs\/[a-z0-9-]+\/(?:output|complete))$/.test(pathname));
+      (pathname === '/api/terminal/devices/enroll' || pathname === PORTAL_LAUNCH_PATH || pathname === AUTO_ENROLL_PATH || /^\/api\/terminal\/agent\/(?:heartbeat|telemetry|claim|rotate-credential|jobs\/[a-z0-9-]+\/(?:output|complete))$/.test(pathname));
     if(process.env.AUTH_MODE==='oidc' && !['GET','HEAD','OPTIONS'].includes(method) && !machineAgentRequest) {
       if(!enterpriseAuth || origin!==enterpriseAuth.publicUrl) {
         sendError(res,403,'ORIGIN_DENIED','A verified same-origin request is required.');return;
@@ -533,6 +631,8 @@ export function createServer<Store extends RequestStore>(
             '/api/health': { get: { summary: 'System health and integration readiness' } },
             '/api/auth/identities': { get: { summary: 'List development OIDC test identities' } },
             '/api/auth/login': { post: { summary: 'Authenticate via Keycloak OIDC / development identity' } },
+            '/api/auth/device-launch': { post: { summary: 'Exchange a one-time device launch token for a session of the device owner' } },
+            '/api/agent/portal-launch': { post: { summary: 'Issue a one-time portal sign-in link to an enrolled device (device credential and signed request)' } },
             '/api/auth/me': { get: { summary: 'Current authenticated user profile and permissions' } },
             '/api/catalog': { get: { summary: 'List IT service catalog categories and custom schemas' } },
             '/api/tickets': {
@@ -587,11 +687,22 @@ export function createServer<Store extends RequestStore>(
             '/api/reports/summary': { get: { summary: 'Authorized reporting summary for IT and CTO dashboards' } },
             '/api/tickets/{id}/attachments': { get: { summary: 'List authorized ticket attachments' }, post: { summary: 'Upload a synthetic base64 ticket attachment' } },
             '/api/notifications/{id}/read': { post: { summary: 'Mark a notification read as its recipient' } },
+            '/api/admin/users': {
+              get: { summary: 'List active users and their roles (CTO only)' },
+              post: { summary: 'Add a user with a business unit and role (CTO only)' },
+            },
+            '/api/admin/users/{id}/role': { patch: { summary: 'Change a user role; the last active CTO is protected (CTO only)' } },
+            '/api/agent/auto-enroll': { post: { summary: 'Plug-and-play: a new computer joins as PENDING (AIIT_AUTO_JOIN_ENABLED; join secret or private network; rate limited)' } },
+            '/api/admin/devices/plug-and-play': { get: { summary: 'Connected and pending computers with their owners (CTO only)' } },
+            '/api/admin/devices/{deviceId}/assign': { patch: { summary: 'Name, business unit and role for a computer\'s owner; approves the computer (CTO only)' } },
+            '/api/admin/devices/{deviceId}/revoke': { post: { summary: 'Revoke a computer and end its sessions (CTO only)' } },
             '/api/audit-logs': { get: { summary: 'View immutable security and administrative audit logs (IT_ADMIN / CTO)' } },
             '/api/terminal/devices': { get: { summary: 'List managed devices and live online/offline status (IT_ADMIN / CTO)' } },
             '/api/terminal/devices/enrollment-tokens': { post: { summary: 'Issue one-time expiring device enrollment token (IT_ADMIN / CTO)' } },
             '/api/terminal/devices/enroll': { post: { summary: 'Enroll a managed device agent using a one-time enrollment token' } },
             '/api/terminal/devices/{id}/revoke': { post: { summary: 'Revoke a managed device and cancel active executions' } },
+            '/api/terminal/devices/{id}/owner': { patch: { summary: 'Assign or change who a connected computer belongs to (IT_ADMIN / CTO, same SBU)' } },
+            '/api/terminal/devices/owner-candidates': { get: { summary: 'Active office accounts a computer can be assigned to (IT_ADMIN / CTO)' } },
             '/api/terminal/agent/heartbeat': { post: { summary: 'Authenticated device agent heartbeat & status telemetry' } },
             '/api/terminal/agent/telemetry': { post: { summary: 'Ingest cryptographically signed multi-signal endpoint health telemetry batch' } },
             '/api/device-health': { get: { summary: 'List enrolled device health posture, signals, and proactive incidents (Employee / IT / CTO)' } },
@@ -667,7 +778,8 @@ export function createServer<Store extends RequestStore>(
         sendJson(res, 200, {
           authMode: process.env.AUTH_MODE || 'dev_oidc',
           keycloakRealm: 'upstra-enterprise',
-          identities: state.users.filter(u => matchesWorkstation(u, req)).map((u) => ({
+          // An embedded workstation is already limited to its one assigned account.
+          identities: (workstation ? state.users.filter(u => matchesWorkstation(u, req)) : listedIdentities(state.users)).map((u) => ({
             id: u.id,
             email: u.email,
             displayName: u.displayName,
@@ -709,16 +821,20 @@ export function createServer<Store extends RequestStore>(
         }
         const token = issueOIDCToken(user);
         state.authSessions = (state.authSessions || []).filter(s => s.expiresAt > Date.now());
-        state.authSessions.push({id: crypto.createHash('sha256').update(token).digest('hex'), userId: user.id, expiresAt: Date.now() + 28800_000});
+        // A browser pinned to a computer stays pinned when the account changes: accounts decide roles, not the computer.
+        const pinnedDevice = pinnedDeviceOf(req);
+        state.authSessions.push({id: crypto.createHash('sha256').update(token).digest('hex'), userId: user.id, expiresAt: Date.now() + 28800_000,
+          ...(pinnedDevice ? { activeDeviceId: pinnedDevice } : {})});
         recordAudit({
           actor: user,
           action: 'AUTH_LOGIN_SUCCESS',
           resource: 'Auth',
           resourceId: user.id,
           ipAddress: clientIp,
-          details: { oidcSubject: user.oidcSubject, role: user.roleName, sbuCode: user.sbuCode },
+          details: { oidcSubject: user.oidcSubject, role: user.roleName, sbuCode: user.sbuCode, ...(pinnedDevice ? { pinnedDeviceId: pinnedDevice } : {}) },
         });
 
+        // The aiit_device_pin cookie is left as it is: only the session cookie changes.
         res.setHeader(
           'Set-Cookie',
           `itsupport_session=${encodeURIComponent(token)}; HttpOnly; Path=/; SameSite=Strict; Max-Age=28800${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`
@@ -726,10 +842,12 @@ export function createServer<Store extends RequestStore>(
         sendJson(res, 200, {
           token,
           user,
+          ...(pinnedDevice ? { activeDeviceId: pinnedDevice } : {}),
         });
         return;
       }
 
+      // Sign-out ends the session only. The aiit_device_pin cookie stays, so the next account on this computer is pinned too.
       if (method === 'POST' && pathname === '/api/auth/logout') {
         if(process.env.AUTH_MODE==='oidc') {
           const token=cookieValue(req.headers.cookie,'itsupport_session');
@@ -744,6 +862,51 @@ export function createServer<Store extends RequestStore>(
         store.persist();
         res.setHeader('Set-Cookie', `itsupport_session=; HttpOnly; Path=/; SameSite=Strict; Max-Age=0${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`);
         sendJson(res, 200, { loggedOut: true });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/api/auth/device-launch') {
+        // Accounts decide roles and permissions only. The link pins this browser to the computer whatever account is used:
+        // a person already signed in stays signed in; otherwise the computer's active owner is signed in, and a computer with no
+        // owner shows the sign-in, and whichever account signs in keeps the pin.
+        const body = await readBody(req);
+        const state = store.getState();
+        const launch = deviceLaunches.consume(body.token);
+        // Checked again: the device can have been revoked or reassigned since the link was made.
+        const device = launch ? (state.managedDevices ?? []).find(item => item.id === launch.deviceId) : undefined;
+        if (!launch || !device || device.status === 'REVOKED') {
+          recordAudit({ actor: null, action: 'DEVICE_PORTAL_LAUNCH_REJECTED', resource: 'ManagedDevice', resourceId: launch?.deviceId ?? null,
+            sbuId: device?.sbuId, ipAddress: clientIp, details: { stage: 'sign-in', reason: launch ? 'DEVICE_UNAVAILABLE' : 'LINK_INVALID_OR_USED' } });
+          sendError(res, 401, 'DEVICE_LAUNCH_INVALID', 'This sign-in link was already used or has expired. Open AIIT on your computer again, or sign in.');
+          return;
+        }
+        const previous = extractSessionToken(req);
+        const signedIn = previous ? await extractAuthenticatedUser(req) : null;
+        const owner = launchOwner(device, state.users);
+        // The owner is signed in only when nobody is, and only the owner the link was made for (not one assigned since).
+        const person = signedIn ?? (owner && owner.id === launch.ownerUserId ? owner : null);
+        let token: string | null = null;
+        if (person) {
+          if (enterpriseAuth) token = await enterpriseAuth.establishForDevice(person, device.id, previous, authRepository);
+          else if (isDevelopmentAuthEnabled()) {
+            // A new session for the same person, pinned to this computer; the one it replaces ends.
+            token = issueOIDCToken(person);
+            const replaced = previous ? sessionDigest(previous) : null;
+            state.authSessions = (state.authSessions || []).filter(s => s.expiresAt > Date.now() && s.id !== replaced);
+            state.authSessions.push({ id: sessionDigest(token), userId: person.id, expiresAt: Date.now() + 28800_000, activeDeviceId: device.id });
+          }
+        }
+        const cookies = token ? [enterpriseAuth ? enterpriseAuth.sessionCookie(token)
+          : `itsupport_session=${encodeURIComponent(token)}; HttpOnly; Path=/; SameSite=Strict; Max-Age=28800${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`] : [];
+        cookies.push(pinCookie(device.id));
+        const user = token ? person : null;
+        recordAudit({ actor: user, action: 'DEVICE_PORTAL_LAUNCH', resource: 'ManagedDevice', resourceId: device.id, sbuId: device.sbuId, ipAddress: clientIp,
+          details: { hostname: device.hostname, platform: device.platform, role: user?.roleName ?? null,
+            session: !user ? 'SIGN_IN_REQUIRED' : signedIn ? 'KEPT_SIGNED_IN_USER' : 'DEVICE_OWNER' } });
+        res.setHeader('Set-Cookie', cookies);
+        // The session token itself is only in the HttpOnly cookie.
+        sendJson(res, 200, { user, activeDeviceId: device.id, pinnedDeviceId: device.id, keptSignedInUser: Boolean(user && signedIn),
+          ...(enterpriseAuth && token ? { csrfToken: csrfForSession(token) } : {}) });
         return;
       }
 
@@ -793,7 +956,61 @@ export function createServer<Store extends RequestStore>(
         return;
       }
 
-      if (pathname.startsWith('/api/terminal/agent/')) {
+      if (pathname === AUTO_ENROLL_PATH) {
+        const policy = autoJoinPolicy();
+        const refuse = (status: number, code: string, message: string) => {
+          recordAudit({ actor: null, action: 'DEVICE_AUTO_ENROLL_REJECTED', resource: 'ManagedDevice', resourceId: null, ipAddress: clientIp, details: { reason: code } });
+          sendError(res, status, code, message);
+        };
+        if (method !== 'POST') { sendError(res, 405, 'METHOD_NOT_ALLOWED', 'Use POST.'); return; }
+        if (!policy.enabled) { refuse(403, 'AUTO_JOIN_DISABLED', 'Automatic joining is turned off on this AIIT server. Ask IT for a Setup Code.'); return; }
+        if (!joinRequests.take(clientIp)) {
+          res.setHeader('Retry-After', '60');
+          refuse(429, 'AUTO_JOIN_RATE_LIMITED', 'Too many join requests from this address. Try again in a minute.'); return;
+        }
+        const parsed = autoEnrollRequestSchema.safeParse(await readBody(req));
+        if (!parsed.success) { refuse(400, 'VALIDATION_ERROR', 'Send hostname and platform (windows, macos or linux); other fields are optional.'); return; }
+        if (policy.secret ? !joinSecretMatches(policy.secret, parsed.data.joinSecret) : !isPrivateOrLoopback(clientIp)) {
+          refuse(403, 'AUTO_JOIN_DENIED', policy.secret ? 'The join secret is missing or wrong.' : 'Automatic joining is open to the office network only.'); return;
+        }
+        const state = store.getState();
+        if (pendingDeviceCount(state) >= policy.maxPending) {
+          refuse(429, 'AUTO_JOIN_PENDING_LIMIT', 'Too many computers are waiting for the CTO. Ask the CTO to review Connected & Pending Devices.'); return;
+        }
+        const input = parsed.data;
+        const owner = newDeviceOwner(state, input.hostname, policy);
+        state.users.push(owner);
+        let enrolled: ReturnType<typeof terminalService.autoEnrollDevice>;
+        try {
+          enrolled = terminalService.autoEnrollDevice(state, owner, {
+            hostname: input.hostname, displayName: input.hostname, platform: input.platform,
+            osVersion: input.osVersion || 'unknown', arch: input.arch || 'unknown', agentVersion: input.agentVersion || '1.0.0',
+            capabilities: { ...input.capabilities, hardwareModel: input.hardwareModel, osName: input.osName }, ipAddress: clientIp,
+          });
+        } catch (error) {
+          state.users.splice(state.users.indexOf(owner), 1);
+          if (!(error instanceof ValidationError)) throw error;
+          refuse(409, 'AUTO_JOIN_CONFLICT', error.details.join(' ')); return;
+        }
+        // Enterprise sign-in needs an identity-provider account, which a new owner does not have yet: no link then.
+        const token = !enterpriseAuth && isDevelopmentAuthEnabled()
+          ? deviceLaunches.issue({ deviceId: enrolled.device.id, ownerUserId: owner.id, hostname: enrolled.device.hostname }) : null;
+        store.persist();
+        recordAudit({ actor: null, action: 'DEVICE_AUTO_ENROLLED', resource: 'ManagedDevice', resourceId: enrolled.device.id, sbuId: owner.sbuId, ipAddress: clientIp,
+          details: { hostname: enrolled.device.hostname, platform: enrolled.device.platform, ownerUserId: owner.id, sbuCode: owner.sbuCode,
+            approvalStatus: 'PENDING', admittedBy: policy.secret ? 'JOIN_SECRET' : 'PRIVATE_NETWORK' } });
+        const body: AutoEnrollResponse = {
+          deviceId: enrolled.device.id, deviceSecret: enrolled.credentialSecret, credentialId: enrolled.credentialId,
+          credentialSecret: enrolled.credentialSecret, jobVerificationKeyHex: enrolled.jobVerificationKeyHex,
+          credentialExpiresAt: enrolled.device.credentialExpiresAt ?? null, hostname: enrolled.device.hostname, platform: enrolled.device.platform,
+          ownerDisplayName: owner.displayName, approvalStatus: 'PENDING',
+          launchUrl: token ? `${launchOrigin(input.portalUrl)}/app?deviceLaunch=${token}` : null, expiresInSec: DEVICE_LAUNCH_TTL_MS / 1000,
+        };
+        sendJson(res, 201, body);
+        return;
+      }
+
+      if (pathname.startsWith('/api/terminal/agent/') || pathname === PORTAL_LAUNCH_PATH) {
         const state = store.getState();
         const agentDevice = terminalService.authenticateAgentRequest(
           state,
@@ -811,6 +1028,27 @@ export function createServer<Store extends RequestStore>(
             details: { pathname },
           });
           sendError(res, 401, 'AGENT_UNAUTHORIZED', 'Valid device agent credentials are required.');
+          return;
+        }
+
+        if (method === 'POST' && pathname === PORTAL_LAUNCH_PATH) {
+          const refuse = (status: number, code: string, message: string) => {
+            recordAudit({ actor: null, action: 'DEVICE_PORTAL_LAUNCH_REJECTED', resource: 'ManagedDevice', resourceId: agentDevice.id,
+              sbuId: agentDevice.sbuId, ipAddress: clientIp, details: { stage: 'request', reason: code, message } });
+            sendError(res, status, code, message);
+          };
+          const checked = verifyPortalLaunchRequest(await readBody(req), agentDevice.id, deriveDeviceTelemetryKeyFromHash(agentDevice.id, agentDevice.credentialHash));
+          if (!checked.valid) { refuse(401, 'INVALID_PORTAL_LAUNCH', checked.reason); return; }
+          if (!deviceLaunches.acceptNonce(agentDevice.id, checked.request.nonce, Date.parse(checked.request.expiresAt))) {
+            refuse(409, 'PORTAL_LAUNCH_REPLAY', 'This launch request was already used.'); return;
+          }
+          // Any enrolled, non-revoked computer gets a link, assigned or not: it pins the browser, and the account only decides the role.
+          if (agentDevice.status === 'REVOKED') { refuse(401, 'AGENT_UNAUTHORIZED', 'This device was revoked.'); return; }
+          if (!enterpriseAuth && !isDevelopmentAuthEnabled()) { refuse(503, 'IDENTITY_PROVIDER_NOT_CONFIGURED', 'Sign-in is not configured.'); return; }
+          const owner = launchOwner(agentDevice, state.users);
+          const token = deviceLaunches.issue({ deviceId: agentDevice.id, ownerUserId: owner?.id ?? null, hostname: agentDevice.hostname });
+          if (!token) { refuse(503, 'PORTAL_LAUNCH_BUSY', 'Too many sign-in links are open. Please retry shortly.'); return; }
+          sendJson(res, 200, { launchUrl: `${launchOrigin(checked.request.portalOrigin)}/app?deviceLaunch=${token}`, expiresInSec: DEVICE_LAUNCH_TTL_MS / 1000 });
           return;
         }
 
@@ -874,7 +1112,7 @@ export function createServer<Store extends RequestStore>(
         }
 
         if (method === 'POST' && pathname === '/api/terminal/agent/rotate-credential') {
-          const rotated = terminalService.rotateAgentCredential(state, agentDevice);
+          const rotated = terminalService.rotateAgentCredential(state, agentDevice, undefined, await readBody(req));
           store.persist();
           recordAudit({
             actor: null,
@@ -990,6 +1228,11 @@ export function createServer<Store extends RequestStore>(
         sendError(res, 401, 'UNAUTHORIZED', 'Authentication required. Provide a valid Bearer OIDC token or session.');
         return;
       }
+      // A computer that joined by itself stays inside its own lane until the CTO assigns it, whatever its role says.
+      if (currentUser.autoJoinPending && !pendingAllows(method, pathname)) {
+        sendError(res, 403, 'DEVICE_PENDING_APPROVAL', 'This computer is waiting for approval. Until then you can use Ask AIIT, see this computer and open help requests.');
+        return;
+      }
 
       if (method === 'POST' && pathname === '/api/auth/language') {
         const input = await readBody(req);
@@ -1018,6 +1261,106 @@ export function createServer<Store extends RequestStore>(
           sbu: sbuObj || null,
           permissions: roleObj?.permissions || [],
         });
+        return;
+      }
+
+      // ======================================================================
+      // 2C. USER ACCESS & ROLE MANAGEMENT (CTO only)
+      // ======================================================================
+      if (pathname === '/api/admin/users' || pathname.startsWith('/api/admin/users/')) {
+        if (currentUser.roleName !== 'CTO') {
+          sendError(res, 403, 'FORBIDDEN', 'Only the CTO can manage users and roles.');
+          return;
+        }
+        const state = store.getState();
+        const roleMatch = /^\/api\/admin\/users\/([\w-]{1,128})\/role$/.exec(pathname);
+        try {
+          if (method === 'GET' && pathname === '/api/admin/users') {
+            sendJson(res, 200, {
+              items: state.users.filter(user => user.isActive).map(adminUserView),
+              businessUnits: state.sbus.map(sbu => ({ code: sbu.code, name: sbu.name })),
+              activeCtoCount: activeCtoCount(state.users),
+            });
+            return;
+          }
+          if (method === 'POST' && pathname === '/api/admin/users') {
+            const parsed = createUserSchema.safeParse(await readBody(req));
+            if (!parsed.success) { sendError(res, 400, 'VALIDATION_ERROR', 'Provide a valid email, a name, a business unit, and a role (EMPLOYEE, IT_ADMIN or CTO).'); return; }
+            const user = createUser(state, parsed.data);
+            store.persist();
+            recordAudit({ actor: currentUser, action: 'USER_CREATED', resource: 'User', resourceId: user.id, ipAddress: clientIp,
+              details: { targetEmail: user.email, displayName: user.displayName, roleName: user.roleName, sbuCode: user.sbuCode } });
+            sendJson(res, 201, { user: adminUserView(user), activeCtoCount: activeCtoCount(state.users) });
+            return;
+          }
+          if (method === 'PATCH' && roleMatch) {
+            const parsed = changeRoleSchema.safeParse(await readBody(req));
+            if (!parsed.success) { sendError(res, 400, 'VALIDATION_ERROR', 'roleName must be EMPLOYEE, IT_ADMIN or CTO. An optional reason can have at most 500 characters.'); return; }
+            const { user, fromRole, changed } = changeUserRole(state, roleMatch[1], parsed.data);
+            if (changed) {
+              store.persist();
+              recordAudit({ actor: currentUser, action: 'USER_ROLE_CHANGED', resource: 'User', resourceId: user.id, ipAddress: clientIp,
+                details: { targetEmail: user.email, fromRole, toRole: user.roleName, reason: parsed.data.reason || null } });
+            }
+            sendJson(res, 200, { user: adminUserView(user), changed, activeCtoCount: activeCtoCount(state.users) });
+            return;
+          }
+        } catch (error) {
+          if (error instanceof UserAdminError) { sendError(res, error.status, error.code, error.message); return; }
+          throw error;
+        }
+        sendError(res, 404, 'ROUTE_NOT_FOUND', 'Unknown user administration route.');
+        return;
+      }
+
+      // Connected & pending computers (CTO only): approve with a name, business unit and role, or revoke.
+      if (pathname.startsWith('/api/admin/devices/')) {
+        if (currentUser.roleName !== 'CTO') { sendError(res, 403, 'FORBIDDEN', 'Only the CTO can assign or revoke computers.'); return; }
+        const state = store.getState();
+        const match = /^\/api\/admin\/devices\/([\w-]{1,128})\/(assign|revoke)$/.exec(pathname);
+        try {
+          if (method === 'GET' && pathname === '/api/admin/devices/plug-and-play') {
+            const order = (item: ReturnType<typeof deviceAdminView>) => item.approvalStatus === 'PENDING' ? 0 : 1;
+            const items = (state.managedDevices ?? []).filter(device => device.status !== 'REVOKED').map(device => deviceAdminView(device, state.users))
+              .sort((a, b) => order(a) - order(b) || b.enrolledAt.localeCompare(a.enrolledAt));
+            sendJson(res, 200, { items, pendingCount: items.filter(item => item.approvalStatus === 'PENDING').length,
+              businessUnits: state.sbus.map(sbu => ({ code: sbu.code, name: sbu.name })), activeCtoCount: activeCtoCount(state.users) });
+            return;
+          }
+          if (method === 'PATCH' && match?.[2] === 'assign') {
+            const parsed = assignDeviceSchema.safeParse(await readBody(req));
+            if (!parsed.success) { sendError(res, 400, 'VALIDATION_ERROR', 'Give a name, a business unit and a role (EMPLOYEE, IT_ADMIN or CTO).'); return; }
+            const { device, owner, before } = assignDevice(state, match[1], parsed.data);
+            store.persist();
+            recordAudit({ actor: currentUser, action: 'CTO_DEVICE_ROLE_ASSIGNED', resource: 'ManagedDevice', resourceId: device.id, sbuId: device.sbuId, ipAddress: clientIp,
+              details: { hostname: device.hostname, ownerUserId: owner.id, fromRole: before.roleName, toRole: owner.roleName, fromSbuCode: before.sbuCode,
+                toSbuCode: owner.sbuCode, fromDisplayName: before.displayName, toDisplayName: owner.displayName, fromApprovalStatus: before.approvalStatus } });
+            sendJson(res, 200, { device: deviceAdminView(device, state.users), activeCtoCount: activeCtoCount(state.users) });
+            return;
+          }
+          if (method === 'POST' && match?.[2] === 'revoke') {
+            const device = (state.managedDevices ?? []).find(item => item.id === match[1] && item.status !== 'REVOKED');
+            if (!device) { sendError(res, 404, 'DEVICE_NOT_FOUND', 'No connected computer has that id.'); return; }
+            const body = await readBody(req);
+            terminalService.revokeDevice(state, device.id, typeof body.reason === 'string' ? body.reason.slice(0, 500) : 'Revoked by the CTO');
+            // An owner made for this computer alone has nothing left to sign in to.
+            const owner = state.users.find(user => user.id === device.assignedUserId);
+            const ownerDeactivated = !!owner?.autoJoinPending;
+            if (owner && ownerDeactivated) {
+              owner.isActive = false; owner.updatedAt = new Date().toISOString();
+              state.authSessions = (state.authSessions || []).filter(session => session.userId !== owner.id);
+            }
+            store.persist();
+            recordAudit({ actor: currentUser, action: 'CTO_DEVICE_REVOKED', resource: 'ManagedDevice', resourceId: device.id, sbuId: device.sbuId, ipAddress: clientIp,
+              details: { hostname: device.hostname, ownerUserId: owner?.id ?? null, ownerDeactivated, approvalStatus: device.approvalStatus ?? 'APPROVED' } });
+            sendJson(res, 200, { deviceId: device.id, status: 'REVOKED', ownerDeactivated });
+            return;
+          }
+        } catch (error) {
+          if (error instanceof UserAdminError) { sendError(res, error.status, error.code, error.message); return; }
+          throw error;
+        }
+        sendError(res, 404, 'ROUTE_NOT_FOUND', 'Unknown device administration route.');
         return;
       }
 
@@ -1269,17 +1612,35 @@ export function createServer<Store extends RequestStore>(
           return;
         }
         const input = parsed.data;
+        const focus = await diagnosticFocus(req, currentUser);
+        if (focus.launchNeeded && needsThisComputer(input, focus)) {
+          // Never an older or offline record in place of the computer this browser runs on.
+          const language = input.uiLanguage === 'bn' || /[\u0980-\u09FF]/.test(input.message) ? 'bn' : 'en';
+          const reply = launchNeededAnswer(focus.launchNeeded, language, focus.ambiguous);
+          const runtime = { provider: 'device-telemetry', model: 'device-focus', modelVersion: null, promptVersion: null, fallback: false,
+            fallbackReason: null, rejectedFields: [], attempts: 0, usage: null, estimatedCostMicroUsd: 0, latencyMs: 0, cached: false,
+            grounded: false, citedArticleVersions: [], language };
+          recordAudit({ actor: currentUser, action: 'AI_ASSIST_CONVERSATION', resource: 'AIConversation', resourceId: null, ipAddress: clientIp,
+            details: { ai: runtime, disposition: 'READ_ONLY_CHECKS', intent: 'DEVICE_LAUNCH_NEEDED', platform: focus.launchNeeded, ambiguous: Boolean(focus.ambiguous), escalate: false, abstained: false,
+              turns: input.history.length + 1, ticketId: input.ticketId ?? null } });
+          sendJson(res, 200, {
+            answer: reply.answer, disposition: 'READ_ONLY_CHECKS', severity: 'LOW', confirmedFacts: reply.confirmedFacts, hypotheses: [],
+            followUpQuestion: null, recommendedChecks: [], escalate: false, escalationTarget: null, abstained: false, repairAuthorized: false,
+            citations: [], intent: 'DEVICE_LAUNCH_NEEDED', launchNeeded: focus.launchNeeded, verifyCommand: null, aiRuntime: runtime,
+          });
+          return;
+        }
         // Pure reading questions ("What is memory usage now?", "ram koto use hocche?", "Check my device status") are
         // answered from signed telemetry with exact numbers. "Why / how do I reduce / slow / AIIT noticed" go to the model.
         const metricFocus = readingFocus(input.message);
         if (metricFocus) {
-          // Read-only status question: answered from the requester's own enrolled devices (same business unit),
-          // never sent to the model, never abstained, never escalated.
+          // Read-only status question: answered from the computer in focus (pinned or this computer, whoever it is assigned
+          // to), else the requester's own enrolled devices; never sent to the model, never abstained, never escalated.
           const state = store.getState();
           const policy = terminalService.getPolicy(state);
           const monPolicy = proactiveMonitoringPolicy();
-          const views: DeviceStatusView[] = (state.managedDevices || [])
-            .filter(device => device.assignedUserId === currentUser.id && device.sbuId === currentUser.sbuId && device.status !== 'REVOKED')
+          const activeDevice = focus.deviceId;
+          const views: DeviceStatusView[] = devicesInFocus(currentUser, activeDevice)
             .map(device => {
               const view = terminalService.sanitizeDeviceForViewer(device, policy);
               const posture = computeDeviceHealthPosture(device, view.status, policy, monPolicy);
@@ -1288,9 +1649,9 @@ export function createServer<Store extends RequestStore>(
               const open = (multi?.incidents || []).map(inc => formatIncidentForViewer(inc, currentUser)).filter(inc => inc.status === 'OPEN');
               const status = posture.healthPosture === 'OFFLINE' ? 'OFFLINE' : open.length || posture.healthPosture === 'UNHEALTHY' ? 'ACTIONABLE'
                 : posture.healthPosture === 'WATCHING' ? 'WATCHING' : posture.healthPosture === 'HEALTHY' ? 'HEALTHY' : 'UNKNOWN';
-              return { displayName: device.displayName, status, healthPosture: posture.healthPosture, connectivity: posture.connectivity,
+              return { displayName: device.displayName, ...cleanDeviceIdentity(device.capabilities), status, healthPosture: posture.healthPosture, connectivity: posture.connectivity,
                 lastObservedAt: multi?.lastReceivedAtMs ? new Date(multi.lastReceivedAtMs).toISOString() : null,
-                ...(posture.telemetryFresh && multi ? { metrics: deviceStatusMetrics(multi, monPolicy.telemetryIntervalMs * monPolicy.staleSampleMultiplier, Date.now(), currentUser.sbuId) } : {}),
+                ...(posture.telemetryFresh && multi ? { metrics: deviceStatusMetrics(multi, monPolicy.telemetryIntervalMs * monPolicy.staleSampleMultiplier, Date.now(), device.sbuId) } : {}),
                 openIncidents: open.slice(0, 8).map(inc => ({ title: String(inc.title), summary: String(inc.summary), severity: String(inc.severity), signal: String(inc.signal) })) };
             });
           const reply = composeDeviceStatusAnswer(input.message, views, metricFocus);
@@ -1303,20 +1664,22 @@ export function createServer<Store extends RequestStore>(
           sendJson(res, 200, {
             answer: reply.answer, disposition: 'READ_ONLY_CHECKS', severity: 'LOW', confirmedFacts: reply.confirmedFacts, hypotheses: [],
             followUpQuestion: null, recommendedChecks: [], escalate: false, escalationTarget: null, abstained: false, repairAuthorized: false,
-            citations: [], intent: 'DEVICE_STATUS', metricFocus, deviceStatus: views.map(({ displayName, status, lastObservedAt }) => ({ displayName, status, lastObservedAt })),
+            citations: [], intent: 'DEVICE_STATUS', metricFocus, deviceStatus: views.map(({ displayName, machineName, hardwareModel, osName, status, lastObservedAt }) =>
+              ({ displayName, machineName, hardwareModel, osName, status, lastObservedAt })),
             // Fixed, read-only, server-generated check (never model text); only when the user has an enrolled device.
-            verifyCommand: views.length ? verifyCommandForMetric(metricFocus, primaryDevicePlatform(currentUser), input.message) : null,
+            verifyCommand: views.length ? verifyCommandForMetric(metricFocus, primaryDevicePlatform(currentUser, activeDevice), input.message) : null,
             aiRuntime: runtime,
           });
           return;
         }
         // Tier 1 diagnostics: network, DNS, mail ports, printer and audio, answered from measurements, not the model.
-        const tier1 = tier1AnswerFor(req, input, currentUser);
+        const activeDevice = focus.deviceId;
+        const tier1 = tier1AnswerFor(req, input, currentUser, activeDevice);
         if (tier1) {
           const report = tier1.diagnosticReport;
           const runtime = { provider: 'tier1-diagnostics', model: report.probe, modelVersion: null, promptVersion: null, fallback: false,
             fallbackReason: null, rejectedFields: [], attempts: 0, usage: null, estimatedCostMicroUsd: 0, latencyMs: 0, cached: false,
-            grounded: true, citedArticleVersions: [], language: tier1Language(input.message) };
+            grounded: true, citedArticleVersions: [], language: tier1PlanFor(input).lang };
           const disposition = tier1.escalate ? 'ESCALATE_IT' : 'READ_ONLY_CHECKS';
           recordAudit({ actor: currentUser, action: 'AI_ASSIST_CONVERSATION', resource: 'AIConversation', resourceId: null, ipAddress: clientIp,
             details: { ai: runtime, disposition, intent: 'TIER1_DIAGNOSTIC', probe: report.probe, verdict: report.verdict,
@@ -1326,19 +1689,20 @@ export function createServer<Store extends RequestStore>(
             answer: tier1.answer, disposition, severity: tier1.severity, confirmedFacts: tier1.confirmedFacts, hypotheses: [],
             followUpQuestion: null, recommendedChecks: [], escalate: tier1.escalate, escalationTarget: tier1.escalate ? 'IT' : null,
             abstained: false, repairAuthorized: false, citations: [], intent: 'TIER1_DIAGNOSTIC', diagnosticReport: report, aiRuntime: runtime,
-            verifyCommand: verifyCommandForTier1(report.probe, primaryDevicePlatform(currentUser),
-              tier1Target(report), tier1Ports(report)),
+            ...(tier1.quickChoices ? { quickChoices: tier1.quickChoices } : {}),
+            verifyCommand: verifyCommandForTier1(report.probe, primaryDevicePlatform(currentUser, activeDevice),
+              tier1Target(report), tier1Ports(report), report.probe === 'diag.mail.outlook_check' && report.data ? outlookVerifyTargets(report.data as OutlookMailReport) : undefined),
           });
           return;
         }
         // Ask AIIT also sees the shipped proactive-alert guides (store copy wins); ticket triage is unchanged.
         const knowledge = approvedKnowledge(withProactiveGuides(store.approvedKnowledgeItems ? await store.approvedKnowledgeItems() : store.getState().knowledgeArticles)) as ScopedKnowledgeArticle[];
         const digest = inputDigest([input.message, input.history, input.categoryHint ?? null, input.ticketId ?? null]);
-        const verified = verifyConversationPreflight(aiPreflights.get(req), currentUser, digest, knowledge, terminalService.getPolicy(store.getState()).emergencyStopActive ? [] : store.getState().managedDevices);
+        const verified = verifyConversationPreflight(aiPreflights.get(req), currentUser, digest, knowledge, terminalService.getPolicy(store.getState()).emergencyStopActive ? [] : store.getState().managedDevices, focusedDeviceId(activeDevice));
         let outcome: ConversationOutcome;
         if (verified && verified !== 'SCOPE_CHANGED') outcome = verified;
         else {
-          const { request } = await prepareConversation(input, currentUser, knowledge);
+          const { request } = await prepareConversation(input, currentUser, knowledge, activeDevice);
           // Never call an external provider here: this runs inside the request transaction.
           outcome = await aiOrchestrator.converse(request);
           if (aiRuntime.external) {
@@ -3447,8 +3811,13 @@ export function createServer<Store extends RequestStore>(
         const policy = terminalService.getPolicy(state);
         const monitoring = endpointHealthPolicy();
         const monPolicy = proactiveMonitoringPolicy();
+        // The computer this browser is pinned to (or, without a pin, the one online computer on its OS) is shown whoever it is
+        // assigned to; every other device follows the role's own visibility rules, unchanged.
+        const focus = await diagnosticFocus(req, currentUser);
+        const activeDevice = focusedDeviceId(focus.deviceId);
+        const viewer = { id: currentUser.id, sbuId: currentUser.sbuId, focusedDeviceId: activeDevice };
         const items = (state.managedDevices || []).filter(device =>
-          canUserViewDeviceHealth(currentUser, device)
+          canUserViewDeviceHealth(currentUser, device) || (device.id === activeDevice && device.status !== 'REVOKED')
         ).map(device => {
           const view = terminalService.sanitizeDeviceForViewer(device, policy);
           const health = device.capabilities.storageHealth;
@@ -3492,6 +3861,8 @@ export function createServer<Store extends RequestStore>(
             hostname: device.hostname,
             platform: device.platform,
             osVersion: device.osVersion,
+            // machineName, hardwareModel, osName: only when the agent reports them.
+            ...cleanDeviceIdentity(device.capabilities),
             agentVersion: device.agentVersion,
             sbuId: device.sbuId,
             assignedUserId: device.assignedUserId,
@@ -3502,8 +3873,10 @@ export function createServer<Store extends RequestStore>(
             lastHeartbeatAt: device.lastHeartbeatAt,
             lastObservedAt: lastObservedMs > 0 ? new Date(lastObservedMs).toISOString() : null,
             signals: sanitizeSignalsForViewer(multi, currentUser),
-            ...(device.assignedUserId === currentUser.id && device.sbuId === currentUser.sbuId && !policy.emergencyStopActive
-              ? { rootCause: gatherDeviceScans([device], currentUser).scans[0] ?? null } : {}),
+            ...(telemetryOwner(device, viewer) && !policy.emergencyStopActive
+              ? { rootCause: gatherDeviceScans([device], viewer).scans[0] ?? null,
+                  nearbyWifi: posture.telemetryFresh ? multi?.latestSignals.network?.nearbyWifi ?? null : null,
+                  outlookMail: posture.telemetryFresh ? multi?.latestSignals.network?.outlookMail ?? null : null } : {}),
             proactiveIncidents,
             incident: sample?.incident ? {
               id: sample.incident.id, openedAt: sample.incident.openedAt, recoveredAt: sample.incident.recoveredAt,
@@ -3521,7 +3894,9 @@ export function createServer<Store extends RequestStore>(
             } : null,
           };
         });
-        sendJson(res, 200, { monitoringEnabled: Boolean(monitoring) || monPolicy.enabled, items });
+        // The computer this browser is pinned to (or, without one, this browser's computer while it is online) comes first.
+        items.sort((a, b) => Number(b.deviceId === activeDevice) - Number(a.deviceId === activeDevice));
+        sendJson(res, 200, { monitoringEnabled: Boolean(monitoring) || monPolicy.enabled, activeDeviceId: activeDevice, launchNeeded: focus.launchNeeded, items });
         return;
       }
 
@@ -3806,15 +4181,23 @@ export function createServer<Store extends RequestStore>(
             assignedUserId: typeof body.assignedUserId === 'string' && body.assignedUserId ? body.assignedUserId : null,
             assetId: typeof body.assetId === 'string' && body.assetId ? body.assetId : null,
             ttlMinutes: body.ttlMinutes !== undefined ? Number(body.ttlMinutes) : 30,
+            replaceExisting: body.replaceExisting === true,
           });
           store.persist();
+          for (const replaced of issued.replacedDevices) {
+            recordAudit({
+              actor: currentUser, action: 'DEVICE_REVOKED', resource: 'ManagedDevice', resourceId: replaced.id, sbuId: replaced.sbuId,
+              ipAddress: clientIp, details: { hostname: replaced.hostname, reason: replaced.revokedReason, replacedByTokenId: issued.record.id },
+            });
+          }
           recordAudit({
             actor: currentUser,
             action: 'DEVICE_ENROLLMENT_TOKEN_ISSUED',
             resource: 'DeviceEnrollmentToken',
             resourceId: issued.record.id,
             ipAddress: clientIp,
-            details: { expectedHostname: issued.record.expectedHostname, platform: issued.record.platform, sbuId: issued.record.sbuId },
+            details: { expectedHostname: issued.record.expectedHostname, platform: issued.record.platform, sbuId: issued.record.sbuId,
+              replacedDeviceIds: issued.replacedDevices.map(device => device.id) },
           });
           const launch = enrollmentLaunchCommand({
             platform: issued.record.platform,
@@ -3822,6 +4205,7 @@ export function createServer<Store extends RequestStore>(
             hostname: issued.record.expectedHostname,
             enrollmentToken: issued.enrollmentToken,
           });
+          const setup = await setupCodeFor(issued.record.expectedHostname, issued.enrollmentToken);
           sendJson(res, 201, {
             enrollmentToken: issued.enrollmentToken,
             tokenRecord: {
@@ -3831,8 +4215,40 @@ export function createServer<Store extends RequestStore>(
               sbuId: issued.record.sbuId,
               expiresAt: issued.record.expiresAt,
             },
+            replacedDeviceIds: issued.replacedDevices.map(device => device.id),
             launch,
+            setup,
           });
+          return;
+        }
+
+        // People a computer can belong to: active office accounts. The page offers those in the selected computer's SBU.
+        if (method === 'GET' && pathname === '/api/terminal/devices/owner-candidates') {
+          const items = state.users
+            .filter(user => user.isActive && ['EMPLOYEE', 'IT_ADMIN', 'CTO'].includes(user.roleName) && !user.autoJoinPending)
+            .map(user => ({ id: user.id, displayName: user.displayName, email: user.email, roleName: user.roleName, sbuId: user.sbuId, sbuCode: user.sbuCode }))
+            .sort((a, b) => a.sbuCode.localeCompare(b.sbuCode) || a.displayName.localeCompare(b.displayName));
+          sendJson(res, 200, { items });
+          return;
+        }
+
+        const deviceOwnerMatch = pathname.match(/^\/api\/terminal\/devices\/([^/]+)\/owner$/);
+        if (method === 'PATCH' && deviceOwnerMatch) {
+          const deviceId = decodeURIComponent(deviceOwnerMatch[1]);
+          const body = await readBody(req);
+          const { device, previousUserId } = terminalService.assignDeviceOwner(state, currentUser, deviceId, typeof body.userId === 'string' ? body.userId : '');
+          store.persist();
+          const owner = state.users.find(user => user.id === device.assignedUserId);
+          recordAudit({
+            actor: currentUser, action: 'DEVICE_OWNER_CHANGED', resource: 'ManagedDevice', resourceId: device.id, sbuId: device.sbuId,
+            ipAddress: clientIp, details: { hostname: device.hostname, fromUserId: previousUserId, toUserId: device.assignedUserId },
+          });
+          sendJson(res, 200, { device: {
+            ...terminalService.sanitizeDeviceForViewer(device, termPolicy),
+            sbuCode: state.sbus.find(sbu => sbu.id === device.sbuId)?.code || '',
+            assignedUserEmail: owner?.email || null,
+            assignedUserName: owner?.displayName || null,
+          } });
           return;
         }
 
@@ -4173,7 +4589,7 @@ export function createServer<Store extends RequestStore>(
         if (['P2034', 'P2002'].includes(databaseError.code) ||
             (databaseError.code === 'P2010' && ['40001', '40P01'].includes(databaseError.meta?.code ?? ''))) throw err;
       }
-      logStructured('ERROR', 'UNHANDLED_API_ERROR', { requestId: requestIds.get(req) });
+      logStructured('ERROR', 'UNHANDLED_API_ERROR', { requestId: requestIds.get(req), ...errorSource(err) });
       sendError(res, 500, 'INTERNAL_SERVER_ERROR', 'An unexpected error occurred while processing the request.');
     }
   };
@@ -4184,6 +4600,14 @@ export function createServer<Store extends RequestStore>(
   let callbackOperations = 0;
   let exclusiveProbe = false;
   let tail: Promise<void> = Promise.resolve();
+  /** JSON store: one transaction at a time in this process. Resolves to the release function. */
+  const takeSerialSlot = async () => {
+    const previous = tail;
+    let release!: () => void;
+    tail = new Promise<void>(resolve => { release = resolve; });
+    await previous;
+    return release;
+  };
   const handleAdmittedRequest = async (req: http.IncomingMessage, res: http.ServerResponse) => {
     const requestId = crypto.randomUUID();
     requestIds.set(req, requestId);
@@ -4194,6 +4618,9 @@ export function createServer<Store extends RequestStore>(
       sendError(res, 400, 'INVALID_REQUEST_TARGET', 'Invalid request target.');
       return;
     }
+    // Every id in a path is percent-decoded later: a broken escape is the caller's mistake, not a server error.
+    try { decodeURIComponent(rawTarget.split('?')[0]!); }
+    catch { sendError(res, 400, 'INVALID_REQUEST_TARGET', 'Invalid request target.'); return; }
     if (rawTarget.startsWith(workstationApi + '/')) {
       const key = workstationKey();
       const audience = configuredOrigin(process.env.APP_PUBLIC_URL);
@@ -4275,10 +4702,7 @@ export function createServer<Store extends RequestStore>(
     bodies.set(req, body);
     let done: (() => void) | undefined;
     const acquireSerialSlot = async () => {
-      if (postgres) return;
-      const previous = tail;
-      tail = new Promise<void>(resolve => { done = resolve; });
-      await previous;
+      if (!postgres) done = await takeSerialSlot();
     };
     if (pathname === '/api/infra/status' || pathname === '/api/infra/operations' || pathname === '/api/infra/dry-run' || pathname.startsWith('/api/infra/operations/')) {
       // Tier 2: authenticate in a rolled-back read, then run adapters with no transaction or serial slot held.
@@ -4312,7 +4736,7 @@ export function createServer<Store extends RequestStore>(
       let planned: Awaited<ReturnType<typeof tier1Prepare>> = null;
       try { planned = await tier1Prepare(req, postgres && token ? sessionDigest(token) : undefined); }
       finally { done?.(); done = undefined; }
-      if (planned) tier1Probes.set(req, { userId: planned.userId, digest: planned.digest, answer: await runTier1Probes(planned.plan, planned.lang) });
+      if (planned) tier1Probes.set(req, { userId: planned.userId, digest: planned.digest, answer: await runTier1Probes(planned.plan, planned.lang, planned.outlook) });
     }
     if (aiRuntime.external && method === 'POST' && (pathname === '/api/tickets' || pathname === '/api/ai/ask')) {
       // Reads under the serial slot, then releases it before the external call.
@@ -4499,8 +4923,9 @@ export function createServer<Store extends RequestStore>(
       res.writeHead(code, headers); res.end(output);
     } catch (err) {
       const conflict = /PERSISTENCE_BUSY|PERSISTENCE_CONFLICT/.test(String(err));
-      logStructured('WARN', conflict ? 'PERSISTENCE_CONFLICT' : 'PERSISTENCE_FAILURE', { requestId, storageMode: postgres ? 'postgres' : 'json' });
-      sendError(res, conflict ? 409 : 503,
+      logStructured('WARN', conflict ? 'PERSISTENCE_CONFLICT' : 'PERSISTENCE_FAILURE', { requestId, storageMode: postgres ? 'postgres' : 'json', ...(conflict ? {} : errorSource(err)) });
+      if (res.headersSent) res.destroy();
+      else sendError(res, conflict ? 409 : 503,
         'PERSISTENCE_FAILURE', 'Operation was not committed. Retry after recovery or contention clears.');
     } finally { bodies.delete(req); done?.(); }
   };
@@ -4518,10 +4943,7 @@ export function createServer<Store extends RequestStore>(
       }, { pathname: '/api/infra/audit', method: 'POST' });
     };
     if (postgres) { await write(); return; }
-    const previous = tail;
-    let release!: () => void;
-    tail = new Promise<void>(resolve => { release = resolve; });
-    await previous;
+    const release = await takeSerialSlot();
     try { await write(); } finally { release(); }
   }
   const infraIp = new AsyncLocalStorage<string>();
@@ -4532,9 +4954,7 @@ export function createServer<Store extends RequestStore>(
   function infraOriginAllowed(req: http.IncomingMessage, method: string) {
     const origin = req.headers.origin;
     if (origin) {
-      const sameOrigin = publicOrigin ?? directOrigin(req.headers.host, !!(req.socket as { encrypted?: boolean }).encrypted);
-      const allowed = process.env.AUTH_MODE === 'oidc' ? origin === enterpriseAuth?.publicUrl
-        : origin === sameOrigin || (!!process.env.CORS_ORIGIN && process.env.CORS_ORIGIN !== '*' && origin === process.env.CORS_ORIGIN);
+      const allowed = process.env.AUTH_MODE === 'oidc' ? origin === enterpriseAuth?.publicUrl : localOriginAllowed(req);
       if (!allowed) return false;
     }
     return method === 'GET' || preflightOriginAllowed(req);
@@ -4578,35 +4998,81 @@ export function createServer<Store extends RequestStore>(
   function readingFocus(message: string) {
     if (isExplanatoryAsk(message)) return null; // "What is DNS?" is a concept question for the model, not a reading.
     const topic = planTier1(message)?.topic;
-    if (topic === 'email' || topic === 'speed') return null;
+    if (topic === 'email' || topic === 'outlook' || topic === 'speed' || topic === 'traceroute') return null;
     // "What is my DNS now?" stays a device reading; "check DNS for acme.com" or "investigate the DNS failure" is a probe.
     if (topic === 'dns') return domainsIn(message).length ? null : detectDeviceMetricFocus(message);
     return detectDeviceMetricFocus(message);
   }
 
-  type Tier1Planned = { userId: string; digest: string; plan: NonNullable<ReturnType<typeof planTier1>>; lang: 'en' | 'bn' };
+  /** The probe for this turn and the reply language: a pick like "2" is answered in the language AIIT asked in. */
+  function tier1PlanFor(input: { message: string; history: { role: string; text: string }[] }) {
+    const asked = outlookChooserLanguage(input.history);
+    const plan = planTier1(input.message, input.history.filter(turn => turn.role === 'user').map(turn => turn.text), process.env, asked !== null);
+    return { plan, lang: plan?.account && asked ? asked : tier1Language(input.message) };
+  }
+
+  type Tier1Planned = { userId: string; digest: string; plan: NonNullable<ReturnType<typeof planTier1>>; lang: 'en' | 'bn'; outlook: OutlookMailConfig | null };
   async function tier1Prepare(req: http.IncomingMessage, developmentSessionDigest?: string): Promise<Tier1Planned | null> {
     let planned = null as Tier1Planned | null;
     try {
       // Decide from the body first, so ordinary questions never open an extra transaction.
       const parsed = conversationRequestBodySchema.safeParse(await readBody(req));
       if (!parsed.success || readingFocus(parsed.data.message)) return null;
-      const plan = planTier1(parsed.data.message, parsed.data.history.filter(turn => turn.role === 'user').map(turn => turn.text));
+      const { plan, lang } = tier1PlanFor(parsed.data);
       if (!plan || !serverProbeTopics.has(plan.topic) || !preflightOriginAllowed(req)) return null;
       await store.transaction(async () => {
         const user = await extractAuthenticatedUser(req);
         if (!user || !AI_ROLES.has(user.roleName) || !matchesWorkstation(user, req)) return false;
-        planned = { userId: user.id, digest: tier1Digest(parsed.data), plan, lang: tier1Language(parsed.data.message) };
+        const outlook = plan.topic === 'outlook' && !plan.domain ? ownOutlookMail(user, (await diagnosticFocus(req, user)).deviceId) : null;
+        // Outlook trouble with no reading from the employee's device: the help guides say more than "I have no reading".
+        // An employee who only said "email" never hears that Outlook has no accounts.
+        const run = plan.otherwise !== undefined && (!outlook || (plan.anyMail && !outlook.accounts.length)) ? plan.otherwise : plan;
+        if (run && serverProbeTopics.has(run.topic)) planned = { userId: user.id, digest: tier1Digest(parsed.data), plan: run, lang, outlook };
         return false; // read-only: roll back
       }, { pathname: '/api/ai/tier1-preflight', method: 'GET', developmentSessionDigest });
     } catch { return null; }
     return planned;
   }
 
-  /** Runs outside every transaction. Probes are bounded (3 s per lookup / port, 35 s speed test) and refuse private targets. */
-  async function runTier1Probes(plan: NonNullable<ReturnType<typeof planTier1>>, lang: 'en' | 'bn'): Promise<Tier1Answer> {
+  /** Outlook's servers from the computer in focus, else the requester's own devices (fresh telemetry only); a device that has Outlook wins over one without. */
+  function ownOutlookMail(user: User, activeDevice: string | null): OutlookMailConfig | null {
+    const state = store.getState();
+    const policy = terminalService.getPolicy(state);
+    const configs = devicesInFocus(user, activeDevice)
+      .flatMap(device => {
+        const health = device.capabilities.endpointHealth;
+        const { telemetryFresh } = computeDeviceHealthPosture(device, terminalService.sanitizeDeviceForViewer(device, policy).status, policy, proactiveMonitoringPolicy());
+        const config = telemetryFresh && (health?.assignedEmployeeId ?? null) === (device.assignedUserId ?? null) ? health?.latestSignals.network?.outlookMail : undefined;
+        return config ? [config] : [];
+      });
+    return configs.find(config => config.accounts.length) ?? configs.find(config => config.detected) ?? configs[0] ?? null;
+  }
+
+  /** Runs outside every transaction. Probes are bounded (3 s per lookup / port, 35 s speed test, 20 s traceroute) and refuse private targets. */
+  async function runTier1Probes(plan: NonNullable<ReturnType<typeof planTier1>>, lang: 'en' | 'bn', outlook: OutlookMailConfig | null = null): Promise<Tier1Answer> {
     const transports = aiOptions?.tier1 ?? {};
+    const picked = plan.account && outlook ? chosenOutlookAccounts(outlook.accounts, plan.account) : [];
+    // A domain typed at the "which account?" question that fits none of them is checked through DNS, like any named domain.
+    const named = plan.account && plan.account !== 'all' && !('number' in plan.account) && !picked.length ? plan.account.domain : null;
+    // One account to check, and Outlook records only its domain: its servers come from DNS too.
+    const checking = picked.length ? picked : outlook?.accounts ?? [];
+    const single = checking.length === 1 && isDomainOnlyAccount(checking[0]!) ? checking[0].domain : null;
+    const domain = plan.domain ?? (plan.topic === 'outlook' ? named ?? single : null);
+    if (plan.topic === 'outlook' && domain) {
+      const { resolver, fallbackResolver, probe, lookup, traceroute } = transports;
+      return sharedOutlook(`domain ${domain.toLowerCase()}`, () => runOutlookDomainCheck(domain, { resolver, fallbackResolver, probe, lookup, traceroute }))
+        .then(report => report.source ? composeOutlookDomain({ ...report, source: report.source }, lang) : composeOutlookDomainRefusal(null, lang), err => composeOutlookDomainRefusal(err, lang));
+    }
+    if (plan.topic === 'outlook') {
+      // Two or more accounts: ask first, test nothing. A pick that names no current account asks again.
+      if (outlook && outlook.accounts.length > 1 && !picked.length) return composeOutlookChooser(outlook, lang);
+      const config = outlook && picked.length ? { ...outlook, accounts: picked } : outlook;
+      return composeOutlook(config, config?.accounts.length ? await sharedOutlookCheck(config) : null, lang, picked.length > 0);
+    }
     if (plan.topic === 'speed') return composeSpeedTest(await sharedSpeedTest(), lang);
+    if (plan.topic === 'traceroute') {
+      return sharedTraceroute(plan.domain).then(report => composeTraceroute(report, lang), err => composeTracerouteRefusal(err, lang));
+    }
     const dns = plan.domain ? await runDnsTroubleshoot(plan.domain, {
       resolver: transports.resolver, fallbackResolver: transports.fallbackResolver,
     }).catch(() => null) : null;
@@ -4635,15 +5101,41 @@ export function createServer<Store extends RequestStore>(
     return result;
   }
 
+  // Repeated asks for the same target share the running trace, so they never stack up processes.
+  const traceroutes = new Map<string, Promise<TracerouteReport>>();
+  function sharedTraceroute(target: string | null): Promise<TracerouteReport> {
+    const key = (target ?? '').toLowerCase();
+    const running = traceroutes.get(key);
+    if (running) return running;
+    const result = runTraceroute(target, { lookup: aiOptions?.tier1?.lookup, ...aiOptions?.tier1?.traceroute }).finally(() => traceroutes.delete(key));
+    traceroutes.set(key, result);
+    return result;
+  }
+
+  // The same servers asked about again while a check runs share it, like a traceroute.
+  const outlookChecks = new Map<string, Promise<OutlookMailReport>>();
+  function sharedOutlook(key: string, run: () => Promise<OutlookMailReport>): Promise<OutlookMailReport> {
+    const running = outlookChecks.get(key);
+    if (running) return running;
+    const result = run().finally(() => outlookChecks.delete(key));
+    outlookChecks.set(key, result);
+    return result;
+  }
+  function sharedOutlookCheck(config: OutlookMailConfig): Promise<OutlookMailReport | null> {
+    const { probe, lookup, traceroute, resolver, fallbackResolver } = aiOptions?.tier1 ?? {};
+    return sharedOutlook(JSON.stringify(config.accounts), async () =>
+      runOutlookMailCheck(await resolveOutlookAccounts(config.accounts, { resolver, fallbackResolver }), { probe, lookup, traceroute })).catch(() => null);
+  }
+
   const tier1Digest = (input: { message: string; history: { role: string; text: string }[] }) => inputDigest(['tier1', input.message, input.history]);
 
   /** A Tier 1 answer for this request, or null to let the model answer. Pure: no I/O, safe inside the transaction. */
   /** The DNS name or mail host a Tier 1 report measured (only strings; verify-command validates them again). */
   function tier1Target(report: { data: unknown }): string | null {
-    // DNS reports carry data.domain; mail reports carry data.mail.host (or only data.dns.domain when the ports were not tested).
-    type Data = { domain?: unknown; host?: unknown; mail?: { host?: unknown } | null; dns?: { domain?: unknown } | null };
+    // DNS reports carry data.domain, traceroute reports data.target; mail reports carry data.mail.host (or only data.dns.domain when the ports were not tested).
+    type Data = { domain?: unknown; host?: unknown; target?: unknown; mail?: { host?: unknown } | null; dns?: { domain?: unknown } | null };
     const data = (report.data && typeof report.data === 'object' ? report.data : {}) as Data;
-    const value = data.mail?.host ?? data.domain ?? data.host ?? data.dns?.domain;
+    const value = data.mail?.host ?? data.domain ?? data.host ?? data.target ?? data.dns?.domain;
     return typeof value === 'string' ? value : null;
   }
 
@@ -4653,24 +5145,21 @@ export function createServer<Store extends RequestStore>(
     return Array.isArray(ports) && ports.length ? ports.map(item => Number(item.port)) : undefined;
   }
 
-  /** Platform of the requester's own enrolled device (same business unit); macOS when none is enrolled. */
-  function primaryDevicePlatform(user: User) {
-    const device = (store.getState().managedDevices ?? [])
-      .find(item => item.assignedUserId === user.id && item.sbuId === user.sbuId && item.status !== 'REVOKED');
-    return verifyPlatform(device?.platform);
+  /** Platform of the computer in focus, else of the requester's own enrolled device; macOS when there is none. */
+  function primaryDevicePlatform(user: User, activeDevice: string | null) {
+    return verifyPlatform(devicesInFocus(user, activeDevice)[0]?.platform);
   }
 
-  function tier1AnswerFor(req: http.IncomingMessage, input: { message: string; history: { role: 'user' | 'assistant'; text: string }[] }, user: User): Tier1Answer | null {
-    const plan = planTier1(input.message, input.history.filter(turn => turn.role === 'user').map(turn => turn.text));
+  function tier1AnswerFor(req: http.IncomingMessage, input: { message: string; history: { role: 'user' | 'assistant'; text: string }[] }, user: User, activeDevice: string | null): Tier1Answer | null {
+    const { plan, lang } = tier1PlanFor(input);
     if (!plan) return null;
-    const lang = tier1Language(input.message);
     if (serverProbeTopics.has(plan.topic)) {
       const probed = tier1Probes.get(req);
       return probed && probed.userId === user.id && probed.digest === tier1Digest(input) ? probed.answer : null;
     }
     const state = store.getState();
     if (terminalService.getPolicy(state).emergencyStopActive) return null;
-    const scan = gatherDeviceScans(state.managedDevices ?? [], user).scans[0];
+    const scan = gatherDeviceScans(devicesInFocus(user, activeDevice), { id: user.id, sbuId: user.sbuId, focusedDeviceId: focusedDeviceId(activeDevice) }).scans[0];
     if (!scan) return null;
     if (plan.topic === 'network') {
       if (!scan.details.networkSummary) return null;
@@ -4691,39 +5180,44 @@ export function createServer<Store extends RequestStore>(
       const supplied = req.headers['x-csrf-token'];
       return !!enterpriseAuth && origin === enterpriseAuth.publicUrl && !!session && typeof supplied === 'string' && secureEqual(supplied, csrfForSession(session));
     }
-    if (req.headers.cookie?.includes('itsupport_session=')) {
-      const sameOrigin = publicOrigin ?? directOrigin(req.headers.host, !!(req.socket as { encrypted?: boolean }).encrypted);
-      return origin === sameOrigin;
-    }
-    return true;
+    return req.headers.cookie?.includes('itsupport_session=') ? localOriginAllowed(req) : true;
   }
 
-  async function prepareConversation(input: Pick<ConversationRequest, 'message' | 'history' | 'categoryHint' | 'uiLanguage'> & { ticketId?: string }, user: User, knowledge: ScopedKnowledgeArticle[]) {
+  async function prepareConversation(input: Pick<ConversationRequest, 'message' | 'history' | 'categoryHint' | 'uiLanguage'> & { ticketId?: string }, user: User, knowledge: ScopedKnowledgeArticle[], activeDevice: string | null) {
     const state = store.getState();
+    const ownDevices = devicesInFocus(user, activeDevice);
+    const viewer = { id: user.id, sbuId: user.sbuId, focusedDeviceId: focusedDeviceId(activeDevice) };
     const dnsReport = dnsExplanationReport(input.message, input.history);
     const dnsExplanation = Boolean(dnsReport) || isDnsRefusalDefinition(input.message);
     const diagnosis = !dnsExplanation && (isDeviceDiagnosisIntent(input.message) || referencesDeviceAlert(input.message));
     const { scans, bindings } = diagnosis && !terminalService.getPolicy(state).emergencyStopActive
-      ? gatherDeviceScans(state.managedDevices ?? [], user) : { scans: [], bindings: [] };
+      ? gatherDeviceScans(ownDevices, viewer) : { scans: [], bindings: [] };
     const transcript = [...input.history.filter(turn => turn.role === 'user').map(turn => turn.text), input.message].join('\n');
+    // The current turn's own topic wins: "How to reduce jitter?" after a disk question is about jitter, not the disk.
+    // Only a topicless follow-up ("What should I do next?") borrows the earlier turns.
+    const currentSymptom = symptomOf(input.message);
+    const hasOwnSubject = Boolean(currentSymptom || namesSubject(input.message));
+    const topicText = hasOwnSubject ? input.message : transcript;
     const scan = scans[0];
     // Bug A: a network, email or printer question never pulls in the disk alert guide, even when the disk is nearly full.
-    const asked = symptomOf(transcript);
+    const asked = currentSymptom ?? (hasOwnSubject ? null : symptomOf(transcript));
     const pool = asked === 'network' || asked === 'email' || asked === 'printer' ? knowledge.filter(article => article.id !== 'kb-proactive-disk') : knowledge;
-    const scanTopic = diagnosis && !asked && !/\b(cpu|memory|ram|swap|disk|storage|network|wifi|internet|dns|gateway|service)\b|মেমরি|ডিস্ক|সিপিইউ|নেটওয়ার্ক/i.test(transcript)
+    const scanTopic = diagnosis && !asked && !/\b(cpu|memory|ram|swap|disk|storage|network|wifi|internet|dns|gateway|service)\b|মেমরি|ডিস্ক|সিপিইউ|নেটওয়ার্ক/i.test(topicText)
       ? scan?.details.storageSummary && scan.details.storageSummary.usedPercent >= 90 ? 'disk storage space'
         : scan?.details.networkSummary && (scan.details.networkSummary.dnsReachable === false || scan.details.networkSummary.gatewayReachable === false) ? 'network DNS gateway'
           : scan?.details.degradedServices?.length ? 'background service stopped'
             : (scan?.memoryPercent ?? 0) >= 85 || (scan?.swapPercent ?? 0) >= 70 ? 'memory RAM swap pressure' : 'CPU processor usage slow'
       : '';
-    const retrieval = await retrieveKnowledge(user, transcript + (scanTopic ? '\n' + scanTopic : ''), pool);
+    const retrieval = await retrieveKnowledge(user, topicText + (scanTopic ? '\n' + scanTopic : ''), pool);
     // Diagnosis carries only the identifier-free live snapshot. Legacy ticket diagnostics can include mount paths.
     const diagnostics = dnsExplanation ? [] : diagnosis
-      ? scans.length ? [] : ownDeviceAlertEvidence(state.managedDevices ?? [], user, Date.now(), 120_000)
+      ? scans.length ? [] : ownDeviceAlertEvidence(ownDevices, viewer, Date.now(), 120_000)
       : endpointDiagnostics(state, user, input.ticketId, id => terminalService.assessStorageEvidence(state, id));
     // For a DNS explanation, send only the report the employee is asking about.
+    // After a topic switch, only earlier reports about the new topic come along.
     const priorDiagnostics = dnsReport ? [dnsReport]
-      : input.history.flatMap(turn => turn.role === 'assistant' && turn.report ? [turn.report] : []).slice(-2);
+      : input.history.flatMap(turn => turn.role === 'assistant' && turn.report
+        && (!currentSymptom || symptomsIn(`${turn.report.title}\n${turn.report.text}`).has(currentSymptom)) ? [turn.report] : []).slice(-2);
     const request: ConversationRequest = {
       requestId: newAIRequestId(), sbuCode: user.sbuCode, message: input.message, history: diagnosis ? input.history.filter(turn => turn.role === 'user') : input.history,
       categoryHint: input.categoryHint ?? null, evidence: retrieval.evidence, diagnostics,
@@ -4772,9 +5266,12 @@ export function createServer<Store extends RequestStore>(
           const parsed = conversationRequestBodySchema.safeParse(body);
           if (!parsed.success) return false;
           if (readingFocus(parsed.data.message)) return false; // answered from telemetry, no model call
-          if (tier1AnswerFor(req, parsed.data, user)) return false; // answered by Tier 1 diagnostics, no model call
+          const focus = await diagnosticFocus(req, user);
+          if (needsThisComputer(parsed.data, focus)) return false; // answered with "open AIIT on this computer", no model call
+          const activeDevice = focus.deviceId;
+          if (tier1AnswerFor(req, parsed.data, user, activeDevice)) return false; // answered by Tier 1 diagnostics, no model call
           const input = parsed.data;
-          const conversational = await prepareConversation(input, user, knowledge);
+          const conversational = await prepareConversation(input, user, knowledge, activeDevice);
           prepared = {
             kind: 'conversation', userId: user.id, sbuId: user.sbuId,
             inputDigest: inputDigest([input.message, input.history, input.categoryHint ?? null, input.ticketId ?? null]),
@@ -4815,6 +5312,12 @@ export function createServer<Store extends RequestStore>(
     }
     inFlight++;
     try { await handleAdmittedRequest(req, res); }
+    catch (err) {
+      // Nothing may escape: an unhandled rejection would stop the whole API, and the person would wait for a timeout.
+      logStructured('ERROR', 'UNHANDLED_API_ERROR', { requestId: requestIds.get(req), ...errorSource(err) });
+      if (res.headersSent) res.destroy();
+      else sendError(res, 503, 'REQUEST_FAILED', 'The request could not be completed. Please try again.');
+    }
     finally { inFlight--; }
   };
   const server = http.createServer(handleRequest);
@@ -4827,6 +5330,8 @@ export function createServer<Store extends RequestStore>(
     sweep = setInterval(async () => {
       if (sweeping) return;
       sweeping = true;
+      // Without the slot the sweep holds the JSON lease and a request at the same moment is refused.
+      const release = postgres ? undefined : await takeSerialSlot();
       try {
         await store.transaction(async () => {
           if (reconcileOfflineInvestigations(store.getState(), terminalService)) store.persist();
@@ -4835,6 +5340,7 @@ export function createServer<Store extends RequestStore>(
       } catch {
         logStructured('WARN','PROACTIVE_HEALTH_SWEEP_RETRY',{});
       } finally {
+        release?.();
         sweeping = false;
       }
     }, 30_000).unref();

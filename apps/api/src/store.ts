@@ -4,6 +4,7 @@
  */
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {validateRecordSchemas} from './persistence-schema.ts';
@@ -33,7 +34,9 @@ import type {
 
 export interface DatabaseState {
   ticketNumberHighWatermark?: number;
-  authSessions?: { id: string; userId: string; expiresAt: number; kind?: 'oidc'; issuer?: string; subject?: string }[];
+  authSessions?: { id: string; userId: string; expiresAt: number; kind?: 'oidc'; issuer?: string; subject?: string;
+    /** The enrolled device that opened this session (device launch). */
+    activeDeviceId?: string }[];
   managedDevices?: ManagedDevice[];
   deviceEnrollmentTokens?: DeviceEnrollmentToken[];
   terminalExecutionJobs?: TerminalExecutionJob[];
@@ -98,8 +101,31 @@ export interface RequestStore {
   afterCommit?(effect: () => void): void;
 }
 
+/** A lease or a recovery guard whose holder cannot be read (crash between create and write, iCloud placeholder) is stale after this. */
+const UNREADABLE_LEASE_STALE_MS = 60_000;
+/** Linux containers sharing a volume do not share process ids, so a lease is only judged on the host that wrote it. */
+const leaseHost = () => process.platform === 'linux' ? os.hostname() : process.platform;
+
+/**
+ * True only when the writer that left this lease is certainly gone: its process no longer exists, it was written before this
+ * computer started, or it carries this process's own (reused) pid from before this process started. A lease held by a living
+ * process, or written on another host, is never stale.
+ */
+export function isStaleLease(raw: string, modifiedAtMs: number, now = Date.now()): boolean {
+  let lease: { pid?: unknown; createdAt?: unknown; host?: unknown } | null = null;
+  try { lease = JSON.parse(raw); } catch { /* unreadable: judged by age */ }
+  const pid = Number(lease?.pid), created = Date.parse(String(lease?.createdAt));
+  if (!Number.isSafeInteger(pid) || pid <= 0 || !Number.isFinite(created)) return now - modifiedAtMs > UNREADABLE_LEASE_STALE_MS;
+  if (typeof lease?.host === 'string' && lease.host !== leaseHost()) return false;
+  if (created < now - os.uptime() * 1000 - 5_000) return true;
+  if (pid === process.pid) return created < now - process.uptime() * 1000 - 5_000;
+  try { process.kill(pid, 0); return false; }
+  catch (err) { return (err as NodeJS.ErrnoException).code === 'ESRCH'; }
+}
+
 /** Local JSON containment only: exclusive transaction lease + stale-snapshot rejection.
- * A crashed writer leaves a lease; recovery requires operator inspection, never auto-stealing.
+ * A crashed writer leaves a lease. Data is replaced atomically, so the file is intact and the next writer clears that lease
+ * itself, but only when isStaleLease() proves the writer is gone; a living writer is never displaced.
  */
 export class EnterpriseDataStore {
   private state: DatabaseState;
@@ -107,6 +133,7 @@ export class EnterpriseDataStore {
   private baseline = '';
   private baselineCanonical = '';
   private transactionActive = false;
+  private leaseHeld: () => boolean = () => false;
   private simulateDatabaseOutage = false;
 
   constructor(customFilePath?: string) {
@@ -122,15 +149,53 @@ export class EnterpriseDataStore {
   }
   private acquire(): () => void {
     const lock = this.filePath + '.lock';
+    const lease = JSON.stringify({ pid: process.pid, host: leaseHost(), createdAt: new Date().toISOString(), id: crypto.randomUUID() });
     let fd: number;
     try { fd = fs.openSync(lock, 'wx', 0o600); }
     catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'EEXIST') throw new Error('PERSISTENCE_BUSY: Another writer or an unrecovered writer lease exists.');
-      throw err;
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+      if (!this.clearStaleLease(lock)) throw this.busy(lock);
+      try { fd = fs.openSync(lock, 'wx', 0o600); }
+      catch (retry) { throw (retry as NodeJS.ErrnoException).code === 'EEXIST' ? this.busy(lock) : retry; }
     }
-    try { fs.writeFileSync(fd, JSON.stringify({pid: process.pid, createdAt: new Date().toISOString()})); }
+    try { fs.writeFileSync(fd, lease); }
     catch (err) { fs.closeSync(fd); fs.unlinkSync(lock); throw err; }
-    return () => { fs.closeSync(fd); fs.unlinkSync(lock); };
+    this.leaseHeld = () => { try { return fs.readFileSync(lock, 'utf8') === lease; } catch { return false; } };
+    return () => {
+      // Releasing never turns a committed write into a failure, and never removes a lease that is not ours.
+      const held = this.leaseHeld();
+      this.leaseHeld = () => false;
+      fs.closeSync(fd);
+      if (held) { try { fs.unlinkSync(lock); } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err; } }
+    };
+  }
+  private busy(lock: string) {
+    return new Error(`PERSISTENCE_BUSY: Another writer or an unrecovered writer lease exists (${lock}).`);
+  }
+  /** Removes a dead writer's lease. The guard file lets one process at a time decide, so a fresh lease is never removed. */
+  private clearStaleLease(lock: string): boolean {
+    const guard = lock + '.recovery';
+    const stale = (file: string) => {
+      try { return isStaleLease(fs.readFileSync(file, 'utf8'), fs.statSync(file).mtimeMs); }
+      catch (err) { if ((err as NodeJS.ErrnoException).code === 'ENOENT') return true; throw err; }
+    };
+    if (!stale(lock)) return false;
+    let fd: number;
+    try { fd = fs.openSync(guard, 'wx', 0o600); }
+    catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+      // A recovery interrupted by a crash: the next attempt continues once the guard is old enough.
+      if (stale(guard)) fs.rmSync(guard, { force: true });
+      return false;
+    }
+    try {
+      if (!stale(lock)) return false;
+      fs.rmSync(lock, { force: true });
+      if (process.env.NODE_ENV !== 'test') {
+        console.warn(JSON.stringify({ timestamp: new Date().toISOString(), level: 'WARN', service: 'it-support-api', event: 'PERSISTENCE_STALE_LEASE_CLEARED' }));
+      }
+      return true;
+    } finally { fs.closeSync(fd); fs.rmSync(guard, { force: true }); }
   }
   private read(): DatabaseState {
     const raw = fs.readFileSync(this.filePath, 'utf8');
@@ -151,6 +216,7 @@ export class EnterpriseDataStore {
     try {
       fd = fs.openSync(temp, 'wx', 0o600);
       fs.writeFileSync(fd, raw); fs.fsyncSync(fd); fs.closeSync(fd); fd = undefined;
+      if (!this.leaseHeld()) throw new Error('PERSISTENCE_CONFLICT: The writer lease was lost; reload and retry the whole operation.');
       fs.renameSync(temp, this.filePath);
       this.baseline = raw;
       this.baselineCanonical = raw;

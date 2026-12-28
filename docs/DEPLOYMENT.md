@@ -2,7 +2,7 @@
 
 ## Verified local paths
 
-Use Node 26.8.1 and the pinned pnpm 9.15.0 commands in the README. JSON is the default development store and uses mock transport. For disposable PostgreSQL, apply the full ordered Prisma migration history with `pnpm exec prisma migrate deploy --schema apps/api/prisma/schema.prisma`, then run with explicit `NODE_ENV=development`, `STORAGE_MODE=postgres`, and `MAIL_PROVIDER=mock`. Point `DATABASE_URL` at a confirmed disposable database. Use the disposable test fixtures for local setup, import/restore and outbox rehearsal. The runtime restricts PostgreSQL to development and test. Current operator guidance and release gates are in the [remediation acceptance report](development-reports/DAY1_DAY6_AUDIT_REMEDIATION_2026-11-18/16_FINAL_ACCEPTANCE.md).
+Use Node 26.8.1 and the pinned pnpm 9.15.0 commands in the README. JSON is the default development store and uses mock transport. For disposable PostgreSQL, apply the full ordered Prisma migration history with `pnpm exec prisma migrate deploy --schema apps/api/prisma/schema.prisma`, then run with explicit `NODE_ENV=development`, `STORAGE_MODE=postgres`, and `MAIL_PROVIDER=mock`. Point `DATABASE_URL` at a confirmed disposable database. Use the disposable test fixtures for local setup, import/restore and outbox rehearsal. Production accepts PostgreSQL only with explicit `STORAGE_MODE=postgres` and a strictly TLS-verified `DATABASE_URL` to loopback, a private address or the one name in `API_POSTGRES_ALLOWED_HOST` (see the [production runbook](PRODUCTION_DEPLOYMENT_RUNBOOK.md)). Current operator guidance and release gates are in the [remediation acceptance report](development-reports/DAY1_DAY6_AUDIT_REMEDIATION_2026-11-18/16_FINAL_ACCEPTANCE.md).
 
 ## Proposed production topology
 
