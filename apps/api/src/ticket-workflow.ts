@@ -151,6 +151,7 @@ export function planTicketCreation(
     categorySlug: category.slug,
     sbuCode: currentUser.sbuCode,
     knowledgeBase: knowledgeArticles,
+    sbuId:ticket.sbuId,
   });
 
   ticket.title = redactSensitiveData(ticket.title);
@@ -360,6 +361,7 @@ export function planTicketCreation(
     severity: ticket.severity,
     classifierSeverity: aiDecision.recommendedSeverity,
     aiClassification: aiDecision.classification,
+    knowledgeSources: aiDecision.matchedArticles.map(({id,version}) => ({id,version})),
   };
   const statusIntro =
     ticket.status === "RESOLVED_PENDING_CONFIRMATION"

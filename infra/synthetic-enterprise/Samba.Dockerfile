@@ -1,8 +1,10 @@
 FROM debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-    samba-ad-dc samba-ad-provision ldap-utils ldb-tools ca-certificates \
+    samba-ad-dc samba-ad-provision ldap-utils ca-certificates \
     libc6=2.41-12+deb13u5 libc-bin=2.41-12+deb13u5 \
+    libzstd1=1.5.7+dfsg-1+deb13u1 \
+    login.defs=1:4.17.4-2+deb13u1 passwd=1:4.17.4-2+deb13u1 \
     zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 \
  && apt-get purge -y \
     dirmngr gnupg gnupg-l10n gpg gpg-agent gpgconf gpgsm \

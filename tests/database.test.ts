@@ -40,6 +40,7 @@ test('PostgreSQL migrations preserve IDs, match Prisma, import idempotently and 
    source.approvals[1]={...source.approvals[1],status:'APPROVED',approverId:'user-cto-farhana',decisionNotes:'Synthetic historical decision',decidedAt:'2026-11-09T12:00:00Z'};
    source.tickets[0].ticketNumber = 'INC-2024-9100';
    source.ticketNumberHighWatermark = 8100;
+   source.knowledgeArticles[0].sbuId = source.users[0].sbuId;
    const counts=await importJsonSnapshot(client,source);
    assert.equal((await client.ticketCounter.findUniqueOrThrow({where:{id:"tickets"}})).value, 9100);
    assert.equal(await client.notificationJob.count(),0,'Import must not enqueue historical delivery');

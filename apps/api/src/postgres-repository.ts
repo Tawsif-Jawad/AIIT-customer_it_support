@@ -230,7 +230,7 @@ export class PostgresRepository implements TicketRepository {
       where: { role: { name: "IT_ADMIN" }, isActive: true, ...(mailbox ? { sbuId: actor.sbuId } : {}) },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     });
-    const articles = await tx.knowledgeArticle.findMany({ orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
+    const articles = await tx.knowledgeArticle.findMany({ where: { isApproved:true, OR:[{sbuId:null},{sbuId:actor.sbuId}] }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
     const workflow = planTicketCreation(
       data,
       { ...category, formSchema: category.formSchema as unknown as ServiceFormField[] },

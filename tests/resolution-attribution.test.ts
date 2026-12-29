@@ -25,3 +25,14 @@ test('attributes active resolutions from recorded outcomes and historical roles 
     details:{toStatus:'RESOLVED_PENDING_CONFIRMATION'},createdAt:'2026-11-28T12:00:00Z' }];
   assert.deepEqual(resolutionAttribution(tickets,events,audit),{aiit:1,it:2,cto:1,unattributed:1});
 });
+
+test('feedback counts distinct requester decisions only within the visible ticket set', async () => {
+  const {requesterFeedback} = await import('../apps/api/src/resolution-attribution.ts');
+  const tickets = [{id:'own',requesterId:'employee'}] as Ticket[];
+  const closed = {ticketId:'own',actorId:'employee',fromStatus:'RESOLVED_PENDING_CONFIRMATION',
+    toStatus:'CLOSED',eventType:'STATUS_CHANGED_TO_CLOSED'} as TicketEvent;
+  const reopened = {...closed,toStatus:'REOPENED',eventType:'STATUS_CHANGED_TO_REOPENED'} as TicketEvent;
+  assert.deepEqual(requesterFeedback(tickets,[closed,closed,reopened,{...closed,ticketId:'foreign'},
+    {...closed,actorId:'technician'}]),{confirmed:1,reopened:1});
+  assert.deepEqual(requesterFeedback(tickets,[{...closed,actorId:'technician'}]),{confirmed:0,reopened:0});
+});

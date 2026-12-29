@@ -78,3 +78,7 @@ An intermediate run had one failure because the old test expected to open the JS
 4. Assign owners for operational and independent security acceptance. Approve corporate OIDC, mail and other enterprise targets individually.
 
 Native destructive repair dispatches **0**. External Gemini requests **0**. Gemini retries **0**.
+
+## 6 December integration qualification
+
+The advanced intelligence integration is staged in draft PR 24. Runtime source 0f4bfe9da5a0e717dc69fca0672d6a2c00e834f7 passed the full local Node suite and registry dependency audit. The synthetic-enterprise image gates remain red after supported Debian updates. Production remains NO-GO. [Security evidence](../../ai-intelligence/SECURITY_REMEDIATION_REPORT.md) · [Integrated verification](../../ai-intelligence/ADVANCED_AI_INTEGRATION_REPORT.md)

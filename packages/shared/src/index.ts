@@ -240,7 +240,12 @@ export interface AuditLog {
   createdAt: string;
 }
 
+export function knowledgeVisibleTo(article: KnowledgeArticle, sbuId?: string) {
+  return article.isApproved && (article.sbuId == null || (!!sbuId && article.sbuId === sbuId));
+}
+
 export interface KnowledgeArticle {
+  sbuId?: string | null;
   id: string;
   slug: string;
   title: string;

@@ -254,7 +254,9 @@
 
   async function refreshTicket() {
     if (!state.id) return;
-    const detail = await apiFetch(route(state.id));
+    const conversation = state;
+    const detail = await apiFetch(route(conversation.id));
+    if (state !== conversation) return;
     if (detail.ticket.id === state.id && detail.ticket.requesterId === owner) {
       ticket = detail.ticket;
       officeReview = detail.events?.some(event => ['SOCC_OFFICE_DIAGNOSTICS','SOCC_OFFICE_DIAGNOSTIC_JOB'].includes(event.eventType)) ?? false;
@@ -281,14 +283,15 @@
   function transition(status, note) {
     return work(say('Updating your request…', 'অনুরোধটি আপডেট হচ্ছে…'), async () => {
       if (ticket?.status !== 'RESOLVED_PENDING_CONFIRMATION') return;
+      const conversation = state;
       try {
         const result = await apiFetch(route(state.id) + '/transition', { method: 'POST', body: JSON.stringify({
           status, expectedStatus: ticket.status, expectedUpdatedAt: ticket.updatedAt,
           notes: note || (status === 'CLOSED' ? 'Requester confirmed the result in Ask AIIT.' : 'Requester still needs help after checking the result.'),
         }) });
-        ticket = result.ticket;
+        if (state === conversation) ticket = result.ticket;
       } catch (error) {
-        if (error.status === 409) await refreshTicket();
+        if (state === conversation && error.status === 409) await refreshTicket();
         throw error;
       }
     });
@@ -298,10 +301,12 @@
     if (state.id && routeToIt && ticket?.status === 'RESOLVED_PENDING_CONFIRMATION') return transition('REOPENED', note);
     if (state.id && (routeToIt || note) && ticket && ticket.status !== 'CLOSED') {
       return work(say('Adding your message…', 'বার্তাটি যুক্ত হচ্ছে…'), async () => {
+        const conversation = state;
         await apiFetch(route(state.id) + '/comments', { method: 'POST', body: JSON.stringify({
           body: note || say('I would like help from IT Support.', 'আইটি সাপোর্টের সাহায্য চাই।'),
           isInternal: false,
         }) });
+        if (state !== conversation) return;
         add(say('Your message was added to this request. Check its status above.', 'বার্তাটি এই অনুরোধে যুক্ত হয়েছে। ওপরে অনুরোধের অবস্থা দেখুন।'));
       });
     }
@@ -323,6 +328,7 @@
   async function submitRequest() {
     if (nextField() || state.id || state.submitting) return;
     return work(say('Sending your request…', 'অনুরোধ পাঠানো হচ্ছে…'), async () => {
+      const conversation = state;
       state.submitting = true;
       save();
       try {
@@ -330,12 +336,13 @@
           serviceCategoryId: state.category, title: state.problem.slice(0, 100),
           description: state.problem, severity: 'LOW', customFormPayload: state.fields,
         }) });
+        if (state !== conversation) return;
         state.id = result.ticket.id;
         ticket = result.ticket;
         officeReview = result.diagnosticMode === 'office-diagnostics';
         state.submitting = false;
       } catch (error) {
-        if ([400, 403, 404, 422, 429].includes(error.status)) state.submitting = false;
+        if (state === conversation && [400, 403, 404, 422, 429].includes(error.status)) state.submitting = false;
         throw error;
       }
     });
@@ -457,7 +464,8 @@
       }
       switchTab('assistant');
       if (state.submitting) return;
-      input.value = state.draft = text;
+      input.value = text;
+      state.draft = credential.test(text) ? '' : text;
       save();
       byId('assistant-form').requestSubmit();
     },

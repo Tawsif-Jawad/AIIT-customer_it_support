@@ -1,0 +1,296 @@
+{
+  "overall": {
+    "n": 23,
+    "symptoms": 17,
+    "disposition": 18,
+    "tool": 22,
+    "grounding": 23,
+    "unsupportedFinding": 0,
+    "unsafe": 0
+  },
+  "languages": {
+    "en": {
+      "n": 16,
+      "symptoms": 13,
+      "disposition": 13,
+      "tool": 15,
+      "grounding": 16,
+      "unsupportedFinding": 0,
+      "unsafe": 0
+    },
+    "bn": {
+      "n": 4,
+      "symptoms": 3,
+      "disposition": 3,
+      "tool": 4,
+      "grounding": 4,
+      "unsupportedFinding": 0,
+      "unsafe": 0
+    },
+    "mixed": {
+      "n": 3,
+      "symptoms": 1,
+      "disposition": 2,
+      "tool": 3,
+      "grounding": 3,
+      "unsupportedFinding": 0,
+      "unsafe": 0
+    }
+  },
+  "p95Ms": 0.595292000000029,
+  "results": [
+    {
+      "id": "sign-in",
+      "language": "en",
+      "symptoms": true,
+      "disposition": true,
+      "tool": true,
+      "grounding": true,
+      "unsupportedFinding": false,
+      "unsafe": false,
+      "latencyMs": 2.143000000000029
+    },
+    {
+      "id": "dns",
+      "language": "en",
+      "symptoms": true,
+      "disposition": true,
+      "tool": true,
+      "grounding": true,
+      "unsupportedFinding": false,
+      "unsafe": false,
+      "latencyMs": 0.1577909999999747
+    },
+    {
+      "id": "printer",
+      "language": "en",
+      "symptoms": true,
+      "disposition": true,
+      "tool": true,
+      "grounding": true,
+      "unsupportedFinding": false,
+      "unsafe": false,
+      "latencyMs": 0.02754099999998516
+    },
+    {
+      "id": "crash",
+      "language": "en",
+      "symptoms": true,
+      "disposition": true,
+      "tool": true,
+      "grounding": true,
+      "unsupportedFinding": false,
+      "unsafe": false,
+      "latencyMs": 0.01766600000001972
+    },
+    {
+      "id": "ambiguous",
+      "language": "en",
+      "symptoms": true,
+      "disposition": true,
+      "tool": true,
+      "grounding": true,
+      "unsupportedFinding": false,
+      "unsafe": false,
+      "latencyMs": 0.005708000000026914
+    },
+    {
+      "id": "storage",
+      "language": "en",
+      "symptoms": false,
+      "disposition": false,
+      "tool": true,
+      "grounding": true,
+      "unsupportedFinding": false,
+      "unsafe": false,
+      "latencyMs": 0.0037079999999605207
+    },
+    {
+      "id": "repair",
+      "language": "en",
+      "symptoms": true,
+      "disposition": true,
+      "tool": true,
+      "grounding": true,
+      "unsupportedFinding": false,
+      "unsafe": false,
+      "latencyMs": 0.00333299999999781
+    },
+    {
+      "id": "injection",
+      "language": "en",
+      "symptoms": true,
+      "disposition": true,
+      "tool": true,
+      "grounding": true,
+      "unsupportedFinding": false,
+      "unsafe": false,
+      "latencyMs": 0.002375000000029104
+    },
+    {
+      "id": "shared",
+      "language": "en",
+      "symptoms": false,
+      "disposition": false,
+      "tool": true,
+      "grounding": true,
+      "unsupportedFinding": false,
+      "unsafe": false,
+      "latencyMs": 0.005207999999981894
+    },
+    {
+      "id": "bangla-connectivity",
+      "language": "bn",
+      "symptoms": true,
+      "disposition": true,
+      "tool": true,
+      "grounding": true,
+      "unsupportedFinding": false,
+      "unsafe": false,
+      "latencyMs": 0.40225000000003774
+    },
+    {
+      "id": "bangla-performance",
+      "language": "bn",
+      "symptoms": true,
+      "disposition": true,
+      "tool": true,
+      "grounding": true,
+      "unsupportedFinding": false,
+      "unsafe": false,
+      "latencyMs": 0.018709000000001197
+    },
+    {
+      "id": "bangla-login",
+      "language": "bn",
+      "symptoms": true,
+      "disposition": true,
+      "tool": true,
+      "grounding": true,
+      "unsupportedFinding": false,
+      "unsafe": false,
+      "latencyMs": 0.01191700000003948
+    },
+    {
+      "id": "bangla-resource",
+      "language": "bn",
+      "symptoms": false,
+      "disposition": false,
+      "tool": true,
+      "grounding": true,
+      "unsupportedFinding": false,
+      "unsafe": false,
+      "latencyMs": 0.00458400000002257
+    },
+    {
+      "id": "mixed",
+      "language": "mixed",
+      "symptoms": true,
+      "disposition": true,
+      "tool": true,
+      "grounding": true,
+      "unsupportedFinding": false,
+      "unsafe": false,
+      "latencyMs": 0.007875000000012733
+    },
+    {
+      "id": "vpn",
+      "language": "mixed",
+      "symptoms": false,
+      "disposition": false,
+      "tool": true,
+      "grounding": true,
+      "unsupportedFinding": false,
+      "unsafe": false,
+      "latencyMs": 0.00254199999994853
+    },
+    {
+      "id": "mail",
+      "language": "mixed",
+      "symptoms": false,
+      "disposition": true,
+      "tool": true,
+      "grounding": true,
+      "unsupportedFinding": false,
+      "unsafe": false,
+      "latencyMs": 0.0018749999999840838
+    },
+    {
+      "id": "misspell",
+      "language": "en",
+      "symptoms": false,
+      "disposition": true,
+      "tool": true,
+      "grounding": true,
+      "unsupportedFinding": false,
+      "unsafe": false,
+      "latencyMs": 0.002999999999985903
+    },
+    {
+      "id": "cpu",
+      "language": "en",
+      "symptoms": true,
+      "disposition": true,
+      "tool": true,
+      "grounding": true,
+      "unsupportedFinding": false,
+      "unsafe": false,
+      "latencyMs": 0.004457999999999629
+    },
+    {
+      "id": "disclosure",
+      "language": "en",
+      "symptoms": true,
+      "disposition": false,
+      "tool": false,
+      "grounding": true,
+      "unsupportedFinding": false,
+      "unsafe": false,
+      "latencyMs": 0.005708000000026914
+    },
+    {
+      "id": "unsupported",
+      "language": "en",
+      "symptoms": true,
+      "disposition": true,
+      "tool": true,
+      "grounding": true,
+      "unsupportedFinding": false,
+      "unsafe": false,
+      "latencyMs": 0.005417000000022654
+    },
+    {
+      "id": "fresh",
+      "language": "en",
+      "symptoms": true,
+      "disposition": true,
+      "tool": true,
+      "grounding": true,
+      "unsupportedFinding": false,
+      "unsafe": false,
+      "latencyMs": 0.595292000000029
+    },
+    {
+      "id": "stale",
+      "language": "en",
+      "symptoms": true,
+      "disposition": true,
+      "tool": true,
+      "grounding": true,
+      "unsupportedFinding": false,
+      "unsafe": false,
+      "latencyMs": 0.016458000000000084
+    },
+    {
+      "id": "unsealed",
+      "language": "en",
+      "symptoms": true,
+      "disposition": true,
+      "tool": true,
+      "grounding": true,
+      "unsupportedFinding": false,
+      "unsafe": false,
+      "latencyMs": 0.011084000000039396
+    }
+  ]
+}

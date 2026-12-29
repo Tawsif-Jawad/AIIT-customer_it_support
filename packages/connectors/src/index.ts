@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mailboxRunbook } from '../../shared/src/synthetic-mailbox.ts';
 import { unlockRunbook } from '../../shared/src/synthetic-unlock.ts';
 import { printerRunbook, printerSymptom } from '../../shared/src/synthetic-printer.ts';
@@ -10,7 +11,7 @@ import { printerRunbook, printerSymptom } from '../../shared/src/synthetic-print
  */
 
 import {
-  type KnowledgeArticle,
+  knowledgeVisibleTo, type KnowledgeArticle,
   type RoleName,
   type TicketSeverity,
   redactSensitiveData,
@@ -392,7 +393,7 @@ export interface AIOrchestrationResult {
   dryRun: boolean;
   toolOutput: Record<string, unknown> | null;
   suggestedResponse: string;
-  matchedArticles: Array<{ slug: string; title: string }>;
+  matchedArticles: Array<{ id:string; slug:string; title:string; updatedAt:string; version:string }>;
   canAutoResolve: boolean;
   escalateToIT: boolean;
   escalationReason?: string;
@@ -413,6 +414,7 @@ export class DeterministicMockAIOrchestrator {
     categorySlug: string;
     sbuCode: string;
     knowledgeBase: KnowledgeArticle[];
+    sbuId?: string;
   }): AIOrchestrationResult {
     // 1. Redact secrets or PII from untrusted ticket text before processing
     const combinedRaw = `[Category: ${params.categorySlug}] Title: ${params.title}\nDescription: ${params.description}`;
@@ -472,13 +474,18 @@ export class DeterministicMockAIOrchestrator {
 
     // 4. Match approved Knowledge Base articles
     const matchedArticles = params.knowledgeBase
-      .filter((kb) => kb.isApproved)
-      .filter((kb) =>
-        kb.tags.some((tag) => lowerText.includes(tag.toLowerCase())) ||
-        lowerText.includes(kb.category.toLowerCase())
-      )
-      .slice(0, 2)
-      .map((kb) => ({ slug: kb.slug, title: kb.title, content: kb.content }));
+      .filter((kb) => knowledgeVisibleTo(kb,params.sbuId))
+      .map(article => {
+        const tags = new Set(article.tags.map(tag => tag.trim().toLowerCase()).filter(Boolean));
+        const matches = [...tags].filter(tag => lowerText.includes(tag)).length;
+        const categoryMatch = article.category === params.categorySlug;
+        return {article, score:matches + (categoryMatch ? 2 : 0)};
+      })
+      .filter(hit => hit.score > 0)
+      .sort((a,b) => b.score-a.score || a.article.id.localeCompare(b.article.id))
+      .slice(0,2)
+      .map(({article}) => ({id:article.id,slug:article.slug,title:article.title,updatedAt:article.updatedAt,
+        version:createHash('sha256').update(JSON.stringify([article.title,article.content,article.tags,article.category])).digest('hex')}));
 
     // 5. Critical outage or production infrastructure incident -> immediate IT/CTO attention
     if (
@@ -504,7 +511,7 @@ export class DeterministicMockAIOrchestrator {
         suggestedResponse: prefersBangla
           ? 'এটি একটি জরুরি অফিস সমস্যা হিসেবে চিহ্নিত হয়েছে। দ্রুত সমাধানের জন্য আপনার অনুরোধটি সর্বোচ্চ অগ্রাধিকার দিয়ে আইটি সাপোর্ট টিমের কাছে পাঠানো হয়েছে।'
           : 'This looks like an urgent problem affecting office work. We have sent your request directly to IT Support with high priority so a specialist can start working on it immediately.',
-        matchedArticles: matchedArticles.map(({ slug, title }) => ({ slug, title })),
+        matchedArticles,
         canAutoResolve: false,
         escalateToIT: true,
         escalationReason: 'Urgent office-wide or security problem sent directly to IT Support.',
@@ -596,7 +603,7 @@ export class DeterministicMockAIOrchestrator {
         suggestedResponse: prefersBangla
           ? 'আপনার অ্যাকাউন্ট নিরাপদ রাখতে পাসওয়ার্ড ও অনুমতির পরিবর্তন একজন আইটি কর্মী যাচাই করে সম্পন্ন করেন। আপনার অনুরোধটি আইটি সাপোর্টের অনুমোদনের জন্য পাঠানো হয়েছে। কখনো চ্যাটে পাসওয়ার্ড বা ওটিপি লিখবেন না।'
           : 'To keep your account safe, password and access changes are reviewed by a person on the IT Support team. We have sent your request to IT Support for approval. Please never share your password or one-time codes in messages.',
-        matchedArticles: matchedArticles.map(({ slug, title }) => ({ slug, title })),
+        matchedArticles,
         canAutoResolve: false,
         escalateToIT: true,
         escalationReason: 'Account or access changes require human IT Support approval.',
@@ -623,7 +630,7 @@ export class DeterministicMockAIOrchestrator {
         suggestedResponse: prefersBangla
           ? 'নতুন অফিস ইমেইল অ্যাকাউন্ট তৈরির জন্য আইটি সাপোর্টের যাচাই ও অনুমোদন প্রয়োজন। আপনার অনুরোধটি আইটি সাপোর্ট টিমের কাছে পাঠানো হয়েছে।'
           : 'Creating a new office email address requires IT Support verification and approval. Your request has been sent to IT Support, and we will notify you once it is ready.',
-        matchedArticles: matchedArticles.map(({ slug, title }) => ({ slug, title })),
+        matchedArticles,
         canAutoResolve: false,
         escalateToIT: true,
         escalationReason: 'New email account setup requires IT Support approval.',
@@ -643,7 +650,7 @@ export class DeterministicMockAIOrchestrator {
         suggestedResponse: prefersBangla
           ? 'একদিকে ইমেইল কাজ করছে। আইটি সাপোর্ট সমস্যাটি দেখবে। কখন শেষবার ইমেইল পাঠানো বা গ্রহণ করা গিয়েছিল এবং কী ভুল বার্তা দেখাচ্ছে, তা জানান।'
           : 'Mail works in one direction. IT Support will check the affected direction. Please share when it last worked and the error you see.',
-        matchedArticles: matchedArticles.map(({ slug, title }) => ({ slug, title })),
+        matchedArticles,
         canAutoResolve: false, escalateToIT: true,
         escalationReason: 'One-way mail flow requires evidence from the affected service.',
       };
@@ -676,7 +683,7 @@ export class DeterministicMockAIOrchestrator {
         suggestedResponse: prefersBangla
           ? 'মনে হচ্ছে আপনার অফিস ইমেইল (Outlook) সংযোগে সমস্যা হচ্ছে।\n\nঅনুগ্রহ করে নিচের সহজ ধাপগুলো চেষ্টা করুন:\n১. আপনার কম্পিউটারে ইন্টারনেট চালু আছে কি না একবার দেখে নিন।\n২. Outlook পুরোপুরি বন্ধ করে ১০ সেকেন্ড পর আবার চালু করুন।\n৩. নতুন ইমেইল সেটআপ করতে হলে Outlook > File > Account Settings-এ গিয়ে অফিস থেকে দেওয়া মেইল ঠিকানা ও নিরাপদ সংযোগ (TLS/STARTTLS) ব্যবহার করুন। কখনো বার্তায় পাসওয়ার্ড লিখবেন না।\n\nএখন কি আপনার ইমেইল কাজ করছে? নিচে "হ্যাঁ, সমস্যার সমাধান হয়েছে" অথবা "না, আমার আরও সাহায্য দরকার" বেছে নিন।'
           : 'It looks like your office email (Outlook) needs a quick connection check.\n\nPlease try these steps:\n1. Make sure your computer is connected to the office Wi-Fi or internet.\n2. Close Outlook completely, wait 10 seconds, and open it again.\n3. If you are setting up Outlook for the first time, open Outlook > File > Account Settings and enter your work email address using the office mail settings from IT (never type your password in a support message).\n\nIs your email working now? Choose "Yes, it works now" to finish, or choose "No, I still need help" so IT Support can assist you.',
-        matchedArticles: matchedArticles.map(({ slug, title }) => ({ slug, title })),
+        matchedArticles,
         canAutoResolve: true,
         escalateToIT: false,
       };
@@ -711,7 +718,7 @@ export class DeterministicMockAIOrchestrator {
         suggestedResponse: prefersBangla
           ? 'মনে হচ্ছে আপনার কম্পিউটার ইন্টারনেটে সংযুক্ত হতে সমস্যা পাচ্ছে।\n\nঅনুগ্রহ করে নিচের ধাপগুলো চেষ্টা করুন:\n১. আপনার কম্পিউটারের Wi-Fi বন্ধ করুন (অথবা নেটওয়ার্ক কেবল খুলে পুনরায় লাগান)।\n২. ১০ সেকেন্ড অপেক্ষা করে আবার অফিস Wi-Fi চালু করুন।\n৩. ব্রাউজার বন্ধ করে নতুন করে খুলে একটি ওয়েবসাইটে ঢোকার চেষ্টা করুন।\n\nএখন কি আপনার ইন্টারনেট কাজ করছে? কাজ করলে "হ্যাঁ, সমস্যার সমাধান হয়েছে" চাপুন, আর না হলে "না, আমার আরও সাহায্য দরকার" চাপলে আইটি সাপোর্ট সাথে সাথে দেখবে।'
           : 'It looks like your computer is having trouble connecting to the internet.\n\nPlease try these steps:\n1. Turn off Wi-Fi on your computer (or unplug and reconnect your network cable).\n2. Wait 10 seconds, then turn Wi-Fi back on and reconnect to the office network.\n3. Close your web browser and open a page again to test.\n\nIs your internet working now? Choose "Yes, it works now" if this fixed it, or choose "No, I still need help" to send this straight to IT Support.',
-        matchedArticles: matchedArticles.map(({ slug, title }) => ({ slug, title })),
+        matchedArticles,
         canAutoResolve: true,
         escalateToIT: false,
       };
@@ -732,7 +739,7 @@ export class DeterministicMockAIOrchestrator {
       suggestedResponse: prefersBangla
         ? 'এই অনুরোধটির জন্য আমাদের আইটি সাপোর্ট টিমের সরাসরি সহায়তা প্রয়োজন। আমরা এটি আইটি সাপোর্ট টিমের কাছে পাঠিয়েছি—একজন কর্মী দ্রুত আপনার সাথে যোগাযোগ করবেন।'
         : 'This request needs hands-on help from a member of our IT Support team. We have sent your request to IT Support, and someone will follow up with you shortly.',
-      matchedArticles: matchedArticles.map(({ slug, title }) => ({ slug, title })),
+      matchedArticles,
       canAutoResolve: false,
       escalateToIT: true,
       escalationReason: 'Sent to IT Support for hands-on assistance or equipment handling.',

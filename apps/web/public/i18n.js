@@ -900,6 +900,12 @@
 
   function friendlyError(rawMessage, statusCode) {
     const msg = String(rawMessage || '').trim();
+    // A rejected sign-in is not a lost session: say which step failed so the person can correct the email.
+    if (/No active user found/i.test(msg)) {
+      return currentLang === 'bn'
+        ? 'এই ইমেইলের জন্য কোনো সক্রিয় অ্যাকাউন্ট পাওয়া যায়নি (No active user found)। ইমেইলটি যাচাই করে আবার সাইন ইন করুন।'
+        : 'We could not find an active account for that email (No active user found). Check the email address and sign in again.';
+    }
     if (/Session expired or invalid/i.test(msg) || statusCode === 401) {
       return currentLang === 'bn'
         ? 'নিরাপত্তার স্বার্থে আপনাকে সাইন আউট করা হয়েছে (Session expired or invalid)। অনুগ্রহ করে আবার সাইন ইন করুন।'

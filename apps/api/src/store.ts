@@ -85,7 +85,7 @@ export interface TicketAnalytics {
 export interface RequestStore {
   hasOtherActiveAsset?(assetId: string, assigneeId: string): Promise<boolean>;
   ticketPage?(user: User, filters: TicketPageFilters): Promise<{ items: unknown[]; total: number }>;
-  approvedKnowledgeItems?(): Promise<KnowledgeArticle[]>;
+  approvedKnowledgeItems?(sbuId:string): Promise<KnowledgeArticle[]>;
   approvalItems?(user: User): Promise<unknown[]>;
   assetItems?(user: User): Promise<unknown[]>;
   notificationFeed?(user: User): Promise<{ items: unknown[]; deliveredTransportCount: number }>;
@@ -212,6 +212,9 @@ export function validateDatabaseState(state: DatabaseState): void {
   const has = (name: (typeof collections)[number], id: string) => state[name].some(row => row.id === id);
   for (const user of state.users) {
     if (!has('sbus', user.sbuId) || !has('roles', user.roleId) || !state.roles.some(r => r.id === user.roleId && r.name === user.roleName)) throw new Error('PERSISTENCE_INVALID: Invalid user scope/role');
+  }
+  for (const article of state.knowledgeArticles) {
+    if (article.sbuId != null && !has('sbus',article.sbuId)) throw new Error('PERSISTENCE_INVALID: Invalid knowledge scope');
   }
   const identityBindings=state.users.filter(u=>u.oidcIssuer).map(u=>JSON.stringify([u.oidcIssuer,u.oidcSubject]));
   if(new Set(identityBindings).size!==identityBindings.length) throw new Error('PERSISTENCE_INVALID: Duplicate enterprise identity binding');
