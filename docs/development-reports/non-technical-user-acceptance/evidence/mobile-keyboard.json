@@ -1,0 +1,56 @@
+[
+  {
+    "width": 390,
+    "height": 844,
+    "lang": "en",
+    "formHorizontalOverflow": false,
+    "keyboardReview": true,
+    "firstRequiredFieldFocused": true,
+    "reviewButtonHeightPx": 48
+  },
+  {
+    "width": 390,
+    "height": 844,
+    "lang": "bn",
+    "formHorizontalOverflow": false,
+    "keyboardReview": true,
+    "firstRequiredFieldFocused": true,
+    "reviewButtonHeightPx": 48
+  },
+  {
+    "width": 768,
+    "height": 1024,
+    "lang": "en",
+    "formHorizontalOverflow": false,
+    "keyboardReview": true,
+    "firstRequiredFieldFocused": true,
+    "reviewButtonHeightPx": 48
+  },
+  {
+    "width": 768,
+    "height": 1024,
+    "lang": "bn",
+    "formHorizontalOverflow": false,
+    "keyboardReview": true,
+    "firstRequiredFieldFocused": true,
+    "reviewButtonHeightPx": 49.796875
+  },
+  {
+    "width": 1440,
+    "height": 900,
+    "lang": "en",
+    "formHorizontalOverflow": false,
+    "keyboardReview": true,
+    "firstRequiredFieldFocused": true,
+    "reviewButtonHeightPx": 48
+  },
+  {
+    "width": 1440,
+    "height": 900,
+    "lang": "bn",
+    "formHorizontalOverflow": false,
+    "keyboardReview": true,
+    "firstRequiredFieldFocused": true,
+    "reviewButtonHeightPx": 49.796875
+  }
+]

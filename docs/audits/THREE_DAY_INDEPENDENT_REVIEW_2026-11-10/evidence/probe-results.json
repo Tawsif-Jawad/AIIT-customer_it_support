@@ -1,0 +1,92 @@
+{
+  "executedAt": "2026-11-10T07:17:48.303Z",
+  "probes": [
+    {
+      "id": "DEF-006",
+      "title": "Service catalog category formSchema required fields are neither rendered in UI nor validated by API",
+      "severity": "MEDIUM",
+      "reproduced": true,
+      "evidence": {
+        "httpStatus": 201,
+        "serviceCategoryId": "cat-ad-account",
+        "submittedCustomFormPayload": {},
+        "persistedCustomFormPayload": {}
+      }
+    },
+    {
+      "id": "DEF-007",
+      "title": "API rate limiter buckets all proxied users under 127.0.0.1 socket IP and never prunes expired map entries",
+      "severity": "MEDIUM",
+      "reproduced": true,
+      "evidence": {
+        "distinctForwardedIpsTested": 251,
+        "rateLimitedOnRequestNumber": 251,
+        "reason": "req.socket.remoteAddress is always 127.0.0.1 behind apps/web proxy"
+      }
+    },
+    {
+      "id": "DEF-008",
+      "title": "Unauthenticated GET /api/auth/oidc/login can exhaust 1,024 pending OIDC state slots and block all logins for 5 minutes (503 OIDC_UNAVAILABLE / OIDC_LOGIN_CAPACITY)",
+      "severity": "MEDIUM",
+      "reproduced": true,
+      "evidence": {
+        "maxPendingLogins": 1024,
+        "request1025ErrorMessage": "OIDC_LOGIN_CAPACITY"
+      }
+    },
+    {
+      "id": "DEF-002",
+      "title": "PostgresRepository.createTicket bypasses AI triage, severity floor enforcement, AIActionLog recording, and automatic Approval creation",
+      "severity": "HIGH",
+      "reproduced": true,
+      "evidence": {
+        "postgresTicketStatus": "NEW",
+        "expectedJsonApiStatus": "ASSIGNED_TO_IT",
+        "postgresAiActionLogsCreated": 0,
+        "postgresApprovalsCreated": 0,
+        "postgresTicketDescriptionRedactedInPlace": true,
+        "auditIpAddress": null
+      }
+    },
+    {
+      "id": "DEF-003",
+      "title": "PostgresRepository CTO escalation notifies the ticket requester (IN_APP_ONLY) instead of the CTO user (EMAIL_AND_IN_APP)",
+      "severity": "HIGH",
+      "reproduced": true,
+      "evidence": {
+        "notificationRecipientId": "user-emp-1",
+        "notificationRecipientEmail": "emp1@example.test",
+        "notificationChannel": "IN_APP_ONLY",
+        "notificationSubject": "Ticket REQ-2026-1001",
+        "expectedRecipientId": "user-cto-1"
+      }
+    },
+    {
+      "id": "DEF-004",
+      "title": "Prisma schema enforces global @unique on User.oidcSubject instead of composite @@unique([oidcIssuer, oidcSubject])",
+      "severity": "MEDIUM",
+      "reproduced": true,
+      "evidence": {
+        "firstUser": {
+          "oidcIssuer": "https://issuer-a.example.test",
+          "oidcSubject": "shared-sub-123"
+        },
+        "secondUser": {
+          "oidcIssuer": "https://issuer-b.example.test",
+          "oidcSubject": "shared-sub-123"
+        },
+        "prismaErrorCode": "P2002"
+      }
+    },
+    {
+      "id": "DEF-005",
+      "title": "Foreign key ON DELETE CASCADE / SET NULL actions conflict with BEFORE DELETE/UPDATE APPEND_ONLY_HISTORY triggers",
+      "severity": "LOW",
+      "reproduced": true,
+      "evidence": {
+        "operation": "prisma.ticket.delete",
+        "errorSnippet": "\nInvalid `prisma.ticket.delete()` invocation:\n\n\nError occurred during query execution:\nConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(PostgresError { code: \"P0001\", message: \"APPEND_ONLY_HISTOR"
+      }
+    }
+  ]
+}

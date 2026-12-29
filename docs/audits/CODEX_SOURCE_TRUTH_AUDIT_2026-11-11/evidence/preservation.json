@@ -1,0 +1,16 @@
+{
+  ".env": {
+    "sha256Unchanged": true
+  },
+  ".data/enterprise-db.json": {
+    "sha256Unchanged": true
+  },
+  "refsUnchanged": false,
+  "trackedDiffUnchanged": true,
+  "originalAuditInputsUnchanged": true,
+  "trackedDiffEmpty": true,
+  "protectedDigestsPublished": false,
+  "sourceBranchTagAndRemoteRefsUnchanged": true,
+  "refDifferencesLimitedToCodexTurnDiffMetadata": true,
+  "headUnchanged": true
+}

@@ -1,0 +1,716 @@
+{
+  "base": "http://127.0.0.1:13220",
+  "results": [
+    {
+      "text": "My internet is not working.",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-ad-account",
+      "description": "",
+      "required": [
+        {
+          "id": "ticket-service-targetAdGroup",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-businessJustification",
+          "value": ""
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-targetAdGroup",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-businessJustification",
+          "value": ""
+        }
+      ]
+    },
+    {
+      "text": "I cannot connect to Wi-Fi.",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-ad-account",
+      "description": "",
+      "required": [
+        {
+          "id": "ticket-service-targetAdGroup",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-businessJustification",
+          "value": ""
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-targetAdGroup",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-businessJustification",
+          "value": ""
+        }
+      ]
+    },
+    {
+      "text": "I cannot send emails.",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-ad-account",
+      "description": "",
+      "required": [
+        {
+          "id": "ticket-service-targetAdGroup",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-businessJustification",
+          "value": ""
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-targetAdGroup",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-businessJustification",
+          "value": ""
+        }
+      ]
+    },
+    {
+      "text": "My Outlook is not opening.",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-ad-account",
+      "description": "",
+      "required": [
+        {
+          "id": "ticket-service-targetAdGroup",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-businessJustification",
+          "value": ""
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-targetAdGroup",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-businessJustification",
+          "value": ""
+        }
+      ]
+    },
+    {
+      "text": "My computer is very slow.",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-ad-account",
+      "description": "",
+      "required": [
+        {
+          "id": "ticket-service-targetAdGroup",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-businessJustification",
+          "value": ""
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-targetAdGroup",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-businessJustification",
+          "value": ""
+        }
+      ]
+    },
+    {
+      "text": "I cannot print my document.",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-ad-account",
+      "description": "",
+      "required": [
+        {
+          "id": "ticket-service-targetAdGroup",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-businessJustification",
+          "value": ""
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-targetAdGroup",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-businessJustification",
+          "value": ""
+        }
+      ]
+    },
+    {
+      "text": "I forgot my password.",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-ad-account",
+      "description": "",
+      "required": [
+        {
+          "id": "ticket-service-targetAdGroup",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-businessJustification",
+          "value": ""
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-targetAdGroup",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-businessJustification",
+          "value": ""
+        }
+      ]
+    },
+    {
+      "text": "I cannot log in to my office account.",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-ad-account",
+      "description": "",
+      "required": [
+        {
+          "id": "ticket-service-targetAdGroup",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-businessJustification",
+          "value": ""
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-targetAdGroup",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-businessJustification",
+          "value": ""
+        }
+      ]
+    },
+    {
+      "text": "I need Microsoft Excel.",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-ad-account",
+      "description": "",
+      "required": [
+        {
+          "id": "ticket-service-targetAdGroup",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-businessJustification",
+          "value": ""
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-targetAdGroup",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-businessJustification",
+          "value": ""
+        }
+      ]
+    },
+    {
+      "text": "I need a new keyboard.",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-ad-account",
+      "description": "",
+      "required": [
+        {
+          "id": "ticket-service-targetAdGroup",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-businessJustification",
+          "value": ""
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-targetAdGroup",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-businessJustification",
+          "value": ""
+        }
+      ]
+    },
+    {
+      "text": "I want to return my laptop.",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-ad-account",
+      "description": "",
+      "required": [
+        {
+          "id": "ticket-service-targetAdGroup",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-businessJustification",
+          "value": ""
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-targetAdGroup",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-businessJustification",
+          "value": ""
+        }
+      ]
+    },
+    {
+      "text": "Something is wrong with my computer.",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-ad-account",
+      "description": "",
+      "required": [
+        {
+          "id": "ticket-service-targetAdGroup",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-businessJustification",
+          "value": ""
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-targetAdGroup",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-businessJustification",
+          "value": ""
+        }
+      ]
+    },
+    {
+      "text": "My screen suddenly went black.",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-ad-account",
+      "description": "",
+      "required": [
+        {
+          "id": "ticket-service-targetAdGroup",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-businessJustification",
+          "value": ""
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-targetAdGroup",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-businessJustification",
+          "value": ""
+        }
+      ]
+    },
+    {
+      "text": "I don’t know what happened.",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-ad-account",
+      "description": "",
+      "required": [
+        {
+          "id": "ticket-service-targetAdGroup",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-businessJustification",
+          "value": ""
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-targetAdGroup",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-businessJustification",
+          "value": ""
+        }
+      ]
+    },
+    {
+      "text": "Please help me.",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-ad-account",
+      "description": "",
+      "required": [
+        {
+          "id": "ticket-service-targetAdGroup",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-businessJustification",
+          "value": ""
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-targetAdGroup",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-businessJustification",
+          "value": ""
+        }
+      ]
+    },
+    {
+      "text": "আমার ইন্টারনেট কাজ করছে না।",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-internet-conn",
+      "description": "আমার ইন্টারনেট কাজ করছে না।",
+      "required": [
+        {
+          "id": "ticket-service-connectionType",
+          "value": "Wired Ethernet"
+        },
+        {
+          "id": "ticket-service-floorLocation",
+          "value": "Office desk"
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-connectionType",
+          "value": "Wired Ethernet"
+        },
+        {
+          "id": "ticket-service-floorLocation",
+          "value": "Office desk"
+        }
+      ]
+    },
+    {
+      "text": "আমার কম্পিউটার অনেক ধীরে চলছে।",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-internet-conn",
+      "description": "আমার ইন্টারনেট কাজ করছে না।",
+      "required": [
+        {
+          "id": "ticket-service-connectionType",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-floorLocation",
+          "value": ""
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-connectionType",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-floorLocation",
+          "value": ""
+        }
+      ]
+    },
+    {
+      "text": "আমি ইমেইল পাঠাতে পারছি না।",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-internet-conn",
+      "description": "আমার ইন্টারনেট কাজ করছে না।",
+      "required": [
+        {
+          "id": "ticket-service-connectionType",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-floorLocation",
+          "value": ""
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-connectionType",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-floorLocation",
+          "value": ""
+        }
+      ]
+    },
+    {
+      "text": "আমার প্রিন্টার কাজ করছে না।",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-internet-conn",
+      "description": "আমার ইন্টারনেট কাজ করছে না।",
+      "required": [
+        {
+          "id": "ticket-service-connectionType",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-floorLocation",
+          "value": ""
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-connectionType",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-floorLocation",
+          "value": ""
+        }
+      ]
+    },
+    {
+      "text": "আমি পাসওয়ার্ড ভুলে গেছি।",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-internet-conn",
+      "description": "আমার ইন্টারনেট কাজ করছে না।",
+      "required": [
+        {
+          "id": "ticket-service-connectionType",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-floorLocation",
+          "value": ""
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-connectionType",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-floorLocation",
+          "value": ""
+        }
+      ]
+    },
+    {
+      "text": "আমার Outlook open হচ্ছে না।",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-internet-conn",
+      "description": "আমার ইন্টারনেট কাজ করছে না।",
+      "required": [
+        {
+          "id": "ticket-service-connectionType",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-floorLocation",
+          "value": ""
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-connectionType",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-floorLocation",
+          "value": ""
+        }
+      ]
+    },
+    {
+      "text": "আমার laptop অনেক slow.",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-internet-conn",
+      "description": "আমার ইন্টারনেট কাজ করছে না।",
+      "required": [
+        {
+          "id": "ticket-service-connectionType",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-floorLocation",
+          "value": ""
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-connectionType",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-floorLocation",
+          "value": ""
+        }
+      ]
+    },
+    {
+      "text": "আমার একটা নতুন keyboard দরকার।",
+      "questions": 0,
+      "steps": 3,
+      "category": "cat-internet-conn",
+      "description": "আমার ইন্টারনেট কাজ করছে না।",
+      "required": [
+        {
+          "id": "ticket-service-connectionType",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-floorLocation",
+          "value": ""
+        }
+      ],
+      "fields": [
+        {
+          "id": "ticket-service-connectionType",
+          "value": ""
+        },
+        {
+          "id": "ticket-service-floorLocation",
+          "value": ""
+        }
+      ]
+    }
+  ],
+  "responses": [
+    {
+      "text": "I don't understand.",
+      "error": "Error: expect(received).toBeGreaterThan(expected)"
+    },
+    {
+      "text": "Where do I click?",
+      "error": "Error: expect(received).toBeGreaterThan(expected)"
+    },
+    {
+      "text": "I don't know how to do that.",
+      "error": "Error: expect(received).toBeGreaterThan(expected)"
+    },
+    {
+      "text": "It still doesn't work.",
+      "error": "Error: expect(received).toBeGreaterThan(expected)"
+    },
+    {
+      "text": "I already tried that.",
+      "error": "Error: expect(received).toBeGreaterThan(expected)"
+    },
+    {
+      "text": "Please do it for me.",
+      "error": "Error: expect(received).toBeGreaterThan(expected)"
+    },
+    {
+      "text": "I need help from a real person.",
+      "error": "Error: expect(received).toBeGreaterThan(expected)"
+    },
+    {
+      "text": "This is urgent.",
+      "error": "Error: expect(received).toBeGreaterThan(expected)"
+    },
+    {
+      "text": "I cannot do my work.",
+      "error": "Error: expect(received).toBeGreaterThan(expected)"
+    },
+    {
+      "text": "আমি বুঝতে পারছি না।",
+      "error": "Error: expect(received).toBeGreaterThan(expected)"
+    },
+    {
+      "text": "এখনও কাজ করছে না।",
+      "error": "Error: expect(received).toBeGreaterThan(expected)"
+    }
+  ],
+  "viewports": [
+    {
+      "width": 390,
+      "height": 844,
+      "lang": "en",
+      "overflow": false,
+      "visible": true
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "lang": "bn",
+      "overflow": false,
+      "visible": true
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "lang": "en",
+      "overflow": false,
+      "visible": true
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "lang": "bn",
+      "overflow": false,
+      "visible": true
+    },
+    {
+      "width": 1440,
+      "height": 900,
+      "lang": "en",
+      "overflow": false,
+      "visible": true
+    },
+    {
+      "width": 1440,
+      "height": 900,
+      "lang": "bn",
+      "overflow": false,
+      "visible": true
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "events": [
+    {
+      "action": "PROACTIVE_DIAGNOSTIC_QUEUED",
+      "details": {
+        "jobId": "exec-5c0282cf-1320-435b-beb4-45ac05d1f331",
+        "commandId": "diag.system.disk_storage",
+        "incidentId": "88d59ce7-7a93-4b11-9b83-23747cfd6f9c"
+      }
+    },
+    {
+      "action": "ENDPOINT_STORAGE_INCIDENT_OPENED",
+      "details": {
+        "incidentId": "88d59ce7-7a93-4b11-9b83-23747cfd6f9c"
+      }
+    },
+    {
+      "action": "PROACTIVE_DIAGNOSTIC_QUEUED",
+      "details": {
+        "jobId": "exec-6df22859-cf90-4cec-9fac-74186ee7c775",
+        "commandId": "diag.system.approved_cache_capacity",
+        "incidentId": "88d59ce7-7a93-4b11-9b83-23747cfd6f9c"
+      }
+    },
+    {
+      "action": "PROACTIVE_STORAGE_ROUTED",
+      "details": {
+        "routing": "IT_ADMIN",
+        "incidentId": "88d59ce7-7a93-4b11-9b83-23747cfd6f9c",
+        "recipientId": "FIC-121"
+      }
+    },
+    {
+      "action": "PROACTIVE_STORAGE_ACKNOWLEDGED",
+      "details": {
+        "incidentId": "88d59ce7-7a93-4b11-9b83-23747cfd6f9c"
+      }
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "steps": [
+    {
+      "n": "Lists real files in the team folder; other team folder is Access denied"
+    },
+    {
+      "n": "Opens a document and a spreadsheet from the real share; download has the real content"
+    },
+    {
+      "n": "Refuses other shares, path traversal, other file types and cross-site calls; Samba denies other team files"
+    },
+    {
+      "n": "Real permission revocation shows Access denied; after restore the folder works again",
+      "instanceId": "ce9f1544-bacb-4b30-957d-c55f1d176251"
+    },
+    {
+      "n": "Real file server outage shows Unavailable; after restore files are listed again",
+      "instanceId": "5c617129-9c1a-4cef-9476-8c067a3614d9"
+    },
+    {
+      "n": "Office Apps lists only the working viewers and says editing is unavailable"
+    }
+  ],
+  "verdict": "PASS"
+}

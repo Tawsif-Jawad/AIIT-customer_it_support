@@ -1,0 +1,7 @@
+# Stage 6A security review
+
+Provider output crosses a strict schema boundary. Each runbook ID and version must resolve in the fixed catalog and match its proposed category. Untrusted text, fabricated authorization, target substitutions, arbitrary tool names and new approval or binding fields cannot supply execution parameters. The evaluator records typed errors and dispositions and omits raw replies and explanations.
+
+The preview applies the independent deterministic severity restriction, existing ticket access predicate, trusted fixture scope, authoritative intake category and the actual ticket creation planner. It discards all transient planner objects. Approval-required means the planner would route to human approval under the fixture conditions. The preview performs no approval or execution and holds no operational identity, endpoint, data-store connection or worker. Stage 5B regressions provide separate execution-boundary coverage for exact authorization bindings, replay, recovery and fixture-only actions.
+
+The CLI clears inherited application environment settings and starts under Node permission controls with networking, child creation and native addons denied. A focused subprocess test also denies all filesystem writes while evaluating every case. Reports are the intended filesystem writes in the CLI. Source audit and the permission test cover the bundled adapters. Future adapters require a separate threat review, lifecycle monitoring and enforcement of their own process and network boundaries.

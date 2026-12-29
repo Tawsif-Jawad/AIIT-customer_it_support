@@ -1,0 +1,1 @@
+{"operation":"network-probe","status":200,"source":"native-guest","scopeMatched":true,"correlationMatched":true,"ageMs":-131,"measurements":{"dns":true,"http":true,"application":true,"linkUp":true,"gatewayReachable":true,"httpMs":2.94}}

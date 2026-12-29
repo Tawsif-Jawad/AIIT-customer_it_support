@@ -1,0 +1,10 @@
+{
+  "customerBanglaRequest": true,
+  "customerNoEquipment": true,
+  "employeeViewsAssigned": true,
+  "employeeReceiptRecorded": true,
+  "newEquipmentRequest": true,
+  "returnRequest": true,
+  "damageRequest": true,
+  "physicalHandoverOrReturnPerformed": false
+}

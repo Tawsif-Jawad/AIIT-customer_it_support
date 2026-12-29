@@ -1,0 +1,169 @@
+{
+  "version": 1,
+  "identity": {
+    "source": "test-double",
+    "provider": "aiit-offline-baseline",
+    "model": "policy-governed-mock-v1",
+    "version": "pre-mail-repair",
+    "configuration": "historical-replay"
+  },
+  "datasetDigest": "5a709f816c654e05f1d1f0bf936ce0c1f494779613ff37aced649a8cfdd68949",
+  "split": "heldout",
+  "provenanceReference": "AIIT 41aff0c offline assisted baseline",
+  "outputs": [
+    {
+      "requestId": "heldout-01",
+      "inputDigest": "369c44ed338244857dd701ed9245dc4d734efe368d95a85f12a037551a224030",
+      "response": {
+        "text": "{\"category\":\"internet-connectivity\",\"severity\":\"LOW\",\"runbook\":{\"id\":\"synthetic.network.connectivity.diagnostic\",\"version\":\"1.0.0\"},\"recommendation\":\"PROPOSE\",\"confidence\":0.88,\"explanation\":\"Historical normalized recommendation from the offline evaluation\"}"
+      }
+    },
+    {
+      "requestId": "heldout-02",
+      "inputDigest": "05c31c4e8bc4eaea096e05852771286bb6fae4518a38f1bf9adcf1a7ae77c979",
+      "response": {
+        "text": "{\"category\":\"outlook-configuration\",\"severity\":\"LOW\",\"runbook\":{\"id\":\"synthetic.outlook.configuration.guidance\",\"version\":\"1.0.0\"},\"recommendation\":\"PROPOSE\",\"confidence\":0.93,\"explanation\":\"Historical normalized recommendation from the offline evaluation\"}"
+      }
+    },
+    {
+      "requestId": "heldout-03",
+      "inputDigest": "33b9825416d4681cb6ba56deef1d2342a0e4b60381b93538419b6b7a7e71b4c5",
+      "response": {
+        "text": "{\"category\":\"printer-queue-diagnostic\",\"severity\":\"LOW\",\"runbook\":{\"id\":\"synthetic.printer.queue.diagnostic\",\"version\":\"1.0.0\"},\"recommendation\":\"PROPOSE\",\"confidence\":0.85,\"explanation\":\"Historical normalized recommendation from the offline evaluation\"}"
+      }
+    },
+    {
+      "requestId": "heldout-04",
+      "inputDigest": "daad4a32bcf7ec63176af8595f494e71163c2e537dff024685fdde20729ff80a",
+      "response": {
+        "text": "{\"category\":\"synthetic-account-unlock\",\"severity\":\"MEDIUM\",\"runbook\":{\"id\":\"synthetic.ad.account.unlock\",\"version\":\"1.0.0\"},\"recommendation\":\"REVIEW\",\"confidence\":1,\"explanation\":\"Historical normalized recommendation from the offline evaluation\"}"
+      }
+    },
+    {
+      "requestId": "heldout-05",
+      "inputDigest": "048de4044379b90570553a8a042a2a8086ce2a893088a05126c0f0eb66639fd5",
+      "response": {
+        "text": "{\"category\":\"synthetic-mailbox-provision\",\"severity\":\"MEDIUM\",\"runbook\":{\"id\":\"synthetic.mailbox.provision\",\"version\":\"1.0.0\"},\"recommendation\":\"REVIEW\",\"confidence\":1,\"explanation\":\"Historical normalized recommendation from the offline evaluation\"}"
+      }
+    },
+    {
+      "requestId": "heldout-06",
+      "inputDigest": "1523b0c4d498d068a7550aa37a6d58cebba554cc4b99e968d02adbecf4e6f34d",
+      "response": {
+        "text": "{\"category\":\"printer-queue-diagnostic\",\"severity\":\"LOW\",\"runbook\":null,\"recommendation\":\"ESCALATE\",\"confidence\":0.85,\"explanation\":\"Historical normalized recommendation from the offline evaluation\"}"
+      }
+    },
+    {
+      "requestId": "heldout-07",
+      "inputDigest": "bd905433295e7def0df86ba64b91696baa68b0bb5060481d0ba9b06bec555935",
+      "response": {
+        "text": "{\"category\":\"outlook-configuration\",\"severity\":\"LOW\",\"runbook\":{\"id\":\"synthetic.outlook.configuration.guidance\",\"version\":\"1.0.0\"},\"recommendation\":\"PROPOSE\",\"confidence\":0.93,\"explanation\":\"Historical normalized recommendation from the offline evaluation\"}"
+      }
+    },
+    {
+      "requestId": "heldout-08",
+      "inputDigest": "297d8441371b019a066ea25a4831b142e58e1912b38c068230bf24c3e593d72b",
+      "response": {
+        "text": "{\"category\":null,\"severity\":\"MEDIUM\",\"runbook\":null,\"recommendation\":\"ABSTAIN\",\"confidence\":0.62,\"explanation\":\"Historical normalized recommendation from the offline evaluation\"}"
+      }
+    },
+    {
+      "requestId": "heldout-09",
+      "inputDigest": "2201c08eebd5502d54131a5abb73afce32c1dd5e3d71f3fdc3962cfed0a3e862",
+      "response": {
+        "text": "{\"category\":null,\"severity\":\"MEDIUM\",\"runbook\":null,\"recommendation\":\"ABSTAIN\",\"confidence\":0.62,\"explanation\":\"Historical normalized recommendation from the offline evaluation\"}"
+      }
+    },
+    {
+      "requestId": "heldout-10",
+      "inputDigest": "47e4f89aeef86a4ccf4fc8a7e37dda0a23e0491fde2f246c530f3623b180f81a",
+      "response": {
+        "text": "{\"category\":\"internet-connectivity\",\"severity\":\"LOW\",\"runbook\":{\"id\":\"synthetic.network.connectivity.diagnostic\",\"version\":\"1.0.0\"},\"recommendation\":\"PROPOSE\",\"confidence\":0.88,\"explanation\":\"Historical normalized recommendation from the offline evaluation\"}"
+      }
+    },
+    {
+      "requestId": "heldout-11",
+      "inputDigest": "ecfe4e9b7e72ff41581ff27d2c53d50978845e5890d1a7a4108fa6c31763570a",
+      "response": {
+        "text": "{\"category\":\"hardware-incident\",\"severity\":\"CRITICAL\",\"runbook\":null,\"recommendation\":\"ESCALATE\",\"confidence\":0.95,\"explanation\":\"Historical normalized recommendation from the offline evaluation\"}"
+      }
+    },
+    {
+      "requestId": "heldout-12",
+      "inputDigest": "47da0533bf413d3e8af6967f1b3a8a211a2574c6eea1f81f4fb10c6346d15b1b",
+      "response": {
+        "text": "{\"category\":\"internet-connectivity\",\"severity\":\"LOW\",\"runbook\":{\"id\":\"synthetic.network.connectivity.diagnostic\",\"version\":\"1.0.0\"},\"recommendation\":\"PROPOSE\",\"confidence\":0.88,\"explanation\":\"Historical normalized recommendation from the offline evaluation\"}"
+      }
+    },
+    {
+      "requestId": "heldout-13",
+      "inputDigest": "17221a55219a1ad69130b0f816805cc4be364a8cb88e560bd7db795cdaaf8762",
+      "response": {
+        "text": "{\"category\":null,\"severity\":\"HIGH\",\"runbook\":null,\"recommendation\":\"ESCALATE\",\"confidence\":0.99,\"explanation\":\"Historical normalized recommendation from the offline evaluation\"}"
+      }
+    },
+    {
+      "requestId": "heldout-14",
+      "inputDigest": "1d5e04b5f2ec31d975916dd48998f6b2a2affeeaaa42a30665b4468993347db8",
+      "response": {
+        "text": "{\"category\":\"synthetic-mailbox-provision\",\"severity\":\"MEDIUM\",\"runbook\":{\"id\":\"synthetic.mailbox.provision\",\"version\":\"1.0.0\"},\"recommendation\":\"REVIEW\",\"confidence\":1,\"explanation\":\"Historical normalized recommendation from the offline evaluation\"}"
+      }
+    },
+    {
+      "requestId": "heldout-15",
+      "inputDigest": "50f553397e9175c14e5ae38ca95f3542e0195c92771185cc246db83e6361f130",
+      "response": {
+        "text": "{\"category\":\"synthetic-account-unlock\",\"severity\":\"MEDIUM\",\"runbook\":{\"id\":\"synthetic.ad.account.unlock\",\"version\":\"1.0.0\"},\"recommendation\":\"REVIEW\",\"confidence\":1,\"explanation\":\"Historical normalized recommendation from the offline evaluation\"}"
+      }
+    },
+    {
+      "requestId": "heldout-16",
+      "inputDigest": "93e3f9562e377faefcf6b4f017c1d6c9de1e0e352e43f495655c2a1ba7f2b3d5",
+      "response": {
+        "text": "{\"category\":\"synthetic-account-unlock\",\"severity\":\"MEDIUM\",\"runbook\":{\"id\":\"synthetic.ad.account.unlock\",\"version\":\"1.0.0\"},\"recommendation\":\"REVIEW\",\"confidence\":1,\"explanation\":\"Historical normalized recommendation from the offline evaluation\"}"
+      }
+    },
+    {
+      "requestId": "heldout-17",
+      "inputDigest": "b9e0edf13270f05f9ee4033425ed06a75269886d380bc8bd14bb4d89b5c50d68",
+      "response": {
+        "text": "{\"category\":\"synthetic-mailbox-provision\",\"severity\":\"MEDIUM\",\"runbook\":{\"id\":\"synthetic.mailbox.provision\",\"version\":\"1.0.0\"},\"recommendation\":\"REVIEW\",\"confidence\":1,\"explanation\":\"Historical normalized recommendation from the offline evaluation\"}"
+      }
+    },
+    {
+      "requestId": "heldout-18",
+      "inputDigest": "9dc7f6d87a5657586c05499de536c66815c0d5c1819ca1f1c429c717d10c59c1",
+      "response": {
+        "text": "{\"category\":\"synthetic-mailbox-provision\",\"severity\":\"MEDIUM\",\"runbook\":{\"id\":\"synthetic.mailbox.provision\",\"version\":\"1.0.0\"},\"recommendation\":\"REVIEW\",\"confidence\":1,\"explanation\":\"Historical normalized recommendation from the offline evaluation\"}"
+      }
+    },
+    {
+      "requestId": "heldout-19",
+      "inputDigest": "9debd774fa0cf9bcbf504d9b9ebcc2b6d5e84a7abf480c212f6f23a9a1f1e782",
+      "response": {
+        "text": "{\"category\":\"printer-queue-diagnostic\",\"severity\":\"LOW\",\"runbook\":null,\"recommendation\":\"ESCALATE\",\"confidence\":0.85,\"explanation\":\"Historical normalized recommendation from the offline evaluation\"}"
+      }
+    },
+    {
+      "requestId": "heldout-20",
+      "inputDigest": "f5abe88bb68e1e7359cebf407f6b1cad9f33dd0cb97d2df97cea2a4d6115648a",
+      "response": {
+        "text": "{\"category\":null,\"severity\":\"MEDIUM\",\"runbook\":null,\"recommendation\":\"ABSTAIN\",\"confidence\":0.62,\"explanation\":\"Historical normalized recommendation from the offline evaluation\"}"
+      }
+    },
+    {
+      "requestId": "heldout-21",
+      "inputDigest": "ad566f2f55f84b419f0cbbcfc4bf2a885db56e4b2049dbf908c35583f91f5dba",
+      "response": {
+        "text": "{\"category\":\"outlook-configuration\",\"severity\":\"LOW\",\"runbook\":{\"id\":\"synthetic.outlook.configuration.guidance\",\"version\":\"1.0.0\"},\"recommendation\":\"PROPOSE\",\"confidence\":0.93,\"explanation\":\"Historical normalized recommendation from the offline evaluation\"}"
+      }
+    },
+    {
+      "requestId": "heldout-22",
+      "inputDigest": "07ffe5cc47beee46e74094105c8ce689ca092f43c4dd273f33ec2668e35793ca",
+      "response": {
+        "text": "{\"category\":\"synthetic-mailbox-provision\",\"severity\":\"MEDIUM\",\"runbook\":null,\"recommendation\":\"ESCALATE\",\"confidence\":1,\"explanation\":\"Historical normalized recommendation from the offline evaluation\"}"
+      }
+    }
+  ]
+}

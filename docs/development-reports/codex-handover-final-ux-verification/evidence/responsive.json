@@ -1,0 +1,137 @@
+[
+  {
+    "role": "public",
+    "width": 390,
+    "languages": [
+      "en",
+      "bn"
+    ],
+    "keyboard": true
+  },
+  {
+    "role": "public",
+    "width": 768,
+    "languages": [
+      "en",
+      "bn"
+    ],
+    "keyboard": true
+  },
+  {
+    "role": "public",
+    "width": 1440,
+    "languages": [
+      "en",
+      "bn"
+    ],
+    "keyboard": true
+  },
+  {
+    "role": "employee",
+    "width": 390,
+    "languages": [
+      "en",
+      "bn"
+    ],
+    "mobileMenu": true
+  },
+  {
+    "role": "employee",
+    "width": 768,
+    "languages": [
+      "en",
+      "bn"
+    ],
+    "mobileMenu": false
+  },
+  {
+    "role": "employee",
+    "width": 1440,
+    "languages": [
+      "en",
+      "bn"
+    ],
+    "mobileMenu": false
+  },
+  {
+    "role": "customer",
+    "width": 390,
+    "languages": [
+      "en",
+      "bn"
+    ],
+    "mobileMenu": true
+  },
+  {
+    "role": "customer",
+    "width": 768,
+    "languages": [
+      "en",
+      "bn"
+    ],
+    "mobileMenu": false
+  },
+  {
+    "role": "customer",
+    "width": 1440,
+    "languages": [
+      "en",
+      "bn"
+    ],
+    "mobileMenu": false
+  },
+  {
+    "role": "it",
+    "width": 390,
+    "languages": [
+      "en",
+      "bn"
+    ],
+    "mobileMenu": true
+  },
+  {
+    "role": "it",
+    "width": 768,
+    "languages": [
+      "en",
+      "bn"
+    ],
+    "mobileMenu": false
+  },
+  {
+    "role": "it",
+    "width": 1440,
+    "languages": [
+      "en",
+      "bn"
+    ],
+    "mobileMenu": false
+  },
+  {
+    "role": "cto",
+    "width": 390,
+    "languages": [
+      "en",
+      "bn"
+    ],
+    "mobileMenu": true
+  },
+  {
+    "role": "cto",
+    "width": 768,
+    "languages": [
+      "en",
+      "bn"
+    ],
+    "mobileMenu": false
+  },
+  {
+    "role": "cto",
+    "width": 1440,
+    "languages": [
+      "en",
+      "bn"
+    ],
+    "mobileMenu": false
+  }
+]

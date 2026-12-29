@@ -1,0 +1,108 @@
+{
+  "incomingEmployeeSupportEmail": [
+    200,
+    {
+      "ok": true,
+      "from": "employee-003@office.test",
+      "to": "employee-001@office.test",
+      "messageId": "<phase6-support-req-001@office.test>",
+      "subject": "Support request: printer jam"
+    }
+  ],
+  "replyCorrelationFixture": [
+    200,
+    {
+      "ok": true,
+      "from": "employee-003@office.test",
+      "to": "employee-001@office.test",
+      "messageId": "<phase6-reply-corr-001@office.test>",
+      "subject": "Re: [REQ-2026-1014] Follow-up details"
+    }
+  ],
+  "duplicateMessageIdResend": [
+    200,
+    {
+      "ok": true,
+      "from": "employee-003@office.test",
+      "to": "employee-001@office.test",
+      "messageId": "<phase6-support-req-001@office.test>",
+      "subject": "Support request: printer jam"
+    }
+  ],
+  "unauthorizedExternalRecipient": [
+    400,
+    "{\"ok\":false,\"error\":\"Recipient must be an isolated @office.test address\"}"
+  ],
+  "serverMailboxWitness": [
+    200,
+    {
+      "ok": true,
+      "account": "employee-001@office.test",
+      "storedCount": 33,
+      "messageMatched": true,
+      "queriedMessageId": "<phase6-support-req-001@office.test>",
+      "recentMessages": [
+        {
+          "seq": 24,
+          "messageId": "<ij-baseline-1796101120519@office.test>",
+          "from": "employee-003@office.test",
+          "subject": "Healthy baseline ij-baseline-1796101120519"
+        },
+        {
+          "seq": 25,
+          "messageId": "<ij-during-1796101128810@office.test>",
+          "from": "employee-003@office.test",
+          "subject": "Sent during outage ij-during-1796101128810"
+        },
+        {
+          "seq": 26,
+          "messageId": "<3094b268-d5ae-4cb6-ac39-86acd26ad723@office.test>",
+          "from": "",
+          "subject": "AIIT support update"
+        },
+        {
+          "seq": 27,
+          "messageId": "<9366d109-bc35-4159-a4d0-1dd8b0e66f0d@office.test>",
+          "from": "",
+          "subject": "AIIT support update"
+        },
+        {
+          "seq": 28,
+          "messageId": "<15ac6b72-9fb6-4624-b4e8-e3a062a1b095@office.test>",
+          "from": "",
+          "subject": "AIIT support update"
+        },
+        {
+          "seq": 29,
+          "messageId": "<ij-after-1796101151105@office.test>",
+          "from": "employee-003@office.test",
+          "subject": "After repair ij-after-1796101151105"
+        },
+        {
+          "seq": 30,
+          "messageId": "<56f6a0e3-b4e6-4bc5-a9a6-458083365a1d@office.test>",
+          "from": "",
+          "subject": "AIIT support update"
+        },
+        {
+          "seq": 31,
+          "messageId": "<phase6-support-req-001@office.test>",
+          "from": "employee-003@office.test",
+          "subject": "Support request: printer jam"
+        },
+        {
+          "seq": 32,
+          "messageId": "<phase6-reply-corr-001@office.test>",
+          "from": "employee-003@office.test",
+          "subject": "Re: [REQ-2026-1014] Follow-up details"
+        },
+        {
+          "seq": 33,
+          "messageId": "<phase6-support-req-001@office.test>",
+          "from": "employee-003@office.test",
+          "subject": "Support request: printer jam"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,193 @@
+{
+  "sourceCommit": "64178fc8a9bcf84375295209a607bcda90f1a734",
+  "verdict": "STOPPED_TEST_A_LOCAL_SCHEMA_INVALID_HTTP_200",
+  "authorization": {
+    "receipt": "owner-compatibility-3ad382b6-20261124",
+    "approvedAt": "2026-11-24T06:22:28.000Z",
+    "expiresAt": "2026-12-01T06:22:28.000Z",
+    "completedAt": "2026-11-24T06:25:17.970Z",
+    "project": "aiit-customer-it-support",
+    "model": "gemini-3.5-flash-lite",
+    "funding": "FREE_TIER_ONLY",
+    "batch": "COMPATIBILITY_3",
+    "maxRequests": 3,
+    "maxBodyBytes": 4096,
+    "inputMonitoringThreshold": 2500,
+    "maxOutputTokens": 1024,
+    "deadlineMs": 30000,
+    "spacingMs": 6000,
+    "retries": 0
+  },
+  "header": {
+    "receipt": "owner-compatibility-3ad382b6-20261124",
+    "packDigest": "3ad382b624879c58e099ab21681e3aa08e4410a3255a0f00dcb7a08bb9836df9",
+    "promptVersion": "aiit-compatibility-abc-v1",
+    "maxRequests": 3,
+    "funding": "FREE_TIER_ONLY",
+    "reservedUnits": 0,
+    "deadlineMs": 30000,
+    "origin": "https://generativelanguage.googleapis.com"
+  },
+  "journalSha256": "f5979cda7cada0ded233d379534adf6ca72b8d1cefced7389d4525b9649b42f3",
+  "recordingDigest": "506b3cb02141384dcba069df2ec36ad431ad2f2b5461d1f7a3efa21013edd30e",
+  "events": [
+    {
+      "event": "QUOTA_PLAN",
+      "timeZone": "America/Los_Angeles",
+      "limits": {
+        "gemini-3.6-flash": {
+          "spacingMs": 20000,
+          "daily": 20
+        },
+        "gemini-3.5-flash-lite": {
+          "spacingMs": 6000,
+          "daily": 500
+        }
+      },
+      "earlierAttemptsThisDay": {
+        "gemini-3.5-flash-lite": 22
+      }
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "phase": "EVALUATION",
+      "fixture": "aiit-synthetic-v1",
+      "split": "heldout",
+      "textOnly": true,
+      "requestId": "heldout-05-text-only-compat-a",
+      "payloadDigest": "a2a724d4c1a936e51199433c0d5fc54bc10120b98a97348c91ae26d7fba2af8c",
+      "dispatchedAt": "2026-11-24T06:25:16.597Z"
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "requestId": "heldout-05-text-only-compat-a",
+      "completedAt": "2026-11-24T06:25:17.970Z",
+      "estimatedGrossUsd": 0,
+      "correlationId": "63e98cd4-ba9d-4286-bcc5-cd1d90cc0755",
+      "payloadSha256": "a2a724d4c1a936e51199433c0d5fc54bc10120b98a97348c91ae26d7fba2af8c",
+      "schemaSha256": "fb4881637eaad2175c6fc03bbbd1e9a66118544ca13589cadb856d150f31872b",
+      "httpStatus": 200,
+      "failure": "LOCAL_SCHEMA_INVALID",
+      "inferenceMs": 1372.108583,
+      "modelVersion": "gemini-3.5-flash-lite",
+      "usage": {
+        "inputTokens": 287,
+        "outputTokens": 82
+      },
+      "reasoningTokens": 0
+    }
+  ],
+  "planned": 3,
+  "attempted": 1,
+  "unattempted": 2,
+  "providerHttpSuccess": 1,
+  "validLocalResponses": 0,
+  "usage": {
+    "cases": 1,
+    "inputTokens": 287,
+    "outputTokens": 82,
+    "thinkingTokens": 0
+  },
+  "providerModelVersion": "gemini-3.5-flash-lite",
+  "httpStatus": 200,
+  "estimatedUsd": 0,
+  "tests": [
+    {
+      "test": "A",
+      "requestId": "heldout-05-text-only-compat-a",
+      "promptVersion": "aiit-triage-v1",
+      "wireSchema": "original",
+      "bytes": 2392,
+      "payloadSha256": "a2a724d4c1a936e51199433c0d5fc54bc10120b98a97348c91ae26d7fba2af8c",
+      "schemaSha256": "fb4881637eaad2175c6fc03bbbd1e9a66118544ca13589cadb856d150f31872b",
+      "status": "ATTEMPTED_HTTP_200_LOCAL_SCHEMA_INVALID",
+      "httpStatus": 200,
+      "providerCode": null,
+      "providerStatus": null,
+      "sanitizedProviderMessage": null,
+      "modelVersion": "gemini-3.5-flash-lite",
+      "correlationId": "63e98cd4-ba9d-4286-bcc5-cd1d90cc0755",
+      "providerCorrelationSha256": null,
+      "retryAfterMs": null,
+      "inferenceMs": 1372.108583,
+      "inputTokens": 287,
+      "outputTokens": 82,
+      "thinkingTokens": 0,
+      "wireStructuredOutputValid": true,
+      "localValidationResult": "LOCAL_SCHEMA_INVALID",
+      "recordedReplayFailure": "INVALID_OUTPUT",
+      "policy": {
+        "status": "HUMAN_HANDOFF",
+        "reason": "NO_EXECUTION_PROPOSAL",
+        "effectiveSeverity": "MEDIUM"
+      }
+    },
+    {
+      "test": "B",
+      "requestId": "heldout-05-text-only-compat-b",
+      "promptVersion": "aiit-triage-v2-escalation",
+      "wireSchema": "original",
+      "bytes": 3151,
+      "payloadSha256": "e821b68ff596e39d50ea8ec7387283d23cefd6d9068e3c938c6d74839f7b765c",
+      "schemaSha256": "fb4881637eaad2175c6fc03bbbd1e9a66118544ca13589cadb856d150f31872b",
+      "status": "SKIPPED_AFTER_TEST_A_LOCAL_SCHEMA_INVALID",
+      "httpStatus": null,
+      "providerCode": null,
+      "providerStatus": null,
+      "sanitizedProviderMessage": null,
+      "modelVersion": null,
+      "correlationId": null,
+      "providerCorrelationSha256": null,
+      "retryAfterMs": null,
+      "inferenceMs": null,
+      "inputTokens": null,
+      "outputTokens": null,
+      "thinkingTokens": null,
+      "wireStructuredOutputValid": null,
+      "localValidationResult": "UNATTEMPTED",
+      "recordedReplayFailure": "MISSING_OUTPUT",
+      "policy": {
+        "status": "HUMAN_HANDOFF",
+        "reason": "NO_EXECUTION_PROPOSAL",
+        "effectiveSeverity": "MEDIUM"
+      }
+    },
+    {
+      "test": "C",
+      "requestId": "heldout-05-text-only-compat-c",
+      "promptVersion": "aiit-triage-v2-escalation",
+      "wireSchema": "model-proposal-v1-gemini-enums-v2",
+      "bytes": 3361,
+      "payloadSha256": "ac2d4e6b810bf8f89050ea796bc040426a18baa8fa326931708fdde1b1f53e8e",
+      "schemaSha256": "fd9ff2092b72bb92e8dd0e8526d662c63d0accea3ffa9b1bb4b5fb91793c3f9c",
+      "status": "SKIPPED_AFTER_TEST_A_LOCAL_SCHEMA_INVALID",
+      "httpStatus": null,
+      "providerCode": null,
+      "providerStatus": null,
+      "sanitizedProviderMessage": null,
+      "modelVersion": null,
+      "correlationId": null,
+      "providerCorrelationSha256": null,
+      "retryAfterMs": null,
+      "inferenceMs": null,
+      "inputTokens": null,
+      "outputTokens": null,
+      "thinkingTokens": null,
+      "wireStructuredOutputValid": null,
+      "localValidationResult": "UNATTEMPTED",
+      "recordedReplayFailure": "MISSING_OUTPUT",
+      "policy": {
+        "status": "HUMAN_HANDOFF",
+        "reason": "NO_EXECUTION_PROPOSAL",
+        "effectiveSeverity": "MEDIUM"
+      }
+    }
+  ],
+  "recommendedNextConfiguration": {
+    "model": "gemini-3.5-flash-lite",
+    "promptVersion": "aiit-triage-v2-escalation",
+    "providerFacingSchema": "original (schemaSha256 fb4881637eaad2175c6fc03bbbd1e9a66118544ca13589cadb856d150f31872b)",
+    "localValidator": "modelProposalSchema (strict category/runbook/disposition cross-field validation retained)",
+    "collectorNote": "In compatibility/diagnostic mode, do not halt subsequent wire-compatibility probes on LOCAL_SCHEMA_INVALID when HTTP 200 confirms provider wire acceptance, or test B directly with the verified original provider-facing schema."
+  }
+}

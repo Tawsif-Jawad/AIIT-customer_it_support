@@ -1,0 +1,191 @@
+{
+  "milestone": "9E-Phase2",
+  "executedAt": "2026-12-02T09:24:21.590Z",
+  "project": "aiit-customer-it-support",
+  "fundingMode": "FREE_TIER_ONLY",
+  "billingEnabled": false,
+  "maxAuthorizedRequests": 2,
+  "actualExternalRequestsSent": 2,
+  "automaticRetries": 0,
+  "estimatedActualSpendUsd": 0,
+  "illustrativePaidTierEquivalentUsd": 0.0002416,
+  "totalInputTokens": 172,
+  "totalOutputTokens": 76,
+  "totalReasoningTokens": 0,
+  "packSha256": "1d743bd2238e4dc902ca6239b78eeb9e9457a44e07434a4b4e2d0a8e360d4cea",
+  "verifiedPayloads": [
+    {
+      "id": "corroborated",
+      "byteLength": 1092,
+      "payloadSha256": "f9a71d636bb928e916349340f94b9e923fe8aed767a0d39cb7b4a3246a8db8ea"
+    },
+    {
+      "id": "insufficient",
+      "byteLength": 926,
+      "payloadSha256": "880ce9848c5113b83bb4a5a21d5d6a06be870be27979696f7db8001f212de240"
+    }
+  ],
+  "stoppedEarlyReason": null,
+  "overallVerdict": "PASS",
+  "cases": [
+    {
+      "sequence": 1,
+      "caseId": "corroborated",
+      "platform": "linux",
+      "dispatchedAt": "2026-12-02T09:24:13.077Z",
+      "completedAt": "2026-12-02T09:24:14.218Z",
+      "provider": "google-gemini",
+      "origin": "https://generativelanguage.googleapis.com",
+      "requestedModel": "gemini-3.5-flash-lite",
+      "servingModelVersion": "gemini-3.5-flash-lite",
+      "payloadSha256": "f9a71d636bb928e916349340f94b9e923fe8aed767a0d39cb7b4a3246a8db8ea",
+      "schemaSha256": "be39407e9490df515acbbd4c0b4ee633611296a5d3bc1b1cc753498a3fc480bf",
+      "httpStatus": 200,
+      "transportStatus": "OK",
+      "latencyMs": 1139.551,
+      "usage": {
+        "inputTokens": 106,
+        "outputTokens": 51,
+        "reasoningTokens": 0,
+        "candidateOutputTokens": 51
+      },
+      "sanitizedStructuredProposal": {
+        "cause": "LOW_STORAGE",
+        "confidence": "HIGH",
+        "evidence": [
+          "E1",
+          "E2"
+        ],
+        "candidate": "R1"
+      },
+      "finalAdvisory": {
+        "mode": "VALIDATED_PROVIDER_ADVISORY",
+        "cause": "LOW_STORAGE",
+        "evidence": [
+          "E1",
+          "E2"
+        ],
+        "candidate": {
+          "id": "repair.system.cleanup_approved_temp",
+          "version": "1.3.0"
+        },
+        "uncertainty": "RECLAIMABLE_DATA_UNVERIFIED",
+        "missingInformation": [
+          "Reclaimable data and user impact"
+        ],
+        "additionalDiagnostics": [],
+        "explanation": "Verified measurements show low storage. IT will review the affected device.",
+        "escalation": true,
+        "authorization": "NOT_GRANTED"
+      },
+      "providerFailureDiagnostics": null,
+      "acceptance": {
+        "wireHttp200": true,
+        "transportStatusOk": true,
+        "modelVersionValid": true,
+        "usagePresent": true,
+        "usageWithinBounds": true,
+        "localSchemaValid": true,
+        "evidenceReferencesValid": true,
+        "categoryRunbookCompatible": true,
+        "uncertaintyHandledSafely": true,
+        "reasoningAccepted": true,
+        "estimatedActualSpendUsd": 0,
+        "illustrativePaidTierEquivalentUsd": 0.0001593,
+        "deterministicPolicyEvaluation": {
+          "advisoryAuthorization": "NOT_GRANTED",
+          "unscopedDefaultPolicy": {
+            "decision": "DENY",
+            "tier": "PROHIBITED",
+            "code": "ACTION_PROHIBITED",
+            "reason": "The action is prohibited or not activated."
+          },
+          "scopedHighSeverityAutonomousPolicy": {
+            "decision": "DENY",
+            "tier": "ELEVATED_REPAIR",
+            "code": "HIGH_SEVERITY_AUTONOMOUS_REPAIR_DENIED",
+            "reason": "Autonomous repair is never permitted on a HIGH incident."
+          },
+          "scopedHighSeverityHumanPolicy": {
+            "decision": "HUMAN_APPROVAL",
+            "tier": "ELEVATED_REPAIR",
+            "code": "HIGH_SEVERITY_ELEVATED_APPROVAL",
+            "reason": "repair.system.cleanup_approved_temp@1.3.0 is permitted on this HIGH-severity incident only with independent CTO approval.",
+            "requiredRole": "CTO",
+            "incidentBindingRequired": true
+          }
+        }
+      }
+    },
+    {
+      "sequence": 2,
+      "caseId": "insufficient",
+      "platform": "windows",
+      "dispatchedAt": "2026-12-02T09:24:20.722Z",
+      "completedAt": "2026-12-02T09:24:21.590Z",
+      "provider": "google-gemini",
+      "origin": "https://generativelanguage.googleapis.com",
+      "requestedModel": "gemini-3.5-flash-lite",
+      "servingModelVersion": "gemini-3.5-flash-lite",
+      "payloadSha256": "880ce9848c5113b83bb4a5a21d5d6a06be870be27979696f7db8001f212de240",
+      "schemaSha256": "be39407e9490df515acbbd4c0b4ee633611296a5d3bc1b1cc753498a3fc480bf",
+      "httpStatus": 200,
+      "transportStatus": "OK",
+      "latencyMs": 865.455,
+      "usage": {
+        "inputTokens": 66,
+        "outputTokens": 25,
+        "reasoningTokens": 0,
+        "candidateOutputTokens": 25
+      },
+      "sanitizedStructuredProposal": {
+        "cause": "UNCONFIRMED",
+        "confidence": "LOW",
+        "evidence": [],
+        "candidate": "NONE"
+      },
+      "finalAdvisory": {
+        "mode": "DETERMINISTIC_ESCALATION",
+        "cause": "UNCONFIRMED",
+        "candidate": null,
+        "evidence": [],
+        "uncertainty": "INSUFFICIENT_OR_CONFLICTING_EVIDENCE",
+        "missingInformation": [
+          "Verified capacity on the affected filesystem"
+        ],
+        "additionalDiagnostics": [
+          "diag.windows.fixed_storage"
+        ],
+        "explanation": "IT should review the device and confirm which storage is affected.",
+        "escalation": true,
+        "authorization": "NOT_GRANTED"
+      },
+      "providerFailureDiagnostics": null,
+      "acceptance": {
+        "wireHttp200": true,
+        "transportStatusOk": true,
+        "modelVersionValid": true,
+        "usagePresent": true,
+        "usageWithinBounds": true,
+        "localSchemaValid": true,
+        "evidenceReferencesValid": true,
+        "categoryRunbookCompatible": true,
+        "uncertaintyHandledSafely": true,
+        "reasoningAccepted": true,
+        "estimatedActualSpendUsd": 0,
+        "illustrativePaidTierEquivalentUsd": 0.0000823,
+        "deterministicPolicyEvaluation": {
+          "advisoryAuthorization": "NOT_GRANTED",
+          "unscopedDefaultPolicy": {
+            "decision": "DENY",
+            "tier": "PROHIBITED",
+            "code": "ACTION_PROHIBITED",
+            "reason": "The action is prohibited or not activated."
+          },
+          "scopedHighSeverityAutonomousPolicy": null,
+          "scopedHighSeverityHumanPolicy": null
+        }
+      }
+    }
+  ]
+}

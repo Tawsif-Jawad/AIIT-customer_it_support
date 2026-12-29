@@ -1,0 +1,62 @@
+{
+  "checkedAt": "2026-12-02T10:01:44.786Z",
+  "method": "read-only GET",
+  "checks": [
+    {
+      "name": "shared-aiit-api-13961",
+      "url": "http://127.0.0.1:13961/api/health",
+      "httpStatus": 200,
+      "latencyMs": 43.83,
+      "summary": {
+        "status": "MOCK MODE",
+        "database": {
+          "status": "CONNECTED",
+          "mode": "postgres"
+        }
+      }
+    },
+    {
+      "name": "shared-aiit-web-13962",
+      "url": "http://127.0.0.1:13962/",
+      "httpStatus": 200,
+      "latencyMs": 3.14,
+      "summary": "html-ok"
+    },
+    {
+      "name": "shared-socc-13963",
+      "url": "http://127.0.0.1:13963/api/health",
+      "httpStatus": 200,
+      "latencyMs": 11.05,
+      "summary": {
+        "status": "MOCK MODE",
+        "database": {
+          "status": "CONNECTED",
+          "mode": "postgres"
+        }
+      }
+    },
+    {
+      "name": "retained-aiit-13964",
+      "url": "http://127.0.0.1:13964/api/health",
+      "httpStatus": 200,
+      "latencyMs": 5.18,
+      "summary": {
+        "status": "MOCK MODE",
+        "database": {
+          "status": "CONNECTED",
+          "mode": "postgres"
+        }
+      }
+    },
+    {
+      "name": "lab-2d2a-13970",
+      "url": "http://127.0.0.1:13970/api/health",
+      "errorCode": "ECONNREFUSED"
+    },
+    {
+      "name": "claude-trial-13971",
+      "url": "http://127.0.0.1:13971/api/health",
+      "errorCode": "ECONNREFUSED"
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+✖ authenticated intake commits a diagnostic intent and a restarted worker fences a stale claim (830.003583ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1131.530125
+
+✖ failing tests:
+
+test at tests/office-diagnostic-queue.test.ts:8:1
+✖ authenticated intake commits a diagnostic intent and a restarted worker fences a stale claim (830.003583ms)
+  Error: Command failed: /opt/homebrew/opt/postgresql@18/bin/initdb -D /tmp/aiit-day5-y0h1v3/pg -U aiit_test -A trust --no-locale -E UTF8
+  2026-12-02 13:17:08.958 +06 [9182] FATAL:  could not create shared memory segment: No space left on device
+  2026-12-02 13:17:08.958 +06 [9182] DETAIL:  Failed system call was shmget(key=183968741, size=56, 03600).
+  2026-12-02 13:17:08.958 +06 [9182] HINT:  This error does *not* mean that you have run out of disk space.  It occurs either if all available shared memory IDs have been taken, in which case you need to raise the SHMMNI parameter in your kernel, or because the system's overall limit for shared memory has been reached.
+    The PostgreSQL documentation contains more information about shared memory configuration.
+  child process exited with exit code 1
+  initdb: removing data directory "/tmp/aiit-day5-y0h1v3/pg"
+
+      at genericNodeError (node:internal/errors:999:15)
+      at wrappedFn (node:internal/errors:544:14)
+      at checkExecSyncError (node:child_process:942:11)
+      at execFileSync (node:child_process:978:15)
+      at Object.pg (file:///Users/tawsifjawad/Documents/Work/Cutomer_IT_Support_System/tests/support/disposable-postgres.ts:38:51)
+      at disposablePostgres (file:///Users/tawsifjawad/Documents/Work/Cutomer_IT_Support_System/tests/support/disposable-postgres.ts:108:13)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async TestContext.<anonymous> (file:///Users/tawsifjawad/Documents/Work/Cutomer_IT_Support_System/tests/office-diagnostic-queue.test.ts:13:17)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    status: 1,
+    signal: null,
+    output: [ null, 'The files belonging to this database system will be owned by user "tawsifjawad".\nThis user must also own the server process.\n\nThe database cluster will be initialized with locale "C".\nThe default text search configuration will be set to "english".\n\nData page checksums are enabled.\n\ncreating directory /tmp/aiit-day5-y0h1v3/pg ... ok\ncreating subdirectories ... ok\nselecting dynamic shared memory implementation ... posix\nselecting default "max_connections" ... 20\nselecting default "shared_buffers" ... 400kB\nselecting default time zone ... Asia/Dhaka\ncreating configuration files ... ok\nrunning bootstrap script ... ', `2026-12-02 13:17:08.958 +06 [9182] FATAL:  could not create shared memory segment: No space left on device\n2026-12-02 13:17:08.958 +06 [9182] DETAIL:  Failed system call was shmget(key=183968741, size=56, 03600).\n2026-12-02 13:17:08.958 +06 [9182] HINT:  This error does *not* mean that you have run out of disk space.  It occurs either if all available shared memory IDs have been taken, in which case you need to raise the SHMMNI parameter in your kernel, or because the system's overall limit for shared memory has been reached.\n\tThe PostgreSQL documentation contains more information about shared memory configuration.\nchild process exited with exit code 1\ninitdb: removing data directory "/tmp/aiit-day5-y0h1v3/pg"\n` ],
+    pid: 9127,
+    stdout: 'The files belonging to this database system will be owned by user "tawsifjawad".\nThis user must also own the server process.\n\nThe database cluster will be initialized with locale "C".\nThe default text search configuration will be set to "english".\n\nData page checksums are enabled.\n\ncreating directory /tmp/aiit-day5-y0h1v3/pg ... ok\ncreating subdirectories ... ok\nselecting dynamic shared memory implementation ... posix\nselecting default "max_connections" ... 20\nselecting default "shared_buffers" ... 400kB\nselecting default time zone ... Asia/Dhaka\ncreating configuration files ... ok\nrunning bootstrap script ... ',
+    stderr: `2026-12-02 13:17:08.958 +06 [9182] FATAL:  could not create shared memory segment: No space left on device\n2026-12-02 13:17:08.958 +06 [9182] DETAIL:  Failed system call was shmget(key=183968741, size=56, 03600).\n2026-12-02 13:17:08.958 +06 [9182] HINT:  This error does *not* mean that you have run out of disk space.  It occurs either if all available shared memory IDs have been taken, in which case you need to raise the SHMMNI parameter in your kernel, or because the system's overall limit for shared memory has been reached.\n\tThe PostgreSQL documentation contains more information about shared memory configuration.\nchild process exited with exit code 1\ninitdb: removing data directory "/tmp/aiit-day5-y0h1v3/pg"\n`
+  }

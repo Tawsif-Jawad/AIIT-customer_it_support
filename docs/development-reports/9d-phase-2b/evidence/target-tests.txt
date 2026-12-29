@@ -1,0 +1,32 @@
+✔ authenticated intake commits a diagnostic intent and a restarted worker fences a stale claim (3237.959125ms)
+✔ cookie writes reject missing/foreign Origin; same-origin logout revokes cookie and bearer (81.879208ms)
+✔ expired signed tokens and expired stored sessions fail closed across restart (40.413042ms)
+✔ role revocation and service conversion apply to existing sessions immediately (25.729208ms)
+✔ customer ownership and employee asset SBU boundaries do not change global IT grant (33.882541ms)
+✔ all role/state pairs obey requester, CTO-review, closure and service boundaries (0.468833ms)
+✔ JSON arrays/null and oversized bodies fail without changing ticket state (21.90675ms)
+✔ Command Registry & Parameter Validation: rejects unregistered commands, shell injection, path traversal, and non-allowlisted hosts (1.126042ms)
+✔ Sanitization & Prompt-Injection Defense: strips ANSI OSC/CSI escape sequences, redacts secrets, and frames untrusted terminal output (0.829417ms)
+✔ Scenario 4 & Security: Unauthorized Employee/Customer terminal access, token reuse, spoofing, and cross-device access are denied and audited (136.346542ms)
+✔ Scenario 5 & Live SSE Streaming: IT Admin executes genuine local OS diagnostics, streams output over SSE, and records audit trail (156.515792ms)
+✔ Scenario 1, 2, 3 & 6: Autonomous AI intake diagnostics, Approval-gated repairs (with replay/expiry protection), IT/CTO Escalation, and Offline Device non-fallback (146.554666ms)
+✔ Reliability: Timeouts, Process-Tree Termination, Emergency Stop, Server Restart Recovery, and Database Outage Fail-Closed (156.279708ms)
+✔ enrollment rechecks business-unit scope and fences duplicate tokens for one hostname (41.907709ms)
+✔ Phase 2 Hardening: absolute executable paths, malicious PATH immunity, symlink escape defense, split-chunk secret redaction, credential file 0600 & durable replay nonces, cross-SBU & cross-user device guards (105.390792ms)
+✔ Phase 3 Live macOS Verification: executes every supported macOS diagnostic genuinely and verifies disposable repair pre/post-conditions (1712.434083ms)
+✔ Phase 5 HTTPS/TLS & mTLS Agent Security: verifies server CA, rejects wrong CA & wrong SAN hostname, enforces mTLS client certs, expires credentials, and survives connection drops (175.354667ms)
+✔ Phase 6 Adversarial AI Verification: blocks prompt injection in tickets & output, prevents cross-user device selection, blocks repair approval bypass, and prevents premature closure (49.479375ms)
+✔ Phase 7 PostgreSQL Terminal Persistence: concurrent agent claims, concurrent approvals, duplicate requests, emergency stop persistence, and server restart recovery (1813.697208ms)
+✔ OIDC mode admits cookie-less machine agent calls but keeps browser origin checks (144.200125ms)
+✔ Registry: pilot 1.1.0 is Linux-only, manifest-bound, and enforces parameter formats; process summary resolves to /bin/ps (0.893334ms)
+✔ Pilot adapter: dry run selects only expired single-link entries; execute requires the exact manifest and never leaves the directory (11.365291ms)
+✔ Autonomous authorization: CTO-approved terms dispatch dry run then manifest-bound eviction, with budgets, separation of duties and revocation (193.206875ms)
+✔ Autonomous failures stay safe: a stalled writer refuses eviction and escalates; emergency stop releases the reservation and escalates (158.955333ms)
+ℹ tests 24
+ℹ suites 0
+ℹ pass 24
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 9388.77975

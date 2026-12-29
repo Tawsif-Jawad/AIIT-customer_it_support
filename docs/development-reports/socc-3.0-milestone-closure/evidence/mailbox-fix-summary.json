@@ -1,0 +1,75 @@
+{
+  "storage": {
+    "mode": "persistent",
+    "schemaVersion": 1,
+    "id": "3fbf6b86-137c-40a3-9927-f29d656c9830"
+  },
+  "accountsCount": 8,
+  "mailboxesBefore": {
+    "employee-001@office.test.json": 100,
+    "employee-003@office.test.json": 44,
+    "employee-005@office.test.json": 1
+  },
+  "emp01TotalCount": 100,
+  "emp01AllSyntheticConfirmed": true,
+  "emp01NonSyntheticCount": 0,
+  "mailboxesAfter": {
+    "employee-001@office.test.json": 0,
+    "employee-003@office.test.json": 44,
+    "employee-005@office.test.json": 1
+  },
+  "storageFlushed": true,
+  "full100MessageAuditPath": "/Users/tawsifjawad/Documents/Work/synthetic-office-control-center/data/backups/pre-controlled-restart-20261130T101509Z/mailbox-fix-audit.json",
+  "sampleMessagesFirst3": [
+    {
+      "seq": 1,
+      "messageId": "<phasef-baseline-1795953595848@office.test>",
+      "from": "employee-003@office.test",
+      "to": "employee-001@office.test",
+      "subject": "Healthy Baseline Verification [phasef-baseline-1795953595848]",
+      "bytes": 273
+    },
+    {
+      "seq": 2,
+      "messageId": "<phasef-baseline-1795953823128@office.test>",
+      "from": "employee-003@office.test",
+      "to": "employee-001@office.test",
+      "subject": "Healthy Baseline Verification [phasef-baseline-1795953823128]",
+      "bytes": 273
+    },
+    {
+      "seq": 3,
+      "messageId": "<phasef-during-fault-1795953827879@office.test>",
+      "from": "employee-003@office.test",
+      "to": "employee-001@office.test",
+      "subject": "Queued During IMAPS Outage [phasef-during-fault-1795953827879]",
+      "bytes": 275
+    }
+  ],
+  "sampleMessagesLast3": [
+    {
+      "seq": 98,
+      "messageId": "<289336d8-3f7a-4ba7-9e38-d34275d9171a@office.test>",
+      "from": "",
+      "to": "",
+      "subject": "AIIT support update",
+      "bytes": 139
+    },
+    {
+      "seq": 99,
+      "messageId": "<49423f7a-b00c-4b78-abdf-cc86f88b9909@office.test>",
+      "from": "",
+      "to": "",
+      "subject": "AIIT support update",
+      "bytes": 139
+    },
+    {
+      "seq": 100,
+      "messageId": "<ui-baseline-1796019150777@office.test>",
+      "from": "employee-003@office.test",
+      "to": "employee-001@office.test",
+      "subject": "Weekly team update ui-baseline-1796019150777",
+      "bytes": 233
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+// Simulation catalog. Never send the private scenario key or expected remedy to AIIT.
+const rows = [
+ ['internet-off','Network','Internet unavailable','All websites fail to load','office-gateway','Connectivity probe failed','restart-gateway'],
+ ['dns-fail','Network','Websites cannot be found','Website names fail to resolve','dns-server','DNS lookup fails','restart-dns'],
+ ['dhcp-fail','Network','Computer cannot obtain IP address','A workstation cannot join network','workstation-01','No valid network lease','renew-lease'],
+ ['wifi-off','Network','Wi-Fi disconnected','Wireless connection unavailable','workstation-02','Wireless interface disconnected','reconnect-wifi'],
+ ['slow-link','Network','Slow internet','Pages load slowly','office-gateway','High simulated latency',null],
+ ['vpn-off','Network','VPN not connecting','Remote employee cannot connect','vpn-service','VPN connection unavailable',null],
+ ['mail-send','Email','Email cannot be sent','Outgoing messages remain queued','mail-server','SMTP service unavailable','restart-mail'],
+ ['mail-receive','Email','Email cannot be received','New messages do not arrive','mail-server','Mailbox retrieval service unavailable','restart-mail'],
+ ['mail-full','Email','Mailbox full','New messages rejected','employee-01','Mailbox quota exceeded',null],
+ ['outlook','Email','Outlook disconnected','Mail application cannot connect','workstation-03','Mail client disconnected','reconnect-mail-client'],
+ ['locked','Identity','Employee account locked','Employee cannot sign in','employee-02','Directory reports account locked',null],
+ ['password','Identity','Password expired','Employee prompted to change password','employee-03','Directory reports expired password',null],
+ ['directory','Identity','Directory unavailable','Multiple users cannot sign in','directory-server','Directory health probe failed','restart-directory'],
+ ['permissions','Identity','Access denied to shared folder','Employee cannot open restricted folder','employee-04','File permission denied',null],
+ ['disk','Computers','Computer storage full','Unable to save new files','workstation-01','Available disk space below threshold',null],
+ ['app','Computers','Office application frozen','Application does not respond','workstation-02','Application health check failed','restart-application'],
+ ['updates','Computers','Software update failed','Update installation unsuccessful','workstation-03','Update service reported failure',null],
+ ['printer','Computers','Printer not working','Print jobs stuck','printer-01','Print queue stalled','restart-print-queue'],
+ ['file-server','Servers','Shared drive unavailable','Shared documents cannot be reached','file-server','File service probe failed','restart-file-service'],
+ ['backup','Servers','Backup failed','Scheduled backup did not finish','backup-server','Backup job reported failure',null],
+ ['db','Servers','Database unavailable','Internal application fails to load','database-server','Database health probe failed',null],
+ ['hardware','Assets','Laptop hardware failure','Employee computer does not power on','workstation-04','Device offline; physical check needed',null],
+ ['handover','Assets','New employee needs equipment','Employee has no assigned computer','employee-05','Asset allocation pending',null],
+ ['return','Assets','Equipment return pending','Departing employee still has equipment','employee-06','Asset return confirmation pending',null],
+ ['phishing','Security','Suspicious email reported','Employee reports a suspicious message','employee-01','User-reported suspicious message',null],
+ ['malware','Security','Security alert on computer','Endpoint protection reports suspicious activity','workstation-04','Simulated endpoint alert',null],
+ ['privilege','Security','Unauthorized access attempt','Repeated denied access reported','employee-04','Simulated access alert',null],
+ ['power','Facilities','Office equipment power outage','Multiple office devices are offline','office-power','Simulated power monitoring alarm',null],
+];
+export const catalog=rows.map(([key,category,title,symptom,target,signal,action])=>({key,category,title,symptom,target,signal,action}));
+export const actions=[...new Set(catalog.map(x=>x.action).filter(Boolean))];

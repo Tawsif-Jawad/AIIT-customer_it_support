@@ -13,7 +13,7 @@ import { createWebServer, getPortalHtml } from '../apps/web/src/server.ts';
 
 new vm.Script(getPortalHtml().match(/<script>([\s\S]*?)<\/script>/)![1]);
 
-for (const asset of ['public.js', 'portal.js']) new vm.Script(fs.readFileSync(new URL('../apps/web/public/' + asset, import.meta.url), 'utf8'));
+for (const asset of ['public.js', 'i18n.js', 'portal.js', 'assistant.js', 'terminal.js']) new vm.Script(fs.readFileSync(new URL('../apps/web/public/' + asset, import.meta.url), 'utf8'));
 
 assert.ok(shared.ALLOWED_TICKET_TRANSITIONS, 'Shared state transitions must be defined');
 assert.ok(connectors.DeterministicMockAIOrchestrator, 'AI Orchestrator must be defined');
@@ -25,7 +25,7 @@ console.log(
     status: 'PASSED',
     step: 'MONOREPO_BUILD_AND_MODULE_VERIFICATION',
     verifiedPackages: ['@it-support/shared', '@it-support/connectors', '@it-support/api', '@it-support/web'],
-    limitations: 'Import and browser syntax smoke checks only; no tsc, ESLint, bundle or worker import. Standalone JSON worker disabled.',
+    limitations: 'This is the import/browser-syntax substep; package build runs tsc first. No framework bundle or production integration is claimed. Standalone JSON worker disabled.',
     timestamp: new Date().toISOString(),
   })
 );

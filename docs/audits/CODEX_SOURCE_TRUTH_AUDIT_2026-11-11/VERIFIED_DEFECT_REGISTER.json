@@ -1,0 +1,255 @@
+{
+  "auditedSha": "5d42b59ce0484512c851ee78c0ee24f0b77c3ad8",
+  "findings": [
+    {
+      "id": "DEF-001",
+      "original": "PostgreSQL API, session and worker integration absent",
+      "recheck": "Unwired JsonRepository singleton and exactly eight missing interface methods",
+      "status": "VERIFIED",
+      "priority": "P1",
+      "day5IntegrationBlock": "Yes, for integration",
+      "truth": "Documented Day 3/4 boundary. Native API binds JSON directly, no runtime storage selector, no PostgreSQL session adapter and standalone worker exits. See full endpoint matrix.",
+      "requiredAction": "Complete the common repository and session contract and wire a durable worker before enabling storage selection.",
+      "source": [
+        "apps/api/src/app.ts:59-81",
+        "apps/api/src/postgres-repository.ts:176-220",
+        "apps/worker/src/main.ts:1-4"
+      ],
+      "evidence": "Source and passing isolated DB tests",
+      "postAuditRemediation": "No changes observed at the original and current source revision",
+      "confidence": "High for scoped evidence"
+    },
+    {
+      "id": "DEF-002",
+      "original": "Ticket creation misses JSON triage, severity, approval and audit parity",
+      "recheck": "PostgreSQL OPEN versus JSON PENDING_APPROVAL, raw description mandated",
+      "status": "VERIFIED",
+      "priority": "P1",
+      "day5IntegrationBlock": "Yes",
+      "truth": "PostgreSQL NEW with one event, no AI or approval, requested LOW. JSON ASSIGNED_TO_IT with a pending approval and classifier escalation for synthetic privileged input. Neither validates category-specific keys. PostgreSQL redacts description, JSON retains it and redacts AI prompt.",
+      "requiredAction": "Port policy/workflow and response contract as a single atomic operation. Confirm privacy policy separately.",
+      "source": [
+        "apps/api/src/app.ts:613-847",
+        "apps/api/src/postgres-repository.ts:134-219",
+        "packages/shared/src/index.ts:361-408"
+      ],
+      "evidence": "Independent paired JSON and PostgreSQL probe",
+      "postAuditRemediation": "No changes observed at the original and current source revision",
+      "confidence": "High for scoped evidence"
+    },
+    {
+      "id": "DEF-003",
+      "original": "PostgreSQL escalation intent targets requester instead of CTO",
+      "recheck": "Requester-only OutboxNotification with catastrophic SLA claim",
+      "status": "VERIFIED",
+      "priority": "P1",
+      "day5IntegrationBlock": "Yes",
+      "truth": "PostgreSQL correctly transitions to CRITICAL and records escalation history but creates requester IN_APP_ONLY Notification and queued NotificationJob. JSON creates CTO EMAIL_AND_IN_APP intent under mock transport.",
+      "requiredAction": "Resolve active CTO routing and missing-recipient handling and assert durable intent, recipient/channel, retries, and rollback.",
+      "source": [
+        "apps/api/src/app.ts:210-274",
+        "apps/api/src/postgres-repository.ts:156-175",
+        "apps/api/src/postgres-repository.ts:281-378",
+        "apps/api/src/queue.ts:48-61"
+      ],
+      "evidence": "Independent paired escalation probe and rollback/concurrency suite",
+      "postAuditRemediation": "No changes observed at the original and current source revision",
+      "confidence": "High for scoped evidence"
+    },
+    {
+      "id": "DEF-004",
+      "original": "Global OIDC subject uniqueness across issuers",
+      "recheck": "Global uniqueness collision, possible multi-IdP DoS",
+      "status": "REQUIRES OWNER DECISION",
+      "priority": "Owner decision",
+      "day5IntegrationBlock": "Conditional on multi-issuer scope",
+      "truth": "P2002 with distinct issuer and same subject. Day 4 intentionally retains global subject uniqueness and resolves an exact issuer/subject pair. No account takeover shown.",
+      "requiredAction": "Retain current policy until multi-issuer account model is approved.",
+      "source": [
+        "apps/api/prisma/schema.prisma:92-93",
+        "docs/security/ENTERPRISE_AUTHENTICATION.md:27-33"
+      ],
+      "evidence": "Disposable database identity collision",
+      "postAuditRemediation": "No changes observed at the original and current source revision",
+      "confidence": "High for scoped evidence"
+    },
+    {
+      "id": "DEF-005",
+      "original": "History guards conflict with referential delete actions",
+      "recheck": "Cascade deletes tickets/history on user deletion",
+      "status": "REQUIRES OWNER DECISION",
+      "priority": "Owner decision",
+      "day5IntegrationBlock": "Conditional on deletion contract",
+      "truth": "Ticket cascades to protected history are rejected. Audit actor SET NULL is rejected by the audit UPDATE guard. Ticket, events and audit actor remain intact.",
+      "requiredAction": "Define retention/erasure then express approved FK and role privileges in a forward migration if necessary.",
+      "source": [
+        "apps/api/prisma/schema.prisma:155-197",
+        "apps/api/prisma/schema.prisma:234-293",
+        "apps/api/prisma/migrations/20261110000000_transactional_foundation/migration.sql:12-23"
+      ],
+      "evidence": "Disposable database parent delete probes",
+      "postAuditRemediation": "No changes observed at the original and current source revision",
+      "confidence": "High for scoped evidence"
+    },
+    {
+      "id": "DEF-006",
+      "original": "Category-required fields missing from UI and API validation",
+      "recheck": "Static React TicketSubmission ignores JSON Schema",
+      "status": "VERIFIED",
+      "priority": "P2",
+      "day5IntegrationBlock": "Yes, for accepting parity of create inputs",
+      "truth": "Native ticket and assistant forms omit category-specific fields. Direct POST with empty AD payload returns 201. Catalog schema is an array of typed fields.",
+      "requiredAction": "Validate by resolved category in both stores and render field-specific errors and reset or restore keyed state when switching categories.",
+      "source": [
+        "apps/api/src/store.ts:415-422",
+        "apps/web/src/server.ts:292-311",
+        "apps/web/src/server.ts:711-727",
+        "apps/web/public/portal.js:41-44",
+        "packages/shared/src/index.ts:391-404"
+      ],
+      "evidence": "Independent JSON API and template inspection",
+      "postAuditRemediation": "No changes observed at the original and current source revision",
+      "confidence": "High for scoped evidence"
+    },
+    {
+      "id": "DEF-007",
+      "original": "Proxy collapses client IP rate-limit bucket",
+      "recheck": "Express req.ip and trust proxy",
+      "status": "VERIFIED",
+      "priority": "P2",
+      "day5IntegrationBlock": "No",
+      "truth": "Native API keys on socket peer and does not consume X-Forwarded-For. With real loopback web proxy, distinct forwarded header values share one 250/minute bucket. Limiter retains seen keys.",
+      "requiredAction": "Identify clients only at an authenticated or explicitly trusted hop, bound limiter memory and isolate login limits.",
+      "source": [
+        "apps/api/src/app.ts:277-282",
+        "apps/api/src/app.ts:311-324",
+        "apps/web/src/server.ts:904-923"
+      ],
+      "evidence": "Independent real loopback proxy HTTP probe",
+      "postAuditRemediation": "No changes observed at the original and current source revision",
+      "confidence": "High for scoped evidence"
+    },
+    {
+      "id": "DEF-008",
+      "original": "Unauthenticated OIDC pending-state exhaustion",
+      "recheck": "Unbounded pendingStates map and passive expiry only",
+      "status": "VERIFIED",
+      "priority": "P2",
+      "day5IntegrationBlock": "No",
+      "truth": "1,024 slots, five-minute expiry with pruning on begin. Actual login endpoint returns 503 at request 1,025 with simulated time windows, then accepts after expiry.",
+      "requiredAction": "Add dedicated initiation budgets and protect shared capacity without weakening one-time state or browser binding.",
+      "source": [
+        "apps/api/src/enterprise-auth.ts:209-247",
+        "apps/api/src/app.ts:402-410"
+      ],
+      "evidence": "Independent bounded synthetic issuer HTTP probe with accelerated clock",
+      "postAuditRemediation": "No changes observed at the original and current source revision",
+      "confidence": "High for scoped evidence"
+    },
+    {
+      "id": "DEF-009",
+      "original": "Existing localhost processes serve stale code",
+      "recheck": "Port confusion involving Vite and Express",
+      "status": "NOT REPRODUCED",
+      "priority": "P3",
+      "day5IntegrationBlock": "No",
+      "truth": "No listeners on default ports 3000/4000 at inspection. Historical stale-process observation remains historical.",
+      "requiredAction": "Include a non-secret runtime revision identifier and inspect process ownership during future live diagnostics.",
+      "source": [
+        "apps/api/src/main.ts:4-9",
+        "apps/web/src/server.ts:934-948"
+      ],
+      "evidence": "Read-only socket inspection and HTTP requests",
+      "postAuditRemediation": "No changes observed at the original and current source revision",
+      "confidence": "High for listener observation, historical revision unverified"
+    },
+    {
+      "id": "DEF-010",
+      "original": "Inline portal script and CSP/HSTS absent",
+      "recheck": "React window.__INITIAL_STATE__ hydration requires Helmet nonce",
+      "status": "VERIFIED",
+      "priority": "P2",
+      "day5IntegrationBlock": "No",
+      "truth": "Native inline script and separate portal.js coexist. HTTP /app has no CSP or HSTS and has DENY and nosniff. No exploit demonstrated.",
+      "requiredAction": "Extract inline handlers/script or use reviewed nonces, verify strict CSP with Chromium, and apply HSTS at approved HTTPS termination.",
+      "source": [
+        "apps/web/src/server.ts:368-409",
+        "apps/web/src/server.ts:864-869",
+        "apps/web/src/server.ts:926-932"
+      ],
+      "evidence": "Independent HTTP header and markup probe",
+      "postAuditRemediation": "No changes observed at the original and current source revision",
+      "confidence": "High for scoped evidence"
+    },
+    {
+      "id": "DEF-011",
+      "original": "Declared frameworks and unused scaffold diverge from runtime",
+      "recheck": "Untyped Prisma metadata",
+      "status": "VERIFIED",
+      "priority": "P3",
+      "day5IntegrationBlock": "No",
+      "truth": "Native start commands do not invoke Nest, Next, React, Redis/BullMQ or Tailwind. Next scaffold remains tracked.",
+      "requiredAction": "Document actual topology. Review dependency and scaffold removal separately.",
+      "source": [
+        "package.json:15-55",
+        "apps/web/app/page.tsx",
+        "apps/web/src/server.ts:872-875"
+      ],
+      "evidence": "Source imports, start/build commands and module verification",
+      "postAuditRemediation": "No changes observed at the original and current source revision",
+      "confidence": "High for scoped evidence"
+    },
+    {
+      "id": "DEF-012",
+      "original": "Legacy Keycloak realm permits password grant, broad redirect and no PKCE enforcement",
+      "recheck": "Mock AI and missing live model integration",
+      "status": "VERIFIED",
+      "priority": "P2",
+      "day5IntegrationBlock": "No, blocks deployment of legacy blueprint",
+      "truth": "Compose mounts older realm with direct access grants enabled, wildcard redirect and no PKCE S256 setting. Local Day 4 realm hardens these settings.",
+      "requiredAction": "Update deployment blueprint and verify against an approved disposable Keycloak deployment before production.",
+      "source": [
+        "infra/docker-compose.yml:37-52",
+        "infra/keycloak/upstra-enterprise-realm.json:20-30",
+        "infra/keycloak/aiit-local-realm.json:15-29"
+      ],
+      "evidence": "Configuration inspection only",
+      "postAuditRemediation": "No changes observed at the original and current source revision",
+      "confidence": "High for scoped evidence"
+    },
+    {
+      "id": "DEF-013",
+      "original": "Mock diagnostics labeling and hardcoded JSON year",
+      "recheck": "Missing live AD sync",
+      "status": "PARTIALLY VERIFIED",
+      "priority": "P2",
+      "day5IntegrationBlock": "Numbering before migration acceptance",
+      "truth": "Network recommendation explicitly labels simulation and dryRun is true, while nested tool output lacks simulated marker. JSON year hardcodes 2026. Sparse valid legacy numbers collide, returning 500 and rolling back.",
+      "requiredAction": "Use UTC-year display and monotonic allocation compatible with legacy suffixes. Label machine-readable diagnostics explicitly.",
+      "source": [
+        "packages/connectors/src/index.ts:291-303",
+        "packages/connectors/src/index.ts:565-582",
+        "apps/api/src/app.ts:626-630",
+        "apps/api/src/store.ts:156-159"
+      ],
+      "evidence": "Independent diagnostic and sparse fixture probes",
+      "postAuditRemediation": "No changes observed at the original and current source revision",
+      "confidence": "High for scoped evidence"
+    }
+  ],
+  "newFindings": [
+    {
+      "id": "CODEX-AUDIT-001",
+      "title": "JSON escalation selects disabled CTO",
+      "status": "VERIFIED",
+      "priority": "P1 with recipient parity",
+      "truth": "HTTP 200 and a mock EMAIL_AND_IN_APP intent addressed to the disabled CTO",
+      "source": [
+        "apps/api/src/app.ts:261-271"
+      ],
+      "evidence": "evidence/independent-probes.jsonl",
+      "confidence": "High for the disposable fixture",
+      "requiredAction": "Resolve eligible active recipients and record a visible routing failure or escalation outcome per owner policy."
+    }
+  ]
+}

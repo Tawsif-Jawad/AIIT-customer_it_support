@@ -1,0 +1,36 @@
+{
+  "checkedAt": "2026-12-01T03:55:31Z",
+  "activeFaults": 0,
+  "bridgeState": "connected",
+  "infraVmReady": true,
+  "employeeVmReady": true,
+  "mailRunning": true,
+  "directoryRunning": true,
+  "postgresIntegrity": {
+    "SBU": 6,
+    "Role": 5,
+    "User": 129,
+    "Asset": 180,
+    "ServiceCategory": 19,
+    "KnowledgeArticle": 4,
+    "TicketTotal": 14,
+    "TicketClosed": 8,
+    "NotificationTotal": 39,
+    "NotificationSent": 29,
+    "DuplicateTicketNumbers": 0,
+    "DuplicateTicketIds": 0,
+    "DuplicateUserEmails": 0,
+    "DuplicateNotificationJobs": 0,
+    "SoccMarkerCollisions": 0,
+    "GuardsEnabled": true
+  },
+  "mailboxesFinal": {
+    "employee-001": 7,
+    "employee-003": 47,
+    "employee-004": 0,
+    "employee-005": 1,
+    "employee-006": 0,
+    "employee-007": 0,
+    "employee-008": 0
+  }
+}

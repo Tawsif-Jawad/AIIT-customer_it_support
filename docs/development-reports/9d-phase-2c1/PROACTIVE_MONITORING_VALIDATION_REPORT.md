@@ -1,0 +1,11 @@
+# Proactive monitoring validation
+
+The measured Linux guest enrolled as the fictional employee’s device and reported HEALTHY on the normal heartbeat. After the isolated cache was filled, the scheduled agent reached ACTIONABLE in about 20 seconds after the last healthy observation. The server persisted incident `12e5c2a0-8b21-41f1-abff-184664551ea1` and exactly one in-app notification for the assigned employee. The employee’s existing ticket count stayed at two through automatic detection and repeated observation. The portal API returned the unread incident notification with no associated ticket, and PostgreSQL recorded one incident-open audit event and zero mail outbox jobs. The following explicitly opened HIGH-priority test ticket belonged to the separate diagnostic scenario.
+
+The browser was not involved in collection. The validation client polled read-only status and notification routes. Scheduled health samples traveled through the authenticated agent heartbeat. Repeated samples retained the same incident and notice. The employee portal renders notification details and an IT assistance action. Validation directly checked API delivery and JavaScript syntax. Interactive browser click-through and actual native desktop notifications were outside the verified set.
+
+Native connectivity replay stopped and restarted only the separate guest agent. It observed ACTIONABLE → OFFLINE → ACTIONABLE with the same incident ID and one notification. The other employee could not view the device. The API returned 401 for missing agent credentials and 403 for a foreign Origin. The threshold, unknown input, privacy boundary, rate and cooldown controls were covered by targeted tests. Recovery after two healthy observations was tested using deterministic samples. The staged native condition was left in place, so native storage recovery was not tested.
+
+The Linux monitoring slice passed for automatic detection, durable deduplication and employee portal delivery. Automated signed follow-up diagnostics, automatic IT routing, native notifications and fleet resource benchmarking remain open.
+
+See [native run](evidence/native.jsonl), [connectivity replay](evidence/connectivity.json) and [selected test output](evidence/test-output.txt).

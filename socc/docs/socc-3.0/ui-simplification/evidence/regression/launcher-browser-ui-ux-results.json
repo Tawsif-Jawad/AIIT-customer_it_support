@@ -1,0 +1,112 @@
+{
+  "executedAt": "2026-11-30T05:49:21.281Z",
+  "totalChecks": 13,
+  "passed": 13,
+  "pageErrors": 0,
+  "screenshotsCaptured": 23,
+  "screenshots": [
+    "docs/socc-integration/screenshots/01-socc-login.png",
+    "docs/socc-integration/screenshots/02-socc-overview-en.png",
+    "docs/socc-integration/screenshots/03-socc-office-builder.png",
+    "docs/socc-integration/screenshots/04-socc-create-problem.png",
+    "docs/socc-integration/screenshots/05-socc-incident-monitor.png",
+    "docs/socc-integration/screenshots/06-socc-help-bridge-connected.png",
+    "docs/socc-integration/screenshots/07-socc-scenario-builder.png",
+    "docs/socc-integration/screenshots/08-socc-automation-emergency-stop.png",
+    "docs/socc-integration/screenshots/09-socc-evaluation-probes.png",
+    "docs/socc-integration/screenshots/10-socc-activity-log.png",
+    "docs/socc-integration/screenshots/11-socc-training.png",
+    "docs/socc-integration/screenshots/12-socc-bangla-desktop.png",
+    "docs/socc-integration/screenshots/13-socc-bangla-mobile-390px.png",
+    "docs/socc-integration/screenshots/14-aiit-employee-overview.png",
+    "docs/socc-integration/screenshots/14-aiit-employee-tickets.png",
+    "docs/socc-integration/screenshots/15-aiit-it-admin-overview.png",
+    "docs/socc-integration/screenshots/15-aiit-it-admin-tickets.png",
+    "docs/socc-integration/screenshots/15-aiit-it-admin-approvals.png",
+    "docs/socc-integration/screenshots/16-aiit-cto-overview.png",
+    "docs/socc-integration/screenshots/16-aiit-cto-tickets.png",
+    "docs/socc-integration/screenshots/16-aiit-cto-approvals.png",
+    "docs/socc-integration/screenshots/16-aiit-cto-cto-escalations.png",
+    "docs/socc-integration/screenshots/16-aiit-cto-audit-logs.png"
+  ],
+  "checks": [
+    {
+      "id": "UI-01",
+      "app": "SOCC",
+      "check": "Operator login and Overview dashboard",
+      "verdict": "PASS"
+    },
+    {
+      "id": "UI-02",
+      "app": "SOCC",
+      "check": "Office Builder virtual office creation, profile save, topology, and inventory filter",
+      "verdict": "PASS"
+    },
+    {
+      "id": "UI-03",
+      "app": "SOCC",
+      "check": "Create IT problem with target selection and symptom preview",
+      "verdict": "PASS"
+    },
+    {
+      "id": "UI-04",
+      "app": "SOCC",
+      "check": "Incident monitor search, filter, and active incident display",
+      "verdict": "PASS"
+    },
+    {
+      "id": "UI-05",
+      "app": "SOCC",
+      "check": "Help & integration live AIIT bridge correlation monitor",
+      "verdict": "PASS"
+    },
+    {
+      "id": "UI-06",
+      "app": "SOCC",
+      "check": "Scenario builder save and atomic multi-fault execution",
+      "verdict": "PASS"
+    },
+    {
+      "id": "UI-07",
+      "app": "SOCC",
+      "check": "Automatic testing controls and Emergency Stop / Resume",
+      "verdict": "PASS"
+    },
+    {
+      "id": "UI-08",
+      "app": "SOCC",
+      "check": "Evaluation metrics, DNS/SMTP protocol probes, and export controls",
+      "verdict": "PASS"
+    },
+    {
+      "id": "UI-09",
+      "app": "SOCC",
+      "check": "Activity log and Training guided practice scenarios",
+      "verdict": "PASS"
+    },
+    {
+      "id": "UI-10",
+      "app": "SOCC",
+      "check": "Bangla localization (lang=bn) and 390px responsive mobile layout without horizontal overflow",
+      "verdict": "PASS"
+    },
+    {
+      "id": "UI-11",
+      "app": "AIIT",
+      "check": "Employee portal dashboard, SOCC-imported ticket view, and role-scoped navigation",
+      "verdict": "PASS"
+    },
+    {
+      "id": "UI-12",
+      "app": "AIIT",
+      "check": "IT Administrator queue, assignment controls, and approval center",
+      "verdict": "PASS"
+    },
+    {
+      "id": "UI-13",
+      "app": "AIIT",
+      "check": "CTO executive dashboard, escalations queue, and audit/connector monitoring",
+      "verdict": "PASS"
+    }
+  ]
+}

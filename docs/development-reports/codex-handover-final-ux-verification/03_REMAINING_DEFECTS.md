@@ -1,0 +1,6 @@
+# Defect investigation
+
+- The integrity assertion failed at HEAD with `ISOLATED_VERIFICATION_CHECKOUT_REQUIRED`. An archived parent checkout reproduced 4 passes and 1 failure with an empty fixture `.env`, and passed 5/5 after removing that fixture file. The refusal is intentional. The regression test had coupled its launch-failure scenario to the active checkout.
+- The first portal browser test clicked the Requests tab immediately after submitting a request, although successful submission already navigates there. The historical failure did not recur in the baseline run. The updated test verifies HTTP creation and waits for the application's own navigation, eliminating the unneeded timing dependency.
+- The SOCC repair adapter accepted any approved AIIT approval on a ticket as authorization for a privileged SOCC action. The approval object did not bind a SOCC incident and exact action. The bridge now limits its repair path to low-risk actions.
+- The DNS repair comment and SOCC report show recovery while the AIIT worker independently assigned the ticket to IT Support. The existing IT Support and requester flow completed the isolated request. A bridge-driven verified transition and notice remain open.

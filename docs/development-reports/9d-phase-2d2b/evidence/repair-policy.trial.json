@@ -1,0 +1,6 @@
+{
+ "scopedActivations": [
+  "repair.system.cleanup_approved_temp@1.3.0@device-7ea477dd-56b0-4917-9a01-970f61a925c6"
+ ],
+ "highSeverityRepairAllowlist": []
+}

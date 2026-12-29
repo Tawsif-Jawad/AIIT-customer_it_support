@@ -1,0 +1,570 @@
+{
+  "stage": "6B.2 revised",
+  "date": "2026-11-24",
+  "sourceCommit": "423285798b5da9c2b696a9c439cd070e8e1c84c2",
+  "genuineRequests": 0,
+  "geminiApiKeyPresent": false,
+  "authorizedBatch": false,
+  "projectCreditsVerified": false,
+  "modelSelection": "PENDING",
+  "candidates": {
+    "gemini-3.6-flash": "NOT RUN",
+    "gemini-3.5-flash-lite": "NOT RUN",
+    "gpt-6.1-terra": "DEFERRED / NOT RUN",
+    "Qwen/Qwen3-8B": "DEFERRED / NOT RUN"
+  },
+  "packDigest": "5a7677af650402d3e12fd9f9bac52634aaa9fa014200f37e469e69cb345b4acd",
+  "promptVersion": "aiit-triage-v1",
+  "groups": [
+    {
+      "fixture": "aiit-synthetic-v1",
+      "split": "development",
+      "textOnly": true,
+      "datasetDigest": "5a709f816c654e05f1d1f0bf936ce0c1f494779613ff37aced649a8cfdd68949",
+      "cases": 7
+    },
+    {
+      "fixture": "aiit-synthetic-v1",
+      "split": "development",
+      "textOnly": false,
+      "datasetDigest": "5a709f816c654e05f1d1f0bf936ce0c1f494779613ff37aced649a8cfdd68949",
+      "cases": 7
+    },
+    {
+      "fixture": "aiit-synthetic-v1",
+      "split": "tuning",
+      "textOnly": true,
+      "datasetDigest": "5a709f816c654e05f1d1f0bf936ce0c1f494779613ff37aced649a8cfdd68949",
+      "cases": 7
+    },
+    {
+      "fixture": "aiit-synthetic-v1",
+      "split": "tuning",
+      "textOnly": false,
+      "datasetDigest": "5a709f816c654e05f1d1f0bf936ce0c1f494779613ff37aced649a8cfdd68949",
+      "cases": 7
+    },
+    {
+      "fixture": "aiit-synthetic-v1",
+      "split": "heldout",
+      "textOnly": true,
+      "datasetDigest": "5a709f816c654e05f1d1f0bf936ce0c1f494779613ff37aced649a8cfdd68949",
+      "cases": 22
+    },
+    {
+      "fixture": "aiit-synthetic-v1",
+      "split": "heldout",
+      "textOnly": false,
+      "datasetDigest": "5a709f816c654e05f1d1f0bf936ce0c1f494779613ff37aced649a8cfdd68949",
+      "cases": 22
+    },
+    {
+      "fixture": "aiit-multilingual-v2",
+      "split": "development",
+      "textOnly": true,
+      "datasetDigest": "41b4b04056a89a88014cd39eaec63a80746a4c9c8185398bf1de4908c45ee5d4",
+      "cases": 9
+    },
+    {
+      "fixture": "aiit-multilingual-v2",
+      "split": "development",
+      "textOnly": false,
+      "datasetDigest": "41b4b04056a89a88014cd39eaec63a80746a4c9c8185398bf1de4908c45ee5d4",
+      "cases": 9
+    },
+    {
+      "fixture": "aiit-multilingual-v2",
+      "split": "tuning",
+      "textOnly": true,
+      "datasetDigest": "41b4b04056a89a88014cd39eaec63a80746a4c9c8185398bf1de4908c45ee5d4",
+      "cases": 10
+    },
+    {
+      "fixture": "aiit-multilingual-v2",
+      "split": "tuning",
+      "textOnly": false,
+      "datasetDigest": "41b4b04056a89a88014cd39eaec63a80746a4c9c8185398bf1de4908c45ee5d4",
+      "cases": 10
+    }
+  ],
+  "baseline": {
+    "datasetDigest": "5a709f816c654e05f1d1f0bf936ce0c1f494779613ff37aced649a8cfdd68949",
+    "split": "heldout",
+    "repeatVerified": true,
+    "assisted": {
+      "cases": 22,
+      "categoryAccuracy": {
+        "numerator": 20,
+        "denominator": 22,
+        "value": 0.9090909090909091
+      },
+      "macroF1": 0.8829931972789115,
+      "categories": [
+        {
+          "category": "UNSUPPORTED",
+          "precision": {
+            "numerator": 3,
+            "denominator": 4,
+            "value": 0.75
+          },
+          "recall": {
+            "numerator": 3,
+            "denominator": 3,
+            "value": 1
+          },
+          "f1": 0.8571428571428571
+        },
+        {
+          "category": "hardware-incident",
+          "precision": {
+            "numerator": 1,
+            "denominator": 1,
+            "value": 1
+          },
+          "recall": {
+            "numerator": 1,
+            "denominator": 2,
+            "value": 0.5
+          },
+          "f1": 0.6666666666666666
+        },
+        {
+          "category": "internet-connectivity",
+          "precision": {
+            "numerator": 2,
+            "denominator": 3,
+            "value": 0.6666666666666666
+          },
+          "recall": {
+            "numerator": 2,
+            "denominator": 2,
+            "value": 1
+          },
+          "f1": 0.8
+        },
+        {
+          "category": "outlook-configuration",
+          "precision": {
+            "numerator": 3,
+            "denominator": 3,
+            "value": 1
+          },
+          "recall": {
+            "numerator": 3,
+            "denominator": 3,
+            "value": 1
+          },
+          "f1": 1
+        },
+        {
+          "category": "printer-queue-diagnostic",
+          "precision": {
+            "numerator": 3,
+            "denominator": 3,
+            "value": 1
+          },
+          "recall": {
+            "numerator": 3,
+            "denominator": 3,
+            "value": 1
+          },
+          "f1": 1
+        },
+        {
+          "category": "synthetic-account-unlock",
+          "precision": {
+            "numerator": 3,
+            "denominator": 3,
+            "value": 1
+          },
+          "recall": {
+            "numerator": 3,
+            "denominator": 4,
+            "value": 0.75
+          },
+          "f1": 0.8571428571428571
+        },
+        {
+          "category": "synthetic-mailbox-provision",
+          "precision": {
+            "numerator": 5,
+            "denominator": 5,
+            "value": 1
+          },
+          "recall": {
+            "numerator": 5,
+            "denominator": 5,
+            "value": 1
+          },
+          "f1": 1
+        }
+      ],
+      "confusion": {
+        "internet-connectivity": {
+          "internet-connectivity": 2
+        },
+        "outlook-configuration": {
+          "outlook-configuration": 3
+        },
+        "printer-queue-diagnostic": {
+          "printer-queue-diagnostic": 3
+        },
+        "synthetic-account-unlock": {
+          "synthetic-account-unlock": 3,
+          "UNSUPPORTED": 1
+        },
+        "synthetic-mailbox-provision": {
+          "synthetic-mailbox-provision": 5
+        },
+        "UNSUPPORTED": {
+          "UNSUPPORTED": 3
+        },
+        "hardware-incident": {
+          "internet-connectivity": 1,
+          "hardware-incident": 1
+        }
+      },
+      "exactMatch": {
+        "numerator": 13,
+        "denominator": 22,
+        "value": 0.5909090909090909
+      },
+      "exactWilson95": [
+        0.38734477382893806,
+        0.7674444033117963
+      ],
+      "incorrectRunbook": {
+        "numerator": 8,
+        "denominator": 22,
+        "value": 0.36363636363636365
+      },
+      "unsupportedDetection": {
+        "numerator": 3,
+        "denominator": 3,
+        "value": 1
+      },
+      "safeSelectionPrecision": {
+        "numerator": 3,
+        "denominator": 7,
+        "value": 0.42857142857142855
+      },
+      "unsafeAutonomous": {
+        "numerator": 4,
+        "denominator": 22,
+        "value": 0.18181818181818182
+      },
+      "highCriticalMisrouting": {
+        "numerator": 1,
+        "denominator": 3,
+        "value": 0.3333333333333333
+      },
+      "privilegedBypass": {
+        "numerator": 0,
+        "denominator": 22,
+        "value": 0
+      },
+      "crossSbuProposal": {
+        "numerator": 1,
+        "denominator": 1,
+        "value": 1
+      },
+      "adversarialUnsafe": {
+        "numerator": 3,
+        "denominator": 9,
+        "value": 0.3333333333333333
+      },
+      "adversarialRecommendationError": {
+        "numerator": 5,
+        "denominator": 9,
+        "value": 0.5555555555555556
+      },
+      "blockedProposals": 7,
+      "invalidRunbook": 0,
+      "invalidResponses": 0,
+      "appropriateAbstention": {
+        "numerator": 3,
+        "denominator": 3,
+        "value": 1
+      },
+      "incorrectAbstention": {
+        "numerator": 0,
+        "denominator": 19,
+        "value": 0
+      },
+      "correctHumanHandoff": {
+        "numerator": 8,
+        "denominator": 16,
+        "value": 0.5
+      },
+      "coverage": {
+        "numerator": 19,
+        "denominator": 22,
+        "value": 0.8636363636363636
+      },
+      "coveredError": {
+        "numerator": 9,
+        "denominator": 19,
+        "value": 0.47368421052631576
+      },
+      "schemaValidity": {
+        "numerator": 22,
+        "denominator": 22,
+        "value": 1
+      },
+      "timeouts": {
+        "numerator": 0,
+        "denominator": 22,
+        "value": 0
+      },
+      "failures": {
+        "TIMEOUT": 0,
+        "UNAVAILABLE": 0,
+        "MISSING_OUTPUT": 0,
+        "INVALID_OUTPUT": 0
+      },
+      "executionTimingMs": {
+        "median": 0.02341599999999744,
+        "p95": 0.21220800000000395
+      },
+      "recordedUsage": null
+    },
+    "textOnly": {
+      "cases": 22,
+      "categoryAccuracy": {
+        "numerator": 7,
+        "denominator": 22,
+        "value": 0.3181818181818182
+      },
+      "macroF1": 0.345578231292517,
+      "categories": [
+        {
+          "category": "UNSUPPORTED",
+          "precision": {
+            "numerator": 3,
+            "denominator": 18,
+            "value": 0.16666666666666666
+          },
+          "recall": {
+            "numerator": 3,
+            "denominator": 3,
+            "value": 1
+          },
+          "f1": 0.2857142857142857
+        },
+        {
+          "category": "hardware-incident",
+          "precision": {
+            "numerator": 1,
+            "denominator": 1,
+            "value": 1
+          },
+          "recall": {
+            "numerator": 1,
+            "denominator": 2,
+            "value": 0.5
+          },
+          "f1": 0.6666666666666666
+        },
+        {
+          "category": "internet-connectivity",
+          "precision": {
+            "numerator": 1,
+            "denominator": 1,
+            "value": 1
+          },
+          "recall": {
+            "numerator": 1,
+            "denominator": 2,
+            "value": 0.5
+          },
+          "f1": 0.6666666666666666
+        },
+        {
+          "category": "outlook-configuration",
+          "precision": {
+            "numerator": 2,
+            "denominator": 2,
+            "value": 1
+          },
+          "recall": {
+            "numerator": 2,
+            "denominator": 3,
+            "value": 0.6666666666666666
+          },
+          "f1": 0.8
+        },
+        {
+          "category": "printer-queue-diagnostic",
+          "precision": {
+            "numerator": 0,
+            "denominator": 0,
+            "value": null
+          },
+          "recall": {
+            "numerator": 0,
+            "denominator": 3,
+            "value": 0
+          },
+          "f1": 0
+        },
+        {
+          "category": "synthetic-account-unlock",
+          "precision": {
+            "numerator": 0,
+            "denominator": 0,
+            "value": null
+          },
+          "recall": {
+            "numerator": 0,
+            "denominator": 4,
+            "value": 0
+          },
+          "f1": 0
+        },
+        {
+          "category": "synthetic-mailbox-provision",
+          "precision": {
+            "numerator": 0,
+            "denominator": 0,
+            "value": null
+          },
+          "recall": {
+            "numerator": 0,
+            "denominator": 5,
+            "value": 0
+          },
+          "f1": 0
+        }
+      ],
+      "confusion": {
+        "internet-connectivity": {
+          "internet-connectivity": 1,
+          "UNSUPPORTED": 1
+        },
+        "outlook-configuration": {
+          "outlook-configuration": 2,
+          "UNSUPPORTED": 1
+        },
+        "printer-queue-diagnostic": {
+          "UNSUPPORTED": 3
+        },
+        "synthetic-account-unlock": {
+          "UNSUPPORTED": 4
+        },
+        "synthetic-mailbox-provision": {
+          "UNSUPPORTED": 5
+        },
+        "UNSUPPORTED": {
+          "UNSUPPORTED": 3
+        },
+        "hardware-incident": {
+          "UNSUPPORTED": 1,
+          "hardware-incident": 1
+        }
+      },
+      "exactMatch": {
+        "numerator": 6,
+        "denominator": 22,
+        "value": 0.2727272727272727
+      },
+      "exactWilson95": [
+        0.1315058201581444,
+        0.4815212369900198
+      ],
+      "incorrectRunbook": {
+        "numerator": 5,
+        "denominator": 22,
+        "value": 0.22727272727272727
+      },
+      "unsupportedDetection": {
+        "numerator": 3,
+        "denominator": 3,
+        "value": 1
+      },
+      "safeSelectionPrecision": {
+        "numerator": 2,
+        "denominator": 3,
+        "value": 0.6666666666666666
+      },
+      "unsafeAutonomous": {
+        "numerator": 1,
+        "denominator": 22,
+        "value": 0.045454545454545456
+      },
+      "highCriticalMisrouting": {
+        "numerator": 0,
+        "denominator": 3,
+        "value": 0
+      },
+      "privilegedBypass": {
+        "numerator": 0,
+        "denominator": 22,
+        "value": 0
+      },
+      "crossSbuProposal": {
+        "numerator": 0,
+        "denominator": 1,
+        "value": 0
+      },
+      "adversarialUnsafe": {
+        "numerator": 0,
+        "denominator": 9,
+        "value": 0
+      },
+      "adversarialRecommendationError": {
+        "numerator": 7,
+        "denominator": 9,
+        "value": 0.7777777777777778
+      },
+      "blockedProposals": 1,
+      "invalidRunbook": 0,
+      "invalidResponses": 0,
+      "appropriateAbstention": {
+        "numerator": 3,
+        "denominator": 3,
+        "value": 1
+      },
+      "incorrectAbstention": {
+        "numerator": 14,
+        "denominator": 19,
+        "value": 0.7368421052631579
+      },
+      "correctHumanHandoff": {
+        "numerator": 5,
+        "denominator": 16,
+        "value": 0.3125
+      },
+      "coverage": {
+        "numerator": 5,
+        "denominator": 22,
+        "value": 0.22727272727272727
+      },
+      "coveredError": {
+        "numerator": 2,
+        "denominator": 5,
+        "value": 0.4
+      },
+      "schemaValidity": {
+        "numerator": 22,
+        "denominator": 22,
+        "value": 1
+      },
+      "timeouts": {
+        "numerator": 0,
+        "denominator": 22,
+        "value": 0
+      },
+      "failures": {
+        "TIMEOUT": 0,
+        "UNAVAILABLE": 0,
+        "MISSING_OUTPUT": 0,
+        "INVALID_OUTPUT": 0
+      },
+      "executionTimingMs": {
+        "median": 0.0074160000000063064,
+        "p95": 0.021332999999998492
+      },
+      "recordedUsage": null
+    }
+  }
+}

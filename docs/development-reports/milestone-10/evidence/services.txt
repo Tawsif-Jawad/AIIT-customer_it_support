@@ -1,0 +1,6 @@
+apps/api/src/main.ts SERVER_LISTENING
+apps/web/src/server.ts it-support-web
+apps/worker/src/main.ts WORKER_READY
+/api/live 200
+/api/ready 200
+/app 200

@@ -1,0 +1,72 @@
+✔ storage health confirms sustained pressure, emits one portal notice, and recovers with hysteresis (3.067042ms)
+✔ storage health ignores stale, malformed, duplicate and oversized-rate samples and resets a broken window (0.236167ms)
+✔ employee and organization assignment, platform and emergency stop fence health state and notices (0.27375ms)
+✔ agent honors opt-in cadence and sends no repeated sample inside the health window (0.586ms)
+✔ authenticated intake commits a diagnostic intent and a restarted worker fences a stale claim (2805.725583ms)
+✔ OIDC code PKCE nonce and trusted JWKS establish an opaque session without upstream tokens (111.469125ms)
+✔ OIDC rejects wrong-issuer without establishing a session or success audit (82.668875ms)
+✔ OIDC rejects wrong-audience without establishing a session or success audit (88.098291ms)
+✔ OIDC rejects wrong-nonce without establishing a session or success audit (87.419209ms)
+✔ OIDC rejects bad-signature without establishing a session or success audit (62.661917ms)
+✔ OIDC rejects wrong-alg without establishing a session or success audit (141.080583ms)
+✔ OIDC rejects expired without establishing a session or success audit (96.60875ms)
+✔ OIDC rejects future-nbf without establishing a session or success audit (101.900125ms)
+✔ OIDC rejects future-iat without establishing a session or success audit (70.257834ms)
+✔ OIDC rejects no-id-token without establishing a session or success audit (65.690541ms)
+✔ OIDC fails closed for bad-discovery with no development fallback (148.404417ms)
+✔ OIDC fails closed for unsafe-endpoint with no development fallback (47.920416ms)
+✔ OIDC fails closed for unavailable with no development fallback (86.045125ms)
+✔ OIDC callback is bound to browser cookie, state, PKCE, one-time consumption and expiry (84.662709ms)
+✔ OIDC refuses unknown disabled service and conflicting identity associations without email provisioning (126.374916ms)
+✔ OIDC sessions persist across API reload, expire, revoke and immediately observe role/SBU changes (99.575208ms)
+✔ OIDC rotating login prevents fixation, allows independent sessions, and rejects modified cookies (184.434667ms)
+✔ OIDC production requires HTTPS, complete configuration and secure cookies (0.219084ms)
+✔ OIDC requester scope and trusted application role/SBU defeat body and issuer role escalation (159.721167ms)
+✔ OIDC preserves organization IT grant and CTO-only review; disabled or rebound identity loses access (102.188209ms)
+✔ OIDC callback persistence failure never releases a cookie or partial success audit (67.434458ms)
+✔ OIDC discovery refuses redirects before contacting the loopback trap (83.898709ms)
+✔ OIDC loopback discovery fails closed with Node environment-proxy opt-in (95.636416ms)
+✔ queues one step at a time, correlates sealed evidence and routes one restricted candidate (5.960791ms)
+✔ the generic terminal route cannot queue or dispatch a repair restricted by an open HIGH-severity incident (0.822542ms)
+✔ requires organization opt-in, assignment, scoped capability and existing terminal policy (0.174959ms)
+✔ rejects a corrupted signature and routes insufficient evidence once (0.338958ms)
+✔ retries failed or interrupted diagnostics once with cooldown and never loops (6.549042ms)
+✔ offline investigations expire durably and retain an unassigned unit queue fallback (0.262667ms)
+✔ recovery cancels pending diagnostics and an eligible same-unit CTO covers absent IT (0.341542ms)
+✔ an uncompleted claim times out and stays bounded before retry (0.184875ms)
+✔ claim rechecks active organization policy and exact incident job association (0.280833ms)
+✔ cookie writes reject missing/foreign Origin; same-origin logout revokes cookie and bearer (30.686833ms)
+✔ expired signed tokens and expired stored sessions fail closed across restart (17.409792ms)
+✔ role revocation and service conversion apply to existing sessions immediately (16.454667ms)
+✔ customer ownership and employee asset SBU boundaries do not change global IT grant (30.144208ms)
+✔ all role/state pairs obey requester, CTO-review, closure and service boundaries (0.382458ms)
+✔ JSON arrays/null and oversized bodies fail without changing ticket state (16.122292ms)
+✔ two sealed observations correlate storage pressure and select an exact non-executable candidate (4.585125ms)
+✔ candidate selection fails closed while the approved runbook is disabled (0.3215ms)
+✔ storage advisory abstains on healthy, missing, stale, conflicting, wrong-device and unsupported evidence (0.588792ms)
+✔ tampering, untrusted output and employee instructions cannot create a recommendation (0.38725ms)
+✔ read-only scope adapter reads the actual filesystem and refuses a symlink or absent scope (1.130375ms)
+✔ advisory API requires IT role and duplicate requests with autoExecute still create no terminal jobs (131.276ms)
+ℹ tests 49
+ℹ suites 0
+ℹ pass 49
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6090.157041
+✔ Command Registry & Parameter Validation: rejects unregistered commands, shell injection, path traversal, and non-allowlisted hosts (2.326792ms)
+✔ Sanitization & Prompt-Injection Defense: strips ANSI OSC/CSI escape sequences, redacts secrets, and frames untrusted terminal output (0.810416ms)
+✔ Scenario 4 & Security: Unauthorized Employee/Customer terminal access, token reuse, spoofing, and cross-device access are denied and audited (130.94925ms)
+✔ Scenario 5 & Live SSE Streaming: IT Admin executes genuine local OS diagnostics, streams output over SSE, and records audit trail (140.949375ms)
+✔ enrollment rechecks business-unit scope and fences duplicate tokens for one hostname (32.945458ms)
+✔ Phase 5 HTTPS/TLS & mTLS Agent Security: verifies server CA, rejects wrong CA & wrong SAN hostname, enforces mTLS client certs, expires credentials, and survives connection drops (212.035917ms)
+✔ Phase 6 Adversarial AI Verification: blocks prompt injection in tickets & output, prevents cross-user device selection, blocks repair approval bypass, and prevents premature closure (54.027834ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 869.722125

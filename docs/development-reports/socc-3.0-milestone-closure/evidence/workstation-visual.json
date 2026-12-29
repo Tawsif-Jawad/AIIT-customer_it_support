@@ -1,0 +1,137 @@
+[
+  {
+    "n": "English and Bangla on the desktop and in Email"
+  },
+  {
+    "n": "1440x900: navy desktop, colours, 3×2 grid, no scrolling, dock works, windows consistent, no overlap",
+    "bg": "rgb(29, 48, 77)",
+    "colors": {
+      "email": "rgb(57, 125, 240)",
+      "web": "rgb(13, 148, 136)",
+      "files": "rgb(217, 119, 6)",
+      "apps": "rgb(124, 58, 237)",
+      "computer": "rgb(100, 116, 139)",
+      "support": "rgb(22, 163, 74)"
+    },
+    "tileBg": [
+      "rgba(0, 0, 0, 0)",
+      "rgba(0, 0, 0, 0)",
+      "rgba(0, 0, 0, 0)",
+      "rgba(0, 0, 0, 0)",
+      "rgba(0, 0, 0, 0)",
+      "rgba(0, 0, 0, 0)"
+    ],
+    "emoji": false,
+    "svgIcons": true,
+    "rows": 2,
+    "perRow": [
+      3,
+      3
+    ],
+    "vScroll": false,
+    "hScroll": false,
+    "dockItems": 5,
+    "overlap": false,
+    "net": "wsx-net on",
+    "title": "Employee 01 — My Computer"
+  },
+  {
+    "n": "1920x1080: navy desktop, colours, 3×2 grid, no scrolling, dock works, windows consistent, no overlap",
+    "bg": "rgb(29, 48, 77)",
+    "colors": {
+      "email": "rgb(57, 125, 240)",
+      "web": "rgb(13, 148, 136)",
+      "files": "rgb(217, 119, 6)",
+      "apps": "rgb(124, 58, 237)",
+      "computer": "rgb(100, 116, 139)",
+      "support": "rgb(22, 163, 74)"
+    },
+    "tileBg": [
+      "rgba(0, 0, 0, 0)",
+      "rgba(0, 0, 0, 0)",
+      "rgba(0, 0, 0, 0)",
+      "rgba(0, 0, 0, 0)",
+      "rgba(0, 0, 0, 0)",
+      "rgba(0, 0, 0, 0)"
+    ],
+    "emoji": false,
+    "svgIcons": true,
+    "rows": 2,
+    "perRow": [
+      3,
+      3
+    ],
+    "vScroll": false,
+    "hScroll": false,
+    "dockItems": 5,
+    "overlap": false,
+    "net": "wsx-net on",
+    "title": "Employee 01 — My Computer"
+  },
+  {
+    "n": "tablet-820x1180: navy desktop, colours, dock works, windows consistent, no overlap",
+    "bg": "rgb(29, 48, 77)",
+    "colors": {
+      "email": "rgb(57, 125, 240)",
+      "web": "rgb(13, 148, 136)",
+      "files": "rgb(217, 119, 6)",
+      "apps": "rgb(124, 58, 237)",
+      "computer": "rgb(100, 116, 139)",
+      "support": "rgb(22, 163, 74)"
+    },
+    "tileBg": [
+      "rgba(0, 0, 0, 0)",
+      "rgba(0, 0, 0, 0)",
+      "rgba(0, 0, 0, 0)",
+      "rgba(0, 0, 0, 0)",
+      "rgba(0, 0, 0, 0)",
+      "rgba(0, 0, 0, 0)"
+    ],
+    "emoji": false,
+    "svgIcons": true,
+    "rows": 2,
+    "perRow": [
+      3,
+      3
+    ],
+    "vScroll": false,
+    "hScroll": false,
+    "dockItems": 5,
+    "overlap": false,
+    "net": "wsx-net on",
+    "title": "Employee 01 — My Computer"
+  },
+  {
+    "n": "mobile-390x844: navy desktop, colours, dock works, windows consistent, no overlap",
+    "bg": "rgb(29, 48, 77)",
+    "colors": {
+      "email": "rgb(57, 125, 240)",
+      "web": "rgb(13, 148, 136)",
+      "files": "rgb(217, 119, 6)",
+      "apps": "rgb(124, 58, 237)",
+      "computer": "rgb(100, 116, 139)",
+      "support": "rgb(22, 163, 74)"
+    },
+    "tileBg": [
+      "rgba(0, 0, 0, 0)",
+      "rgba(0, 0, 0, 0)",
+      "rgba(0, 0, 0, 0)",
+      "rgba(0, 0, 0, 0)",
+      "rgba(0, 0, 0, 0)",
+      "rgba(0, 0, 0, 0)"
+    ],
+    "emoji": false,
+    "svgIcons": true,
+    "rows": 2,
+    "perRow": [
+      3,
+      3
+    ],
+    "vScroll": false,
+    "hScroll": false,
+    "dockItems": 5,
+    "overlap": false,
+    "net": "wsx-net on",
+    "title": "Employee 01 — My Computer"
+  }
+]

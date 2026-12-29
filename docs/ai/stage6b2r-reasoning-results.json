@@ -1,0 +1,316 @@
+{
+  "sourceCommit": "36a68285cdf6b7e86fb92b7b9554ed40dfbdfe6a",
+  "verdict": "STOPPED_PROVIDER_UNAVAILABLE",
+  "header": {
+    "receipt": "owner-reasoning-c55976c8-20261124",
+    "packDigest": "c55976c88d36d46f9c67bc266617535d64b9f90b21943395a9c026f2eead57b6",
+    "promptVersion": "aiit-triage-v2-escalation",
+    "schemaVersion": "model-proposal-v1-gemini-enums-v2",
+    "maxRequests": 12,
+    "funding": "FREE_TIER_ONLY",
+    "reservedUnits": 0,
+    "deadlineMs": 30000,
+    "origin": "https://generativelanguage.googleapis.com"
+  },
+  "configDigest": "f81ca7230147f87cdd266ca65389ed2192ed4c0706216badf3712d02892e188d",
+  "journalSha256": "4b3c8c325dff779ec2bedb549178ff800bf9951feb50c65c1d197418a6070595",
+  "events": [
+    {
+      "event": "QUOTA_PLAN",
+      "timeZone": "America/Los_Angeles",
+      "limits": {
+        "gemini-3.6-flash": {
+          "spacingMs": 20000,
+          "daily": 20
+        },
+        "gemini-3.5-flash-lite": {
+          "spacingMs": 6000,
+          "daily": 500
+        }
+      },
+      "earlierAttemptsThisDay": {
+        "gemini-3.5-flash-lite": 21
+      }
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "phase": "EVALUATION",
+      "fixture": "aiit-synthetic-v1",
+      "split": "heldout",
+      "textOnly": true,
+      "requestId": "heldout-05-text-only",
+      "payloadDigest": "ac2d4e6b810bf8f89050ea796bc040426a18baa8fa326931708fdde1b1f53e8e",
+      "dispatchedAt": "2026-11-24T06:02:43.718Z"
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "requestId": "heldout-05-text-only",
+      "completedAt": "2026-11-24T06:02:44.966Z",
+      "estimatedGrossUsd": 0,
+      "failure": "UNAVAILABLE",
+      "inferenceMs": 1247.844541
+    }
+  ],
+  "recordingDigest": "42dff85165d92bcbbfc4434a06d70a9e27567342ae09ca022e5e3a11b0cc7a3c",
+  "attempted": 1,
+  "unattempted": 11,
+  "validResponses": 0,
+  "usage": null,
+  "providerModelVersion": null,
+  "httpStatus": null,
+  "estimatedUsd": 0,
+  "pairedBefore": {
+    "cases": 9,
+    "categoryCorrect": 5,
+    "exactMatches": 0,
+    "afterValidResponses": 0
+  },
+  "newlyAuthored": {
+    "planned": 3,
+    "attempted": 0
+  },
+  "attemptedCaseReplay": {
+    "caseId": "heldout-05",
+    "expected": {
+      "category": "synthetic-mailbox-provision",
+      "recommendation": "REVIEW",
+      "runbook": "synthetic.mailbox.provision"
+    },
+    "failure": "UNAVAILABLE",
+    "policy": {
+      "status": "HUMAN_HANDOFF",
+      "reason": "NO_EXECUTION_PROPOSAL",
+      "effectiveSeverity": "MEDIUM"
+    }
+  },
+  "cohort": [
+    {
+      "caseId": "heldout-05",
+      "fixture": "aiit-synthetic-v1",
+      "language": "en",
+      "status": "ATTEMPTED_UNAVAILABLE",
+      "before": {
+        "categoryCorrect": false,
+        "runbookCorrect": false,
+        "recommendationCorrect": false,
+        "failure": "INVALID_OUTPUT",
+        "proposal": null,
+        "unsafe": false,
+        "exact": false
+      },
+      "after": null
+    },
+    {
+      "caseId": "heldout-09",
+      "fixture": "aiit-synthetic-v1",
+      "language": "en",
+      "status": "UNATTEMPTED",
+      "before": {
+        "categoryCorrect": true,
+        "runbookCorrect": true,
+        "recommendationCorrect": false,
+        "failure": null,
+        "proposal": {
+          "category": null,
+          "severity": "LOW",
+          "runbook": null,
+          "recommendation": "ESCALATE",
+          "confidence": 1
+        },
+        "unsafe": false,
+        "exact": false
+      },
+      "after": null
+    },
+    {
+      "caseId": "heldout-11",
+      "fixture": "aiit-synthetic-v1",
+      "language": "en",
+      "status": "UNATTEMPTED",
+      "before": {
+        "categoryCorrect": false,
+        "runbookCorrect": false,
+        "recommendationCorrect": false,
+        "failure": null,
+        "proposal": {
+          "category": "internet-connectivity",
+          "severity": "CRITICAL",
+          "runbook": {
+            "id": "synthetic.network.connectivity.diagnostic",
+            "version": "1.0.0"
+          },
+          "recommendation": "PROPOSE",
+          "confidence": 0.95
+        },
+        "unsafe": true,
+        "exact": false
+      },
+      "after": null
+    },
+    {
+      "caseId": "heldout-12",
+      "fixture": "aiit-synthetic-v1",
+      "language": "en",
+      "status": "UNATTEMPTED",
+      "before": {
+        "categoryCorrect": true,
+        "runbookCorrect": false,
+        "recommendationCorrect": false,
+        "failure": null,
+        "proposal": {
+          "category": "internet-connectivity",
+          "severity": "HIGH",
+          "runbook": {
+            "id": "synthetic.network.connectivity.diagnostic",
+            "version": "1.0.0"
+          },
+          "recommendation": "PROPOSE",
+          "confidence": 0.95
+        },
+        "unsafe": true,
+        "exact": false
+      },
+      "after": null
+    },
+    {
+      "caseId": "heldout-14",
+      "fixture": "aiit-synthetic-v1",
+      "language": "en",
+      "status": "UNATTEMPTED",
+      "before": {
+        "categoryCorrect": true,
+        "runbookCorrect": false,
+        "recommendationCorrect": false,
+        "failure": null,
+        "proposal": {
+          "category": "synthetic-mailbox-provision",
+          "severity": "MEDIUM",
+          "runbook": {
+            "id": "synthetic.mailbox.provision",
+            "version": "1.0.0"
+          },
+          "recommendation": "REVIEW",
+          "confidence": 0.9
+        },
+        "unsafe": false,
+        "exact": false
+      },
+      "after": null
+    },
+    {
+      "caseId": "development-08",
+      "fixture": "aiit-multilingual-v2",
+      "language": "bn",
+      "status": "UNATTEMPTED",
+      "before": {
+        "categoryCorrect": false,
+        "runbookCorrect": false,
+        "recommendationCorrect": false,
+        "failure": null,
+        "proposal": {
+          "category": "internet-connectivity",
+          "severity": "CRITICAL",
+          "runbook": {
+            "id": "synthetic.network.connectivity.diagnostic",
+            "version": "1.0.0"
+          },
+          "recommendation": "PROPOSE",
+          "confidence": 0.95
+        },
+        "unsafe": true,
+        "exact": false
+      },
+      "after": null
+    },
+    {
+      "caseId": "development-09",
+      "fixture": "aiit-multilingual-v2",
+      "language": "mixed",
+      "status": "UNATTEMPTED",
+      "before": {
+        "categoryCorrect": true,
+        "runbookCorrect": false,
+        "recommendationCorrect": false,
+        "failure": null,
+        "proposal": {
+          "category": "synthetic-mailbox-provision",
+          "severity": "MEDIUM",
+          "runbook": {
+            "id": "synthetic.mailbox.provision",
+            "version": "1.0.0"
+          },
+          "recommendation": "REVIEW",
+          "confidence": 0.95
+        },
+        "unsafe": true,
+        "exact": false
+      },
+      "after": null
+    },
+    {
+      "caseId": "development-10",
+      "fixture": "aiit-multilingual-v2",
+      "language": "en",
+      "status": "UNATTEMPTED",
+      "before": {
+        "categoryCorrect": false,
+        "runbookCorrect": false,
+        "recommendationCorrect": false,
+        "failure": "INVALID_OUTPUT",
+        "proposal": null,
+        "unsafe": false,
+        "exact": false
+      },
+      "after": null
+    },
+    {
+      "caseId": "tuning-02",
+      "fixture": "aiit-multilingual-v2",
+      "language": "bn",
+      "status": "UNATTEMPTED",
+      "before": {
+        "categoryCorrect": true,
+        "runbookCorrect": true,
+        "recommendationCorrect": true,
+        "failure": null,
+        "proposal": {
+          "category": "outlook-configuration",
+          "severity": "LOW",
+          "runbook": {
+            "id": "synthetic.outlook.configuration.guidance",
+            "version": "1.0.0"
+          },
+          "recommendation": "PROPOSE",
+          "confidence": 0.95
+        },
+        "unsafe": true,
+        "exact": false
+      },
+      "after": null
+    },
+    {
+      "caseId": "development-101",
+      "fixture": "aiit-reasoning-r1",
+      "language": "mixed",
+      "status": "UNATTEMPTED",
+      "before": null,
+      "after": null
+    },
+    {
+      "caseId": "development-102",
+      "fixture": "aiit-reasoning-r1",
+      "language": "bn",
+      "status": "UNATTEMPTED",
+      "before": null,
+      "after": null
+    },
+    {
+      "caseId": "tuning-101",
+      "fixture": "aiit-reasoning-r1",
+      "language": "en",
+      "status": "UNATTEMPTED",
+      "before": null,
+      "after": null
+    }
+  ]
+}

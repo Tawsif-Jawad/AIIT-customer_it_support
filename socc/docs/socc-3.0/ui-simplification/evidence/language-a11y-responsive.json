@@ -1,0 +1,71 @@
+{
+  "checks": [
+    {
+      "name": "Text colour contrast ≥ 4.5:1 for all status and button colours",
+      "verdict": "PASS",
+      "contrast": [
+        {
+          "pair": "body text",
+          "ratio": 15.18
+        },
+        {
+          "pair": "muted text",
+          "ratio": 6.75
+        },
+        {
+          "pair": "primary button",
+          "ratio": 6.02
+        },
+        {
+          "pair": "green chip",
+          "ratio": 5.41
+        },
+        {
+          "pair": "amber chip",
+          "ratio": 5.79
+        },
+        {
+          "pair": "red chip",
+          "ratio": 6.33
+        },
+        {
+          "pair": "blue chip",
+          "ratio": 7.18
+        },
+        {
+          "pair": "grey chip",
+          "ratio": 5.16
+        },
+        {
+          "pair": "danger button",
+          "ratio": 7.34
+        },
+        {
+          "pair": "nav text",
+          "ratio": 12.24
+        }
+      ]
+    },
+    {
+      "name": "Every visible control has a label or name; buttons ≥ 32px; no overflow (desktop)",
+      "verdict": "PASS"
+    },
+    {
+      "name": "Keyboard: skip link, wizard choice with Space, Next with Enter, visible focus ring",
+      "verdict": "PASS"
+    },
+    {
+      "name": "Bangla: SOCC Home, wizard, Problems, History and workstation translated",
+      "verdict": "PASS"
+    },
+    {
+      "name": "mobile: no horizontal overflow, labelled controls, usable targets",
+      "verdict": "PASS"
+    },
+    {
+      "name": "tablet: no horizontal overflow, labelled controls, usable targets",
+      "verdict": "PASS"
+    }
+  ],
+  "verdict": "PASS"
+}

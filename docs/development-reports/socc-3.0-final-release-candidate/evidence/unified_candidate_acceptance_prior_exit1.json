@@ -1,0 +1,55 @@
+{
+  "executedAt": "2026-12-01T08:23:07.880Z",
+  "unifiedCandidate": {
+    "soccCommit": "13e529f",
+    "aiitCommit": "5f005e1",
+    "soccPort": 17762,
+    "aiitPort": 13762
+  },
+  "checks": {
+    "startupAndHealth": {
+      "pass": true,
+      "soccStartupMs": 292.6,
+      "aiitStartupMs": 2351.2,
+      "storageMode": "postgres"
+    },
+    "concurrentSignIns": {
+      "pass": false,
+      "count": 4,
+      "succeeded": 0
+    },
+    "concurrentOfficeWorkload": {
+      "pass": true,
+      "totalRequests": 60,
+      "okCount": 60,
+      "failCount": 0,
+      "unexpected429": 0,
+      "bridgeTicks": 3,
+      "latencyMs": {
+        "p50": 67.69,
+        "p95": 108.12,
+        "p99": 111.13,
+        "max": 111.13
+      }
+    },
+    "soccInterruptionAndRecovery": {
+      "pass": true,
+      "disconnectDetected": true,
+      "reconnectedBridgeTick": true,
+      "recoveryMs": 814.6
+    },
+    "rateLimitEnforcement": {
+      "pass": true,
+      "burstRequests": 280,
+      "rateLimited429Count": 102,
+      "non429Count": 178
+    }
+  },
+  "metrics": {
+    "harnessMemoryMb": {
+      "rss": 179.6,
+      "heapUsed": 60.7
+    }
+  },
+  "overallPass": false
+}

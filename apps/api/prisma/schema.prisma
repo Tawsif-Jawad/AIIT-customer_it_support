@@ -61,43 +61,48 @@ enum AssetStatus {
 }
 
 model SBU {
-  id          String   @id @default(uuid())
+  id          String   @id @default(dbgenerated("(uuid_generate_v4())::text"))
   code        String   @unique
   name        String
   description String?
   slaTier     String   @default("STANDARD")
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
+  auditLogs   AuditLog[]
   users       User[]
   tickets     Ticket[]
   assets      Asset[]
 }
 
 model Role {
-  id          String   @id @default(uuid())
+  id          String   @id @default(dbgenerated("(uuid_generate_v4())::text"))
   name        RoleName @unique
   description String
   permissions Json
-  createdAt   DateTime @default(now())
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
 
   users       User[]
 }
 
 model User {
-  id             String   @id @default(uuid())
+  id             String   @id @default(dbgenerated("(uuid_generate_v4())::text"))
   email          String   @unique
   displayName    String
   oidcSubject    String?  @unique
+  oidcIssuer String?
   adDistinguishedName String?
   sbuId          String
   roleId         String
   isActive       Boolean  @default(true)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  preferredLanguage String?
+  createdAt      DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
-  sbu            SBU      @relation(fields: [sbuId], references: [id])
-  role           Role     @relation(fields: [roleId], references: [id])
+  sbu            SBU      @relation(fields: [sbuId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  role           Role     @relation(fields: [roleId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  ticketEvents TicketEvent[]
+  @@unique([id, sbuId])
   requestedTickets Ticket[] @relation("TicketRequester")
   assignedTickets  Ticket[] @relation("TicketAssignee")
   comments       TicketComment[]
@@ -105,10 +110,13 @@ model User {
   approvals      Approval[] @relation("ApproverUser")
   notifications  Notification[]
   auditLogs      AuditLog[]
+  sessions       AuthSession[]
+  requestedApprovals Approval[] @relation("ApprovalRequester")
+  automationDispositions AutomationReconciliationDisposition[]
 }
 
 model ServiceCategory {
-  id                   String   @id @default(uuid())
+  id                   String   @id @default(dbgenerated("(uuid_generate_v4())::text"))
   slug                 String   @unique
   name                 String
   description          String
@@ -118,13 +126,14 @@ model ServiceCategory {
   formSchema           Json
   slaResponseMinutes   Int      @default(60)
   slaResolutionMinutes Int      @default(480)
-  createdAt            DateTime @default(now())
+  createdAt            DateTime @default(now()) @db.Timestamptz(6)
 
   tickets              Ticket[]
 }
 
 model Ticket {
-  id                 String         @id @default(uuid())
+  version Int @default(0)
+  id                 String         @id @default(dbgenerated("(uuid_generate_v4())::text"))
   ticketNumber       String         @unique
   title              String
   description        String
@@ -139,16 +148,31 @@ model Ticket {
   aiSuggestedFix     String?
   aiConfidence       Float?
   escalationReason   String?
-  slaDueAt           DateTime
-  resolvedAt         DateTime?
-  closedAt           DateTime?
-  createdAt          DateTime       @default(now())
-  updatedAt          DateTime       @updatedAt
+  slaDueAt           DateTime @db.Timestamptz(6)
+  slaResponseDueAt  DateTime? @db.Timestamptz(6)
+  slaResolutionDueAt DateTime? @db.Timestamptz(6)
+  slaBreached       Boolean @default(false)
+  slaBreachedAt     DateTime? @db.Timestamptz(6)
+  slaEscalatedAt    DateTime? @db.Timestamptz(6)
+  resolvedAt         DateTime? @db.Timestamptz(6)
+  closedAt           DateTime? @db.Timestamptz(6)
+  createdAt          DateTime       @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime       @default(now()) @updatedAt @db.Timestamptz(6)
 
-  sbu                SBU             @relation(fields: [sbuId], references: [id])
-  requester          User            @relation("TicketRequester", fields: [requesterId], references: [id])
-  assignee           User?           @relation("TicketAssignee", fields: [assigneeId], references: [id])
-  serviceCategory    ServiceCategory @relation(fields: [serviceCategoryId], references: [id])
+  sbu                SBU             @relation(fields: [sbuId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  requester          User            @relation("TicketRequester", fields: [requesterId, sbuId], references: [id, sbuId], onDelete: NoAction, onUpdate: NoAction)
+  assignee           User?           @relation("TicketAssignee", fields: [assigneeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  serviceCategory    ServiceCategory @relation(fields: [serviceCategoryId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  @@index([createdAt(sort: Desc), id(sort: Desc)])
+  @@index([requesterId, createdAt])
+  @@index([sbuId, status, slaDueAt])
+  @@index([assigneeId, status])
+  @@index([status, slaBreached, slaResolutionDueAt], map: "Ticket_sla_lookup_idx")
+
+  @@unique([id, requesterId, sbuId])
+  inboundMail        InboundMail[]
+  automationRun      AutomationRun?
+  officeDiagnosticJob OfficeDiagnosticJob?
   events             TicketEvent[]
   comments           TicketComment[]
   approvals          Approval[]
@@ -156,34 +180,55 @@ model Ticket {
   notifications      Notification[]
 }
 
+model OfficeDiagnosticJob {
+  id         String    @id
+  ticketId   String    @unique
+  state      String    @default("PENDING")
+  attempts   Int       @default(0)
+  nextAt     DateTime  @default(now()) @db.Timestamptz(6)
+  lease      String?
+  leaseUntil DateTime? @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(6)
+
+  ticket     Ticket    @relation(fields: [ticketId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  @@index([state,nextAt])
+}
+
 model TicketEvent {
-  id          String        @id @default(uuid())
+  actor User? @relation(fields: [actorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  id          String        @id @default(dbgenerated("(uuid_generate_v4())::text"))
   ticketId    String
   actorId     String?
+  actorName   String?
   eventType   String
   fromStatus  TicketStatus?
   toStatus    TicketStatus?
   metadata    Json?
-  createdAt   DateTime      @default(now())
+  createdAt   DateTime      @default(now()) @db.Timestamptz(6)
 
-  ticket      Ticket        @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  ticket      Ticket        @relation(fields: [ticketId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([ticketId, createdAt, id])
 }
 
 model TicketComment {
-  id          String   @id @default(uuid())
+  id          String   @id @default(dbgenerated("(uuid_generate_v4())::text"))
   ticketId    String
   authorId    String
+  authorName  String?
+  authorRole  RoleName?
   body        String
   isInternal  Boolean  @default(false)
   attachments Json?
-  createdAt   DateTime @default(now())
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
 
-  ticket      Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
-  author      User     @relation(fields: [authorId], references: [id])
+  ticket      Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  author      User     @relation(fields: [authorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 }
 
 model Asset {
-  id                   String      @id @default(uuid())
+  version Int @default(0)
+  id                   String      @id @default(dbgenerated("(uuid_generate_v4())::text"))
   assetTag             String      @unique
   serialNumber         String      @unique
   category             String
@@ -193,16 +238,22 @@ model Asset {
   assignedUserId       String?
   handoverAckStatus    String      @default("ACKNOWLEDGED")
   handoverNotes        String?
-  history              Json
-  createdAt            DateTime    @default(now())
-  updatedAt            DateTime    @updatedAt
+  history              Json @default("[]")
+  location             String?
+  condition            String @default("GOOD")
+  lifecycleNotes       String?
+  lastMaintenanceAt    DateTime? @db.Timestamptz(6)
+  retiredAt            DateTime? @db.Timestamptz(6)
+  createdAt            DateTime    @default(now()) @db.Timestamptz(6)
+  updatedAt            DateTime    @default(now()) @updatedAt @db.Timestamptz(6)
 
-  sbu                  SBU         @relation(fields: [sbuId], references: [id])
-  assignedUser         User?       @relation(fields: [assignedUserId], references: [id])
+  sbu                  SBU         @relation(fields: [sbuId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  assignedUser         User?       @relation(fields: [assignedUserId, sbuId], references: [id, sbuId], onDelete: NoAction, onUpdate: NoAction)
 }
 
 model Approval {
-  id             String         @id @default(uuid())
+  version Int @default(0)
+  id             String         @id @default(dbgenerated("(uuid_generate_v4())::text"))
   ticketId       String
   actionType     String
   requiredRole   RoleName
@@ -211,15 +262,26 @@ model Approval {
   approverId     String?
   justification  String
   decisionNotes  String?
-  decidedAt      DateTime?
-  createdAt      DateTime       @default(now())
+  decidedAt      DateTime? @db.Timestamptz(6)
+  expiresAt      DateTime? @db.Timestamptz(6)
+  actionParams   Json?
+  actionParamsHash String?
+  consumedAt     DateTime? @db.Timestamptz(6)
+  expectedVersion Int @default(0)
+  createdAt      DateTime       @default(now()) @db.Timestamptz(6)
 
-  ticket         Ticket         @relation(fields: [ticketId], references: [id], onDelete: Cascade)
-  approver       User?          @relation("ApproverUser", fields: [approverId], references: [id])
+  ticket         Ticket         @relation(fields: [ticketId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  approver       User?          @relation("ApproverUser", fields: [approverId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  requester User @relation("ApprovalRequester", fields: [requestedById], references: [id], onDelete: NoAction)
+  executionAuthorization AutomationExecutionAuthorization?
+  autonomousAuthorization TerminalAutonomousAuthorization?
+  @@index([requiredRole, status])
+
 }
 
 model Notification {
-  id             String             @id @default(uuid())
+  job NotificationJob?
+  id             String             @id @default(dbgenerated("(uuid_generate_v4())::text"))
   ticketId       String?
   recipientId    String
   recipientEmail String
@@ -228,16 +290,19 @@ model Notification {
   body           String
   status         NotificationStatus @default(QUEUED)
   errorDetails   String?
-  readAt         DateTime?
-  sentAt         DateTime?
-  createdAt      DateTime           @default(now())
+  readAt         DateTime? @db.Timestamptz(6)
+  sentAt         DateTime? @db.Timestamptz(6)
+  createdAt      DateTime           @default(now()) @db.Timestamptz(6)
 
-  ticket         Ticket?            @relation(fields: [ticketId], references: [id], onDelete: SetNull)
-  recipient      User               @relation(fields: [recipientId], references: [id])
+  ticket         Ticket?            @relation(fields: [ticketId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  recipient      User               @relation(fields: [recipientId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([createdAt(sort: Desc), id(sort: Desc)])
+  @@index([recipientId, createdAt(sort: Desc), id(sort: Desc)])
 }
 
 model AIActionLog {
-  id                String   @id @default(uuid())
+  id                String   @id @default(dbgenerated("(uuid_generate_v4())::text"))
   ticketId          String
   provider          String
   modelName         String
@@ -250,13 +315,14 @@ model AIActionLog {
   dryRun            Boolean  @default(true)
   toolOutput        Json?
   escalatedToIT     Boolean  @default(false)
-  createdAt         DateTime @default(now())
+  createdAt         DateTime @default(now()) @db.Timestamptz(6)
 
-  ticket            Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  ticket            Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 }
 
 model AuditLog {
-  id          String   @id @default(uuid())
+  sbu SBU? @relation(fields: [sbuId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  id          String   @id @default(dbgenerated("(uuid_generate_v4())::text"))
   actorId     String?
   actorEmail  String?
   actorRole   String?
@@ -266,19 +332,375 @@ model AuditLog {
   resourceId  String?
   ipAddress   String?
   details     Json?
-  createdAt   DateTime @default(now())
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
 
-  actor       User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  actor       User?    @relation(fields: [actorId], references: [id], onDelete: SetNull, onUpdate: NoAction)
 }
 
 model KnowledgeArticle {
-  id          String   @id @default(uuid())
+  id          String   @id @default(dbgenerated("(uuid_generate_v4())::text"))
   slug        String   @unique
   title       String
   category    String
-  tags        String[]
+  tags        String[] @default([])
   content     String
   isApproved  Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+}
+
+model AuthSession {
+  authenticatedAt DateTime? @db.Timestamptz(6)
+  kind String?
+  issuer String?
+  subject String?
+  id String @id
+  userId String
+  expiresAt DateTime @db.Timestamptz(6)
+  user User @relation(fields: [userId], references: [id], onDelete: NoAction)
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model InboundMail {
+  id          String   @id
+  digest      String
+  payload     Json?
+  senderId    String?
+  senderSbuId String?
+  state       String   @default("PENDING")
+  attempts    Int      @default(0)
+  availableAt DateTime @default(now()) @db.Timestamptz(6)
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
+  ticketId    String?
+  reason      String?
+  threadKey   String?
+  ticket      Ticket?  @relation(fields: [ticketId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  @@index([threadKey])
+}
+
+model NotificationJob {
+  id String @id
+  notificationId String @unique
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  attempts Int @default(0)
+  maxAttempts Int @default(5)
+  availableAt DateTime @default(now()) @db.Timestamptz(6)
+  leaseUntil DateTime? @db.Timestamptz(6)
+  leaseToken String?
+  state String @default("QUEUED")
+  lastError String?
+  @@index([state, availableAt])
+  @@index([state, leaseUntil])
+}
+
+model TicketCounter {
+ id String @id
+ value Int
+}
+
+model AbuseBucket {
+  key       String   @id
+  hits      Int
+  expiresAt DateTime @db.Timestamptz(6)
+
+  @@index([expiresAt])
+}
+
+model OidcLoginFlow {
+  id             String   @id
+  state          String
+  nonce          String
+  verifier       String
+  expiresAt      DateTime @db.Timestamptz(6)
+  previousDigest String?
+
+  @@index([expiresAt])
+}
+
+model AbuseKey {
+  id String @id
+  secret String
+}
+
+model SlaPolicy {
+  id String @id @default(dbgenerated("(uuid_generate_v4())::text"))
+  name String
+  severity TicketSeverity
+  responseMinutes Int
+  resolutionMinutes Int
+  escalationRole RoleName @default(IT_ADMIN)
+  isActive Boolean @default(true)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  @@unique([severity, isActive], map: "SlaPolicy_severity_active_key")
+}
+
+model SlaJob {
+  id String @id @default(dbgenerated("(uuid_generate_v4())::text"))
+  ticketId String
+  breachType String
+  state String @default("QUEUED")
+  attempts Int @default(0)
+  availableAt DateTime @default(now()) @db.Timestamptz(6)
+  leaseUntil DateTime? @db.Timestamptz(6)
+  leaseToken String?
+  processedAt DateTime? @db.Timestamptz(6)
+  lastError String?
+
+  @@unique([ticketId, breachType], map: "SlaJob_ticket_breach_key")
+  @@index([state, availableAt], map: "SlaJob_state_available_idx")
+  @@index([ticketId], map: "SlaJob_ticketId_idx")
+}
+
+model TicketAttachment {
+  id String @id @default(dbgenerated("(uuid_generate_v4())::text"))
+  ticketId String
+  uploaderId String
+  fileName String
+  mimeType String
+  sizeBytes Int
+  contentBase64 String
+  sha256 String
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([ticketId, createdAt], map: "TicketAttachment_ticket_created_idx")
+}
+
+enum AutomationState {
+  AWAITING_APPROVAL
+  QUEUED
+  RUNNING
+  RETRY_PENDING
+  SUCCEEDED
+  FAILED
+  BLOCKED
+  CANCELLED
+  NEEDS_RECONCILIATION
+}
+
+model AutomationRun {
+  id String @id
+  ticketId String @unique
+  requesterId String
+  sbuId String
+  ticketVersion Int
+  runbookId String
+  runbookVersion String
+  fixtureId String
+  segmentId String
+  symptom String?
+  state AutomationState @default(QUEUED)
+  attempts Int @default(0)
+  leaseToken String?
+  leaseUntil DateTime? @db.Timestamptz(6)
+  availableAt DateTime @default(now()) @db.Timestamptz(6)
+  deadline DateTime @db.Timestamptz(6)
+  outcome String?
+  guidance String?
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  finishedAt DateTime? @db.Timestamptz(6)
+  ticket Ticket @relation(fields: [ticketId, requesterId, sbuId], references: [id, requesterId, sbuId], onDelete: NoAction, onUpdate: NoAction)
+  steps AutomationStepAttempt[]
+  decisions AutomationPolicyDecision[]
+  executionAuthorization AutomationExecutionAuthorization?
+
+  @@unique([ticketId, requesterId, sbuId])
+  @@index([fixtureId, state, availableAt, id])
+  @@index([fixtureId, state, leaseUntil, id])
+}
+
+model AutomationStepAttempt {
+  runId String
+  number Int
+  state String
+  outcome String?
+  evidence Json?
+  startedAt DateTime @default(now()) @db.Timestamptz(6)
+  finishedAt DateTime? @db.Timestamptz(6)
+  run AutomationRun @relation(fields: [runId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([runId, number])
+}
+
+model AutomationPolicyDecision {
+  id String @id
+  runId String
+  phase String
+  attempt Int?
+  allowed Boolean
+  reason String
+  policyVersion String
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  run AutomationRun @relation(fields: [runId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([runId, createdAt])
+}
+
+model AutomationExecutionAuthorization {
+  runId String @id
+  approvalId String @unique
+  digest String
+  targetRevision Int
+  executionKey String @unique
+  claimedAt DateTime? @db.Timestamptz(6)
+  claimToken String?
+  attempt Int?
+  receipt Json?
+  reconciliationAttempts Int @default(0)
+  disposition AutomationReconciliationDisposition?
+  run AutomationRun @relation(fields: [runId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  approval Approval @relation(fields: [approvalId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model AutomationReconciliationDisposition {
+  runId String @id
+  reviewerId String
+  decision String
+  reason String
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  authorization AutomationExecutionAuthorization @relation(fields: [runId], references: [runId], onDelete: NoAction, onUpdate: NoAction)
+  reviewer User @relation(fields: [reviewerId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model SyntheticMailboxSnapshot {
+  epoch String @id
+  generation Int
+  payload Json
+}
+
+model SyntheticMailboxWitness {
+  epoch String @id
+  generation Int
+  digest String
+}
+
+model ManagedDevice {
+  id               String    @id @default(dbgenerated("(uuid_generate_v4())::text"))
+  hostname         String
+  displayName      String
+  platform         String
+  osVersion        String
+  arch             String
+  sbuId            String
+  assignedUserId   String?
+  assetId          String?
+  status           String    @default("ONLINE")
+  capabilities     Json
+  agentVersion     String
+  credentialId        String    @unique
+  credentialHash      String
+  credentialExpiresAt DateTime? @db.Timestamptz(6)
+  signingKeyId        String
+  lastHeartbeatAt  DateTime? @db.Timestamptz(6)
+  lastIpAddress    String?
+  enrolledById     String
+  enrolledAt       DateTime  @default(now()) @db.Timestamptz(6)
+  revokedAt        DateTime? @db.Timestamptz(6)
+  revokedReason    String?
+  emergencyStopped Boolean   @default(false)
+  createdAt        DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+
+  executions       TerminalExecutionJob[]
+  @@index([sbuId, status])
+  @@index([assignedUserId])
+}
+
+model DeviceEnrollmentToken {
+  id                 String    @id @default(dbgenerated("(uuid_generate_v4())::text"))
+  tokenHash          String    @unique
+  expectedHostname   String
+  platform           String
+  sbuId              String
+  assignedUserId     String?
+  assetId            String?
+  issuedById         String
+  expiresAt          DateTime  @db.Timestamptz(6)
+  consumedAt         DateTime? @db.Timestamptz(6)
+  consumedByDeviceId String?
+  createdAt          DateTime  @default(now()) @db.Timestamptz(6)
+}
+
+model TerminalExecutionJob {
+  id                  String    @id @default(dbgenerated("(uuid_generate_v4())::text"))
+  idempotencyKey      String    @unique
+  ticketId            String?
+  deviceId            String
+  sbuId               String
+  requestedById       String
+  requestedByRole     RoleName
+  executionMode       String
+  commandId           String
+  commandVersion      String
+  commandName         String
+  riskLevel           String
+  parameters          Json
+  parametersHash      String
+  status              String    @default("QUEUED")
+  approvalId          String?   @unique
+  policyDecision      String
+  policyReason        String
+  attempts            Json      @default("[]")
+  verification        Json?
+  rollbackStatus      String    @default("NOT_APPLICABLE")
+  rollbackNotes       String?
+  exitCode            Int?
+  stdoutPreview       String    @default("")
+  stderrPreview       String    @default("")
+  durationMs          Int?
+  dispatchedEnvelope  Json?
+  cancelRequestedAt   DateTime? @db.Timestamptz(6)
+  cancelRequestedById String?
+  startedAt           DateTime? @db.Timestamptz(6)
+  finishedAt          DateTime? @db.Timestamptz(6)
+  createdAt           DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt           DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+
+  device              ManagedDevice @relation(fields: [deviceId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  @@index([deviceId, status, createdAt])
+  @@index([ticketId, createdAt])
+}
+
+model TerminalSystemPolicyState {
+  id                              String    @id @default("singleton")
+  emergencyStopActive             Boolean   @default(false)
+  emergencyStopActivatedAt        DateTime? @db.Timestamptz(6)
+  emergencyStopActivatedById      String?
+  emergencyStopReason             String?
+  maintenanceModeCEnabled         Boolean   @default(false)
+  aiAutoLowRiskEnabled            Boolean   @default(true)
+  aiAutoMediumRepairPolicyEnabled Boolean   @default(false)
+  maxConcurrentJobsPerDevice      Int       @default(1)
+  maxConcurrentJobsGlobal         Int       @default(8)
+  maxOutputBytes                  Int       @default(65536)
+  heartbeatStaleMs                Int       @default(45000)
+  updatedAt                       DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+}
+
+model TerminalAutonomousAuthorization {
+  id             String    @id
+  approvalId     String    @unique
+  ticketId       String
+  status         String
+  terms          Json
+  termsHash      String
+  generation     Int       @default(1)
+  usedExecutions Int       @default(0)
+  usedDryRuns    Int       @default(0)
+  reservedFiles  Int       @default(0)
+  reservedBytes  Int       @default(0)
+  reservations   Json      @default("[]")
+  requestedById  String
+  decidedById    String?
+  decidedAt      DateTime? @db.Timestamptz(6)
+  revokedAt      DateTime? @db.Timestamptz(6)
+  revokedById    String?
+  revokedReason  String?
+  createdAt      DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime  @default(now()) @db.Timestamptz(6)
+
+  approval       Approval  @relation(fields: [approvalId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  @@index([status])
 }

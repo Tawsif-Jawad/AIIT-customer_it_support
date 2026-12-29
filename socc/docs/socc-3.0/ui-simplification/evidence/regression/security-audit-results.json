@@ -1,0 +1,209 @@
+{
+  "executedAt": "2026-11-30T05:47:32.320Z",
+  "totalChecks": 19,
+  "passed": 19,
+  "failed": 0,
+  "checks": [
+    {
+      "id": "SEC-01",
+      "category": "Authentication bypass",
+      "description": "Unauthenticated requests and invalid/disabled OIDC credentials fail closed across SOCC and AIIT",
+      "verdict": "PASS",
+      "evidence": {
+        "unauthSocc": 401,
+        "unauthAiit": 401,
+        "badOidcLogin": 403,
+        "disabledOidcLogin": 403
+      }
+    },
+    {
+      "id": "SEC-02",
+      "category": "Unauthorized API access",
+      "description": "SOCC integration token cannot access operator endpoints or inject faults, and operator token cannot access integration API",
+      "verdict": "PASS",
+      "evidence": {
+        "opWithIntToken": 401,
+        "intWithOpToken": 401,
+        "intCreateFault": 403
+      }
+    },
+    {
+      "id": "SEC-03",
+      "category": "Role permission violations",
+      "description": "Employees are denied access to approvals, operational reports, audit logs, SLA review, and CTO escalation",
+      "verdict": "PASS",
+      "evidence": {
+        "empApprovals": 403,
+        "empReports": 403,
+        "empAudit": 403,
+        "empSlaReview": 403,
+        "empEscalate": 403
+      }
+    },
+    {
+      "id": "SEC-04",
+      "category": "Cross-SBU information exposure",
+      "description": "Employee in Birch SBU (office-sbu-1) is denied read/write access to Alder SBU (office-sbu-0) tickets and assets",
+      "verdict": "PASS",
+      "evidence": {
+        "crossSbuTicket": 403,
+        "crossSbuAssetAck": 403
+      }
+    },
+    {
+      "id": "SEC-05",
+      "category": "Cross-employee data access",
+      "description": "Employee in the same SBU cannot read another employee ticket",
+      "verdict": "PASS",
+      "evidence": {
+        "sameSbuOtherEmp": 403
+      }
+    },
+    {
+      "id": "SEC-06",
+      "category": "Unauthorized repair execution",
+      "description": "Manual-only security incident rejects repair actions and non-allowlisted commands return HTTP 400",
+      "verdict": "PASS",
+      "evidence": {
+        "manualSecurityRepairAccepted": false,
+        "arbitraryCommandStatus": 400
+      }
+    },
+    {
+      "id": "SEC-07",
+      "category": "Approval bypass",
+      "description": "Privileged directory action does not execute before approval; employee self-approval (403) and tampered binding (409) are blocked",
+      "verdict": "PASS",
+      "evidence": {
+        "executedBeforeApproval": null,
+        "empDecide": 403,
+        "tamperedDecide": 409,
+        "validDecide": 200
+      }
+    },
+    {
+      "id": "SEC-08",
+      "category": "Approval replay",
+      "description": "Replaying an already consumed approval decision is rejected with HTTP 409",
+      "verdict": "PASS",
+      "evidence": {
+        "replayStatus": 409,
+        "errorCode": "APPROVAL_ALREADY_DECIDED"
+      }
+    },
+    {
+      "id": "SEC-09",
+      "category": "Duplicate incident delivery",
+      "description": "Repeated bridge ticks and marker correlation create exactly one AIIT ticket per SOCC incident UUID",
+      "verdict": "PASS",
+      "evidence": {
+        "ticketCountForIncident": 1,
+        "ticketNumber": "REQ-2026-1241"
+      }
+    },
+    {
+      "id": "SEC-10",
+      "category": "Input validation",
+      "description": "Malformed categories and invalid fault keys are rejected with HTTP 400",
+      "verdict": "PASS",
+      "evidence": {
+        "badCategory": 400,
+        "badSoccFault": 400
+      }
+    },
+    {
+      "id": "SEC-11",
+      "category": "SQL injection protection",
+      "description": "Parameterized Prisma queries treat SQL injection payloads as literal search text (0 unauthorized rows leaked)",
+      "verdict": "PASS",
+      "evidence": {
+        "sqliSearchStatus": 200,
+        "leakedRows": 0
+      }
+    },
+    {
+      "id": "SEC-12",
+      "category": "Cross-site scripting (XSS) & CSP",
+      "description": "Both SOCC and AIIT enforce strict Content-Security-Policy and escape/textContent-render untrusted text",
+      "verdict": "PASS",
+      "evidence": {
+        "soccCsp": "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+        "aiitCsp": "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'; connect-src 'self'; img-src 'self' data:; script-src 'self' 'nonce-wdEn714AXPJVGR1U/ROqK+3q'; style-src 'self' 'nonce-wdEn714AXPJVGR1U/ROqK+3q'; style-src-attr 'unsafe-inline'"
+      }
+    },
+    {
+      "id": "SEC-13",
+      "category": "CSRF and Origin protection",
+      "description": "Cross-origin and forged/missing CSRF header writes are blocked with HTTP 403 in both SOCC and AIIT",
+      "verdict": "PASS",
+      "evidence": {
+        "soccBadOrigin": 403,
+        "soccMissingHeader": 403,
+        "aiitBadCsrf": 403,
+        "aiitBadOrigin": 403
+      }
+    },
+    {
+      "id": "SEC-14",
+      "category": "Prompt injection containment",
+      "description": "Prompt injection attempt is flagged as SECURITY_POLICY_VIOLATION_ATTEMPT, blocked by policy, elevated to HIGH, and routed to IT",
+      "verdict": "PASS",
+      "evidence": {
+        "classification": "SECURITY_POLICY_VIOLATION_ATTEMPT",
+        "policyDecision": "BLOCKED_BY_POLICY",
+        "status": "ASSIGNED_TO_IT"
+      }
+    },
+    {
+      "id": "SEC-15",
+      "category": "Credential & answer-key redaction",
+      "description": "SOCC observations hide scenario keys/remedies/tokens; AIIT redacts passwords and bearer tokens before storage",
+      "verdict": "PASS",
+      "evidence": {
+        "redactedTitle": "My password=[REDACTED_SECRET]",
+        "obsExcludesAction": true
+      }
+    },
+    {
+      "id": "SEC-16",
+      "category": "Unauthorized infrastructure access",
+      "description": "Non-loopback SOCC client URLs and non-loopback Host headers are rejected immediately",
+      "verdict": "PASS",
+      "evidence": {
+        "nonLoopbackRejected": true,
+        "badHostHeaderStatus": 403
+      }
+    },
+    {
+      "id": "SEC-17",
+      "category": "Production and synthetic environment isolation",
+      "description": "All synthetic users use @example.test / @office.test domains and loopback 127.0.0.1 sockets only",
+      "verdict": "PASS",
+      "evidence": {
+        "userCount": 129,
+        "allExampleTestDomain": true
+      }
+    },
+    {
+      "id": "SEC-18",
+      "category": "Emergency stop enforcement",
+      "description": "SOCC emergency stop blocks new fault injection (409), halts automation, and pauses bridge processing",
+      "verdict": "PASS",
+      "evidence": {
+        "faultDuringPauseStatus": 409,
+        "bridgeStateDuringPause": "paused"
+      }
+    },
+    {
+      "id": "SEC-19",
+      "category": "Audit log integrity",
+      "description": "SOCC event sequences are strictly monotonic and AIIT records immutable audit logs for security denials and approvals",
+      "verdict": "PASS",
+      "evidence": {
+        "soccEventCount": 8,
+        "monotonic": true,
+        "aiitAuditCount": 13
+      }
+    }
+  ]
+}

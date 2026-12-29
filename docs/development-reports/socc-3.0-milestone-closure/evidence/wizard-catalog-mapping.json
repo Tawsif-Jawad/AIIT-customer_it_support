@@ -1,0 +1,29 @@
+{
+  "at": "2026-11-30T11:42:06.308Z",
+  "verdict": "PASS",
+  "passedCount": 21,
+  "totalCount": 21,
+  "rows": [
+    { "plainName": "Cannot receive emails", "scope": "person", "faultId": "FAULT-MAIL-INCOMING-001", "target": "employee-001", "injected": "ACTIVE", "restored": "RESOLVED", "ms": 2151, "verdict": "PASS" },
+    { "plainName": "Cannot send emails", "scope": "person", "faultId": "FAULT-MAIL-OUTGOING-002", "target": "employee-001", "injected": "ACTIVE", "restored": "RESOLVED", "ms": 1784, "verdict": "PASS" },
+    { "plainName": "Cannot sign in to email", "scope": "person", "faultId": "FAULT-MAIL-AUTH-004", "target": "employee-001", "injected": "ACTIVE", "restored": "RESOLVED", "ms": 1976, "verdict": "PASS" },
+    { "plainName": "Email service is unavailable", "scope": "office", "faultId": "FAULT-MAIL-SERVER-003", "target": "office-mail", "injected": "ACTIVE", "restored": "RESOLVED", "ms": 1408, "verdict": "PASS" },
+    { "plainName": "Email settings are incorrect", "scope": "vm", "faultId": "FAULT-MAIL-CLIENT-CFG-005", "target": "employee-001", "injected": "ACTIVE", "restored": "RESOLVED", "ms": 6951, "verdict": "PASS" },
+    { "plainName": "Outlook profile is damaged (Windows only)", "scope": "unsupported", "faultId": "FAULT-WIN-OUTLOOK-001", "target": "windows-workstation-01", "injected": "UNSUPPORTED", "restored": null, "ms": 30, "verdict": "PASS" },
+    { "plainName": "Network connection is not working", "scope": "person", "faultId": "FAULT-NET-DISCONNECT-003", "target": "employee-001", "injected": "ACTIVE", "restored": "RESOLVED", "ms": 5788, "verdict": "PASS" },
+    { "plainName": "Network is slow", "scope": "person-or-unit", "faultId": "FAULT-NET-LATENCY-004", "target": "employee-001", "injected": "ACTIVE", "restored": "RESOLVED", "ms": 5997, "verdict": "PASS" },
+    { "plainName": "Websites and office services are not opening", "scope": "person", "faultId": "FAULT-NET-DNS-DEV-001", "target": "employee-001", "injected": "ACTIVE", "restored": "RESOLVED", "ms": 8248, "verdict": "PASS" },
+    { "plainName": "Websites are not opening for a whole business unit", "scope": "unit", "faultId": "FAULT-NET-DNS-DEPT-002", "target": "sbu-1", "injected": "ACTIVE", "restored": "RESOLVED", "ms": 3785, "verdict": "PASS" },
+    { "plainName": "Connection is unstable", "scope": "person", "faultId": "FAULT-NET-PKTLOSS-005", "target": "employee-001", "injected": "ACTIVE", "restored": "RESOLVED", "ms": 8384, "verdict": "PASS" },
+    { "plainName": "The office website cannot be reached", "scope": "person", "faultId": "FAULT-NET-SVC-UNREACH-006", "target": "employee-001", "injected": "ACTIVE", "restored": "RESOLVED", "ms": 1984, "verdict": "PASS" },
+    { "plainName": "Shared files and sign-in server cannot be reached", "scope": "person", "faultId": "FAULT-NET-FW-RESTRICT-007", "target": "employee-001", "injected": "ACTIVE", "restored": "RESOLVED", "ms": 2488, "verdict": "PASS" },
+    { "plainName": "Computer is slow", "scope": "vm", "faultId": "FAULT-ENDP-CPU-001", "target": "employee-001", "injected": "ACTIVE", "restored": "RESOLVED", "ms": 1903, "verdict": "PASS" },
+    { "plainName": "Computer memory is low", "scope": "vm", "faultId": "FAULT-ENDP-MEM-002", "target": "employee-001", "injected": "ACTIVE", "restored": "RESOLVED", "ms": 1588, "verdict": "PASS" },
+    { "plainName": "Storage is full", "scope": "vm", "faultId": "FAULT-ENDP-DISK-004", "target": "employee-001", "injected": "ACTIVE", "restored": "RESOLVED", "ms": 1512, "verdict": "PASS" },
+    { "plainName": "An application is not working", "scope": "vm", "faultId": "FAULT-ENDP-APP-003", "target": "employee-001", "injected": "ACTIVE", "restored": "RESOLVED", "ms": 1641, "verdict": "PASS" },
+    { "plainName": "Account is locked", "scope": "person", "faultId": "FAULT-SVC-ACCT-LOCK-004", "target": "employee-003", "injected": "ACTIVE", "restored": "RESOLVED", "ms": 2617, "verdict": "PASS" },
+    { "plainName": "Access to the shared folder is denied", "scope": "person", "faultId": "FAULT-SVC-SHARE-PERM-002", "target": "employee-001", "injected": "ACTIVE", "restored": "RESOLVED", "ms": 2726, "verdict": "PASS" },
+    { "plainName": "Shared files are unavailable", "scope": "office", "faultId": "FAULT-SVC-FILESERVER-001", "target": "office-files", "injected": "ACTIVE", "restored": "RESOLVED", "ms": 2100, "verdict": "PASS" },
+    { "plainName": "Office website is unavailable", "scope": "office", "faultId": "FAULT-SVC-WEB-003", "target": "office-http", "injected": "ACTIVE", "restored": "RESOLVED", "ms": 6917, "verdict": "PASS" }
+  ]
+}

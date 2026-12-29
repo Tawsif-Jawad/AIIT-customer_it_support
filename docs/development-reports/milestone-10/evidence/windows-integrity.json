@@ -1,0 +1,11 @@
+{
+  "nodeMajor": 26,
+  "signing": "unsigned-source-pilot",
+  "sourceCommit": "d48bd1070f78998dcd97d2e482e13974f0fdc6b7",
+  "windowsArchitectures": [
+    "x64",
+    "arm64"
+  ],
+  "verifiedFiles": 32,
+  "archiveSha256": "ba7665dc15ae22f0e5ace1bb32d1e1e8e6ed1ee43e0e21a29772b5343054f2b9"
+}

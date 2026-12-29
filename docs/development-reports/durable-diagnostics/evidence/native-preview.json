@@ -1,0 +1,16 @@
+{
+  "jobs": [
+    {
+      "state": "FAILED",
+      "attempts": 3,
+      "ticketStatus": "ASSIGNED_TO_IT"
+    }
+  ],
+  "approvalAssistedRerun": "UNVERIFIED",
+  "faultStates": [
+    {
+      "state": "RESOLVED",
+      "attribution": "SOCC_OPERATOR_RECOVERY"
+    }
+  ]
+}

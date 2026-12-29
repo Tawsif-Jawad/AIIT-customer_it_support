@@ -1,0 +1,47 @@
+Source: 39d1727c2d318d51d60f64467597aeec2951f6c8
+Environment: clean Git archive, Node 26.8.1, pnpm 9.15.0, PostgreSQL 18.6, Chromium, LC_ALL=C.
+Offline frozen install, Prisma generation, TypeScript build, module verification and targeted ESLint: passed.
+
+Production and recovery cases from the full Node/PostgreSQL run
+✔ PostgreSQL migrations preserve IDs, match Prisma, import idempotently and roll back conflicts (10976.182625ms)
+✔ production web requires configured TLS ingress and the TLS edge owns HSTS (71.888166ms)
+✔ single-host production profile uses strict database TLS, OIDC and proxy hops (18987.591042ms)
+ℹ PRODUCTION_PROFILE_RECOVERY dumpAndCatalogMs=252 separateRestoreMs=104 nineTableDigestsMatched=true
+ℹ PRODUCTION_PROFILE_ROTATION oldCredentialRejected=true renewedLeafAndKey=true servicesRestarted=true elapsedMs=1478
+✔ production rejects construction of the JSON API before seeding or opening a store (2.525167ms)
+
+Default Chromium
+  1 skipped
+  16 passed (19.8s)
+
+PostgreSQL Chromium
+  30 passed (1.5m)
+
+Exact-candidate technical rehearsal
+Started 2026-12-03 10:05:16 +06
+  5 passed (25.8s)
+✔ employee ticket and IT diagnostics: Cannot sign in to a corporate app (80.195917ms)
+✔ employee ticket and IT diagnostics: Internet connectivity keeps failing (60.957125ms)
+✔ employee ticket and IT diagnostics: Computer is slow and freezes (50.452375ms)
+✔ employee ticket and IT diagnostics: Printer spooler service has stopped (43.208459ms)
+✔ employee ticket and IT diagnostics: Application crashes repeatedly (40.572959ms)
+ℹ tests 6
+ℹ pass 6
+ℹ fail 0
+Finished 2026-12-03 10:06:03 +06
+real 46.97
+
+Windows source bundle: 32/32 file hashes and archive coverage verified. Outer SHA-256 ba7665dc15ae22f0e5ace1bb32d1e1e8e6ed1ee43e0e21a29772b5343054f2b9.
+
+Final shared read-only probes
+13961/api/ready 200
+13962/app 200
+7070/health 200
+
+Full Node/PostgreSQL release run
+ℹ tests 451
+ℹ pass 451
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ duration_ms 150646.164208

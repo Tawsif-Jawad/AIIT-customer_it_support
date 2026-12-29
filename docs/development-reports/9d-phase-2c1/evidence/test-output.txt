@@ -1,0 +1,62 @@
+✔ storage health confirms sustained pressure, emits one portal notice, and recovers with hysteresis (6.634708ms)
+✔ storage health ignores stale, malformed, duplicate and oversized-rate samples and resets a broken window (0.2225ms)
+✔ employee and organization assignment, platform and emergency stop fence health state and notices (0.237208ms)
+✔ agent honors opt-in cadence and sends no repeated sample inside the health window (0.656042ms)
+✔ OIDC code PKCE nonce and trusted JWKS establish an opaque session without upstream tokens (140.549917ms)
+✔ OIDC rejects wrong-issuer without establishing a session or success audit (113.199167ms)
+✔ OIDC rejects wrong-audience without establishing a session or success audit (115.642084ms)
+✔ OIDC rejects wrong-nonce without establishing a session or success audit (103.140125ms)
+✔ OIDC rejects bad-signature without establishing a session or success audit (104.029084ms)
+✔ OIDC rejects wrong-alg without establishing a session or success audit (50.017416ms)
+✔ OIDC rejects expired without establishing a session or success audit (116.518959ms)
+✔ OIDC rejects future-nbf without establishing a session or success audit (96.987458ms)
+✔ OIDC rejects future-iat without establishing a session or success audit (168.853291ms)
+✔ OIDC rejects no-id-token without establishing a session or success audit (70.043ms)
+✔ OIDC fails closed for bad-discovery with no development fallback (219.903167ms)
+✔ OIDC fails closed for unsafe-endpoint with no development fallback (274.025167ms)
+✔ OIDC fails closed for unavailable with no development fallback (85.0915ms)
+✔ OIDC callback is bound to browser cookie, state, PKCE, one-time consumption and expiry (109.570291ms)
+✔ OIDC refuses unknown disabled service and conflicting identity associations without email provisioning (105.349208ms)
+✔ OIDC sessions persist across API reload, expire, revoke and immediately observe role/SBU changes (175.338458ms)
+✔ OIDC rotating login prevents fixation, allows independent sessions, and rejects modified cookies (118.479834ms)
+✔ OIDC production requires HTTPS, complete configuration and secure cookies (0.334708ms)
+✔ OIDC requester scope and trusted application role/SBU defeat body and issuer role escalation (188.217791ms)
+✔ OIDC preserves organization IT grant and CTO-only review; disabled or rebound identity loses access (121.761917ms)
+✔ OIDC callback persistence failure never releases a cookie or partial success audit (93.385ms)
+✔ OIDC discovery refuses redirects before contacting the loopback trap (72.21525ms)
+✔ OIDC loopback discovery fails closed with Node environment-proxy opt-in (98.414083ms)
+✔ cookie writes reject missing/foreign Origin; same-origin logout revokes cookie and bearer (39.713667ms)
+✔ expired signed tokens and expired stored sessions fail closed across restart (30.165291ms)
+✔ role revocation and service conversion apply to existing sessions immediately (32.976042ms)
+✔ customer ownership and employee asset SBU boundaries do not change global IT grant (28.737458ms)
+✔ all role/state pairs obey requester, CTO-review, closure and service boundaries (0.768458ms)
+✔ JSON arrays/null and oversized bodies fail without changing ticket state (13.226583ms)
+✔ two sealed observations correlate storage pressure and select an exact non-executable candidate (4.877667ms)
+✔ candidate selection fails closed while the approved runbook is disabled (0.325459ms)
+✔ storage advisory abstains on healthy, missing, stale, conflicting, wrong-device and unsupported evidence (0.583958ms)
+✔ tampering, untrusted output and employee instructions cannot create a recommendation (0.384917ms)
+✔ read-only scope adapter reads the actual filesystem and refuses a symlink or absent scope (1.16925ms)
+✔ advisory API requires IT role and duplicate requests with autoExecute still create no terminal jobs (131.998917ms)
+ℹ tests 39
+ℹ suites 0
+ℹ pass 39
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3707.161083
+✔ Command Registry & Parameter Validation: rejects unregistered commands, shell injection, path traversal, and non-allowlisted hosts (2.44925ms)
+✔ Sanitization & Prompt-Injection Defense: strips ANSI OSC/CSI escape sequences, redacts secrets, and frames untrusted terminal output (0.825584ms)
+✔ Scenario 4 & Security: Unauthorized Employee/Customer terminal access, token reuse, spoofing, and cross-device access are denied and audited (134.340209ms)
+✔ Scenario 5 & Live SSE Streaming: IT Admin executes genuine local OS diagnostics, streams output over SSE, and records audit trail (165.110333ms)
+✔ enrollment rechecks business-unit scope and fences duplicate tokens for one hostname (33.351292ms)
+✔ Phase 5 HTTPS/TLS & mTLS Agent Security: verifies server CA, rejects wrong CA & wrong SAN hostname, enforces mTLS client certs, expires credentials, and survives connection drops (212.286875ms)
+✔ Phase 6 Adversarial AI Verification: blocks prompt injection in tickets & output, prevents cross-user device selection, blocks repair approval bypass, and prevents premature closure (57.973542ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 917.997667

@@ -1,0 +1,26 @@
+Tested PR #20 head: a0fb72772af308dbbd3696936d148c32cbcebcc3
+Frozen offline install, Prisma generation, build and module verification passed.
+✔ single-host production profile uses strict database TLS, OIDC and proxy hops (19417.294584ms)
+ℹ PRODUCTION_PROFILE_RECOVERY dumpAndCatalogMs=303 separateRestoreMs=109 nineTableDigestsMatched=true
+ℹ PRODUCTION_PROFILE_ROTATION oldCredentialRejected=true renewedLeafAndKey=true servicesRestarted=true elapsedMs=1466
+ℹ tests 451
+ℹ pass 451
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ duration_ms 177960.051292
+
+Default Chromium
+  1 skipped
+  16 passed (29.6s)
+
+PostgreSQL Chromium
+  30 passed (2.1m)
+
+GitHub synthetic enterprise 47045258819: Keycloak smoke and Samba LDAPS passed; Bookworm and selected-image security gates failed.
+
+GitHub Day 2 verification 47045258644: database, tests and browser passed; quality failed at pnpm audit --audit-level=moderate.
+
+PR #19 merge-preview tree 2222affa3c8a968bdf2acf3f8cec9935a5db6e2c: roadmap conflict only; install/build and 5 ingress/production checks passed in a disposable source export.
+PR #19 preview Chromium OIDC: 6 passed, 0 failed, 0 skipped.
+Hosted dependency audit: 4 vulnerabilities (2 moderate, 1 high, 1 critical). Separate remediation assigned to Claude.

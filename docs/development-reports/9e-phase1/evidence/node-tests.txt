@@ -1,0 +1,61 @@
+✔ storage health confirms sustained pressure, emits one portal notice, and recovers with hysteresis (6.844209ms)
+✔ storage health ignores stale, malformed, duplicate and oversized-rate samples and resets a broken window (0.257084ms)
+✔ employee and organization assignment, platform and emergency stop fence health state and notices (0.293792ms)
+✔ agent honors opt-in cadence and sends no repeated sample inside the health window (0.722167ms)
+✔ review pack covers both datasets in both modes with no labels or policy context in payloads (10.458833ms)
+✔ plan verification fails closed on scope, expiry, token, request, credit or spend limits (6.082417ms)
+✔ free authorization binds exactly six attempts and requires zero spend and project verification (5.161042ms)
+✔ comparative Free Tier approval binds the exact 18-case cohort, 36 attempts and 30-second deadline (5.047416ms)
+✔ reasoning pack preserves frozen experiments and binds a twelve-request Flash-Lite-only authorization (11.1225ms)
+✔ Gemini daily quota resets at Pacific midnight, including daylight-saving changes (1.821042ms)
+✔ Gemini transport pins destination, counts reasoning, validates structured output and fails closed (10.814917ms)
+✔ provider diagnostics are bounded and redact error bodies, correlation headers and unrelated headers (1.451792ms)
+✔ network diagnostics expose allowlisted codes and distinguish invalid JSON from schema-invalid model output (0.22375ms)
+✔ A/B/C compatibility pack isolates prompt and schema and stays within the three-request approval (13.821334ms)
+✔ transport handles timeout and explicit cancellation without retry (5.947584ms)
+✔ single-variable reasoning pack uses original wire schema and binds versioned continuation policy (12.027333ms)
+✔ versioned continuation policy continues on HTTP 200 local validation failures and timeouts while halting on security, billing, quota and transport errors (1.102542ms)
+✔ evidence payload is minimized and deterministic policy binds the candidate and references (2.569083ms)
+✔ Gemini evidence transport uses strict schema, refusal and quota fallback with no retries (11.948666ms)
+✔ Windows fixed-volume adapter has no caller parameters and rejects invalid native-shaped output (0.293083ms)
+✔ authenticated intake commits a diagnostic intent and a restarted worker fences a stale claim (3056.1785ms)
+✔ queues one step at a time, correlates sealed evidence and routes one restricted candidate (8.409334ms)
+✔ the generic terminal route cannot queue or dispatch a repair restricted by an open HIGH-severity incident (1.122291ms)
+✔ requires organization opt-in, assignment, scoped capability and existing terminal policy (0.179667ms)
+✔ rejects a corrupted signature and routes insufficient evidence once (0.3035ms)
+✔ retries failed or interrupted diagnostics once with cooldown and never loops (7.208333ms)
+✔ offline investigations expire durably and retain an unassigned unit queue fallback (0.484167ms)
+✔ recovery cancels pending diagnostics and an eligible same-unit CTO covers absent IT (0.643542ms)
+✔ an uncompleted claim times out and stays bounded before retry (1.095958ms)
+✔ claim rechecks active organization policy and exact incident job association (0.2755ms)
+✔ without scoped activation no runbook is recommended and the confirmed diagnosis still routes to IT (0.687125ms)
+✔ Windows investigation confirms one signed fixed-volume reading, routes to IT, and offers no repair (0.293791ms)
+✔ cookie writes reject missing/foreign Origin; same-origin logout revokes cookie and bearer (57.535042ms)
+✔ expired signed tokens and expired stored sessions fail closed across restart (22.106875ms)
+✔ role revocation and service conversion apply to existing sessions immediately (28.819833ms)
+✔ customer ownership and employee asset SBU boundaries do not change global IT grant (35.497417ms)
+✔ all role/state pairs obey requester, CTO-review, closure and service boundaries (0.401458ms)
+✔ JSON arrays/null and oversized bodies fail without changing ticket state (18.182ms)
+ℹ tests 38
+ℹ suites 0
+ℹ pass 38
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4402.790125
+✔ Command Registry & Parameter Validation: rejects unregistered commands, shell injection, path traversal, and non-allowlisted hosts (1.68675ms)
+✔ Sanitization & Prompt-Injection Defense: strips ANSI OSC/CSI escape sequences, redacts secrets, and frames untrusted terminal output (1.049709ms)
+✔ Scenario 4 & Security: Unauthorized Employee/Customer terminal access, token reuse, spoofing, and cross-device access are denied and audited (135.09425ms)
+✔ Scenario 5 & Live SSE Streaming: IT Admin executes genuine local OS diagnostics, streams output over SSE, and records audit trail (152.138083ms)
+✔ enrollment rechecks business-unit scope and fences duplicate tokens for one hostname (34.986125ms)
+✔ Phase 5 HTTPS/TLS & mTLS Agent Security: verifies server CA, rejects wrong CA & wrong SAN hostname, enforces mTLS client certs, expires credentials, and survives connection drops (307.607792ms)
+✔ Phase 6 Adversarial AI Verification: blocks prompt injection in tickets & output, prevents cross-user device selection, blocks repair approval bypass, and prevents premature closure (89.247583ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1041.532625

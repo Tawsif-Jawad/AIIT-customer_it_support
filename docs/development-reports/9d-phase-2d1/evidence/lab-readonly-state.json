@@ -1,0 +1,42 @@
+{
+ "observedAt": "2026-12-02T08:16:55.227Z",
+ "method": "read-only GET requests to the isolated lab instance on 127.0.0.1:13964",
+ "devices": [
+  {
+   "status": "ACTIONABLE",
+   "incident": {
+    "id": "88d59ce7-7a93-4b11-9b83-23747cfd6f9c",
+    "openedAt": "2026-12-02T07:33:35.947Z",
+    "recoveredAt": null,
+    "investigation": "IT_REQUIRED",
+    "candidate": {
+     "version": "1.0.0",
+     "runbookId": "repair.system.cleanup_approved_temp",
+     "eligibility": "POLICY_RESTRICTED"
+    },
+    "findings": [
+     {
+      "mount": "/var/lib/aiit-agent/tmp",
+      "usedPercent": 100
+     }
+    ],
+    "routing": "IT_ADMIN",
+    "acknowledgedAt": "2026-12-02T07:33:59.821Z"
+   }
+  }
+ ],
+ "repairJobs": [],
+ "terminalApprovals": 0,
+ "diagnosticJobs": [
+  {
+   "commandId": "diag.system.approved_cache_capacity",
+   "status": "SUCCEEDED",
+   "finishedAt": "2026-12-02T07:33:37.993Z"
+  },
+  {
+   "commandId": "diag.system.disk_storage",
+   "status": "SUCCEEDED",
+   "finishedAt": "2026-12-02T07:33:36.178Z"
+  }
+ ]
+}

@@ -1,0 +1,7 @@
+# Stage 3B security review
+
+- Only the isolated harness supplies the printer observation capability. The worker derives a target from the authorized ticket and fixture. The adapter independently validates fixture, segment, SBU and printer ID. The scope does not use printer addresses, device enumeration, or caller-provided endpoints.
+- The deterministic registry gates category and tool selection. Existing high/critical and suspicious-input checks run before printer admission. The printer policy also requires an active employee with a matching SBU and an allowed symptom when the worker dispatches and commits. Configuration and administration requests remain human IT work.
+- Output is a bounded status envelope. Revision, time, scope and supported state combinations are checked before evidence is accepted. Portal text is escaped or rendered as text. The existing scoped API returns no lease credentials.
+- The database continues to enforce the unique per-ticket run, scoped ticket binding and fenced completion. Tests exercised cross-SBU denials, invalid targets and tool requests, version mismatch, identity revocation, injected input, rollback, interruptions and duplicate completion.
+- The adapter reads in-memory harness state. It contains no print transport, printer administration, network discovery or external lookup. Fault injection remains in the fixture harness. The existing Day 14 entry gate, AIIT-SYNTH-EXC-001 and the office isolation policy remain in force.

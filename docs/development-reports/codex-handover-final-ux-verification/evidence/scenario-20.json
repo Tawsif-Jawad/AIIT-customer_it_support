@@ -1,0 +1,54 @@
+{
+  "incidentId": "a60afbcc-fe2f-47c9-a673-5ce8014d5bfd",
+  "row": {
+    "incidentId": "a60afbcc-fe2f-47c9-a673-5ce8014d5bfd",
+    "category": "Network",
+    "symptom": "Website names fail to resolve",
+    "mapping": "network",
+    "diagnosis": "NETWORK_DNS_RESOLUTION_FAILURE",
+    "executionPolicy": "AUTO_LOW_RISK",
+    "proposedAction": "restart-dns",
+    "executedAction": "restart-dns",
+    "actionAccepted": true,
+    "diagnostics": {
+      "observedSignal": "DNS lookup fails",
+      "target": "dns-server",
+      "impact": "office",
+      "probes": {
+        "dns": false,
+        "smtp": true
+      }
+    },
+    "ticketId": "ticket-dc18cfbf-f0bc-4143-bc11-784e6a822c6b",
+    "ticketNumber": "REQ-2026-1001",
+    "ticketStatus": "AI_HANDLING",
+    "verification": true,
+    "initialProposalUnverified": false,
+    "acknowledged": true,
+    "evidence": "loopback-protocol",
+    "lastChecked": "2026-11-25T06:07:20.962Z",
+    "outcome": "service-restored; ticket confirmation separate"
+  },
+  "dnsBefore": true,
+  "dnsDuring": false,
+  "dnsAfter": true,
+  "rejectedWrongAction": true,
+  "persistence": {
+    "verifiedRecoveryComments": 1,
+    "fixtureNotificationsSent": 2,
+    "ticketCreationAudit": true,
+    "statusBeforeITFollowup": "ASSIGNED_TO_IT",
+    "hasAutomaticRecoveryNotification": false
+  },
+  "authorizedFollowup": {
+    "initialStatus": "ASSIGNED_TO_IT",
+    "itStatus": "RESOLVED_PENDING_CONFIRMATION",
+    "employeeStatus": "CLOSED",
+    "employeeResolutionNotification": true,
+    "employeeClosureNotification": true,
+    "bridgeOutcome": "verified-closed",
+    "resolutionNoticeTransportStatus": "SENT",
+    "closureNoticeTransportStatus": "SENT",
+    "persistedStatusTransitionAudits": 3
+  }
+}

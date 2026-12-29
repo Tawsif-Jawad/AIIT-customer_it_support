@@ -1,0 +1,7 @@
+# Owner decisions required
+
+1. **Identity** — Confirm whether one trusted Keycloak issuer remains the contract. Multi-issuer support requires a reviewed binding migration, provisioning/linking and session-revocation policy. Current P2002 behavior is consistent with the Day 4 single-issuer scope.
+2. **Privacy** — Specify what to retain in operational ticket text, titles, category fields, notification bodies and audit metadata. Define the canonical redaction boundary and downstream policy. Decide how existing historical records are treated.
+3. **Retention and erasure** — Approve disablement, archival, deletion/anonymization, audit actor treatment and retention windows before changing FK behavior. Specify legal/operational constraints and service/migration privileges.
+4. **Workflow** — Confirm category minimum severity, decision gates for real execution, authorized approver and immutable parameter binding. Decide which active CTO receives escalation, how multiple recipients are handled, and whether missing recipients should block escalation or create a visible failed-routing alert.
+5. **Migration and deployment** — Authorize nonproduction end-to-end integration and production cutover separately. Approve trusted ingress, TLS, Keycloak topology and certificates, backup verification, write freeze, rollback authority, independent reviewers, and resolution of GitHub billing. Real AD/mail/AI integrations need their own operational authorization.

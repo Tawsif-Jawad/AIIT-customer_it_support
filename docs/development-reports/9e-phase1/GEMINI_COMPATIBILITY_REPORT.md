@@ -1,0 +1,9 @@
+# Gemini compatibility
+
+The archived Flash-Lite response for heldout-05 returned HTTP 200 and valid wire JSON. AIIT then rejected the combination of category email-provisioning and runbook synthetic.mailbox.provision with RUNBOOK_CATEGORY_MISMATCH. This was a semantic mismatch caught by local validation. The independent historical HTTP 503 failures were provider availability events. The current phase sent no live requests.
+
+The new offline evidence advisory accepts a normalized problem class, platform, up to eight allowlisted observation codes and a prevalidated runbook reference. Its request contains no free text, identities, terminal output or paths. The model returns a cause, confidence, evidence IDs and a candidate alias. The backend rejects unknown references, duplicate references, contradictory evidence, insufficient evidence, unauthorized aliases and unexpected properties. It builds the employee explanation locally. Approval and recovery remain controlled by the integrated terminal policies. The advisory is an offline integration seam. The operational planner remains deterministic and does not call Gemini.
+
+The existing transport is reused for fixed host and model, redirects denied, bounded response and requests, usage metadata, deadline, refusal and error handling. The tie between the transport and local schema is configurable per advisory. Defaults preserve the prior triage validation. Transport and local semantic checks are distinct.
+
+Google documents a JSON Schema subset and recommends validating outputs in the application. The existing REST generateContent wire format remains the proposed compatibility target. The active project determines rate limits. [Structured outputs](https://ai.google.dev/gemini-api/docs/structured-output) · [Rate limits](https://ai.google.dev/gemini-api/docs/rate-limits)
